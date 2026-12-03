@@ -301,7 +301,7 @@ export function buildArchitectureLint(
       { path: "settings.layout", key: "ends", allowed: setOf(LAYOUT_ENDS), noun: "line ends setting", describe: "a line ends setting", consequence: "It will be ignored (each line gets its own place on a box)." },
       { path: "settings.layout", key: "spacing", allowed: setOf(LAYOUT_SPACINGS), noun: "layout spacing", describe: "a layout spacing", consequence: "It will be ignored (normal spacing is used)." },
       { path: "settings", key: "notation", allowed: setOf(NOTATIONS), noun: "notation", describe: "a notation", consequence: "It will be ignored (ends show both the symbol and the text)." },
-      { path: "settings", key: "htmlLines", allowed: setOf(HTML_LINES), noun: "HTML lines setting", describe: "an HTML lines setting", consequence: "It will be ignored (the HTML page shows a box's lines on hover)." },
+      { path: "settings", key: "htmlLines", allowed: setOf(HTML_LINES), noun: "HTML lines setting", describe: "an HTML lines setting", consequence: "It will be ignored (the HTML page shows every line)." },
       { path: "settings", key: "htmlTimeline", allowed: setOf(HTML_TIMELINES), noun: "HTML timeline setting", describe: "an HTML timeline setting", consequence: "It will be ignored (the HTML page opens with its timeline bar)." },
       { path: "settings", key: "htmlTimelineDate", allowed: setOf(HTML_TIMELINE_DATES), noun: "HTML timeline date", describe: "an HTML timeline date", consequence: "It will be ignored (the HTML page's timeline opens on today)." },
       { path: "settings", key: "htmlLater", allowed: setOf(HTML_LATER), noun: "HTML later setting", describe: "an HTML later setting", consequence: "It will be ignored (the HTML page ghosts what is dated later)." },

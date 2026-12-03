@@ -216,6 +216,7 @@ import { HtmlSettingsModal, htmlSettingsSummary, sameHtmlSettings, withHtmlSetti
 import { FieldGridModal } from "./FieldGridModal";
 import { copyText } from "./copy-text";
 import { PinStrip } from "./FieldPins";
+import { HighlightBar, nameList, type HighlightItem } from "./HighlightBar";
 import { CLOUD_PROVIDER_IDS } from "../contract/cloud";
 import {
   cloudOptionsFor,
@@ -226,6 +227,7 @@ import {
   type PromptScopeOptions,
 } from "./template-prompt";
 import { autoLayout, hasOverlaps, type LayoutOptions } from "../contract/layout";
+import { rerouteAfterMove, restyleLines } from "../contract/route-lines";
 import { arrangeBest, arrangeSelection, autoPlace, polishLayout, straightenLines, type LayoutCandidate } from "../contract/arrange";
 import { lintLayout } from "../contract/layout-lint";
 import { besideDates, hasRoadmapWork, isRoadmap, roadmapAxisOf, roadmapDragPatch, settleRoadmap, unscheduledEdge } from "../contract/roadmap";
@@ -524,6 +526,14 @@ export interface StudioHandle {
   /** Open (or close) the key-coverage panel. */
   openCoverage: (open?: boolean) => void;
   /**
+   * Back to the plain diagram: everything the Highlighting strip lists goes —
+   * lit paths, the paths, references, coverage, key-usage and analysis
+   * panels, row marks, a person's focus, the task and tag filters, the
+   * critical path. Pins, the selection, the level and the timeline stay.
+   * Returns false when nothing was highlighted.
+   */
+  clearHighlights: () => boolean;
+  /**
    * The field names the key-usage panel scores, lowercased — view state like
    * the coverage keys, mirrored by `onKeyUsageChange`. A name no table
    * carries is kept (an undo may bring it back) and simply scores nothing.
@@ -705,10 +715,13 @@ export interface ArchitectureStudioProps {
    * Default `false`. On, the canvas shows cards alone; hovering a node draws
    * its lines, hovering a group draws its members' lines, and the lines of a
    * selected node or a selected connection stay visible — so a click pins a
-   * node's wiring while the pointer moves on. A view setting only: the
+   * node's wiring while the pointer moves on. `"structure"` is the same with
+   * the structure always drawn: a connection that touches a group, or joins
+   * two nodes outside every group (the interactive HTML page's
+   * `settings.htmlLines: "structure"`). A view setting only: the
    * document, the inspector and every export still carry every connection.
    */
-  edgesOnHover?: boolean;
+  edgesOnHover?: boolean | "structure";
   /**
    * Show the welcome/import modal over a brand-new document (or an empty
    * workspace): brand mark, "Insert Node Manually", "Copy Schema & System
@@ -719,6 +732,14 @@ export interface ArchitectureStudioProps {
   welcome?: boolean;
   /** Show the infra legend in the corner. Defaults to true; only renders when zones exist. */
   legend?: boolean;
+  /**
+   * Show the Highlighting strip above the canvas while something is lighting
+   * or dimming it — a lit path, routes between pins, a reference, an analysis,
+   * a filter — with a way off for each. Defaults to true. Pass false when the
+   * host lights the canvas itself and draws its own label; `Esc` and
+   * `clearHighlights()` on the ref work either way.
+   */
+  highlightBar?: boolean;
   /** Start with provider-hidden nodes ghosted rather than omitted. Defaults to false. */
   defaultShowHidden?: boolean;
   /**
@@ -1138,6 +1159,7 @@ function StudioInner({
   edgesOnHover = false,
   welcome = true,
   legend = true,
+  highlightBar = true,
   defaultShowHidden = false,
   diffBase,
   files,
@@ -1965,17 +1987,44 @@ function StudioInner({
    */
   const deferredCommit = useRef<{ token: number; coalesce?: string } | null>(null);
   const commitLater = useCallback(
-    (coalesce?: string) => {
+    (coalesce?: string, moved?: readonly string[]) => {
       const token = (deferredCommit.current?.token ?? 0) + 1;
       deferredCommit.current = { token, coalesce };
       // Read the freshest state from the store rather than the render closure.
       queueMicrotask(() => {
         if (deferredCommit.current?.token !== token) return; // superseded
         deferredCommit.current = null;
+        // `moved`: boxes this edit moved. Right-angle connectors an arrangement
+        // routed are corners at fixed places, and left alone a moved box's
+        // would still go by way of where it was: they are routed again in the
+        // same write as the move, so it is one undo step. Nothing to put right
+        // (the usual case: curved lines, or connectors nobody has arranged)
+        // and the edit commits as it always did.
+        const doc = templateRef.current;
+        const square = !!moved?.length && (resolveRouting(doc.meta?.routing) === "orthogonal" || doc.edges.some((e) => e.routing === "orthogonal"));
+        if (square) {
+          const lifted = deriveTemplate(flow.getNodes() as Node[], flow.getEdges() as Edge[]);
+          const focus = rfFocusRef.current;
+          // A dragged zone takes its members with it, and it is their connectors that have corners.
+          const zonesMoved = new Set(moved!.filter(isZoneNodeId).map(fromZoneNodeId));
+          const movedBoxes = zonesMoved.size
+            ? [...moved!, ...lifted.nodes.filter((n) => n.zoneId && zonesMoved.has(n.zoneId)).map((n) => n.id)]
+            : moved!;
+          const rerouted = rerouteAfterMove(lifted, movedBoxes, {
+            containerKinds: registry.containerKinds,
+            ...(focus ? { frames: { drill: focus } } : {}),
+          });
+          if (rerouted !== lifted) {
+            const next = validateTemplate(rerouted, registryValidateOptions(registry));
+            const rf = materializeTemplate(next);
+            commit(rf.nodes, rf.edges, next, coalesce);
+            return;
+          }
+        }
         commit(flow.getNodes(), flow.getEdges(), undefined, coalesce);
       });
     },
-    [commit, flow],
+    [commit, flow, deriveTemplate, materializeTemplate, registry],
   );
 
   /** Whether the document folds its groups (`settings.groupContents`), read off the live document. */
@@ -2502,7 +2551,7 @@ function StudioInner({
         }),
       );
       setOpenMenu(null);
-      commitLater();
+      commitLater(undefined, [...targets.keys()]);
     },
     [selectedDiagramIds, flow, setNodes, commitLater],
   );
@@ -3471,6 +3520,20 @@ function StudioInner({
         }
       }
     }
+    // "structure": a line touching a group, or joining two nodes outside
+    // every group, is never dormant — the HTML page's data-keep rule.
+    const keepStructure = edgesOnHover === "structure";
+    const groupIds = new Set<string>();
+    const outside = new Set<string>();
+    if (keepStructure) {
+      for (const n of viewNodes) {
+        if (kindDef(registry, (n.data as DiagramNodeData).kind).container) groupIds.add(n.id);
+        if (!n.parentId) outside.add(n.id);
+      }
+    }
+    const keeps = (e: Edge) =>
+      keepStructure &&
+      (groupIds.has(e.source) || groupIds.has(e.target) || (outside.has(e.source) && outside.has(e.target)));
     // The class hides the line; the data flag reaches the labels, which
     // render through a portal outside the edge wrapper (see edges.tsx).
     // Each dormant edge is built once per source object and reused across
@@ -3484,6 +3547,7 @@ function StudioInner({
       const lit = dependency ? direct : shown;
       if (e.selected || lit.has(e.source) || lit.has(e.target)) return e;
       if (dependency && data?.pathGlow?.length) return e;
+      if (!dependency && keeps(e)) return e;
       let dormant = cache.get(e);
       if (!dormant) {
         dormant = {
@@ -3495,7 +3559,7 @@ function StudioInner({
       }
       return dormant;
     });
-  }, [edgesOnHover, anyDependency, viewEdges, viewNodes, hoveredNodeId]);
+  }, [edgesOnHover, anyDependency, viewEdges, viewNodes, hoveredNodeId, registry]);
 
   /**
    * Hover is tracked only while something reads it — the setting, or a
@@ -3535,25 +3599,6 @@ function StudioInner({
   );
 
   const routing: EdgeRouting = resolveRouting(template.meta?.routing);
-
-  const setDefaultRouting = useCallback(
-    (next: EdgeRouting) => {
-      if (readOnly) return;
-      // Through applyTemplate so every edge's resolved routing refreshes.
-      applyTemplate(
-        { ...templateRef.current, meta: { ...templateRef.current.meta, routing: next } },
-        { fit: false },
-      );
-      showToast(
-        next === "orthogonal"
-          ? "Right-angle connectors"
-          : next === "straight"
-            ? "Straight connectors"
-            : "Curved connectors",
-      );
-    },
-    [readOnly, applyTemplate, showToast],
-  );
 
   // ── Notation: how a line's ends draw their cardinality ────────────────────
 
@@ -3683,6 +3728,24 @@ function StudioInner({
       ...(focus ? { frames: { drill: focus } } : {}),
     };
   }, [registry, studioMode]);
+
+  const setDefaultRouting = useCallback(
+    (next: EdgeRouting) => {
+      if (readOnly) return;
+      // Through applyTemplate so every edge's resolved routing refreshes. The
+      // lines an arrangement routed are routed again for the new style, in the
+      // same undo step: a route made for curves is not a route for elbows.
+      applyTemplate(restyleLines(templateRef.current, next, levelLayoutOptions()), { fit: false });
+      showToast(
+        next === "orthogonal"
+          ? "Right-angle connectors"
+          : next === "straight"
+            ? "Straight connectors"
+            : "Curved connectors",
+      );
+    },
+    [readOnly, applyTemplate, showToast, levelLayoutOptions],
+  );
 
   const tidy = useCallback(() => {
     if (readOnly) return;
@@ -3847,7 +3910,11 @@ function StudioInner({
       // The card was measured once the document settled, so it can be a moment
       // older than what's on the canvas: arrange what's there now the same way,
       // which gives the card's picture when nothing has changed since.
-      const placed = autoPlace(offRoadmap(templateRef.current), { ...levelLayoutOptions(), algorithm, direction });
+      // Best fit's card is what Tidy draws, which is more than the auto-placer's own choice.
+      const placed =
+        algorithm === "auto" && direction === "auto"
+          ? autoLayout(offRoadmap(templateRef.current), { ...levelLayoutOptions(), mode: "auto" })
+          : autoPlace(offRoadmap(templateRef.current), { ...levelLayoutOptions(), algorithm, direction });
       const layout: LayoutPreferences = { ...placed.settings?.layout };
       if (algorithm === "auto") delete layout.algorithm;
       else layout.algorithm = algorithm;
@@ -4940,7 +5007,7 @@ function StudioInner({
         });
         return;
       }
-      commitLater(dragKey);
+      commitLater(dragKey, dragged.map((n) => n.id));
     },
     [readOnly, flow, registry, setNodes, showToast, commitLater, documentFolds, deriveTemplate, materializeTemplate, commit, finishAltDrag, dragZoneMembers],
   );
@@ -5596,6 +5663,170 @@ function StudioInner({
     setPanelOpen(false); // the panels share a slot
     setRefPanel(null);
   }, []);
+  /**
+   * Everything lighting or dimming the canvas right now, in the order the
+   * canvas resolves them (the dim chain first, then what only lights) — what
+   * the Highlighting strip lists, each with its own way off. Only what stays
+   * on: a hover's preview comes and goes with the pointer. Compare draws
+   * another canvas, which none of these reach.
+   */
+  const analysisState = analysis.state;
+  const highlightItems = useMemo<HighlightItem[]>(() => {
+    if (activeDiffBase) return [];
+    const nodeName = (id: string) => template.nodes.find((n) => n.id === id)?.label ?? id;
+    const items: HighlightItem[] = [];
+    if (coverageOpen && coverageKeys.length) {
+      items.push({
+        id: "coverage",
+        label: `Key coverage · ${coverageKeys.length} key${coverageKeys.length === 1 ? "" : "s"}`,
+        hint: "The tables the chosen keys reach stay bright. Closing the Key coverage panel ends it",
+        onClear: () => setCoverageOpen(false),
+      });
+    }
+    if (usageOpen && usageKeys.length) {
+      items.push({
+        id: "usage",
+        label: `Key usage · ${nameList(usageKeys)}`,
+        hint: "The tables carrying the picked field names stay bright. Closing the Key usage panel ends it",
+        onClear: () => setUsageOpen(false),
+      });
+    }
+    if (analysisState?.kind === "neighbourhood") {
+      items.push({
+        id: "analysis",
+        label: `Neighbourhood of ${nameList(analysisState.from.map(nodeName))}`,
+        hint: `Everything within ${analysisState.depth} step${analysisState.depth === 1 ? "" : "s"} stays bright. Closing the Neighbourhood panel ends it`,
+        onClear: closeAnalysis,
+      });
+    } else if (analysisState?.kind === "impact") {
+      items.push({
+        id: "analysis",
+        label: `${analysisState.direction === "dependents" ? "Impact of" : "Dependencies of"} ${fieldLabel(analysisState.subject)}`,
+        hint: "What it reaches stays bright. Closing the Impact panel ends it",
+        onClear: closeAnalysis,
+      });
+    } else if (analysisState?.kind === "lineage") {
+      items.push({
+        id: "analysis",
+        label: `Lineage of ${fieldLabel(analysisState.subject)}`,
+        hint: "The tables the trace touches stay bright. Closing the Lineage panel ends it",
+        onClear: closeAnalysis,
+      });
+    } else if (analysisState?.kind === "structure" && analysisState.domain) {
+      items.push({
+        id: "analysis",
+        label: "Model structure · one domain",
+        hint: "The picked domain's tables stay bright. Closing the Model structure panel ends it",
+        onClear: closeAnalysis,
+      });
+    }
+    if (refPanel) {
+      items.push({
+        id: "references",
+        label: `References to ${fieldLabel(refPanel)}`,
+        hint: "It, and every row and table pointing at it, are marked. Closing the References panel ends it",
+        onClear: closeRefPanel,
+      });
+    } else if (highlightFields.size) {
+      // A followed reference, a search hit, a finding's columns: rows (or
+      // tables) marked with no panel to say so.
+      const marks = [...highlightFields].map((mark) => {
+        const cut = mark.indexOf("\u0000");
+        const fieldId = mark.slice(cut + 1);
+        return fieldLabel(fieldId ? { nodeId: mark.slice(0, cut), fieldId } : { nodeId: mark.slice(0, cut) });
+      });
+      items.push({
+        id: "marks",
+        label: marks.length <= 2 ? `Marked: ${nameList(marks)}` : `${marks.length} rows marked`,
+        hint: marks.join("\n"),
+        onClear: () => setHighlightFields(NO_FIELDS),
+      });
+    }
+    if (pathPanelOpen && routeView) {
+      const tables = pins.every((p) => !p.fieldId);
+      items.push({
+        id: "routes",
+        label:
+          pins.length === 2
+            ? `Paths between ${nameList(pins.map(fieldLabel))}`
+            : `${routeMode === "reachable" ? "Reachable from" : "Paths between"} ${pins.length} pinned ${tables ? "tables" : "fields"}`,
+        hint: "The routes between the pins are lit and everything off them steps back. The pins stay; Show paths brings this back",
+        onClear: () => setPathPanelOpen(false),
+      });
+    }
+    // Each lit path wears its colour; past a few, one chip says how many.
+    if (activePaths.length > 3) {
+      items.push({
+        id: "paths",
+        label: `${activePaths.length} paths lit`,
+        hint: activePaths.map((p) => p.title).join("\n"),
+        onClear: () => setActivePathIds([]),
+      });
+    } else {
+      for (const path of activePaths) {
+        items.push({
+          id: `path:${path.id}`,
+          label: `Path: ${path.title}`,
+          hint: "A named flow, lit from the Paths menu",
+          color: `var(--as-edge-${path.color})`,
+          onClear: () => setActivePathIds((current) => current.filter((id) => id !== path.id)),
+        });
+      }
+    }
+    if (criticalWalk) {
+      items.push({
+        id: "critical",
+        label: "Critical path",
+        hint: "The chain of prerequisites with the most work left (View → Show critical path)",
+        color: "var(--as-edge-amber)",
+        onClear: () => setShowCritical(false),
+      });
+    }
+    if (assigneeFilter && !comparing) {
+      items.push({
+        id: "person",
+        label: `Focus: ${assigneeFilter}`,
+        hint: "Their tasks stay as they are; everything else steps back",
+        color: assigneeColorOf(assigneeFilter),
+        onClear: () => setAssigneeFilter(null),
+      });
+    }
+    if (taskFilter && taskGraph) {
+      items.push({
+        id: "tasks",
+        label: `Tasks: ${TASK_FILTERS.find(([kind]) => kind === taskFilter)?.[1] ?? taskFilter}`,
+        hint: "Every other task steps back (View → Tasks)",
+        onClear: () => setTaskFilter(null),
+      });
+    }
+    if (tagFilter.length) {
+      items.push({
+        id: "tags",
+        label: `${tagFilter.length === 1 ? "Tag" : "Tags"}: ${nameList(tagFilter)}`,
+        hint: "Nodes without the tag step back (View → tag filter)",
+        onClear: () => setTagFilter([]),
+      });
+    }
+    return items;
+    // `template` is read through the ref and `fieldLabel`, and listed so a
+    // rename relabels a chip. The list is a dozen entries; a drag rebuilding
+    // it costs nothing next to the canvas it is dragging.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    activeDiffBase, coverageOpen, coverageKeys, usageOpen, usageKeys, analysisState, closeAnalysis, refPanel, closeRefPanel,
+    highlightFields, pathPanelOpen, routeView, pins, routeMode, activePaths, criticalWalk, assigneeFilter, comparing,
+    assigneeColorOf, taskFilter, taskGraph, tagFilter, fieldLabel, template,
+  ]);
+  /** Back to the plain diagram — the strip's Clear, `Esc`'s last word on the view, and the ref's `clearHighlights`. */
+  const clearHighlights = useCallback(() => {
+    if (!highlightItemsRef.current.length) return false;
+    for (const item of highlightItemsRef.current) item.onClear();
+    return true;
+  }, []);
+  const highlightItemsRef = useRef<HighlightItem[]>(highlightItems);
+  highlightItemsRef.current = highlightItems;
+  const clearHighlightsRef = useRef(clearHighlights);
+  clearHighlightsRef.current = clearHighlights;
   // Fewer than two pins, nothing to search: the panel closes; a changed set
   // of pins forgets which route was kept.
   useEffect(() => {
@@ -5774,6 +6005,7 @@ function StudioInner({
       getCoverageKeys: () => coverageKeysRef.current,
       setCoverageKeys,
       openCoverage: (open = true) => setCoverageOpen(open),
+      clearHighlights: () => clearHighlightsRef.current(),
       getUsageKeys: () => usageKeysRef.current,
       setUsageKeys,
       openKeyUsage: (open = true) => openUsagePanel(open),
@@ -7386,7 +7618,7 @@ function StudioInner({
             : n,
         ),
       );
-      commitLater();
+      commitLater(undefined, [...ids]);
     },
     [readOnly, selectedNodeIds, setNodes, commitLater],
   );
@@ -7979,6 +8211,12 @@ function StudioInner({
           clearSelection();
           return;
         }
+        // What is left lighting or dimming the canvas — a lit path, a
+        // person's focus, a task or tag filter: the panels that do it went
+        // above, so this is the view state with no panel to close. It goes
+        // before the timeline and the level, which have strips of their own
+        // saying where the reader is.
+        if (clearHighlightsRef.current()) return;
         if (timelineCursor !== null) {
           setTimelineCursor(null);
           return;
@@ -9651,6 +9889,8 @@ function StudioInner({
             onTogglePaths={togglePathPanel}
           />
         ) : null}
+
+        {highlightBar ? <HighlightBar items={highlightItems} onClearAll={clearHighlights} /> : null}
 
         {focusStack.length > 0 && !activeDiffBase ? (
           <Breadcrumbs

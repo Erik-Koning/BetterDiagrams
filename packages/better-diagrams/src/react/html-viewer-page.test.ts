@@ -4,8 +4,9 @@
  * The interactive HTML export's viewer habits, driven the way a reader drives
  * the file: the exported page runs its own scripts in an iframe, as in
  * html-explorer-page.test.ts. The legend docks in the window's corner, one
- * per level with the level on show; lines hide but the hovered box's, and
- * the menu's "Show all lines" brings them back.
+ * per level with the level on show; every line is drawn unless the document
+ * asks for lines on hover, where they hide but the hovered box's and the
+ * menu's "Show all lines" brings them back.
  */
 import { afterEach, describe, expect, it } from "vitest";
 import { validateTemplate, type DiagramTemplate } from "../contract/schema";
@@ -38,6 +39,9 @@ const PLAN = validateTemplate({
     { id: "sr", source: "sprint", target: "release" },
   ],
 });
+
+/** The same plan, asking for its lines on hover. */
+const HOVER: DiagramTemplate = { ...PLAN, settings: { htmlLines: "hover" } };
 
 const frames: HTMLIFrameElement[] = [];
 afterEach(() => {
@@ -106,8 +110,17 @@ describe("the docked legend", () => {
 });
 
 describe("lines on hover", () => {
-  it("hides every line until a box it joins is hovered, then shows just that box's", async () => {
+  it("is off by default: the page opens with every line drawn, as the canvas draws them", async () => {
     const p = await openPage(PLAN);
+    expect(p.$<HTMLInputElement>("#bd-alllines")!.checked).toBe(true);
+    expect(p.doc.body.classList.contains("bd-lines-hover")).toBe(false);
+    // The reader can still ask for lines on hover from the menu.
+    p.check("bd-alllines", false);
+    expect(p.doc.body.classList.contains("bd-lines-hover")).toBe(true);
+  });
+
+  it("hides every line until a box it joins is hovered, then shows just that box's", async () => {
+    const p = await openPage(HOVER);
     expect(p.doc.body.classList.contains("bd-lines-hover")).toBe(true);
     expect(p.lit()).toEqual([]);
     p.pointer(p.groups("node:c")[0]!, "pointerover");
@@ -120,33 +133,46 @@ describe("lines on hover", () => {
   });
 
   it("always draws the structure: the sprint's line to the release is kept, the lines inside it hover", async () => {
-    const p = await openPage(PLAN);
+    const p = await openPage(HOVER);
     const keep = (id: string) => p.groups(`edge:${id}`).every((g) => g.hasAttribute("data-keep"));
     expect(["ab", "bc", "ac", "sr"].filter(keep)).toEqual(["sr"]);
   });
 
   it("shows them all while the menu's Show all lines is on", async () => {
-    const p = await openPage(PLAN);
+    const p = await openPage(HOVER);
     p.check("bd-alllines", true);
     expect(p.doc.body.classList.contains("bd-lines-hover")).toBe(false);
     p.check("bd-alllines", false);
     expect(p.doc.body.classList.contains("bd-lines-hover")).toBe(true);
   });
 
-  it("opens with them all shown when the document says settings.htmlLines: all, and the check still hides them", async () => {
-    const p = await openPage({ ...PLAN, settings: { htmlLines: "all" } });
-    expect(p.$<HTMLInputElement>("#bd-alllines")!.checked).toBe(true);
-    expect(p.doc.body.classList.contains("bd-lines-hover")).toBe(false);
-    p.check("bd-alllines", false);
-    expect(p.doc.body.classList.contains("bd-lines-hover")).toBe(true);
+  it("hover hides the structure too; structure keeps it, and Keep group lines switches between them", async () => {
+    const strict = await openPage(HOVER);
+    expect(strict.$<HTMLInputElement>("#bd-keeplines")!.checked).toBe(false);
+    expect(strict.doc.body.classList.contains("bd-lines-strict")).toBe(true);
+    strict.check("bd-keeplines", true);
+    expect(strict.doc.body.classList.contains("bd-lines-strict")).toBe(false);
+
+    const kept = await openPage({ ...PLAN, settings: { htmlLines: "structure" } });
+    expect(kept.$<HTMLInputElement>("#bd-alllines")!.checked).toBe(false);
+    expect(kept.$<HTMLInputElement>("#bd-keeplines")!.checked).toBe(true);
+    expect(kept.doc.body.classList.contains("bd-lines-hover")).toBe(true);
+    expect(kept.doc.body.classList.contains("bd-lines-strict")).toBe(false);
+
+    // With every line shown there is nothing to keep: the check waits, on.
+    const all = await openPage(PLAN);
+    expect(all.$<HTMLInputElement>("#bd-keeplines")!.checked).toBe(true);
+    expect(all.$<HTMLInputElement>("#bd-keeplines")!.disabled).toBe(true);
+    all.check("bd-alllines", false);
+    expect(all.$<HTMLInputElement>("#bd-keeplines")!.disabled).toBe(false);
   });
 
-  it("opens that way on a drill-down page too", async () => {
+  it("opens on hover on a drill-down page too, when the document asks", async () => {
     const bakery = validateTemplate(bakeryJson);
-    const p = await openPage({ ...bakery, settings: { ...bakery.settings, htmlLines: "all" } });
+    const p = await openPage({ ...bakery, settings: { ...bakery.settings, htmlLines: "hover" } });
     expect(p.$("section[data-view]")).not.toBeNull();
-    expect(p.$<HTMLInputElement>("#bd-alllines")!.checked).toBe(true);
-    expect(p.doc.body.classList.contains("bd-lines-hover")).toBe(false);
+    expect(p.$<HTMLInputElement>("#bd-alllines")!.checked).toBe(false);
+    expect(p.doc.body.classList.contains("bd-lines-hover")).toBe(true);
   });
 });
 

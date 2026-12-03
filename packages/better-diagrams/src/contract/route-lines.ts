@@ -27,7 +27,8 @@ import {
   type SceneBox,
   type SceneLine,
 } from "./layout-lint";
-import { fieldAnchors, KIND_SHAPES, resolveRouting, type DiagramEdge, type DiagramTemplate, type EdgeAnchor } from "./schema";
+import { fieldAnchors, KIND_SHAPES, resolveRouting, type DiagramEdge, type DiagramTemplate, type EdgeAnchor, type EdgeRouting } from "./schema";
+import { routeOrthogonal } from "./route-orthogonal";
 import { cardParentIdsOf } from "./layout-frames";
 
 type Pt = { x: number; y: number };
@@ -45,6 +46,13 @@ export interface SettleOptions {
    * is plainly shorter and crosses no more lines.
    */
   tight?: boolean;
+  /**
+   * One of several pictures being compared, not the one to keep: right-angle
+   * connectors are left to the general steps, which is enough to tell a good
+   * arrangement from a bad one and a hundredth of the work. Whoever compares
+   * settles the winner again without this.
+   */
+  draft?: boolean;
 }
 
 /**
@@ -72,13 +80,100 @@ export function settleLines(template: DiagramTemplate, opts: SettleOptions = {})
         : [frames.drill];
   let doc = template;
   for (const frame of canvases) {
+    // Right-angle connectors have a router of their own: runs on tracks, a
+    // place for each end, runs that share a track set side by side. What it
+    // leaves alone (a canvas too large, a line of another style, one somebody
+    // routed by hand) goes through the general steps below as before.
+    const before = new Map(doc.edges.map((e) => [e.id, e]));
+    if (!opts.draft) doc = routeOrthogonal(doc, frame, opts);
+    // Their ends have their places, which their first and last runs were drawn from.
+    const squared = new Set(doc.edges.filter((e) => before.get(e.id) !== e).map((e) => e.id));
     doc = routeCanvas(doc, frame, opts);
-    doc = spreadEnds(doc, frame, opts);
+    doc = spreadEnds(doc, frame, opts, squared);
     // Giving lines their own places can walk one into a box it was only just
     // clearing, so what that broke gets a route of its own.
     doc = routeCanvas(doc, frame, opts);
     if (!opts.keepWords) doc = placeWords(doc, frame, opts);
   }
+  return doc;
+}
+
+/**
+ * Change how a document's lines are drawn, and route them for it.
+ *
+ * A route is made for a style: corners for right-angle connectors, a point or
+ * two to bend round for curves. Drawn in the other style it is a different
+ * line — a curve wandering through four corners, an elbow guessed either side
+ * of a point meant to be swept past. So the lines an arrangement routed (both
+ * sides its own choice) are routed again; a line somebody drew by hand, or
+ * pinned a side of, keeps what they gave it.
+ */
+export function restyleLines(template: DiagramTemplate, routing: EdgeRouting, opts: SettleOptions = {}): DiagramTemplate {
+  const was = resolveRouting(template.meta?.routing);
+  const doc: DiagramTemplate = { ...template, meta: { ...template.meta, routing } };
+  if (was === routing || (was !== "orthogonal" && routing !== "orthogonal")) return doc;
+  const placed = (a: EdgeAnchor | undefined) => !!a && a.auto === true;
+  const freed: DiagramTemplate = {
+    ...doc,
+    edges: doc.edges.map((e) => {
+      if (e.routing || !e.points?.length || !placed(e.start) || !placed(e.end)) return e;
+      const { points: _points, start: _start, end: _end, ...rest } = e;
+      return rest;
+    }),
+  };
+  return settleLines(freed, { ...opts, keepWords: true });
+}
+
+/** Past this many boxes and lines a moved box's connectors are let go, not routed again: see `rerouteAfterMove`. */
+const REROUTE_PAST = 90;
+
+/**
+ * Put right the right-angle connectors of boxes that were just moved.
+ *
+ * A routed connector is corners at fixed places on the canvas. Move one of
+ * its boxes and the corners stay where they were: still joined up, by way of
+ * wherever the box used to be. So the connectors an arrangement routed — never
+ * one somebody drew by hand, or pinned a side of — that touch a moved box
+ * forget their route, and the canvas's right-angle connectors are routed
+ * again. The others had sides of their own already, which the router takes as
+ * a wish, so what did not move mostly stays as it was.
+ *
+ * On a very large canvas, where routing takes seconds, the moved connectors
+ * are only let go: they float as connectors did before they were routed, and
+ * the next Tidy routes them. Curved and straight lines are not touched, and a
+ * document with nothing to do comes back as itself.
+ */
+export function rerouteAfterMove(template: DiagramTemplate, moved: Iterable<string>, opts: SettleOptions = {}): DiagramTemplate {
+  const routing = resolveRouting(template.meta?.routing);
+  const parentOf = new Map(template.nodes.map((n) => [n.id, n.parentId ?? null]));
+  const movedIds = new Set(moved);
+  // What is inside a moved group moved with it.
+  const carried = (id: string): boolean => {
+    const guard = new Set<string>();
+    for (let at: string | null = id; at && !guard.has(at); at = parentOf.get(at) ?? null) {
+      if (movedIds.has(at)) return true;
+      guard.add(at);
+    }
+    return false;
+  };
+  const placed = (a: EdgeAnchor | undefined) => !a || a.auto === true;
+  const stale = (e: DiagramEdge) =>
+    (e.routing ?? routing) === "orthogonal" && placed(e.start) && placed(e.end) && !!(e.points?.length || e.start || e.end) && (carried(e.source) || carried(e.target));
+  if (!template.edges.some(stale)) return template;
+  const freed: DiagramTemplate = {
+    ...template,
+    edges: template.edges.map((e) => {
+      if (!stale(e)) return e;
+      const { points: _points, start: _start, end: _end, ...rest } = e;
+      return rest;
+    }),
+  };
+  if (template.nodes.length + template.edges.length > REROUTE_PAST) return freed;
+  const frames = opts.frames ?? "root";
+  const canvases: Array<string | null> =
+    frames === "root" ? [null] : frames === "all" ? [null, ...cardParentIdsOf(template, opts.containerKinds)] : [frames.drill];
+  let doc = freed;
+  for (const frame of canvases) doc = routeOrthogonal(doc, frame, opts);
   return doc;
 }
 
@@ -503,6 +598,8 @@ function segmentCrossesOpenRect(a: Pt, b: Pt, r: Rect): boolean {
 const END_SPACING = 20;
 const END_MIN_SPACING = 10;
 const END_INSET = 12;
+/** Ends nearer each other than this on one side read as one: past it, some go round the corner. */
+const END_CLEAR = 13;
 /** How far an end will slide along its side so its line runs dead level. */
 const LEVEL_REACH = 22;
 
@@ -517,7 +614,7 @@ const LEVEL_REACH = 22;
  * key belongs on, and a diamond's points all stay as they are. The result is an
  * `auto` anchor, so the next Tidy can decide again.
  */
-function spreadEnds(doc: DiagramTemplate, frame: string | null, opts: SettleOptions): DiagramTemplate {
+function spreadEnds(doc: DiagramTemplate, frame: string | null, opts: SettleOptions, squared: ReadonlySet<string> = new Set()): DiagramTemplate {
   // Bundled is the renderer's own way with a shared side, so all this has to do is
   // leave it to it, and clear out any places an earlier spread gave them.
   if (doc.settings?.layout?.ends === "bundled") {
@@ -540,7 +637,7 @@ function spreadEnds(doc: DiagramTemplate, frame: string | null, opts: SettleOpti
   const freeToMove = (a: EdgeAnchor | undefined) => !a || a.auto === true;
   for (const line of scene.lines) {
     const { edge, source, target } = line;
-    if (source.id === target.id) continue;
+    if (source.id === target.id || squared.has(edge.id)) continue;
     const sides = endSides(asBox(source), asBox(target), { start: edge.start, end: edge.end, points: edge.points });
     const points = edge.points ?? [];
     const consider = (which: "start" | "end", box: SceneBox, other: SceneBox) => {
@@ -569,6 +666,50 @@ function spreadEnds(doc: DiagramTemplate, frame: string | null, opts: SettleOpti
     entry[end.which] = anchor;
     placed.set(end.line.edge.id, entry);
   };
+  // More ends than a side has room for: the outermost go round the corner.
+  // Twelve lines off the 76 pixels of a box's side sit five pixels apart, and
+  // their arrowheads are one blot. The ones heading furthest up leave by the
+  // top instead, and the ones heading furthest down by the bottom — the corner
+  // nearest the side they would have used, nearest target outermost so they
+  // nest — until what is left has room. Only onto a side nothing else uses.
+  for (const [key, group] of [...groups]) {
+    const { box, side } = group[0]!;
+    const vertical = side === "left" || side === "right";
+    const length = vertical ? box.h : box.w;
+    const across = vertical ? box.w : box.h;
+    const usable = Math.max(0, length - END_INSET * 2);
+    const crowded = () => group.length > 1 && usable / (group.length - 1) < END_CLEAR;
+    if (!crowded()) continue;
+    const low = vertical ? box.y : box.x;
+    const before = (vertical ? "top" : "left") as End["side"];
+    const after = (vertical ? "bottom" : "right") as End["side"];
+    const room = Math.max(0, Math.floor((across / 2 - END_INSET) / END_SPACING) + 1);
+    const moved: Record<string, End[]> = { [before]: [], [after]: [] };
+    const open = (to: End["side"]) => !groups.has(`${box.id}|${to}`) && moved[to]!.length < room;
+    group.sort((a, b) => a.far - b.far);
+    for (let turn = 0; crowded() && turn < group.length * 2; turn += 1) {
+      const first = group[0]!;
+      const last = group[group.length - 1]!;
+      const canBefore = first.far < low && open(before);
+      const canAfter = last.far > low + length && open(after);
+      if (!canBefore && !canAfter) break;
+      // Whichever end has more still to shed, so the two corners fill evenly.
+      if (canBefore && (!canAfter || moved[before]!.length <= moved[after]!.length)) moved[before]!.push(group.shift()!);
+      else moved[after]!.push(group.pop()!);
+    }
+    for (const to of [before, after]) {
+      const ends = moved[to]!;
+      if (!ends.length) continue;
+      // Furthest first was how they were taken; nearest the corner goes the nearest target.
+      ends.reverse().forEach((end, i) => {
+        const fromCorner = END_INSET + i * END_SPACING;
+        const at = side === "right" || side === "bottom" ? across - fromCorner : fromCorner;
+        set(end, { side: to, t: Math.round((at / across) * 1000) / 1000, auto: true });
+      });
+    }
+    if (!group.length) groups.delete(key);
+  }
+
   for (const group of groups.values()) {
     if (group.length < 2) continue;
     const { box, side } = group[0]!;
@@ -674,6 +815,8 @@ function spreadEnds(doc: DiagramTemplate, frame: string | null, opts: SettleOpti
 // ─── Words ───────────────────────────────────────────────────────────────────
 
 const WORD_LINE_LIMIT = 150;
+/** Another line this near a label makes it anyone's. */
+const WORD_BESIDE = 9;
 
 /** Where along its line a label may sit, nearest the middle first. */
 const WORD_SLOTS = [0.5, 0.45, 0.55, 0.4, 0.6, 0.35, 0.65, 0.3, 0.7, 0.25, 0.75, 0.2, 0.8, 0.16, 0.84];
@@ -720,8 +863,13 @@ function placeWords(doc: DiagramTemplate, frame: string | null, opts: SettleOpti
     // On a big model, boxes and other labels are what matter; lines through words
     // aren't worth checking every label against every line for.
     if (reach.length > WORD_LINE_LIMIT) return cost;
+    // Through the words is worst; right beside them is nearly as hard to read,
+    // because then the words sit between two lines and belong to neither.
+    const beside = { x: rect.x - WORD_BESIDE, y: rect.y - WORD_BESIDE, w: rect.w + WORD_BESIDE * 2, h: rect.h + WORD_BESIDE * 2 };
     for (const { line: other, bounds } of reach) {
-      if (rectsOverlap(rect, bounds) && polylineHitsRect(other.samples, rect, 1)) cost += other === line ? 8 : 30;
+      if (!rectsOverlap(beside, bounds)) continue;
+      if (polylineHitsRect(other.samples, rect, 1)) cost += other === line ? 8 : 30;
+      else if (other !== line && polylineHitsRect(other.samples, beside, 1)) cost += 14;
     }
     return cost;
   };

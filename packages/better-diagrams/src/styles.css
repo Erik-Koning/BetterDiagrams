@@ -3892,6 +3892,7 @@ button.as-task__check--blocked {
   background: color-mix(in srgb, var(--as-text-dim) 55%, transparent);
 }
 
+
 .as-inspector .as-inspector__tech {
   flex: 1 1 130px;
 }
@@ -8492,4 +8493,38 @@ details.as-paths__section > .as-paths__caption {
   color: var(--as-text-dim);
   text-align: right;
   font-variant-numeric: tabular-nums;
+}
+
+/* ── Highlighting strip ───────────────────────────────────────────────────
+   What is lighting or dimming the canvas, and the way out of it. It borrows
+   the pin strip's row and chips — the two sit one above the other when both
+   are up — and is told apart by the accent rule down its leading edge: this
+   one is a state the canvas is in, not a list the reader keeps. */
+.as-highlightbar {
+  box-shadow: inset 3px 0 0 var(--as-accent);
+  background: color-mix(in srgb, var(--as-accent) 6%, var(--as-surface));
+}
+.as-highlightbar .as-pinstrip__caption {
+  color: var(--as-text);
+  font-weight: 600;
+}
+.as-highlightbar__label {
+  gap: 5px;
+  cursor: default;
+}
+.as-highlightbar__label:hover {
+  opacity: 1;
+}
+.as-highlightbar__text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.as-highlightbar__kbd {
+  margin-left: 6px;
+  padding: 0 4px;
+  border: 1px solid var(--as-line);
+  border-radius: 3px;
+  font-family: var(--as-mono);
+  font-size: 0.5625rem;
+  color: var(--as-text-dim);
 }

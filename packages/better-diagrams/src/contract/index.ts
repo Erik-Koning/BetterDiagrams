@@ -440,7 +440,8 @@ export {
   type LayoutStability,
   type MeasureFlowOptions,
 } from "./directed/metrics";
-export { settleLines, type SettleOptions } from "./route-lines";
+export { rerouteAfterMove, restyleLines, settleLines, type SettleOptions } from "./route-lines";
+export { routeOrthogonal } from "./route-orthogonal";
 export type { LayoutOptions } from "./layout";
 
 // ── Content/presentation split ───────────────────────────────────────────────

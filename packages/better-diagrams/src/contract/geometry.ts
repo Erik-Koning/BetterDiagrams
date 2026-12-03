@@ -560,7 +560,9 @@ function orthogonalSpecGeometry(
     const b = targets[i];
     const first = i === 0;
     const last = i === targets.length - 1;
-    if (a.x !== b.x && a.y !== b.y) {
+    // A run a fraction of a pixel off square is square: an end's place along
+    // its side is stored as a fraction of the side, which rounds.
+    if (Math.abs(a.x - b.x) >= 0.5 && Math.abs(a.y - b.y) >= 0.5) {
       if (first && last) {
         // Straight from box to box: both perpendicularity rules apply at once.
         if (isHorizontal(startSide) && isHorizontal(endSide)) {

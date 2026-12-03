@@ -344,7 +344,7 @@ export function validateTemplateReport(raw: unknown, opts: ValidateOptions = {})
       add("unknown-value", "/settings/roadmap", `The roadmap axis needs a "from" date and a numeric "dayWidth", so it was dropped and is fitted to the plan.`);
     }
     vocab(doc.settings, "notation", NOTATIONS, "/settings", `both notations are drawn`);
-    vocab(doc.settings, "htmlLines", HTML_LINES, "/settings", `the HTML page shows a box's lines on hover`);
+    vocab(doc.settings, "htmlLines", HTML_LINES, "/settings", `the HTML page shows every line`);
     vocab(doc.settings, "htmlTimeline", HTML_TIMELINES, "/settings", `the HTML page opens with its timeline bar`);
     vocab(doc.settings, "htmlTimelineDate", HTML_TIMELINE_DATES, "/settings", `the HTML page's timeline opens on today`);
     vocab(doc.settings, "htmlLater", HTML_LATER, "/settings", `the HTML page ghosts what is dated later`);

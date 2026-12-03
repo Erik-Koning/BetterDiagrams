@@ -5,6 +5,9 @@
  */
 import { describe, expect, it } from "vitest";
 import { autoLayout, hasOverlaps } from "./layout";
+import { autoPlace } from "./arrange";
+import { ARRANGE_FIXTURES } from "./arrange.fixtures";
+import { lintLayout } from "./layout-lint";
 import { validateTemplate, type DiagramNode, type DiagramTemplate } from "./schema";
 
 const node = (id: string, over: Partial<DiagramNode> = {}) => ({
@@ -110,11 +113,11 @@ describe("arrange modes", () => {
     expect(crossings(autoLayout(t, { mode: "untangle" }))).toBe(0);
   });
 
-  it("untangle gives a line that skips a rank a lane of its own", () => {
-    // a→b→c plus a→c: in flow all three sit on one spine, so the long line
-    // runs straight through b.
+  it("a line that skips a rank gets a lane of its own", () => {
+    // a→b→c plus a→c: with all three on one spine the long line would run
+    // straight through b. Flow keeps the lane too, since it shares the skeleton.
     const t = doc([node("a"), node("b"), node("c")], [edge("a", "b"), edge("b", "c"), edge("a", "c")]);
-    expect(lineThroughBox(autoLayout(t, { mode: "flow" }), "a", "c", "b")).toBe(true);
+    expect(lineThroughBox(autoLayout(t, { mode: "flow" }), "a", "c", "b")).toBe(false);
     const untangled = autoLayout(t, { mode: "untangle" });
     expect(lineThroughBox(untangled, "a", "c", "b")).toBe(false);
     // Still left to right, still no boxes on top of each other.
@@ -145,14 +148,81 @@ describe("arrange modes", () => {
     expect(xs[1]).toBeLessThan(xs[2]!);
   });
 
-  it("untangle parks boxes no line touches after the flow", () => {
+  it.each(["untangle", "flow"] as const)("%s parks boxes no line touches after the flow", (mode) => {
     const t = doc([node("lonely"), node("a"), node("b")], [edge("a", "b")]);
-    const out = autoLayout(t, { mode: "untangle" });
+    const out = autoLayout(t, { mode });
     const at = (id: string) => out.nodes.find((n) => n.id === id)!;
     expect(at("lonely").x).toBeGreaterThan(at("b").x);
-    // Flow, by contrast, ranks it as a source next to a.
-    const flow = autoLayout(t, { mode: "flow" });
-    expect(flow.nodes.find((n) => n.id === "lonely")!.x).toBe(flow.nodes.find((n) => n.id === "a")!.x);
+  });
+
+  it.each(["untangle", "flow"] as const)("%s ranks a loop as a flow, not one column", (mode) => {
+    // a→b→c→a and a two-way pair: a loop has no first box, and used to land whole in one rank.
+    const loop = autoLayout(doc([node("a"), node("b"), node("c")], [edge("a", "b"), edge("b", "c"), edge("c", "a")]), { mode });
+    const x = (t: DiagramTemplate, id: string) => t.nodes.find((n) => n.id === id)!.x;
+    expect(x(loop, "a")).toBeLessThan(x(loop, "b"));
+    expect(x(loop, "b")).toBeLessThan(x(loop, "c"));
+    const pair = autoLayout(doc([node("a"), node("b")], [edge("a", "b"), edge("b", "a")]), { mode });
+    expect(x(pair, "a")).toBeLessThan(x(pair, "b"));
+  });
+
+  it.each(["untangle", "flow"] as const)("%s runs a line that skips a rank through its lane", (mode) => {
+    // a→b→c→d plus a→d: the long line gets waypoints past b and c, level, clear of both.
+    const t = doc(
+      [node("a"), node("b"), node("c"), node("d")],
+      [edge("a", "b"), edge("b", "c"), edge("c", "d"), { ...edge("a", "d"), id: "long" }],
+    );
+    const out = autoLayout(t, { mode });
+    const long = out.edges.find((e) => e.id === "long")!;
+    expect(long.points?.length).toBeGreaterThanOrEqual(2);
+    const ys = long.points!.map((p) => p[1]);
+    expect(Math.max(...ys) - Math.min(...ys)).toBeLessThan(2);
+    for (const id of ["b", "c"]) {
+      const box = out.nodes.find((n) => n.id === id)!;
+      expect(ys[0]! < box.y || ys[0]! > box.y + box.h).toBe(true);
+      expect(lineThroughBox(out, "a", "d", id)).toBe(false);
+    }
+  });
+
+  it.each(["untangle", "flow"] as const)("%s ranks groups by the lines between what they hold", (mode) => {
+    // Every line runs between boxes inside the groups; the groups themselves must still read left to right.
+    const group = (id: string) => ({ ...node(id), kind: "group" });
+    const inside = (id: string, parentId: string) => ({ ...node(id), parentId });
+    const t = doc(
+      [group("g1"), group("g2"), group("g3"), inside("a", "g1"), inside("b", "g2"), inside("c", "g3")],
+      [edge("a", "b"), edge("b", "c")],
+    );
+    const out = autoLayout(t, { mode });
+    const x = (id: string) => out.nodes.find((n) => n.id === id)!.x;
+    expect(x("g1")).toBeLessThan(x("g2"));
+    expect(x("g2")).toBeLessThan(x("g3"));
+  });
+
+  it.each(["untangle", "flow"] as const)("%s draws a way back as an arc under a straight chain", (mode) => {
+    // a→b→c→d and d→a: the return used to run through the ranks and bow the chain.
+    const t = doc(
+      [node("a"), node("b"), node("c"), node("d")],
+      [edge("a", "b"), edge("b", "c"), edge("c", "d"), { ...edge("d", "a"), id: "back" }],
+    );
+    const out = autoLayout(t, { mode });
+    const ys = ["a", "b", "c", "d"].map((id) => out.nodes.find((n) => n.id === id)!.y);
+    expect(Math.max(...ys) - Math.min(...ys)).toBeLessThan(1);
+    const back = out.edges.find((e) => e.id === "back")!;
+    expect(back.start).toMatchObject({ side: "bottom", auto: true });
+    expect(back.end).toMatchObject({ side: "bottom", auto: true });
+    const bottom = ys[0]! + out.nodes[0]!.h;
+    expect(back.points!.every((p) => p[1] > bottom)).toBe(true);
+    // Flat along the run: the points between the two corners share one height.
+    const run = back.points!.slice(1, -1).map((p) => p[1]);
+    expect(Math.max(...run) - Math.min(...run)).toBeLessThan(1);
+  });
+
+  it.each(["untangle", "flow"] as const)("%s sends a line between ranks out by the facing sides", (mode) => {
+    // b sits up and to the right of a: left to float, the line took a's top and hooked into b's bottom.
+    const t = doc([node("a"), node("b"), node("c"), node("d"), node("e")], [edge("a", "b"), edge("a", "c"), edge("a", "d"), edge("a", "e")]);
+    for (const e of autoLayout(t, { mode }).edges) {
+      expect(e.start).toMatchObject({ side: "right", auto: true });
+      expect(e.end).toMatchObject({ side: "left", auto: true });
+    }
   });
 
   it("the document's settings.arrange drives a Tidy that names no mode", () => {
@@ -278,3 +348,38 @@ describe("task graphs, untangled", () => {
     expect(x("infra")).toBeLessThan(x("c"));
   });
 });
+
+describe("Best fit against the other ways of ranking", () => {
+  const score = (t: DiagramTemplate) => lintLayout(t, { frames: "all" });
+
+  it("takes Directed flow or Untangle where one measures clearly better, and still says Best fit", () => {
+    // A request and its reply between each pair down a chain: the auto-placer's own
+    // picture has the pairs running on top of each other; ranked as a flow they don't.
+    const t = validateTemplate({
+      version: 1,
+      settings: { notation: "both" },
+      nodes: ["client", "gateway", "orders", "stock", "billing"].map((id) => node(id)),
+      edges: [
+        edge("client", "gateway"), edge("gateway", "client"), edge("gateway", "orders"), edge("orders", "gateway"),
+        edge("orders", "stock"), edge("stock", "orders"), edge("orders", "billing"), edge("billing", "orders"), edge("gateway", "billing"),
+      ],
+    });
+    const own = autoPlace(t, { frames: "all" });
+    const best = autoLayout(t, { mode: "auto", frames: "all" });
+    expect(score(best).cost).toBeLessThan(score(own).cost * 0.6);
+    expect(best.settings).toEqual(t.settings);
+    // The same again: nothing about the choice depends on what was there before.
+    expect(autoLayout(best, { mode: "auto", frames: "all" }).nodes.map((n) => [n.x, n.y])).toEqual(best.nodes.map((n) => [n.x, n.y]));
+  });
+
+  it("keeps its own picture for a tree, a ring and a hub, and when the document asks for something", () => {
+    for (const name of ["orgTree", "ring", "gatewayHub", "flowchart", "pipeline"]) {
+      const t = ARRANGE_FIXTURES[name]!();
+      expect(autoLayout(t, { mode: "auto", frames: "all" }), name).toEqual(autoPlace(t, { frames: "all" }));
+    }
+    const hub = ARRANGE_FIXTURES.roughlyPlaced!();
+    const asked = { ...hub, settings: { ...hub.settings, layout: { direction: "down" as const } } };
+    expect(autoLayout(asked, { mode: "auto", frames: "all" })).toEqual(autoPlace(asked, { frames: "all" }));
+  });
+});
+

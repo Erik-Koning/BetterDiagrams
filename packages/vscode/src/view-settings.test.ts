@@ -11,6 +11,7 @@ describe("the view settings", () => {
       gradients: DEFAULT_VIEW.gradients,
       minimap: DEFAULT_VIEW.minimap,
       linesOnHover: DEFAULT_VIEW.edgesOnHover,
+      keepGroupLines: DEFAULT_VIEW.keepGroupLines,
     });
     const settings = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).contributes.configuration.properties;
     for (const key of VIEW_KEYS) expect(settings[`betterDiagrams.${key}`]?.default, key).toEqual(VIEW_DEFAULTS[key]);

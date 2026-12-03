@@ -28,6 +28,8 @@ export interface ViewSettings {
   minimap: boolean;
   /** Draw a connection only while the pointer is over a node it touches. */
   linesOnHover: boolean;
+  /** With lines on hover: still draw a line that touches a group, or joins two boxes outside every group. */
+  keepGroupLines: boolean;
   /** A hex colour that replaces the theme's accent; empty for the theme's own. */
   accent: string;
   /** Offer the AI panel (Generate, Adjust with AI) when VS Code has a language model. */
@@ -40,6 +42,7 @@ export const VIEW_DEFAULTS: ViewSettings = {
   gradients: false,
   minimap: false,
   linesOnHover: false,
+  keepGroupLines: false,
   accent: "",
   ai: true,
 };

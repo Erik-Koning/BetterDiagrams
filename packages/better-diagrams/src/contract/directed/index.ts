@@ -13,7 +13,7 @@
  * locks, text that fits and routed lines are all `arrange.ts`'s, the same as
  * for every other arrangement. What is here is which rank a box takes.
  */
-import { autoPlaceWith, type ArrangeOptions } from "../arrange";
+import { autoPlaceWith, draftsWorthIt, finishLines, type ArrangeOptions } from "../arrange";
 import { acyclicOrder, flatRanks, forestOf, layered, ranksInOrder, tidyTree, type Flow, type PlaceEngine, type PlaceLink, type RankPlan } from "../autoplace";
 import { LAYOUT_RULES, lintLayout, type LayoutReport, type LayoutRuleId } from "../layout-lint";
 import type { DiagramTemplate, DirectedMethod, DirectedPriority } from "../schema";
@@ -273,8 +273,9 @@ export function directedLayout(template: DiagramTemplate, options: DirectedOptio
   let flows: { outer: Flow; inner: Flow } | undefined;
   const large = template.nodes.length + template.edges.length > LARGE;
   const rankingsOf = rankingsFor(weights, large);
+  const drafts = arrange.draft === true || draftsWorthIt(template);
   const ranked = (ranks: Ranks) => () =>
-    autoPlaceWith(template, arrange, {
+    autoPlaceWith(template, drafts ? { ...arrange, draft: true } : arrange, {
       engine: rankedEngine(rankingsOf, ranks),
       cost,
       lean: LEAN,
@@ -305,5 +306,7 @@ export function directedLayout(template: DiagramTemplate, options: DirectedOptio
       bestCost = value;
     }
   }
-  return best ?? template;
+  if (!best) return template;
+  // Every way was a draft, to be compared: the one kept gets its lines for keeps.
+  return arrange.draft || !drafts ? best : finishLines(best, arrange, { tight: true });
 }

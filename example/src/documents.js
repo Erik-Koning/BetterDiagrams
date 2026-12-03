@@ -94,6 +94,8 @@ export const DEFAULT_VIEW = {
   minimap: false,
   /** Draw a connection only while the pointer is over a node it touches. */
   edgesOnHover: false,
+  /** With lines on hover: still draw a line that touches a group, or joins two boxes outside every group. */
+  keepGroupLines: false,
 };
 
 /**

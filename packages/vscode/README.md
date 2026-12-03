@@ -132,6 +132,7 @@ plus the diagram's **Checks**.
 | `betterDiagrams.gradients` | `false` | Marketing's gradients, or one flat coat per card, on screen and in picture exports. |
 | `betterDiagrams.minimap` | `false` | The overview in the canvas corner. |
 | `betterDiagrams.linesOnHover` | `false` | Draw a connection only while the pointer is over a node it touches. |
+| `betterDiagrams.keepGroupLines` | `false` | With lines on hover: still draw a connection that touches a group, or joins two nodes outside every group. |
 | `betterDiagrams.accent` | (the theme's) | A hex colour for selection, focus and highlights. |
 | `betterDiagrams.ai` | `true` | Offer the AI panel when VS Code has a language model. |
 | `betterDiagrams.aiModel` | (the first) | The model the AI panel asks, by id, family or name. |

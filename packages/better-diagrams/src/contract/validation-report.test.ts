@@ -156,7 +156,7 @@ describe("validateTemplateReport", () => {
     expect(validateTemplate(doc("none")).settings).toBeUndefined();
     const [issue] = validateTemplateReport(doc("none")).issues;
     expect(`${issue!.code} ${issue!.path}`).toBe("unknown-value /settings/htmlLines");
-    expect(issue!.message).toBe(`"none" isn't a htmlLines value (hover, all), so the HTML page shows a box's lines on hover.`);
+    expect(issue!.message).toBe(`"none" isn't a htmlLines value (all, hover, structure), so the HTML page shows every line.`);
   });
 
   it("keeps the HTML page's other settings it knows, and says what each unknown one falls back to", () => {

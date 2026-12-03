@@ -84,6 +84,32 @@ describe("edgesOnHover", () => {
     expect(edge(container, "bc").classList.contains("as-edge--dormant")).toBe(true);
   });
 
+  it("structure: lines to a group, and between nodes outside every group, are always drawn", async () => {
+    const GROUPED = doc({
+      nodes: [
+        { id: "vpc", label: "VPC", kind: "group", x: 0, y: 0, w: 500, h: 300 },
+        { id: "api", label: "API", kind: "service", parentId: "vpc", x: 20, y: 40 },
+        { id: "db", label: "DB", kind: "database", parentId: "vpc", x: 300, y: 40 },
+        { id: "out", label: "Outside", kind: "service", x: 700, y: 40 },
+        { id: "far", label: "Far", kind: "service", x: 700, y: 240 },
+      ],
+      edges: [
+        { id: "inside", source: "api", target: "db" },
+        { id: "leaves", source: "db", target: "out" },
+        { id: "togroup", source: "out", target: "vpc" },
+        { id: "top", source: "out", target: "far" },
+      ],
+    });
+    const { container } = mount(<ArchitectureStudio defaultValue={GROUPED} edgesOnHover="structure" />);
+    await waitFor(() => expect(edge(container, "inside")).toBeTruthy());
+    const dormant = (id: string) => edge(container, id).classList.contains("as-edge--dormant");
+    expect(["inside", "leaves", "togroup", "top"].filter(dormant)).toEqual(["inside", "leaves"]);
+    // The rest still show on hover.
+    fireEvent.mouseEnter(node(container, "db"));
+    await waitFor(() => expect(dormant("inside")).toBe(false));
+    expect(dormant("leaves")).toBe(false);
+  });
+
   it("keeps a selected node's connections drawn after the pointer leaves", async () => {
     const { container } = mount(<ArchitectureStudio defaultValue={THREE} edgesOnHover />);
     await waitFor(() => expect(edge(container, "ab")).toBeTruthy());

@@ -385,8 +385,9 @@ export const ShapeNode = memo(function ShapeNode({
   // a resize.
   const onResizeEnd = useCallback(() => {
     handles.onResizeEnd();
-    requestCommit();
-  }, [handles.onResizeEnd, requestCommit]);
+    // A box that changed size moved its sides: its connectors go with them.
+    requestCommit(undefined, [id]);
+  }, [handles.onResizeEnd, requestCommit, id]);
 
   const w = width ?? 170;
   const h = height ?? 76;
@@ -1287,8 +1288,9 @@ export const AnnotationNode = memo(function AnnotationNode({
   }, [editing, sizable, id, updateNode, requestCommit, handles.host]);
   const onResizeEnd = useCallback(() => {
     handles.onResizeEnd();
-    requestCommit();
-  }, [handles.onResizeEnd, requestCommit]);
+    // A box that changed size moved its sides: its connectors go with them.
+    requestCommit(undefined, [id]);
+  }, [handles.onResizeEnd, requestCommit, id]);
 
   return (
     <>

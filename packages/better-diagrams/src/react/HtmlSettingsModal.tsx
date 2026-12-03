@@ -1,6 +1,7 @@
 /**
  * HtmlSettingsModal — Export → Interactive HTML → Page settings…: how the exported
- * page opens. Lines on hover or all shown, the legend, and for a dated
+ * page opens. Every line shown, or a box's on hover (with or without the
+ * lines to groups kept), the legend, and for a dated
  * document the timeline bar, the date it opens on, and whether what comes
  * later is ghosted or hidden. Saved to the document's `settings.html*`, so
  * every export of it — from any host, or an agent's — opens the same way;
@@ -31,7 +32,7 @@ const HTML_KEYS = ["htmlLines", "htmlTimeline", "htmlTimelineDate", "htmlLater",
 export function withHtmlSettings(settings: DiagramSettings | undefined, next: HtmlSettings): DiagramSettings | undefined {
   const out: DiagramSettings = { ...settings };
   for (const key of HTML_KEYS) delete out[key];
-  if (next.htmlLines === "all") out.htmlLines = "all";
+  if (next.htmlLines === "hover" || next.htmlLines === "structure") out.htmlLines = next.htmlLines;
   if (next.htmlTimeline === "hide") out.htmlTimeline = "hide";
   if (next.htmlTimelineDate === "first" || next.htmlTimelineDate === "last") out.htmlTimelineDate = next.htmlTimelineDate;
   if (next.htmlLater === "hide") out.htmlLater = "hide";
@@ -42,7 +43,7 @@ export function withHtmlSettings(settings: DiagramSettings | undefined, next: Ht
 /** What each setting comes to, a default for what the document leaves out. */
 export function htmlSettingsOf(settings: DiagramSettings | undefined): Required<HtmlSettings> {
   return {
-    htmlLines: settings?.htmlLines ?? "hover",
+    htmlLines: settings?.htmlLines ?? "all",
     htmlTimeline: settings?.htmlTimeline ?? "show",
     htmlTimelineDate: settings?.htmlTimelineDate ?? "today",
     htmlLater: settings?.htmlLater ?? "ghost",
@@ -60,7 +61,7 @@ export function sameHtmlSettings(settings: DiagramSettings | undefined, next: Ht
 /** One line for the Export menu: how the page opens now. */
 export function htmlSettingsSummary(settings: DiagramSettings | undefined, dated: boolean): string {
   const s = settings ?? {};
-  const parts = [s.htmlLines === "all" ? "All lines" : "Lines on hover"];
+  const parts = [s.htmlLines === "hover" ? "Lines on hover" : s.htmlLines === "structure" ? "Lines on hover, group lines kept" : "All lines"];
   if (dated) {
     if (s.htmlTimeline === "hide") parts.push("no timeline bar");
     else parts.push(`timeline on ${s.htmlTimelineDate === "first" ? "the first date" : s.htmlTimelineDate === "last" ? "the last date" : "today"}`);
@@ -107,12 +108,16 @@ export function HtmlSettingsModal({ settings, stops, onSave, onClose }: HtmlSett
           <legend className="as-html-settings__title">Lines</legend>
           <div className="as-html-settings__options" role="radiogroup" aria-label="Lines">
             <label className="as-check">
+              <input type="radio" name="as-html-lines" checked={lines === "all"} onChange={() => setLines("all")} />
+              Every line shown
+            </label>
+            <label className="as-check">
               <input type="radio" name="as-html-lines" checked={lines === "hover"} onChange={() => setLines("hover")} />
               A box's lines when it is hovered
             </label>
-            <label className="as-check">
-              <input type="radio" name="as-html-lines" checked={lines === "all"} onChange={() => setLines("all")} />
-              Every line shown
+            <label className="as-check" title="A line that touches a group, or joins two boxes outside every group, is always drawn">
+              <input type="radio" name="as-html-lines" checked={lines === "structure"} onChange={() => setLines("structure")} />
+              A box's lines when it is hovered, lines to groups always
             </label>
           </div>
         </fieldset>

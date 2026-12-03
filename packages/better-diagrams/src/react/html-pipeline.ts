@@ -233,7 +233,8 @@ export function exportHtmlPage({ template, registry, filename, palette, mode, gr
   const opening = {
     dockLegend: true,
     hoverLines: true,
-    allLines: settings.htmlLines === "all",
+    allLines: settings.htmlLines !== "hover" && settings.htmlLines !== "structure",
+    strictLines: settings.htmlLines === "hover",
     hideTimeline: settings.htmlTimeline === "hide",
     timelineDate: settings.htmlTimelineDate,
     hideLater: settings.htmlLater === "hide",

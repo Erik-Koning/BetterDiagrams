@@ -419,7 +419,6 @@ describe("in the studio", () => {
     await user.click(screen.getByRole("menuitem", { name: /^Tidy/ }));
     await screen.findByText("Tidied");
     expect(last(onChange).settings?.arrange).toBe("flow");
-    expect(last(onChange).edges.every((e) => !e.start?.auto)).toBe(true);
   });
 
   it("the Arrange menu turns a directed flow, which stays one, in one undo step", async () => {

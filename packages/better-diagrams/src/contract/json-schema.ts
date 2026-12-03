@@ -304,7 +304,7 @@ export function diagramJsonSchema(options: JsonSchemaOptions = {}): JsonSchema {
             "A roadmap's time axis. Fitted to the plan's dates when absent.",
           ),
           notation: oneOf(NOTATIONS, "How cardinality is drawn. Default both."),
-          htmlLines: oneOf(HTML_LINES, "How the interactive HTML export shows lines: hover shows a box's lines while it is hovered, all opens with every line shown. Default hover."),
+          htmlLines: oneOf(HTML_LINES, "How the interactive HTML export shows lines: all opens with every line shown, hover shows a box's lines while it is hovered, structure is hover with lines to groups (and between boxes outside every group) always shown. Default all."),
           htmlTimeline: oneOf(HTML_TIMELINES, "Whether the interactive HTML export opens with its timeline bar: hide opens without it, everything shown as at the last date. Default show."),
           htmlTimelineDate: oneOf(HTML_TIMELINE_DATES, "The date the interactive HTML export's timeline opens on: today (held to the document's dates), or its first or last date. Default today."),
           htmlLater: oneOf(HTML_LATER, "What the interactive HTML export does with what is dated after its timeline's date: ghost draws it faint, hide leaves it out. Default ghost."),

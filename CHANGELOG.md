@@ -3,6 +3,76 @@
 All notable changes to `@mosphere/better-diagrams`. The public API is pinned in
 `packages/better-diagrams/etc/*.api.md`; a change there is listed here.
 
+## 0.4.0 — 2026-12-03
+
+### Added
+
+- A **Highlighting** strip above the canvas names whatever is lighting or dimming it: lit paths,
+  the routes between pins, a shown or followed reference, key coverage, key usage, a neighbourhood,
+  an impact, a lineage trace, the critical path, a person's focus, the task and tag filters. Each
+  is a chip with its own way off, and Clear turns them all off. `highlightBar={false}` hides it;
+  `clearHighlights()` on the `ref` does what Clear does.
+- Lines on hover can keep the lines to groups, on the canvas and in the interactive HTML page
+  alike. `edgesOnHover="structure"` on `ArchitectureStudio` always draws a connection that touches
+  a group, or joins two nodes outside every group. `settings.htmlLines: "structure"` opens the page
+  the same way (a third choice in Page settings…), the page's ⋯ menu has a **Keep group lines**
+  check beside **Show all lines**, and `buildTimelineHtml` and `buildMultiViewHtml` take
+  `strictLines`. The web app's Settings has **Keep group lines** under **Lines on hover**.
+
+### Changed
+
+- The interactive HTML page opens with every line drawn, as the canvas draws them. Lines on hover
+  is now the setting a document asks for: `settings.htmlLines: "hover"` (Export ▸ Interactive HTML ▸
+  Page settings…), or the reader unticking the page's **Show all lines**. `"all"` is the default
+  and is no longer stored; a document that says nothing used to open with lines on hover.
+- `settings.htmlLines: "hover"` now hides every line until its box is hovered, the structure
+  included, as the canvas's `edgesOnHover` does. `"structure"` is what `"hover"` was: the lines to
+  groups, and between boxes outside every group, stay drawn.
+- **Right-angle connectors have a router of their own** (`contract/route-orthogonal.ts`, run by
+  `settleLines` and so by every arrangement, for a document or a line whose routing is
+  `"orthogonal"`). They used to be drawn over routes found for curves, with the elbows guessed:
+  connectors shared a segment and read as one, jogged a few pixels on the way into a box, and ran
+  along a box's edge. Now each connector is routed along tracks beside the boxes and down the
+  middle of the gaps (length, plus a price for a corner, a crossing and a stretch shared with
+  another line), ends that share a side are given places along it in the order that keeps them
+  from crossing, runs on one track are set side by side, and small jogs and staircases are taken
+  out. Foreign keys into one row arrive as one trunk. A line somebody routed by hand is left as it
+  is; curved and straight lines are untouched. Moving, nudging, aligning or resizing a box routes
+  the canvas's right-angle connectors again in the same undo step (`rerouteAfterMove`), so a
+  routed connector follows its box instead of still going by way of where the box was; past 90
+  boxes and lines the moved box's connectors are let go instead, and the next Tidy routes them.
+- **Best fit compares itself with Directed flow and Untangle** and takes one of them where it
+  measures clearly better (40% cheaper by the linter's cost): a hub with a dozen spokes, a graph
+  with shortcuts, services calling each other across groups. Trees, rings and simple flows keep
+  the auto-placer's own picture, as does a document that asks for an algorithm, a direction or a
+  shape, or one past 100 boxes and lines. The document still says Best fit. Over the gallery its
+  mean score goes from 88.8 to 90.8; in a blind paired review the new picture was picked 11 times
+  of 12.
+- A label is kept off a spot where another line runs right beside it, not only where one runs
+  through it; and a way back's arc clears the lanes of lines that skip a rank as well as the boxes.
+- **Line ends that don't fit on a side go round the corner.** Past about one end every 13 pixels,
+  the outermost leave by the adjacent side instead (a hub of twelve spokes no longer leaves from
+  one blot). In every arrangement.
+- *Left to right* and *Untangle* grow a box to show its words, as Best fit does (`fitText: false`
+  leaves sizes alone), and draw a line back to an earlier rank as a flat arc under the flow (or
+  over it, where that clears fewer boxes), nested shortest inside, instead of through the ranks.
+- `Esc` has one more step, after dropping the selection and before leaving the timeline: it clears
+  what is still highlighted — lit paths, a person's focus, the task and tag filters, the critical
+  path. Before, a lit path could only be turned off from the Paths menu.
+- Arrange ▸ *Left to right* and *Untangle* (`settings.arrange: "flow"` / `"untangle"`) draw their
+  lines. They used to place the boxes and leave every line as it fell: straight through whatever
+  stood in a rank it skipped (over the gallery, 417 and 336 lines through a box; now 8 each).
+  Now a line goes round, leaves and arrives by the sides facing the next rank instead of hooking
+  into a box's top or bottom, and the gap between two ranks grows with the steepest line across
+  it. A loop, a retry or a two-way pair is ranked as a flow (it used to land whole in one column).
+  A long rank that lines run into is no longer split into side-by-side columns unless the picture
+  would be three times taller than wide. *Left to right* keeps a lane for a line that skips a
+  rank, parks unconnected boxes after the flow and sets a box level with what it connects to, as
+  *Untangle* does; it still orders each rank once where *Untangle* keeps re-ordering. In both, a
+  line that skips a rank is drawn through the lane kept for it (it used to be kept and not used),
+  and groups are ranked by the lines between what they hold, so a flow through three tiers reads
+  left to right instead of stacking the tiers.
+
 ## 0.3.0 — 2026-11-27
 
 ### Added

@@ -66,7 +66,11 @@ export interface StudioContextValue {
    * afterwards those edits are invisible to undo and to a controlled host
    * until some unrelated action commits.
    */
-  requestCommit: () => void;
+  /**
+   * `moved` names boxes the edit moved or resized, so that right-angle
+   * connectors routed to where they were are routed again in the same step.
+   */
+  requestCommit: (coalesce?: string, moved?: readonly string[]) => void;
   /**
    * Zone-resize gesture, two-phase because the editor derives the document
    * every drag frame and re-judges zone membership against the mid-drag box:

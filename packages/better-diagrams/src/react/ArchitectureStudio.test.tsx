@@ -242,18 +242,18 @@ describe("ArchitectureStudio", () => {
     };
     await user.click(screen.getByRole("button", { name: "Export" }));
     // The menu says how the page opens now.
-    expect(within(screen.getByRole("menu")).getByText("Lines on hover · timeline on today · later ghosted · legend shown")).toBeInTheDocument();
+    expect(within(screen.getByRole("menu")).getByText("All lines · timeline on today · later ghosted · legend shown")).toBeInTheDocument();
     await user.keyboard("{Escape}");
 
     let dialog = await openSettings();
-    await user.click(within(dialog).getByRole("radio", { name: "Every line shown" }));
+    await user.click(within(dialog).getByRole("radio", { name: "A box's lines when it is hovered" }));
     await user.click(within(dialog).getByRole("radio", { name: /First date/ }));
     await user.click(within(dialog).getByRole("radio", { name: "Hidden" }));
     await user.click(within(dialog).getByRole("checkbox", { name: "Show the legend" }));
     await user.click(within(dialog).getByRole("button", { name: "Save" }));
     await screen.findByText("Interactive HTML page settings saved — every export opens this way");
     expect((onChange.mock.calls.at(-1)![0] as DiagramTemplate).settings).toEqual({
-      htmlLines: "all",
+      htmlLines: "hover",
       htmlTimelineDate: "first",
       htmlLater: "hide",
       htmlLegend: "hide",
@@ -303,7 +303,7 @@ describe("ArchitectureStudio", () => {
     const user = userEvent.setup();
     mount(<ArchitectureStudio defaultValue={EXAMPLE_TEMPLATE} />);
     await user.click(screen.getByRole("button", { name: "Export" }));
-    expect(within(screen.getByRole("menu")).getByText("Lines on hover · legend shown")).toBeInTheDocument();
+    expect(within(screen.getByRole("menu")).getByText("All lines · legend shown")).toBeInTheDocument();
     await user.click(within(screen.getByRole("menu")).getByRole("menuitem", { name: /^Page settings/ }));
     const dialog = screen.getByRole("dialog", { name: "Interactive HTML page settings" });
     expect(within(dialog).getByText("This diagram has no dates, so its page has no timeline.")).toBeInTheDocument();

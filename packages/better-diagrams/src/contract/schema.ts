@@ -807,13 +807,16 @@ export const NOTATIONS = ["both", "uml", "crowsfoot"] as const;
 export type Notation = (typeof NOTATIONS)[number];
 
 /**
- * How the interactive HTML page shows lines. "hover" is the default and never
- * needs storing: every line hides but the hovered box's (the structure stays
- * drawn), and the page's **Show all lines** check brings them back. "all"
- * opens the page with that check on. Pictures always draw every line. See
- * `DiagramSettings`.
+ * How the interactive HTML page shows lines. "all" is the default and never
+ * needs storing: every line is drawn, as on the canvas, with the page's
+ * **Show all lines** check on. "hover" opens the page with that check off:
+ * every line hides but the hovered box's, until the reader ticks it.
+ * "structure" is "hover" with the structure always drawn — a line that
+ * touches a group, or joins two boxes outside every group — which is the
+ * page's **Keep group lines** check. The canvas's `edgesOnHover` takes the
+ * same two. Pictures always draw every line. See `DiagramSettings`.
  */
-export const HTML_LINES = ["hover", "all"] as const;
+export const HTML_LINES = ["all", "hover", "structure"] as const;
 export type HtmlLines = (typeof HTML_LINES)[number];
 
 /**
@@ -1240,7 +1243,8 @@ export interface DiagramSettings {
   notation?: Notation;
   /**
    * How the interactive HTML export shows lines — see `HTML_LINES`. Absent
-   * means "hover"; "all" opens every export with Show all lines on.
+   * means "all"; "hover" and "structure" open every export with Show all
+   * lines off, "structure" with the lines to groups still drawn.
    */
   htmlLines?: HtmlLines;
   /** Whether the interactive HTML export opens with its timeline bar — see `HTML_TIMELINES`. Absent means "show". */

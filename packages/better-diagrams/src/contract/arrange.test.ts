@@ -409,11 +409,36 @@ describe("what a document asks of its layout", () => {
     expect(x("a")).toBeLessThan(x("b c"));
   });
 
-  it("autoLayout's other modes are untouched", () => {
-    const t = ARRANGE_FIXTURES.webApp!();
-    const flow = autoLayout(t, { mode: "flow" });
-    expect(flow.nodes.every((n) => n.w === t.nodes.find((o) => o.id === n.id)!.w)).toBe(true);
-    expect(flow.edges.every((e) => !e.start?.auto)).toBe(true);
+  it("a side with more ends than it has room for sends the outermost round the corner", () => {
+    // Twelve lines off one 76-pixel side sat five pixels apart: one blot of arrowheads.
+    const placed = autoLayout(ARRANGE_FIXTURES.gatewayHub!(), { mode: "flow" });
+    const hub = placed.nodes.find((n) => placed.edges.filter((e) => e.source === n.id).length >= 10)!;
+    const sides = placed.edges.filter((e) => e.source === hub.id).map((e) => e.start?.side);
+    expect(sides.filter((side) => side === "top").length).toBeGreaterThan(0);
+    expect(sides.filter((side) => side === "bottom").length).toBeGreaterThan(0);
+    const onRight = placed.edges.filter((e) => e.source === hub.id && e.start?.side === "right").map((e) => (e.start!.t ?? 0.5) * hub.h).sort((a, b) => a - b);
+    for (let i = 1; i < onRight.length; i += 1) expect(onRight[i]! - onRight[i - 1]!).toBeGreaterThanOrEqual(9);
+    expect(count(placed, "line-crossing")).toBe(0);
+  });
+
+  it.each(["flow", "untangle"] as const)("%s gives a box room for its words, unless told not to", (mode) => {
+    const t = ARRANGE_FIXTURES.gatewayHub!();
+    const narrow = (id: string) => t.nodes.find((o) => o.id === id)!.w;
+    const long = t.nodes.reduce((a, b) => (b.label.length > a.label.length ? b : a));
+    const placed = autoLayout(t, { mode });
+    expect(placed.nodes.find((n) => n.id === long.id)!.w).toBeGreaterThan(narrow(long.id));
+    expect(count(placed, "text-clipped")).toBe(0);
+    const kept = autoLayout(t, { mode, fitText: false });
+    expect(kept.nodes.every((n) => n.w === narrow(n.id))).toBe(true);
+  });
+
+  // "flow" and "untangle" used to place the boxes and leave the lines as
+  // drawn: straight through whatever stood in a rank a line skipped.
+  it.each(["flow", "untangle"] as const)("%s routes its lines round the boxes", (mode) => {
+    for (const name of ["webApp", "mesh", "ring", "flowchart", "bipartite"]) {
+      const placed = autoLayout(ARRANGE_FIXTURES[name]!(), { mode, frames: "all" });
+      expect(count(placed, "line-through-box"), `${name} as ${mode}`).toBeLessThanOrEqual(1);
+    }
   });
 });
 

@@ -20,6 +20,7 @@ declare module "@app/documents.js" {
     gradients: boolean;
     minimap: boolean;
     edgesOnHover: boolean;
+    keepGroupLines: boolean;
   };
   /** `Order flow` → `order-flow.json`: the file the web app saves a diagram called that as. */
   export function templateFile(name: string, fallback: string): string;

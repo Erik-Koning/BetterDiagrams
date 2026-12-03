@@ -304,6 +304,7 @@ describe("buildMultiViewHtml — the drill-down page", () => {
       explorer: htmlExplorerData(flat, registry, {}),
       dockLegend: true,
       hoverLines: true,
+      allLines: true,
     });
     expect(text).toBe(direct);
     expect(text).not.toContain("bd-crumbbar");

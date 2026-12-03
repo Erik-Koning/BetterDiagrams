@@ -357,7 +357,7 @@ describe("docDiagnostics — settings", () => {
     const found = warnings(doc);
     expect(found).toHaveLength(1);
     expect(found[0].message).toContain('Unknown HTML lines setting "none"');
-    expect(found[0].message).toContain("lines on hover");
+    expect(found[0].message).toContain("shows every line");
     expect(doc.slice(found[0].from, found[0].to)).toBe('"none"');
     expect(warnings(`{${base}, "settings": {"htmlLines": "all"}}`)).toEqual([]);
   });

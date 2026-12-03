@@ -80,11 +80,12 @@ export interface ArchitectureStudioProps {
     defaultShowHidden?: boolean;
     defaultValue?: DiagramTemplate;
     diffBase?: DiagramTemplate;
-    edgesOnHover?: boolean;
+    edgesOnHover?: boolean | "structure";
     filename?: string;
     files?: StudioFile[];
     generate?: DiagramGenerator;
     gradients?: boolean;
+    highlightBar?: boolean;
     hostHistory?: HostHistory;
     inspectorExtras?: ReactNode | ((ctx: StudioSlotContext) => ReactNode);
     isValidConnection?: (connection: StudioConnection, template: DiagramTemplate) => boolean;
@@ -156,6 +157,7 @@ export interface ArrangeOptions {
     // (undocumented)
     containerKinds?: readonly string[];
     direction?: LayoutDirection;
+    draft?: boolean;
     fitText?: boolean;
     frames?: "root" | "all" | {
         drill: string;
@@ -2099,7 +2101,7 @@ export const HTML_LATER: readonly ["ghost", "hide"];
 export const HTML_LEGENDS: readonly ["show", "hide"];
 
 // @public
-export const HTML_LINES: readonly ["hover", "all"];
+export const HTML_LINES: readonly ["all", "hover", "structure"];
 
 // @public
 export const HTML_TIMELINE_DATES: readonly ["today", "first", "last"];
@@ -2789,6 +2791,7 @@ export interface MultiViewHtmlOptions {
     paths?: HtmlPathEntry[];
     // (undocumented)
     stops: string[];
+    strictLines?: boolean;
     tasks?: HtmlTaskData;
     timelineDate?: HtmlTimelineDate;
     // (undocumented)
@@ -3311,6 +3314,9 @@ export function repairJsonText(raw: string, opts?: JsonRepairOptions): JsonRepai
 // @public
 export function replyNote(text: string): string;
 
+// @public
+export function rerouteAfterMove(template: DiagramTemplate, moved: Iterable<string>, opts?: SettleOptions): DiagramTemplate;
+
 // @public (undocumented)
 export interface ResolvedPath {
     // (undocumented)
@@ -3380,6 +3386,9 @@ export function resolveRelationKinds(extensions: Record<string, (Partial<Relatio
 
 // @public
 export function resolveStudioMode(mode: unknown): StudioMode;
+
+// @public
+export function restyleLines(template: DiagramTemplate, routing: EdgeRouting, opts?: SettleOptions): DiagramTemplate;
 
 // @public (undocumented)
 export type RFEdge = {
@@ -3488,6 +3497,11 @@ export function rollupFraction(r: TaskRollup): number;
 
 // @public
 export function rollupLabel(r: TaskRollup): string;
+
+// @public
+export function routeOrthogonal(doc: DiagramTemplate, frame: string | null, opts?: {
+    containerKinds?: readonly string[];
+}): DiagramTemplate;
 
 // @public (undocumented)
 export interface RouteSql {
@@ -4034,6 +4048,7 @@ export function settleLines(template: DiagramTemplate, opts?: SettleOptions): Di
 export interface SettleOptions {
     // (undocumented)
     containerKinds?: readonly string[];
+    draft?: boolean;
     // (undocumented)
     frames?: "root" | "all" | {
         drill: string;
@@ -4220,6 +4235,7 @@ export interface StudioHandle {
     canRedo: () => boolean;
     // (undocumented)
     canUndo: () => boolean;
+    clearHighlights: () => boolean;
     drillTo: (stack: readonly string[]) => void;
     fitView: (nodeIds?: readonly string[]) => void;
     getActivePaths: () => string[];
@@ -4681,6 +4697,7 @@ export interface TimelineHtmlOptions {
     palette?: Partial<ExportPalette>;
     paths?: HtmlPathEntry[];
     stops: string[];
+    strictLines?: boolean;
     svg: string;
     tasks?: HtmlTaskData;
     timelineDate?: HtmlTimelineDate;

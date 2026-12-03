@@ -81,15 +81,22 @@ export interface TimelineHtmlOptions {
   dockLegend?: boolean;
   /**
    * Hide every line but the hovered node's — the SVG drawn under
-   * `viewerHooks`. The menu's **Show all lines** check brings them all back.
-   * Either way the structure stays drawn (a line touching a group, or joining
-   * two boxes outside every group), and so do a lit path's or route's lines.
+   * `viewerHooks`. The menu's **Show all lines** check brings them all back,
+   * and its **Keep group lines** check keeps the structure drawn (a line
+   * touching a group, or joining two boxes outside every group). A lit
+   * path's or route's lines stay either way.
    */
   hoverLines?: boolean;
   /**
+   * With `hoverLines`, open the page with **Keep group lines** off: with
+   * Show all lines off, the structure hides until hovered too. What a
+   * document's `settings.htmlLines: "hover"` asks for.
+   */
+  strictLines?: boolean;
+  /**
    * With `hoverLines`, open the page with **Show all lines** on: every line
-   * drawn until the reader turns it off. What a document's
-   * `settings.htmlLines: "all"` asks for.
+   * drawn until the reader turns it off. How a document opens unless it says
+   * `settings.htmlLines: "hover"` or `"structure"`.
    */
   allLines?: boolean;
   /**
@@ -316,11 +323,13 @@ export function buildTimelineHtml(opts: TimelineHtmlOptions): string {
       ? `
   /* ── Lines on hover: a line shows while a box it joins is hovered, unless
      the menu's "Show all lines" is on. The structure (data-keep: a line
-     touching a group, or joining two boxes outside every group) always shows,
-     and a lit path or route keeps its lines. ── */
-  body.bd-lines-hover .bd-el[data-from]:not([data-keep]):not(.bd-line-on):not(:has([data-path], [data-route])) {
+     touching a group, or joining two boxes outside every group) shows too
+     while "Keep group lines" is on, and a lit path or route keeps its lines. ── */
+  body.bd-lines-hover .bd-el[data-from]:not([data-keep]):not(.bd-line-on):not(:has([data-path], [data-route])),
+  body.bd-lines-hover.bd-lines-strict .bd-el[data-from]:not(.bd-line-on):not(:has([data-path], [data-route])) {
     opacity: 0; pointer-events: none;
-  }`
+  }
+  .bd-menu label:has(#bd-keeplines:disabled) { opacity: 0.5; }`
       : ""
   }`;
   const viewerJs = `${
@@ -334,7 +343,7 @@ export function buildTimelineHtml(opts: TimelineHtmlOptions): string {
   // ── Lines on hover: every line hides but the hovered box's, until the
   //    menu's "Show all lines" brings them all back. Lines by the boxes they
   //    join, looked up by key — an id is free text, never a selector. ──
-  var allLines = $("bd-alllines"), linesAt = {}, hoverId = null;
+  var allLines = $("bd-alllines"), keepLines = $("bd-keeplines"), linesAt = {}, hoverId = null;
   [].slice.call(document.querySelectorAll(".bd-el[data-from]")).forEach(function (g) {
     [g.getAttribute("data-from"), g.getAttribute("data-to")].forEach(function (id) {
       (linesAt[id] = linesAt[id] || []).push(g);
@@ -351,8 +360,13 @@ export function buildTimelineHtml(opts: TimelineHtmlOptions): string {
     showLinesOf(g ? g.getAttribute("data-el").slice(5) : null);
   });
   stage.addEventListener("pointerleave", function () { showLinesOf(null); });
-  function applyLines() { document.body.classList.toggle("bd-lines-hover", !allLines.checked); }
+  function applyLines() {
+    document.body.classList.toggle("bd-lines-hover", !allLines.checked);
+    document.body.classList.toggle("bd-lines-strict", !keepLines.checked);
+    keepLines.disabled = allLines.checked;
+  }
   allLines.addEventListener("change", applyLines);
+  keepLines.addEventListener("change", applyLines);
   applyLines();`
       : ""
   }${
@@ -403,7 +417,8 @@ ${hasPaths ? `
       : ""
   }`;
   const viewerMenu = `${hoverLines ? `
-        <label><input type="checkbox" id="bd-alllines"${opts.allLines ? " checked" : ""} /> Show all lines</label>` : ""}${dock ? `
+        <label><input type="checkbox" id="bd-alllines"${opts.allLines ? " checked" : ""} /> Show all lines</label>
+        <label title="With Show all lines off: still draw a line that touches a group, or joins two boxes outside every group"><input type="checkbox" id="bd-keeplines"${opts.strictLines ? "" : " checked"} /> Keep group lines</label>` : ""}${dock ? `
         <label><input type="checkbox" id="bd-showkey"${opts.hideLegend ? "" : " checked"} /> Legend</label>` : ""}`;
 
   const pathsSection = hasPaths
@@ -777,6 +792,8 @@ export interface MultiViewHtmlOptions {
   hoverLines?: boolean;
   /** See `TimelineHtmlOptions.allLines`. */
   allLines?: boolean;
+  /** See `TimelineHtmlOptions.strictLines`. */
+  strictLines?: boolean;
   /** See `TimelineHtmlOptions.hideTimeline`. */
   hideTimeline?: boolean;
   /** See `TimelineHtmlOptions.timelineDate`. */
@@ -948,6 +965,7 @@ export function buildMultiViewHtml(opts: MultiViewHtmlOptions): string {
     dockLegend: opts.dockLegend,
     hoverLines: opts.hoverLines,
     allLines: opts.allLines,
+    strictLines: opts.strictLines,
     hideTimeline: opts.hideTimeline,
     timelineDate: opts.timelineDate,
     hideLater: opts.hideLater,

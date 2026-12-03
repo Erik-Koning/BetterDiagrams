@@ -29,8 +29,11 @@ import type { ArrangeMode, DiagramNode, DiagramTemplate } from "./schema";
 import { ASSIGNEE_STRIP_HEIGHT, DEPENDENCY_RELATION, hasAssigneeStrip } from "./tasks";
 import { roadmapLayout } from "./roadmap";
 import { bilayerCrossings, cardParentIdsOf, frameResolver, isotonic, variantGroups } from "./layout-frames";
-import { autoPlace, type ArrangeOptions } from "./arrange";
+import { autoPlace, draftsWorthIt, finishLines, roomForWords, type ArrangeOptions } from "./arrange";
 import { directedLayout } from "./directed";
+import { settleLines } from "./route-lines";
+import { lintLayout } from "./layout-lint";
+import { acyclicOrder } from "./autoplace";
 
 export interface LayoutOptions {
   /** Horizontal gap between ranks. */
@@ -117,6 +120,24 @@ type LayoutMetrics = Required<
   Omit<LayoutOptions, "containerKinds" | "frames" | "algorithm" | "direction" | "shape" | "spacing" | "fitText">
 >;
 
+/**
+ * The lane kept for a line that skips ranks, as the points it runs through —
+ * level past each rank between its ends. In the coordinates `upper` was placed
+ * in, with where that was, so the lane can follow the box to the canvas.
+ */
+interface Lane {
+  upper: string;
+  lower: string;
+  upperAt: { x: number; y: number };
+  points: Array<{ x: number; y: number }>;
+  /**
+   * A way back: a line from `upper` to an earlier rank, drawn as an arc under
+   * the flow (or over it), out by that side of one box and in by the same
+   * side of the other.
+   */
+  arc?: "top" | "bottom";
+}
+
 interface Placed {
   id: string;
   x: number;
@@ -141,7 +162,15 @@ interface Link {
  * predecessor. Kahn's algorithm, so a cycle simply leaves nodes unranked
  * rather than looping forever; anything left over lands in rank 0.
  */
-function rankNodes(ids: ReadonlySet<string>, internal: readonly Link[]): Map<string, number> {
+function rankNodes(ids: ReadonlySet<string>, links: readonly Link[]): Map<string, number> {
+  // A loop has no first box, and Kahn's algorithm ranks nothing on one: a
+  // retry, a two-way pair or a ring used to land whole in rank 0, one column
+  // with every line looping round it. So the lines that close a loop are left
+  // out of the ranking — the ones a reader would call the way back, walking
+  // from the boxes nothing points at. A document without loops has none, and
+  // ranks as it always did.
+  const walk = acyclicOrder([...ids], links);
+  const internal = links.filter((e) => walk.get(e.source)! < walk.get(e.target)!);
   const outgoing = new Map<string, string[]>();
   const indegree = new Map<string, number>();
   for (const id of ids) {
@@ -194,6 +223,36 @@ function rankNodes(ids: ReadonlySet<string>, internal: readonly Link[]): Map<str
 }
 
 /**
+ * The room after each column. A line between two columns climbs or drops as
+ * far as its ends are apart, and in the standard gap a steep one has nowhere
+ * to turn: a fan of twelve from one box crosses itself on the way out. So a
+ * gap grows with the steepest line across it, up to three times the standard.
+ */
+function columnGaps(
+  columns: readonly (readonly string[])[],
+  centreY: (id: string) => number,
+  links: readonly Link[],
+  opts: LayoutMetrics,
+): number[] {
+  const columnOf = new Map<string, number>();
+  columns.forEach((row, ci) => row.forEach((id) => columnOf.set(id, ci)));
+  const steepest = columns.map(() => 0);
+  for (const e of links) {
+    const a = columnOf.get(e.source);
+    const b = columnOf.get(e.target);
+    if (a === undefined || b === undefined || Math.abs(a - b) !== 1) continue;
+    const gap = Math.min(a, b);
+    steepest[gap] = Math.max(steepest[gap]!, Math.abs(centreY(e.source) - centreY(e.target)));
+  }
+  return steepest.map((dy) => Math.round(Math.min(opts.rankGap * 3, Math.max(opts.rankGap, dy * STEEP))));
+}
+/** The run a line needs for its rise: a gap is at least this much of the steepest line's climb. */
+const STEEP = 0.4;
+
+/** How many times taller than wide a picture of joined ranks may be before a rank is split. */
+const TOWER = 3;
+
+/**
  * Split ranks that would tower (see `aspect`) into side-by-side sub-columns.
  * The target comes from the total area the boxes occupy, so it scales with
  * the content rather than being a fixed pixel count; the floor keeps it from
@@ -204,6 +263,16 @@ function wrapRanks(
   ranks: readonly (readonly string[])[],
   sizeById: ReadonlyMap<string, Sized>,
   opts: LayoutMetrics,
+  /**
+   * The ranks are joined by lines. A line to a box in a rank's second
+   * sub-column has to get past the first, and there is no clean way: straight
+   * through its boxes, or in a loop round the whole rank (an org chart's
+   * eleven teams in three columns, a gateway's twelve services in two). So a
+   * rank lines run into is split only when the picture would otherwise be a
+   * tower — {@link TOWER} times taller than wide — where the loops are the
+   * lesser fault. Boxes no line touches wrap as they always did.
+   */
+  joined = false,
 ): string[][] {
   const colHeight = (row: readonly string[]) =>
     row.reduce((sum, id) => sum + sizeById.get(id)!.h, 0) + opts.nodeGap * (row.length - 1);
@@ -212,9 +281,12 @@ function wrapRanks(
     0,
   );
   const targetHeight = wrapHeight(area, opts.aspect);
+  const unwrappedWidth =
+    ranks.reduce((sum, row) => sum + Math.max(0, ...row.map((id) => sizeById.get(id)!.w)), 0) +
+    opts.rankGap * Math.max(0, ranks.length - 1);
   const columns: string[][] = [];
   for (const row of ranks) {
-    if (row.length < 2 || colHeight(row) <= targetHeight) {
+    if (row.length < 2 || colHeight(row) <= targetHeight || (joined && colHeight(row) <= TOWER * unwrappedWidth)) {
       columns.push([...row]);
       continue;
     }
@@ -242,84 +314,13 @@ function layoutGroup(
   edges: ReadonlyArray<Link>,
   opts: LayoutMetrics,
   tethers: ReadonlyArray<Link> = [],
+  lanes?: Lane[],
 ): { placed: Placed[]; width: number; height: number } {
   if (!items.length) return { placed: [], width: 0, height: 0 };
-  if (opts.mode === "untangle") return layoutUntangled(items, edges, opts, tethers);
-
-  const ids = new Set(items.map((i) => i.id));
-  const internal = edges.filter((e) => ids.has(e.source) && ids.has(e.target) && e.source !== e.target);
-
-  // ── Rank: longest path from a source ──────────────────────────────────────
-  const rank = rankNodes(ids, internal);
-
-  // ── Order within each rank: barycentre, to reduce crossings ───────────────
-  const byRank = new Map<number, string[]>();
-  for (const item of items) {
-    const r = rank.get(item.id)!;
-    if (!byRank.has(r)) byRank.set(r, []);
-    byRank.get(r)!.push(item.id);
-  }
-  const ranks = [...byRank.keys()].sort((a, b) => a - b);
-
-  const predecessors = new Map<string, string[]>();
-  for (const id of ids) predecessors.set(id, []);
-  for (const e of internal) predecessors.get(e.target)!.push(e.source);
-
-  const order = new Map<string, number>();
-  for (const r of ranks) {
-    const row = byRank.get(r)!;
-    if (r === ranks[0]) {
-      row.forEach((id, i) => order.set(id, i));
-      continue;
-    }
-    // Sort each rank by the mean position of its predecessors in the previous
-    // rank. One pass is enough to remove the obvious crossings without the
-    // cost; "untangle" is the mode that keeps going.
-    const score = new Map<string, number>();
-    row.forEach((id, i) => {
-      const preds = (predecessors.get(id) ?? []).filter((p) => order.has(p));
-      score.set(
-        id,
-        preds.length ? preds.reduce((sum, p) => sum + order.get(p)!, 0) / preds.length : i,
-      );
-    });
-    row.sort((a, b) => score.get(a)! - score.get(b)!);
-    row.forEach((id, i) => order.set(id, i));
-  }
-
-  // ── Coordinates ───────────────────────────────────────────────────────────
-  const sizeById = new Map(items.map((i) => [i.id, i]));
-  const colHeight = (row: readonly string[]) =>
-    row.reduce((sum, id) => sum + sizeById.get(id)!.h, 0) + opts.nodeGap * (row.length - 1);
-
-  const columns = wrapRanks(
-    ranks.map((r) => byRank.get(r)!),
-    sizeById,
-    opts,
-  );
-  const columnWidths = columns.map((row) => Math.max(...row.map((id) => sizeById.get(id)!.w)));
-  const columnHeights = columns.map(colHeight);
-  const tallest = Math.max(...columnHeights, 0);
-
-  const placed: Placed[] = [];
-  let x = 0;
-  columns.forEach((row, ci) => {
-    // Centre each column vertically against the tallest, so the flow reads
-    // along a spine rather than hanging off the top edge.
-    let y = (tallest - columnHeights[ci]) / 2;
-    for (const id of row) {
-      const size = sizeById.get(id)!;
-      placed.push({ id, x: x + (columnWidths[ci] - size.w) / 2, y, w: size.w, h: size.h });
-      y += size.h + opts.nodeGap;
-    }
-    x += columnWidths[ci] + opts.rankGap;
-  });
-
-  return {
-    placed,
-    width: Math.max(0, x - opts.rankGap),
-    height: tallest,
-  };
+  // Both modes are one skeleton: ranks, a lane for each line that skips one,
+  // boxes level with what they connect to. "untangle" keeps re-ordering the
+  // ranks while lines cross; "flow" orders each once, by what feeds it.
+  return layoutUntangled(items, edges, opts, tethers, lanes);
 }
 
 // ── Untangle ────────────────────────────────────────────────────────────────
@@ -361,6 +362,7 @@ function layoutUntangled(
   edges: ReadonlyArray<Link>,
   opts: LayoutMetrics,
   tethers: ReadonlyArray<Link> = [],
+  lanes?: Lane[],
 ): { placed: Placed[]; width: number; height: number } {
   const ids = new Set(items.map((i) => i.id));
   const seen = new Set<string>();
@@ -406,18 +408,38 @@ function layoutUntangled(
     up.get(lower)!.push(upper);
   };
   const spans = new Set<string>();
+  /** The channels each long line was given, rank by rank. */
+  const chains: Array<{ upper: string; lower: string; ids: string[] }> = [];
   let channels = 0;
-  for (const e of internal) {
+  /**
+   * The ways back that skip a rank: source, then the earlier box it returns to.
+   * Laid through the ranks like the forward lines, a return ran right to left
+   * through the middle of the flow and read as one more line going forward. It
+   * is an arc beneath the flow instead, and has no say in the order of a rank.
+   */
+  const returns: Link[] = [];
+  const forwardFirst = [...internal].sort(
+    (a, b) => Number(rank.get(a.source)! > rank.get(a.target)!) - Number(rank.get(b.source)! > rank.get(b.target)!),
+  );
+  for (const e of forwardFirst) {
     let [upper, lower] = [e.source, e.target];
     // A back-edge (cycle remnant) is layered as if it pointed forward.
-    if (rank.get(upper)! > rank.get(lower)!) [upper, lower] = [lower, upper];
+    const back = rank.get(upper)! > rank.get(lower)!;
+    if (back) [upper, lower] = [lower, upper];
     if (rank.get(upper) === rank.get(lower)) continue; // same rank: nothing to order across
+    if (back && rank.get(lower)! - rank.get(upper)! > 1) {
+      returns.push({ source: e.source, target: e.target });
+      continue;
+    }
     const key = `${upper} ${lower}`;
     if (spans.has(key)) continue;
     spans.add(key);
     let prev = upper;
+    const chain: string[] = [];
+    if (rank.get(lower)! - rank.get(upper)! > 1) chains.push({ upper, lower, ids: chain });
     for (let r = rank.get(upper)! + 1; r < rank.get(lower)!; r += 1) {
       const id = `${CHANNEL_PREFIX}${channels++}`;
+      chain.push(id);
       // A channel is spaced like a small box: zero wide, one gap tall, so the
       // line it carries has a lane of its own between the real boxes.
       sizeById.set(id, { id, w: 0, h: opts.nodeGap });
@@ -500,14 +522,15 @@ function layoutUntangled(
   let best = order.map((layer) => [...layer]);
   let bestCount = crossingsOf(order);
   let stale = 0;
-  for (let sweep = 0; sweep < UNTANGLE_SWEEPS && bestCount > 0; sweep += 1) {
+  const sweeps = opts.mode === "untangle" ? UNTANGLE_SWEEPS : 1;
+  for (let sweep = 0; sweep < sweeps && bestCount > 0; sweep += 1) {
     index(order);
     if (sweep % 2 === 0) {
       for (let l = 1; l < order.length; l += 1) sortByBarycentre(order[l]!, up);
     } else {
       for (let l = order.length - 2; l >= 0; l -= 1) sortByBarycentre(order[l]!, down);
     }
-    transpose(order);
+    if (opts.mode === "untangle") transpose(order);
     const count = crossingsOf(order);
     if (count < bestCount) {
       best = order.map((layer) => [...layer]);
@@ -524,7 +547,7 @@ function layoutUntangled(
   const colHeight = (row: readonly string[]) =>
     row.reduce((sum, id) => sum + sizeById.get(id)!.h, 0) + gap * (row.length - 1);
 
-  const columns = wrapRanks(order, sizeById, opts);
+  const columns = wrapRanks(order, sizeById, opts, true);
   const columnWidths = columns.map((row) => Math.max(...row.map((id) => sizeById.get(id)!.w), 0));
   const columnHeights = columns.map(colHeight);
   const tallest = Math.max(...columnHeights, 0);
@@ -541,7 +564,7 @@ function layoutUntangled(
   });
   const centre = (id: string) => top.get(id)! + sizeById.get(id)!.h / 2;
   const weightOf = (id: string) => (isChannel(id) ? CHANNEL_WEIGHT : 1);
-  const slide = (row: readonly string[], sides: ReadonlyArray<ReadonlyMap<string, string[]>>) => {
+  const slide = (row: readonly string[], both: ReadonlyArray<ReadonlyMap<string, string[]>>, fanFirst = false) => {
     // Constraint space: subtract each box's offset down the stack so "no
     // overlap, order kept" reads as plain "non-decreasing".
     const offsets: number[] = [];
@@ -553,8 +576,17 @@ function layoutUntangled(
     const desired = row.map((id, i) => {
       let sum = 0;
       let weight = 0;
+      // A box that fans out (or gathers a fan) sits in the middle of the fan:
+      // a parent centred on its three children, not dragged a quarter of the
+      // way back toward the one box that feeds it.
+      const nearOn = (side: ReadonlyMap<string, string[]>): string[] => side.get(id) ?? [];
+      const real = (side: ReadonlyMap<string, string[]>) => nearOn(side).length;
+      const sides =
+        fanFirst && both.length === 2 && real(both[0]!) !== real(both[1]!)
+          ? [real(both[0]!) > real(both[1]!) ? both[0]! : both[1]!]
+          : both;
       for (const side of sides) {
-        for (const n of side.get(id) ?? []) {
+        for (const n of nearOn(side)) {
           sum += centre(n) * weightOf(n);
           weight += weightOf(n);
         }
@@ -569,17 +601,51 @@ function layoutUntangled(
     for (const row of columns) slide(row, [up]);
     for (let ci = columns.length - 1; ci >= 0; ci -= 1) slide(columns[ci]!, [down]);
   }
-  for (const row of columns) slide(row, [up, down]);
+  for (const row of columns) slide(row, [up, down], true);
+  // And back again, so a parent settles on children that have just settled on it.
+  for (let ci = columns.length - 1; ci >= 0; ci -= 1) slide(columns[ci]!, [up, down], true);
+  // Level what is nearly level: a box a few pixels off the one box it follows
+  // (or the one it feeds) puts a slope in a line that wanted to be straight.
+  for (const row of columns) {
+    row.forEach((id, i) => {
+      if (isChannel(id)) return;
+      for (const side of [up, down]) {
+        const near = side.get(id) ?? [];
+        if (near.length !== 1) continue;
+        const want = centre(near[0]!) - sizeById.get(id)!.h / 2;
+        const delta = want - top.get(id)!;
+        if (!delta || Math.abs(delta) > LEVEL_SNAP) continue;
+        const above = row[i - 1];
+        const below = row[i + 1];
+        if (above !== undefined && want < top.get(above)! + sizeById.get(above)!.h + gap) continue;
+        if (below !== undefined && want + sizeById.get(id)!.h + gap > top.get(below)!) continue;
+        top.set(id, want);
+        break;
+      }
+    });
+  }
 
   // Real boxes only from here: the channels did their job in the ordering
   // and the sliding, and a reader never sees them.
   const real = columns.flat().filter((id) => !isChannel(id));
   const minY = real.length ? Math.min(...real.map((id) => top.get(id)!)) : 0;
   const placed: Placed[] = [];
+  // Only lines between real boxes ask for room: a line through a channel runs level.
+  const gaps = columnGaps(
+    columns.map((row) => row.filter((id) => !isChannel(id))),
+    centre,
+    internal,
+    opts,
+  );
   let x = 0;
+  /** Where each channel's column starts and ends: its line runs level from one to the other. */
+  const channelSpan = new Map<string, { from: number; to: number }>();
   columns.forEach((row, ci) => {
     for (const id of row) {
-      if (isChannel(id)) continue;
+      if (isChannel(id)) {
+        channelSpan.set(id, { from: x, to: x + columnWidths[ci]! });
+        continue;
+      }
       const size = sizeById.get(id)!;
       placed.push({
         id,
@@ -589,9 +655,11 @@ function layoutUntangled(
         h: size.h,
       });
     }
-    x += columnWidths[ci]! + opts.rankGap;
+    x += columnWidths[ci]! + gaps[ci]!;
   });
   let height = placed.length ? Math.max(...placed.map((p) => p.y + p.h)) : 0;
+  /** How far the flow was moved down to centre it on the parked boxes. */
+  let lowered = 0;
 
   // ── The boxes no line touches, parked after the flow ──────────────────────
   if (isolated.length) {
@@ -605,6 +673,7 @@ function layoutUntangled(
     // the grid is the taller of the two.
     const shift = Math.max(0, (parkedTallest - height) / 2);
     if (shift) for (const p of placed) p.y += shift;
+    lowered = shift;
     height = Math.max(height, parkedTallest);
     parked.forEach((row, ci) => {
       const width = Math.max(...row.map((id) => parkedSizes.get(id)!.w));
@@ -616,6 +685,92 @@ function layoutUntangled(
       }
       x += width + opts.rankGap;
     });
+  }
+
+  // ── The ways back, as arcs beneath the flow ───────────────────────────────
+  // Shortest first and each clear of the boxes it passes under, so a short
+  // return nests inside a long one instead of crossing it.
+  if (returns.length) {
+    const at = new Map(placed.map((p) => [p.id, p]));
+    const mid = (id: string) => at.get(id)!.x + at.get(id)!.w / 2;
+    const drawn: Array<{ from: number; to: number; y: number; side: "top" | "bottom" }> = [];
+    const arcs = returns
+      .filter((r) => at.has(r.source) && at.has(r.target))
+      .map((r) => ({ ...r, from: Math.min(mid(r.source), mid(r.target)), to: Math.max(mid(r.source), mid(r.target)) }))
+      .sort((a, b) => a.to - a.from - (b.to - b.from));
+    const firstLane = lanes?.length ?? 0;
+    let highest = 0;
+    /** Each lane as a thin box where it runs past a rank. */
+    const laneBoxes: Placed[] = [];
+    for (const [id, span] of channelSpan) {
+      const y = centre(id) - minY + lowered;
+      laneBoxes.push({ id, x: span.from - 1, y: y - 4, w: Math.max(2, span.to - span.from + 2), h: 8 });
+    }
+    for (const arc of arcs) {
+      const source = at.get(arc.source)!;
+      const target = at.get(arc.target)!;
+      // Over or under: whichever way has fewer boxes to clear between the two
+      // ends, so a return along the top row doesn't drop through every row
+      // beneath it. Under when it is even: that is where a reader looks for one.
+      // The lanes of the lines that skip a rank count as much as the boxes do:
+      // an arc drawn over the top where three of those already run is a braid.
+      const inWay = [...placed, ...laneBoxes];
+      const between = inWay.filter((p) => p.x < arc.to && p.x + p.w > arc.from && p.id !== arc.source && p.id !== arc.target);
+      const above = between.filter((p) => p.y + p.h <= Math.min(source.y, target.y)).length;
+      const below = between.filter((p) => p.y >= Math.max(source.y + source.h, target.y + target.h)).length;
+      const side: "top" | "bottom" = above < below ? "top" : "bottom";
+      let wall = side === "bottom" ? 0 : Infinity;
+      for (const p of inWay) {
+        if (p.x >= arc.to || p.x + p.w <= arc.from) continue;
+        wall = side === "bottom" ? Math.max(wall, p.y + p.h) : Math.min(wall, p.y);
+      }
+      let y = side === "bottom" ? wall + ARC_DROP : wall - ARC_DROP;
+      for (const other of drawn) {
+        if (other.side !== side || other.from >= arc.to || other.to <= arc.from) continue;
+        y = side === "bottom" ? Math.max(y, other.y + ARC_PITCH) : Math.min(y, other.y - ARC_PITCH);
+      }
+      drawn.push({ from: arc.from, to: arc.to, y, side });
+      if (side === "bottom") height = Math.max(height, y + ARC_PITCH);
+      else highest = Math.min(highest, y - ARC_PITCH);
+      lanes?.push({
+        upper: arc.source,
+        lower: arc.target,
+        upperAt: { x: source.x, y: source.y },
+        points: bracket(mid(arc.source), mid(arc.target), y, Math.abs(y - wall), side === "bottom" ? -1 : 1),
+        arc: side,
+      });
+    }
+    // An arc over the top row sits above the origin: everything moves down to make room.
+    if (highest < 0) {
+      for (const p of placed) p.y -= highest;
+      for (const lane of lanes?.slice(firstLane) ?? []) {
+        lane.upperAt.y -= highest;
+        for (const point of lane.points) point.y -= highest;
+      }
+      height -= highest;
+      lowered -= highest;
+    }
+  }
+
+  if (lanes) {
+    const at = new Map(placed.map((p) => [p.id, p]));
+    for (const chain of chains) {
+      const upper = at.get(chain.upper);
+      if (!upper) continue;
+      const points: Lane["points"] = [];
+      for (const id of chain.ids) {
+        const span = channelSpan.get(id);
+        if (!span) continue;
+        // Two ranks' channels settle a few pixels apart; a lane that steps by
+        // that much reads as a line somebody nearly got straight.
+        const settled = centre(id) - minY + lowered;
+        const last = points[points.length - 1]?.y;
+        const y = last !== undefined && Math.abs(settled - last) <= LANE_SNAP ? last : settled;
+        points.push({ x: span.from, y });
+        if (span.to > span.from) points.push({ x: span.to, y });
+      }
+      if (points.length) lanes.push({ upper: chain.upper, lower: chain.lower, upperAt: { x: upper.x, y: upper.y }, points });
+    }
   }
 
   return { placed, width: Math.max(0, x - opts.rankGap), height };
@@ -633,7 +788,7 @@ export function autoLayout(template: DiagramTemplate, options: LayoutOptions = {
   const mode = options.mode ?? template.settings?.arrange ?? "auto";
   if (mode === "auto") {
     const { mode: _mode, aspect: _aspect, ...arrange } = options;
-    return autoPlace(template, arrange);
+    return bestFit(template, arrange);
   }
   if (mode === "directed") {
     const { mode: _mode, aspect: _aspect, ...arrange } = options;
@@ -643,11 +798,225 @@ export function autoLayout(template: DiagramTemplate, options: LayoutOptions = {
     // A plan laid out by date is placed by its dates, on an axis refitted to
     // them. What holds no plan work — a card's own canvas, a group of
     // services beside the plan — still tidies as a flow first.
-    return roadmapLayout(autoLayout(template, { ...options, mode: "flow" }), {
+    return roadmapLayout(placeRanked(template, { ...options, mode: "flow" }), {
       containerKinds: options.containerKinds,
       refit: true,
     });
   }
+  // "flow" and "untangle" place boxes by rank and say nothing about the lines,
+  // and a line drawn straight from box to box between ranks it skips goes
+  // through whatever stands in them — the lane "untangle" keeps for it
+  // included, since nothing told the line to take it. So the lines are routed
+  // as the other modes route theirs: round the boxes, ends spread, words clear.
+  return settleLines(facingEndsOf(template, { ...options, mode }), {
+    containerKinds: options.containerKinds,
+    frames: options.frames,
+  });
+}
+
+/** A ranked arrangement with its lines given sides and lanes, ready to be settled. */
+function facingEndsOf(template: DiagramTemplate, options: LayoutOptions & { mode: "flow" | "untangle" }): DiagramTemplate {
+  const lanes: Lane[] = [];
+  // The words get their room first, as in the other modes: a rank is spaced by
+  // the boxes as they will be drawn. (A roadmap's widths are its dates, so not there.)
+  const sized = roomForWords(template, { containerKinds: options.containerKinds, frames: options.frames, fitText: options.fitText });
+  return facingEnds(template, placeRanked(sized, options, lanes), lanes);
+}
+
+/** A box this close to level with its one neighbour is set level with it. */
+const LEVEL_SNAP = 14;
+/**
+ * A bracket under the flow: down, round a corner, dead straight along, round a
+ * corner, and up. Two points would let the curve sag between them into a
+ * hammock three times as deep; so each corner is three — one half way round
+ * the turn and two past it that hold the run straight (a curve passes a point
+ * at the angle half way between its neighbours).
+ */
+function bracket(from: number, to: number, y: number, drop: number, inward: 1 | -1): Lane["points"] {
+  const way = Math.sign(to - from) || 1;
+  const reach = Math.abs(to - from);
+  const radius = Math.min(ARC_CORNER, drop * 0.8, reach / 4);
+  const settle = radius + ARC_HOLD;
+  if (reach < 2 * (settle + ARC_HOLD * 3) + 16) return [{ x: (from + to) / 2, y }];
+  const turn = radius * 0.293;
+  return [
+    { x: from + way * turn, y: y + inward * turn },
+    { x: from + way * settle, y },
+    { x: from + way * (settle + ARC_HOLD * 3), y },
+    { x: to - way * (settle + ARC_HOLD * 3), y },
+    { x: to - way * settle, y },
+    { x: to - way * turn, y: y + inward * turn },
+  ];
+}
+const ARC_CORNER = 40;
+const ARC_HOLD = 6;
+/** How far under the boxes it passes a way back runs, and how far apart two of them. */
+const ARC_DROP = 48;
+const ARC_PITCH = 28;
+/** A step this small between one rank's lane and the next is taken out. */
+const LANE_SNAP = 8;
+/** How far apart two lines sharing a lane run. */
+const LANE_PITCH = 14;
+
+/**
+ * Ranks run left to right, so a line between two of them leaves by the side
+ * facing the next rank and arrives by the side facing the last. Left to float,
+ * an end takes whichever side faces the other box, and a box up and to the
+ * right is as much "up" as "right": the line left by the top and hooked into
+ * the bottom. A side a person pinned is theirs; one the last arrangement chose
+ * is this arrangement's to choose again.
+ */
+function facingEnds(before: DiagramTemplate, placed: DiagramTemplate, lanes: readonly Lane[] = []): DiagramTemplate {
+  const byId = new Map(placed.nodes.map((n) => [n.id, n]));
+  const moved = new Set(
+    placed.nodes.filter((n) => {
+      const was = before.nodes.find((o) => o.id === n.id);
+      return !was || was.x !== n.x || was.y !== n.y;
+    }).map((n) => n.id),
+  );
+  const span = (id: string): { left: number; right: number; top: number } | null => {
+    let node = byId.get(id);
+    if (!node) return null;
+    let x = node.x;
+    let y = node.y;
+    const w = node.w;
+    const guard = new Set<string>();
+    while (node.parentId && !guard.has(node.parentId) && byId.has(node.parentId)) {
+      guard.add(node.parentId);
+      node = byId.get(node.parentId)!;
+      x += node.x;
+      y += node.y;
+    }
+    return { left: x, right: x + w, top: y };
+  };
+  const laneOf = new Map(lanes.filter((lane) => !lane.arc).map((lane) => [`${lane.upper}\u0000${lane.lower}`, lane]));
+  const arcOf = new Map(lanes.filter((lane) => lane.arc).map((lane) => [`${lane.upper}\u0000${lane.lower}`, lane]));
+  /** How many lines have taken each lane: the second runs beside the first. */
+  const taken = new Map<string, number>();
+  /**
+   * The lane kept for a line that skips ranks, on the canvas: the points move
+   * with the box they were measured from. A second line between the same two
+   * boxes (the way back of a two-way pair) runs a step beside the first.
+   */
+  const lanePoints = (source: string, target: string): Array<[number, number]> | undefined => {
+    const forward = laneOf.get(`${source}\u0000${target}`);
+    const lane = forward ?? laneOf.get(`${target}\u0000${source}`);
+    if (!lane) return undefined;
+    const upper = span(lane.upper);
+    if (!upper) return undefined;
+    const key = `${lane.upper}\u0000${lane.lower}`;
+    const nth = taken.get(key) ?? 0;
+    taken.set(key, nth + 1);
+    const dx = upper.left - lane.upperAt.x;
+    const dy = upper.top - lane.upperAt.y + nth * LANE_PITCH;
+    const points = lane.points.map((p): [number, number] => [Math.round(p.x + dx), Math.round(p.y + dy)]);
+    return forward ? points : points.reverse();
+  };
+  /** Room for a line to leave one side and turn into the other. */
+  const CLEAR = 24;
+  return {
+    ...placed,
+    edges: placed.edges.map((e) => {
+      if ((e.start && !e.start.auto) || (e.end && !e.end.auto)) return e;
+      const { start: _start, end: _end, ...bare } = e;
+      const free = e.start || e.end ? bare : e;
+      // A line this arrangement moved neither end of keeps its sides, like its route.
+      if (!moved.has(e.source) && !moved.has(e.target)) return e;
+      // A line from a table row leaves from the row.
+      if (e.startField || e.endField) return free;
+      const s = span(e.source);
+      const t = span(e.target);
+      if (!s || !t) return free;
+      // A way back goes under the flow: out by the bottom, in by the bottom.
+      const arc = arcOf.get(`${e.source}\u0000${e.target}`);
+      const from = arc ? span(arc.upper) : null;
+      if (arc && from) {
+        const dx = from.left - arc.upperAt.x;
+        const dy = from.top - arc.upperAt.y;
+        return {
+          ...free,
+          points: arc.points.map((p): [number, number] => [Math.round(p.x + dx), Math.round(p.y + dy)]),
+          start: { side: arc.arc!, auto: true },
+          end: { side: arc.arc!, auto: true },
+        };
+      }
+      const points = lanePoints(e.source, e.target);
+      const through = points ? { points } : {};
+      if (t.left >= s.right + CLEAR) return { ...free, ...through, start: { side: "right", auto: true }, end: { side: "left", auto: true } };
+      if (s.left >= t.right + CLEAR) return { ...free, ...through, start: { side: "left", auto: true }, end: { side: "right", auto: true } };
+      return free;
+    }),
+  };
+}
+
+/**
+ * How much cheaper another arrangement has to measure before Best fit takes it
+ * over its own: 0.6 asks for 40% cheaper. Its own families (a tree, a ring, a
+ * grid, ranks either way) are chosen for the kind of document; the two below
+ * are other ways of ranking the same boxes, and a small difference between
+ * two ranked pictures is the linter's noise, not a better picture.
+ */
+const CLEARLY_BETTER = 0.6;
+/**
+ * Past this many boxes and lines the comparison isn't made: each is a full
+ * arrangement, and Directed flow's is several. At 100 a Tidy that took a third
+ * of a second takes about one; the large documents, where it would take three,
+ * are the ones no way of ranking has yet drawn well enough to be worth it.
+ */
+const COMPARE_PAST = 100;
+
+/**
+ * Best fit: the auto-placer's own choice, unless ranking the document as a
+ * directed flow or untangling it measures clearly better. Those two win where
+ * lines are many — a hub with a dozen spokes, a graph with shortcuts, services
+ * calling each other across groups — and lose, by the same measure, on trees,
+ * rings and the simple flows, which is why they are compared and not preferred.
+ * A document that asks for an algorithm, a direction or a shape gets what it
+ * asked for.
+ */
+export function bestFit(template: DiagramTemplate, options: ArrangeOptions = {}): DiagramTemplate {
+  const asked = { ...template.settings?.layout, ...options };
+  const chose = (value: unknown, neutral: string) => value !== undefined && value !== neutral;
+  const alone =
+    chose(asked.algorithm, "auto") || chose(asked.direction, "auto") || chose(asked.shape, "any") || chose((asked as { inner?: string }).inner, "auto") ||
+    template.nodes.length + template.edges.length > COMPARE_PAST || template.edges.length < 3;
+  if (alone) return autoPlace(template, options);
+  // Three pictures to compare, so each is a draft, and the one kept is finished.
+  const drafts = options.draft === true || draftsWorthIt(template);
+  const drafting = drafts ? { ...options, draft: true } : options;
+  const own = autoPlace(template, drafting);
+  const lintOptions = { containerKinds: options.containerKinds, frames: options.frames ?? ("root" as const) };
+  const costOf = (t: DiagramTemplate) => lintLayout(t, lintOptions).cost;
+  let best = own;
+  let bestCost = costOf(own) * CLEARLY_BETTER;
+  const others: Array<() => DiagramTemplate> = [
+    () => directedLayout(template, drafting),
+    () =>
+      settleLines(
+        facingEndsOf(template, { ...options, mode: "untangle" }),
+        { containerKinds: options.containerKinds, frames: options.frames, ...(drafts ? { draft: true } : {}) },
+      ),
+  ];
+  for (const arrange of others) {
+    const candidate = arrange();
+    const cost = costOf(candidate);
+    if (cost < bestCost) {
+      best = candidate;
+      bestCost = cost;
+    }
+  }
+  // Whichever drew it, the document still says Best fit: the next Tidy compares again.
+  const kept = best === own ? own : { ...best, ...(template.settings ? { settings: template.settings } : {}) };
+  return options.draft || !drafts ? kept : finishLines(kept, options);
+}
+
+/** The "flow" and "untangle" arrangements: boxes placed by rank, lines left as drawn. */
+function placeRanked(
+  template: DiagramTemplate,
+  options: LayoutOptions & { mode: "flow" | "untangle" },
+  lanes?: Lane[],
+): DiagramTemplate {
+  const mode = options.mode;
   const opts: LayoutMetrics = { ...DEFAULTS, ...options, mode };
   const zones = template.zones ?? [];
   // A card's children live in their own drilled canvas, so a tidy arranges
@@ -736,6 +1105,33 @@ export function autoLayout(template: DiagramTemplate, options: LayoutOptions = {
   const rankEdges = template.edges.filter((e) => e.relation !== DEPENDENCY_RELATION);
   const tethers = template.edges.filter((e) => e.relation === DEPENDENCY_RELATION);
 
+  /**
+   * The lines as one container's members see them: a line to a box inside a
+   * group is, one level up, a line to the group. Without this the groups of a
+   * canvas had no lines between them at all — every line ran between boxes
+   * inside them — so they were parked in a grid like boxes nothing touches,
+   * and a flow through three tiers came out as three tiers in a stack.
+   */
+  const parentOf = new Map(template.nodes.map((n) => [n.id, n.parentId ?? null]));
+  const lifted = (members: readonly DiagramNode[], links: readonly Link[]): Link[] => {
+    const here = new Set(members.map((n) => n.id));
+    const memberFor = (id: string): string | null => {
+      const guard = new Set<string>();
+      for (let at: string | null = id; at && !guard.has(at); at = parentOf.get(at) ?? null) {
+        if (here.has(at)) return at;
+        guard.add(at);
+      }
+      return null;
+    };
+    const out: Link[] = [];
+    for (const e of links) {
+      const source = memberFor(e.source);
+      const target = memberFor(e.target);
+      if (source && target && source !== target) out.push({ source, target });
+    }
+    return out;
+  };
+
   /** The members one layout pass should actually rank, in document order. */
   const rankable = (members: DiagramNode[]): DiagramNode[] =>
     members.filter((n) => !locked.has(n.id) && (variantOf.get(n.id) ?? n.id) === n.id);
@@ -765,9 +1161,10 @@ export function autoLayout(template: DiagramTemplate, options: LayoutOptions = {
     const members = rankable(buckets.get(key)!);
     const result = layoutGroup(
       members.map((n) => ({ id: n.id, ...sizes.get(n.id)! })),
-      rankEdges,
+      lifted(members, rankEdges),
       opts,
-      tethers,
+      lifted(members, tethers),
+      lanes,
     );
     for (const p of result.placed) {
       // Group children are positioned relative to the group's own top-left.
@@ -797,9 +1194,10 @@ export function autoLayout(template: DiagramTemplate, options: LayoutOptions = {
     if (!members.length) return zone;
     const result = layoutGroup(
       members.map((n) => ({ id: n.id, ...sizes.get(n.id)! })),
-      rankEdges,
+      lifted(members, rankEdges),
       opts,
-      tethers,
+      lifted(members, tethers),
+      lanes,
     );
     for (const p of result.placed) {
       positions.set(p.id, {
@@ -824,9 +1222,10 @@ export function autoLayout(template: DiagramTemplate, options: LayoutOptions = {
   if (rootMembers.length) {
     const result = layoutGroup(
       rootMembers.map((n) => ({ id: n.id, ...sizes.get(n.id)! })),
-      rankEdges,
+      lifted(rootMembers, rankEdges),
       opts,
-      tethers,
+      lifted(rootMembers, tethers),
+      lanes,
     );
     // Drop the root flow below the zones so the two don't overlap.
     const zoneBottom = grownZones.length

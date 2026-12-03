@@ -319,6 +319,9 @@ export default function App() {
   const [gradients, setGradients] = useState(DEFAULT_VIEW.gradients);
   // Draw a connection only while the pointer is over a node it touches.
   const [edgesOnHover, setEdgesOnHover] = useState(DEFAULT_VIEW.edgesOnHover);
+  // With lines on hover: the lines to groups stay drawn.
+  const [keepGroupLines, setKeepGroupLines] = useState(DEFAULT_VIEW.keepGroupLines);
+  const linesOnHover = edgesOnHover ? (keepGroupLines ? "structure" : true) : false;
   // null = "use the active theme's accent"; set once the user picks a colour.
   const [accent, setAccent] = useState(null);
   const [aiEnabled, setAiEnabled] = useState(false);
@@ -2181,6 +2184,16 @@ export default function App() {
                     setEdgesOnHover,
                     "Draw a connection only while the pointer is over a node it touches; a selected node keeps its lines",
                   ],
+                  ...(edgesOnHover
+                    ? [
+                        [
+                          "Keep group lines",
+                          keepGroupLines,
+                          setKeepGroupLines,
+                          "With lines on hover: still draw a line that touches a group, or joins two boxes outside every group",
+                        ],
+                      ]
+                    : []),
                   ["JSON", showJson, setShowJson, "The live template panel beside the editor"],
                 ].map(([label, checked, set, hint]) => (
                   <label key={label} className="app__dropdown-check" title={hint}>
@@ -2415,7 +2428,7 @@ export default function App() {
               value={EMPTY_TEMPLATE}
               readOnly={readOnly}
               minimap={minimap}
-              edgesOnHover={edgesOnHover}
+              edgesOnHover={linesOnHover}
               registry={registry}
               theme={theme}
               mode={studioMode}
@@ -2455,7 +2468,7 @@ export default function App() {
               onSave={handleSave}
               readOnly={readOnly}
               minimap={minimap}
-              edgesOnHover={edgesOnHover}
+              edgesOnHover={linesOnHover}
               registry={registry}
               theme={theme}
               mode={studioMode}

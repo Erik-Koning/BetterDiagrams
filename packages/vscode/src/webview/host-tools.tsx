@@ -128,6 +128,14 @@ export function HostTools(props: HostToolsProps) {
               (on) => onView({ linesOnHover: on }),
             )
           : null}
+        {architecture && view.linesOnHover
+          ? check(
+              "Keep group lines",
+              "With lines on hover: still draw a line that touches a group, or joins two boxes outside every group",
+              view.keepGroupLines,
+              (on) => onView({ keepGroupLines: on }),
+            )
+          : null}
         {aiLabel
           ? check("AI panel", `Offer Generate and Adjust with AI, answered by ${aiLabel}`, view.ai, (on) => onView({ ai: on }))
           : null}

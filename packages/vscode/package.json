@@ -2,7 +2,7 @@
   "name": "better-diagrams-vscode",
   "displayName": "Better Diagrams",
   "description": "Open Better Diagrams architecture and sequence diagrams in VS Code, in the same editor as the web app, and give agents the format to write them in.",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "type": "module",
   "publisher": "mosphere",
@@ -304,25 +304,31 @@
           "order": 4,
           "description": "Draw a connection only while the pointer is over a node it touches; a selected node keeps its lines."
         },
+        "betterDiagrams.keepGroupLines": {
+          "type": "boolean",
+          "default": false,
+          "order": 5,
+          "description": "With lines on hover: still draw a connection that touches a group, or joins two nodes outside every group."
+        },
         "betterDiagrams.accent": {
           "type": "string",
           "default": "",
           "format": "color-hex",
           "pattern": "^(#[0-9a-fA-F]{6})?$",
           "patternErrorMessage": "A hex colour such as #3b82f6, or empty for the theme's own.",
-          "order": 5,
+          "order": 6,
           "description": "An accent colour for selection, focus and highlights. Empty: the theme's own."
         },
         "betterDiagrams.ai": {
           "type": "boolean",
           "default": true,
-          "order": 6,
+          "order": 7,
           "description": "Offer the AI panel (Generate, Adjust with AI), answered by one of VS Code's language models, such as GitHub Copilot's."
         },
         "betterDiagrams.aiModel": {
           "type": "string",
           "default": "",
-          "order": 7,
+          "order": 8,
           "description": "The language model the AI panel asks, by id, family or name (for example gpt-4o or claude-sonnet-4). Empty: the first one VS Code offers. The panel's Model picker sets this."
         }
       }

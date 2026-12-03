@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.4.0 — 2026-12-03
+
+The library's 0.4.0 in the editor.
+
+- **The interactive HTML export opens with every line drawn**, as the editor draws them. Lines on
+  hover is a choice in Export ▸ Interactive HTML ▸ Page settings…, with or without the lines to
+  groups kept, and the exported page's ⋯ menu has **Show all lines** and **Keep group lines**.
+- **Keep group lines** (`betterDiagrams.keepGroupLines`, and in the Settings menu under **Lines on
+  hover**): with lines on hover, a connection that touches a group, or joins two nodes outside
+  every group, is still drawn.
+- **Right-angle connectors have a router of their own**: they run along tracks between the boxes,
+  share a side without crossing, and follow a box when it is moved.
+- **Best fit** takes Directed flow's or Untangle's picture where it measures clearly better, and
+  *Left to right* and *Untangle* route their lines round the boxes.
+- A **Highlighting** strip above the canvas names whatever is lighting or dimming it, each with its
+  own way off; `Esc` clears what is still highlighted.
+
 ## 0.3.0 — 2026-11-27
 
 The library's 0.3.0 in the editor.

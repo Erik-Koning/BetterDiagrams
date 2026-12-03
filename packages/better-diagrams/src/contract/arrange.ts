@@ -32,6 +32,9 @@ import {
 import { buildScene, lintLayout, titleRect, zoneTitleRect, type LayoutReport, type SceneBox } from "./layout-lint";
 import { pageArcs, type Arc } from "./directed/arcs";
 import { settleLines } from "./route-lines";
+import { resolveRouting } from "./schema";
+// A cycle with layout.ts, which is fine: each uses the other only when called.
+import { bestFit } from "./layout";
 import { floatingSides } from "./geometry";
 import { shapeInsets, type NodeShape } from "./shapes";
 import {
@@ -79,6 +82,11 @@ export interface ArrangeOptions {
   headerGap?: number;
   /** Grow a box whose words would be cut off, and even up its near-identical neighbours. Default true. */
   fitText?: boolean;
+  /**
+   * This arrangement is one of several being compared: see `SettleOptions.draft`.
+   * `finishLines` is what the one that wins is given.
+   */
+  draft?: boolean;
 }
 
 const BASE = { rankGap: 96, nodeGap: 40, padding: 32, headerGap: 56 };
@@ -988,6 +996,24 @@ function hasContainers(template: DiagramTemplate): boolean {
   return (template.zones?.length ?? 0) > 0 || template.nodes.some((n) => !!n.parentId);
 }
 
+/**
+ * The document with every box in scope grown to show its words, and boxes of a
+ * kind in one container evened up. What every arrangement spaces by: a box
+ * that says "Promotions servi…" has been arranged, not laid out. `fitText:
+ * false` leaves every size alone.
+ */
+export function roomForWords(template: DiagramTemplate, options: ArrangeOptions = {}): DiagramTemplate {
+  if (options.fitText === false) return template;
+  const containerKinds = options.containerKinds ?? CONTAINER_KINDS;
+  const inScope = new Set(canvasesInScope(template, options));
+  const frameOf = frameResolver(template, cardParentIdsOf(template, containerKinds));
+  const scoped = (n: DiagramNode) => inScope.has(frameOf(n.id));
+  const nodes = evenUpSizes(template.nodes.map((n) => (scoped(n) ? growToFit(n) : n))).map((n, i) =>
+    scoped(template.nodes[i]!) ? n : template.nodes[i]!,
+  );
+  return nodes.every((n, i) => n === template.nodes[i]) ? template : { ...template, nodes };
+}
+
 function composeDocument(
   template: DiagramTemplate,
   prefs: Prefs,
@@ -1002,14 +1028,7 @@ function composeDocument(
   const inScope = new Set(canvases);
 
   // The words get their room first: everything after this is spaced by the real boxes.
-  let nodes = template.nodes;
-  if (options.fitText !== false) {
-    const scoped = (n: DiagramNode) => inScope.has(frameOf(n.id));
-    nodes = evenUpSizes(nodes.map((n) => (scoped(n) ? growToFit(n) : n))).map((n, i) =>
-      scoped(template.nodes[i]!) ? n : template.nodes[i]!,
-    );
-  }
-  const sized: DiagramTemplate = { ...template, nodes };
+  const sized = roomForWords(template, options);
 
   const composed: Composed = { positions: new Map(), sizes: new Map(), zones: new Map(), free: new Set(), innerFlow: new Map(), rings: [], routes: [] };
   const routes: LaidRoute[] = [];
@@ -1744,7 +1763,9 @@ export function autoPlaceWith(template: DiagramTemplate, options: ArrangeOptions
   const first = pairs[0];
   for (const { outer, inner } of pairs) {
     const composed = composeDocument(template, prefs, outer, inner, options);
-    const settled = settleLines(composed, { containerKinds: options.containerKinds, frames: options.frames, ...(own.engine ? { tight: true } : {}) });
+    // Several ways round to compare, or somebody comparing this with others: a draft.
+    const draft = (pairs.length > 1 && draftsWorthIt(template)) || options.draft === true;
+    const settled = settleLines(composed, { containerKinds: options.containerKinds, frames: options.frames, ...(own.engine ? { tight: true } : {}), ...(draft ? { draft } : {}) });
     if (pairs.length === 1) {
       own.chose?.({ outer, inner });
       return settled;
@@ -1764,7 +1785,30 @@ export function autoPlaceWith(template: DiagramTemplate, options: ArrangeOptions
       own.chose?.({ outer, inner });
     }
   }
-  return best ?? template;
+  if (!best) return template;
+  return options.draft ? best : finishLines(best, options, own.engine ? { tight: true } : {});
+}
+
+/**
+ * Whether pictures being compared should be drafts. On a document of ordinary
+ * size the right-angle router is quick, and the comparison is truer made on
+ * the lines as they will be drawn; past this many boxes and lines it is a
+ * second or two a picture, and an arrangement compares up to a dozen.
+ */
+export function draftsWorthIt(template: DiagramTemplate): boolean {
+  return template.nodes.length + template.edges.length > DRAFT_PAST;
+}
+const DRAFT_PAST = 90;
+
+/**
+ * Settle for keeps the lines of a picture that was settled as a draft. Only
+ * right-angle connectors have anything more to be given; a document without
+ * any comes back as it is.
+ */
+export function finishLines(doc: DiagramTemplate, options: ArrangeOptions, more: { tight?: boolean } = {}): DiagramTemplate {
+  const square = resolveRouting(doc.meta?.routing) === "orthogonal" || doc.edges.some((e) => e.routing === "orthogonal");
+  if (!square) return doc;
+  return settleLines(doc, { containerKinds: options.containerKinds, frames: options.frames, keepWords: false, ...more });
 }
 
 // ─── Polishing an arrangement that exists ────────────────────────────────────
@@ -2160,7 +2204,9 @@ export function layoutCandidates(template: DiagramTemplate, options: ArrangeOpti
   const seen = new Set<string>();
   const out: LayoutCandidate[] = [];
   for (const spec of specs) {
-    const doc = autoPlace(template, { ...options, algorithm: spec.algorithm, direction: spec.direction });
+    // Best fit's card is what Tidy would draw, and Tidy compares the auto-placer's
+    // picture with the other ways of ranking (`bestFit`); the rest are one family each.
+    const doc = spec.algorithm === "auto" ? bestFit(template, options) : autoPlace(template, { ...options, algorithm: spec.algorithm, direction: spec.direction });
     const key = doc.nodes.map((n) => `${n.id}:${n.x},${n.y}`).join("|");
     if (seen.has(key)) continue;
     seen.add(key);

@@ -69,7 +69,9 @@ test.describe("import and export", () => {
       return page.getByRole("dialog", { name: "Interactive HTML page settings" });
     };
     let dialog = await settings();
-    await dialog.getByRole("radio", { name: "Every line shown" }).check();
+    // Every line shown is how the page opens unless the document asks otherwise.
+    await expect(dialog.getByRole("radio", { name: "Every line shown" })).toBeChecked();
+    await dialog.getByRole("radio", { name: "A box's lines when it is hovered", exact: true }).check();
     await dialog.getByRole("checkbox", { name: "Show the legend" }).uncheck();
     await dialog.getByRole("button", { name: "Save", exact: true }).click();
     await expect(studio.toast).toHaveText("Interactive HTML page settings saved — every export opens this way");
@@ -77,7 +79,7 @@ test.describe("import and export", () => {
     await studio.save();
     await studio.goto();
     dialog = await settings();
-    await expect(dialog.getByRole("radio", { name: "Every line shown" })).toBeChecked();
+    await expect(dialog.getByRole("radio", { name: "A box's lines when it is hovered", exact: true })).toBeChecked();
     await expect(dialog.getByRole("checkbox", { name: "Show the legend" })).not.toBeChecked();
     await dialog.getByRole("button", { name: "Cancel" }).click();
 
@@ -86,13 +88,13 @@ test.describe("import and export", () => {
     const file = test.info().outputPath("export.html");
     await download.saveAs(file);
     await page.goto(`file://${file}`);
-    await expect(page.locator("#bd-alllines")).toBeChecked();
-    await expect(page.locator("body")).not.toHaveClass(/bd-lines-hover/);
+    await expect(page.locator("#bd-alllines")).not.toBeChecked();
+    await expect(page.locator("body")).toHaveClass(/bd-lines-hover/);
     await expect(page.locator("#bd-showkey")).not.toBeChecked();
     // The page's own checks still change both.
     await page.locator("#bd-menu").click();
-    await page.locator("#bd-alllines").uncheck();
-    await expect(page.locator("body")).toHaveClass(/bd-lines-hover/);
+    await page.locator("#bd-alllines").check();
+    await expect(page.locator("body")).not.toHaveClass(/bd-lines-hover/);
   });
 
   test.describe("a registry exporter", () => {

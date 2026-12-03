@@ -107,9 +107,10 @@ shadow.
 | `aiModel` | `string` | The chosen `id` in `aiModels`, sent as `model` on each request. With none, or one not listed, the first is used. |
 | `onAiModelChange` | `(id: string) => void` | A different model was chosen. Keep it and pass it back as `aiModel`. |
 | `minimap` | `boolean` | Default `true`. |
-| `edgesOnHover` | `boolean` | Default `false`. Hide every connection until the pointer is over a node it touches. Hovering a group draws its members' lines; a selected node, or a selected connection, keeps its lines while the pointer moves on. A view setting only — the document, the inspector and every export still carry every connection. Task **dependency** lines hide this way whatever the setting says (see [Task graphs](#task-graphs)). |
+| `edgesOnHover` | `boolean \| "structure"` | Default `false`. Hide every connection until the pointer is over a node it touches. Hovering a group draws its members' lines; a selected node, or a selected connection, keeps its lines while the pointer moves on. `"structure"` does the same but always draws a connection that touches a group, or joins two nodes outside every group. A view setting only — the document, the inspector and every export still carry every connection. Task **dependency** lines hide this way whatever the setting says (see [Task graphs](#task-graphs)). |
 | `welcome` | `boolean` | Default `true`. Shows the **welcome modal** over a brand-new document — see below. |
 | `legend` | `boolean` | Show the corner legend: the infra key when zones exist, and the key to the lit paths. Defaults to `true`. |
+| `highlightBar` | `boolean` | Show the **Highlighting** strip above the canvas while something is lighting or dimming it, with a way off for each ([What is highlighted, and the way out](#what-is-highlighted-and-the-way-out)). Defaults to `true`; pass `false` when the host lights the canvas itself and draws its own label. `Esc` and `clearHighlights()` on the ref work either way. |
 | `defaultShowHidden` | `boolean` | Start with provider-hidden nodes ghosted rather than omitted. Default `false`. |
 | `diffBase` | `DiagramTemplate` | Baseline to compare against: the canvas becomes a read-only diff view (added/removed/changed) while set. The toolbar's Compare button offers the same via a file picker. |
 | `filename` | `string` | Base name for exports. Default `"architecture"`. |
@@ -140,7 +141,7 @@ shadow.
 | `onCoverageChange` | `(keys: FieldRef[]) => void` | The keys the **Key coverage** panel is scoring, mirrored like the pins. View state; pruned when a key's table leaves the document. |
 | `onKeyUsageChange` | `(names: string[]) => void` | The field names the **Key usage** panel has picked, lowercased, mirrored like the pins. View state; a name no table carries is kept and scores nothing. |
 | `onFocusChange` / `onActivePathsChange` | `(ids: string[]) => void` | The two pieces of **view state** the editor keeps outside the document, mirrored to the host: the drill-in stack (root first, `[]` at the top) and the ids of the lit paths. Both fire on mount and on every change, keyed by content, so a host can render its own breadcrumbs or path list. Neither is content — a drill never enters undo or `onChange`. |
-| `ref` | `Ref<StudioHandle>` | **The document:** `getTemplate()`, `update(docOrFn, { fit? })` — one undo step, validated against the registry, reported through `onChange`, returning `{ template, issues }` — `undo()`, `redo()`, `canUndo()`, `canRedo()`, `getSelection()`, `select({ nodes, edges, zones })` and `fitView(nodeIds?)`; see [Editing the document from code](#editing-the-document-from-code). **The view:** imperative access to the same view state: `getFocus()`, `drillTo(stack)`, `navigateTo(nodeId)`, `getActivePaths()`, `setActivePaths(ids)`. `drillTo` fits the view to the new level; the deepest id the document knows names the level and its real ancestry becomes the stack; `navigateTo` drills to whichever level shows a node, then selects and centres it. Fields: `getPins()`, `setPins(refs)` (a pin is `{ nodeId, fieldId? }` — a whole table when `fieldId` is absent), `navigateToField(ref)` (drill, select, mark the row), `openFieldGrid(nodeId, fieldId?)`, for the coverage panel `getCoverageKeys()`, `setCoverageKeys(refs)`, `openCoverage()`, and for the key-usage panel `getUsageKeys()`, `setUsageKeys(names)` (names are lowercased and deduped), `openKeyUsage()`. The slot context (`toolbarExtras` / `inspectorExtras`) carries the same reads and writes as `focus`, `drillTo`, `activePaths`, `setActivePaths`, `pins`, `setPins`, `coverageKeys`, `setCoverageKeys`, `usageKeys`, `setUsageKeys`. |
+| `ref` | `Ref<StudioHandle>` | **The document:** `getTemplate()`, `update(docOrFn, { fit? })` — one undo step, validated against the registry, reported through `onChange`, returning `{ template, issues }` — `undo()`, `redo()`, `canUndo()`, `canRedo()`, `getSelection()`, `select({ nodes, edges, zones })` and `fitView(nodeIds?)`; see [Editing the document from code](#editing-the-document-from-code). **The view:** imperative access to the same view state: `getFocus()`, `drillTo(stack)`, `navigateTo(nodeId)`, `getActivePaths()`, `setActivePaths(ids)`, `clearHighlights()` (back to the plain diagram — everything the Highlighting strip lists goes; `false` when nothing was highlighted). `drillTo` fits the view to the new level; the deepest id the document knows names the level and its real ancestry becomes the stack; `navigateTo` drills to whichever level shows a node, then selects and centres it. Fields: `getPins()`, `setPins(refs)` (a pin is `{ nodeId, fieldId? }` — a whole table when `fieldId` is absent), `navigateToField(ref)` (drill, select, mark the row), `openFieldGrid(nodeId, fieldId?)`, for the coverage panel `getCoverageKeys()`, `setCoverageKeys(refs)`, `openCoverage()`, and for the key-usage panel `getUsageKeys()`, `setUsageKeys(names)` (names are lowercased and deduped), `openKeyUsage()`. The slot context (`toolbarExtras` / `inspectorExtras`) carries the same reads and writes as `focus`, `drillTo`, `activePaths`, `setActivePaths`, `pins`, `setPins`, `coverageKeys`, `setCoverageKeys`, `usageKeys`, `setUsageKeys`. |
 | `toolbarExtras` / `inspectorExtras` | `ReactNode \| (ctx) => ReactNode` | Slots for your own controls. |
 
 ### Marketing mode
@@ -444,6 +445,27 @@ the arrowhead when the flow goes back up an edge. The path that moves is the rou
 in the paths panel, else the shortest one lit; every other lit path keeps a still halo and a
 still dash pattern. Which paths are lit is view state, like the tag filter: it never enters the
 document.
+
+#### What is highlighted, and the way out
+
+A lit path is one of a dozen things that make some boxes stand out and the rest step back: the
+routes between two pins, a shown or followed reference, key coverage, key usage, a
+neighbourhood, an impact, a lineage trace, one domain of the model structure, the critical path,
+one person's focus, a task filter, a tag filter. Each has its own way in, so the editor says
+what is on in one place. While any of them is, a **Highlighting** strip sits above the canvas
+with a chip per thing — *Path: Checkout* in the path's colour, *Paths between Users and
+Products*, *References to Users · id*, *Marked: Orders · user_id and Users · id* for a followed
+reference, *Focus: Ada*, *Tag: pii* — each with an **×** that turns that one off, and a **Clear**
+button that turns them all off. It is the same strip in the web app, the VS Code extension and an
+embedded `<ArchitectureStudio>`; `legend={false}` does not hide it, because a lit canvas with
+neither is a canvas nobody can explain.
+
+`Esc` gets to the same place: after the panels are closed and the selection dropped, one more
+press clears whatever the strip still lists. A panel's chip closes its panel (the pins of a path
+search stay in their own strip, and *Show paths* brings the routes back). Only what stays on is
+listed — a row hovered in a panel lights the canvas while the pointer is there and needs no way
+out. From code, `clearHighlights()` on the ref does what Clear does, and `highlightBar={false}`
+leaves the labelling to the host.
 
 ```json
 {
@@ -873,6 +895,23 @@ All three routings honour them: curved threads a smooth spline through every way
 orthogonal keeps every segment axis-aligned and always leaves/arrives square to a pinned side;
 straight runs direct point-to-point strokes, the classic flow-chart line. The same geometry
 function drives the screen and every image export, so a routed edge exports exactly as drawn.
+
+**Right-angle connectors are routed as right-angle connectors.** When an arrangement (Tidy, any
+Arrange mode, `settleLines`) settles the lines of a document whose routing is `"orthogonal"`, each
+connector is routed by `routeOrthogonal` rather than drawn over a route found for a curve: along
+tracks beside the boxes and down the middle of the gaps, by the cheapest way from one box to the
+other (length, plus a price for each corner, each line crossed, each stretch shared with another
+line, and each stretch nearer a box or along a group's border than it would like). It leaves a
+box square to a side and runs out a stub's length before it may turn, so an arrowhead or a
+crow's foot sits on a straight run. Ends that share a side get places along it in the order that
+keeps them from crossing; runs that land on one track are set side by side; small jogs and
+staircases are taken out. Foreign keys into one row arrive as one trunk. The result is ordinary
+data — sides, `t`, and `points` at the corners — so a person can drag it. A line somebody routed by
+hand, or a side somebody pinned, is kept. Switching the line style in the View menu routes the
+arranged lines again for the new style, in the same undo step (`restyleLines`). And moving a box
+— a drag, an arrow-key nudge, Align, Distribute, a resize — routes them again too
+(`rerouteAfterMove`), in the same undo step as the move: a routed connector is corners at fixed
+places, and would otherwise still go by way of where its box used to be.
 
 **An unpinned line is as straight as its boxes allow.** It runs between the two faces that look
 at each other across the **gap** between the boxes — apart sideways, it leaves a side; apart
@@ -1544,14 +1583,16 @@ The interactive HTML page carries its own runtime, so its builder loads when tha
 rather than with the editor; its `run` resolves asynchronously (as any exporter's may).
 
 In that page the legend leaves the picture for the window's top-right corner, so it stays in view
-however far the picture scrolls; a drill-down page shows the legend of the level on show. Lines stay
-hidden except the hovered box's, and except the structure: a line that touches a group, or joins two
-boxes outside every group, is always drawn. The ⋯ menu's **Show all lines** brings every line back,
-and **Legend** hides the legend. A lit path or route keeps its lines either way. A document whose
-lines should all show from the start says `settings.htmlLines: "all"`, and every export of it then
-opens with **Show all lines** on. Where a viewer strips the page's scripts, the picture keeps its
-legend in place and draws every line. The page builders take these as `dockLegend`, `hoverLines` and
-`allLines`, over an SVG drawn with `viewerHooks`, which names each line's two boxes (`data-from`,
+however far the picture scrolls; a drill-down page shows the legend of the level on show. Every line
+is drawn, as on the canvas. Unticking the ⋯ menu's **Show all lines** hides them except the hovered
+box's. While **Keep group lines** is ticked the structure stays too: a line that touches a group, or
+joins two boxes outside every group. **Legend** hides the legend. A lit path or route keeps its
+lines either way. A document whose lines should show on hover from the start says
+`settings.htmlLines: "hover"` (every line hides) or `"structure"` (the structure stays), and every
+export of it then opens with **Show all lines** off. The canvas has the same three as
+`edgesOnHover`: `false`, `true` and `"structure"`. Where a viewer strips the page's scripts, the picture keeps its
+legend in place and draws every line. The page builders take these as `dockLegend`, `hoverLines`,
+`allLines` and `strictLines`, over an SVG drawn with `viewerHooks`, which names each line's two boxes (`data-from`,
 `data-to`), marks the structure (`data-keep`), and groups the legend under `legend:`.
 
 How the page opens is the document's to say, so every export of it — from any host, or an agent's —
@@ -1559,7 +1600,7 @@ opens the same way, and the reader can still change each from the page's ⋯ men
 
 | Setting | Values (default first) | The page opens |
 | --- | --- | --- |
-| `htmlLines` | `hover`, `all` | with a box's lines on hover, or **Show all lines** on |
+| `htmlLines` | `all`, `hover`, `structure` | with every line shown; with **Show all lines** off, a box's lines on hover; or the same with **Keep group lines** on |
 | `htmlLegend` | `show`, `hide` | with the legend, or with its **Legend** check off |
 | `htmlTimeline` | `show`, `hide` | with the timeline bar, or without it and everything shown, as at the last date |
 | `htmlTimelineDate` | `today`, `first`, `last` | on today (held to the document's dates), or on its first or last date |
@@ -1674,7 +1715,7 @@ The schema and editor cover C4's notational essentials:
 | **Arrange modes** | Arrange: *Best fit* (default: the layout that measures best, in whatever shape that is), *Left to right* (proximity-based), *Untangle lines* (fewest crossings, lanes for long lines), *Directed flow* (a flow's lines kept from crossing first and running one way second, with a Priority slider for what to give up for what and a Method to look with; `settings.directed`) or, for a dated plan, *By date* (a roadmap); stored as `settings.arrange`, applied on pick, one `⌘Z` undoes both |
 | **Layout panel** | Arrange → *Layout panel…*: a score out of 100 and what's behind it, *Polish* (keep the arrangement, fix what's wrong), *Selection* (arrange only what's selected), *Straighten* (the selected lines), Style, Direction, Inside groups, Shape, Spacing, Line ends and the two gaps, and thumbnails of the other arrangements to compare. Each one undo step. See [Auto-placement and layout lint](#auto-placement-and-layout-lint) |
 | **Notation** — symbols and numbers / crow's foot / UML | View: how a line's ends draw cardinality; `settings.notation`. UML shows the end glyphs a crow's-foot symbol would replace |
-| **HTML page** — how it opens | Export ▸ Interactive HTML ▸ Page settings…: lines on hover or all shown, the legend, and for a dated diagram the timeline bar, the date it opens on, and later elements ghosted or hidden; `settings.htmlLines`, `htmlLegend`, `htmlTimeline`, `htmlTimelineDate`, `htmlLater` |
+| **HTML page** — how it opens | Export ▸ Interactive HTML ▸ Page settings…: every line shown or a box's lines on hover (with or without the lines to groups), the legend, and for a dated diagram the timeline bar, the date it opens on, and later elements ghosted or hidden; `settings.htmlLines`, `htmlLegend`, `htmlTimeline`, `htmlTimelineDate`, `htmlLater` |
 | **Enumerations** | Kind `enum`: a record whose rows are the allowed values, «enumeration» style; Insert ▸ Enumeration |
 | **Tasks** | Kind `task`: a ticket with `storyPoints`, `assignees` and a `done` check; prerequisite and dependency lines; a People legend. See [Task graphs](#task-graphs) |
 | **Field flags** — unique, derived | `field.unique` wears a UQ badge and exports as Mermaid `UK`; `field.derived` takes UML's leading slash. The folder importer sets both from `unique` and `formula`/`calculated` |
@@ -2628,7 +2669,9 @@ down while a dialog is open — a shortcut that edits a canvas nobody can see is
 
 **`Esc` does ONE thing per press**, outermost first: close the shortcut sheet, then the tool tray,
 then a menu, then a panel, then put the arrow back if another tool is live, then drop the
-selection, then leave the timeline, then step out one drilled level. It
+selection, then clear what is still highlighted (lit paths, a person's focus, the task and tag
+filters — whatever the Highlighting strip lists), then leave the timeline, then step out one
+drilled level. It
 used to clear everything at once, so dismissing the `?` sheet also threw away the timeline
 cursor you had scrubbed to. `Esc` also abandons a drag in progress — a connection being pulled,
 a line being bent — rather than leaving undo as the only way back.
