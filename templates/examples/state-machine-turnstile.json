@@ -1,0 +1,126 @@
+{
+  "version": 1,
+  "nodes": [
+    {
+      "id": "initial",
+      "label": "",
+      "kind": "start",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": 0,
+      "y": 12,
+      "w": 36,
+      "h": 36,
+      "fontSize": 13
+    },
+    {
+      "id": "locked",
+      "label": "Locked",
+      "kind": "state",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": 132,
+      "y": 0,
+      "w": 160,
+      "h": 60,
+      "fontSize": 13
+    },
+    {
+      "id": "unlocked",
+      "label": "Unlocked",
+      "kind": "state",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": 388,
+      "y": 0,
+      "w": 160,
+      "h": 60,
+      "fontSize": 13
+    }
+  ],
+  "edges": [
+    {
+      "id": "initial-locked",
+      "source": "initial",
+      "target": "locked",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate"
+    },
+    {
+      "id": "locked-unlocked",
+      "source": "locked",
+      "target": "unlocked",
+      "label": "Coin",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "start": {
+        "side": "right",
+        "t": 0.467,
+        "auto": true
+      },
+      "end": {
+        "side": "left",
+        "t": 0.467,
+        "auto": true
+      }
+    },
+    {
+      "id": "unlocked-locked",
+      "source": "unlocked",
+      "target": "locked",
+      "label": "Push",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "start": {
+        "side": "left",
+        "t": 0.8,
+        "auto": true
+      },
+      "end": {
+        "side": "right",
+        "t": 0.8,
+        "auto": true
+      }
+    },
+    {
+      "id": "locked-locked",
+      "source": "locked",
+      "target": "locked",
+      "label": "Push",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "start": {
+        "side": "right",
+        "t": 0.4
+      },
+      "end": {
+        "side": "top",
+        "t": 0.83
+      }
+    },
+    {
+      "id": "unlocked-unlocked",
+      "source": "unlocked",
+      "target": "unlocked",
+      "label": "Coin",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate"
+    }
+  ],
+  "meta": {
+    "title": "Turnstile",
+    "versionTag": "State machine · two states, a loop on each"
+  }
+}

@@ -16,6 +16,7 @@ import type { JsonCodeEditorProps } from "./JsonCodeEditor";
 import { CloudScopePicker, scopeFor, type CloudScope } from "./CloudScopePicker";
 import { TASK_FLOW_HINT } from "./SchemaCopyModal";
 import { copyText } from "./copy-text";
+import { pastedFilePath } from "./path-text";
 import { UiIcon } from "./ui-icons";
 import { SEQUENCE_LINT, buildArchitectureLint, type JsonDocLint } from "./schema-lint";
 import { approximateJsonFix } from "../contract/json-repair";
@@ -155,6 +156,15 @@ export interface WelcomeModalProps {
    * Absent, the modal doesn't offer it.
    */
   onNewFileOnDisk?: () => void;
+  /**
+   * Open the diagram file at a path, where it is. With it, a file path
+   * pasted into the JSON box — instead of the JSON itself — turns Insert
+   * diagram into Open file: the host opens that file as a file of its own,
+   * as `onLinkFile` does, so edits save back to it. It rejects with the
+   * reason when it can't (nothing there, not a diagram), which the modal
+   * shows. Absent, a path in the box is text that isn't JSON.
+   */
+  onOpenPath?: (path: string) => Promise<void>;
 }
 
 const ARCH_PLACEHOLDER = JSON.stringify({ version: 1, nodes: [], edges: [] }, null, 2);
@@ -272,6 +282,7 @@ export function WelcomeModal({
   lockKind,
   onLinkFile,
   onNewFileOnDisk,
+  onOpenPath,
 }: WelcomeModalProps) {
   const [name, setName] = useState(defaultName);
   // Clouds and their resources are one answer: ticking a cloud takes all of
@@ -299,6 +310,20 @@ export function WelcomeModal({
   const [kindTouched, setKindTouched] = useState(false);
   const copyTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(copyTimer.current), []);
+  /**
+   * The box holds a file's path, not its JSON, and the host can open it.
+   * Never while the dialog edits the current file: that isn't a way in.
+   */
+  const path = onOpenPath && !lockKind ? pastedFilePath(text) : null;
+  /** The host is opening that file: a second click would open it twice. */
+  const [opening, setOpening] = useState(false);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
   const otherEnabled = !!parseOther && !!onInsertOther;
   const kindOptions: readonly PickedKind[] = systemPromptTasks
@@ -367,6 +392,24 @@ export function WelcomeModal({
     }
   };
 
+  const handleOpenPath = () => {
+    if (!onOpenPath || !path || opening) return;
+    setOpening(true);
+    setError(null);
+    setApproxFix(null);
+    // Opened, the host shows that file and this modal goes with the blank one it greeted.
+    onOpenPath(path).then(
+      () => {
+        if (mounted.current) setOpening(false);
+      },
+      (err: unknown) => {
+        if (!mounted.current) return;
+        setOpening(false);
+        setError(err instanceof Error ? err.message : String(err));
+      },
+    );
+  };
+
   const handleApproximate = () => {
     if (!approxFix) return;
     setText(approxFix.text);
@@ -396,6 +439,7 @@ export function WelcomeModal({
           ? SEQUENCE_LINT
           : DEFAULT_ARCH_LINT,
     onDiagnostics: setNotices,
+    acceptsPath: !!onOpenPath && !lockKind,
   };
 
   return (
@@ -549,7 +593,14 @@ export function WelcomeModal({
             is about to LOSE on insert ("the whole edge will be dropped",
             "inserted as \"service\""), which is not something to leave behind
             a hover. Insert always proceeds; these are never errors. */}
-        {notices.length ? (
+        {path ? (
+          <div className="as-welcome__path">
+            A file path. Open file opens it where it is: edits save back to it, and changes made to it there reload
+            here.
+          </div>
+        ) : null}
+
+        {notices.length && !path ? (
           <ul className="as-welcome__notices">
             {notices.slice(0, MAX_NOTICES).map((notice, i) => (
               <li key={`${notice.message}-${i}`} className={`as-welcome__notice as-welcome__notice--${notice.severity}`}>
@@ -584,7 +635,9 @@ export function WelcomeModal({
               <button
                 type="button"
                 className="as-btn as-btn--outline as-welcome__link"
-                title="Pick a diagram JSON file in another folder. It opens as its own file, under its own name: edits save back to it, and changes made to it there reload here."
+                title={`Pick a diagram JSON file in another folder. It opens as its own file, under its own name: edits save back to it, and changes made to it there reload here.${
+                  onOpenPath ? " Or paste the file's path into the box above." : ""
+                }`}
                 onClick={onLinkFile}
               >
                 Link a file on disk…
@@ -605,7 +658,17 @@ export function WelcomeModal({
                 accessible name is the same word are two ambiguous targets —
                 the decorative caret that used to tell them apart was never
                 announced. */}
-            {text.trim() ? (
+            {path ? (
+              <button
+                type="button"
+                className="as-btn as-btn--primary"
+                disabled={opening}
+                title={`Open ${path} where it is. Nothing is copied.`}
+                onClick={handleOpenPath}
+              >
+                {opening ? "Opening…" : "Open file"}
+              </button>
+            ) : text.trim() ? (
               <button type="button" className="as-btn as-btn--primary" onClick={handleInsert}>
                 Insert diagram
               </button>

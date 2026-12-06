@@ -114,11 +114,19 @@ export class EditorProbe {
 }
 
 export class DiagramEditorProvider implements vscode.CustomTextEditorProvider {
+  /** The editors open on each file, by its URI: what `settled` waits on. */
+  private readonly syncs = new Map<string, Set<DocumentSync>>();
+
   constructor(
     private readonly extensionUri: vscode.Uri,
     private readonly log: vscode.LogOutputChannel,
     private readonly probe?: EditorProbe,
   ) {}
+
+  /** Once every edit the diagram editors on `uri` have sent is in its text (or refused). */
+  async settled(uri: vscode.Uri): Promise<void> {
+    await Promise.all([...(this.syncs.get(uri.toString()) ?? [])].map((sync) => sync.settled()));
+  }
 
   resolveCustomTextEditor(document: vscode.TextDocument, panel: vscode.WebviewPanel): void {
     const { webview } = panel;
@@ -158,6 +166,9 @@ export class DiagramEditorProvider implements vscode.CustomTextEditorProvider {
         void vscode.window.showWarningMessage(`Couldn't write your edit to ${name}: ${why} The diagram shows the file as it is.`);
       },
     });
+
+    const key = document.uri.toString();
+    this.syncs.set(key, (this.syncs.get(key) ?? new Set()).add(sync));
 
     const report = (what: string) => (error: unknown) => this.log.error(`${what} (${name}): ${(error as Error)?.message ?? error}`);
     /** The AI panel's requests in flight, to stop when it gives up or the editor closes. */
@@ -298,6 +309,9 @@ export class DiagramEditorProvider implements vscode.CustomTextEditorProvider {
     ];
     panel.onDidDispose(() => {
       clearTimeout(typing);
+      const open = this.syncs.get(key);
+      open?.delete(sync);
+      if (open && !open.size) this.syncs.delete(key);
       // Nothing is selected in a canvas that's gone.
       selection = {};
       light(false);

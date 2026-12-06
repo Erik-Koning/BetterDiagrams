@@ -35,13 +35,17 @@ import {
   FRAG_HEAD_H,
   HEADER_H,
   HEADER_W,
+  LOST_DOT_R,
   MARGIN_X,
   SELF_LOOP_W,
+  barCoversRow,
+  barReach,
   diagramHeight,
   lifelineX,
   rowY,
   slotX,
 } from "../contract/sequence-layout";
+import { endGlyphInset } from "../contract/geometry";
 import { dateToDay, formatDiagramDate, isOverdue, laterDate } from "../contract/timeline";
 
 /**
@@ -152,61 +156,19 @@ export function emitSequence(
     color: palette.gridDot,
   });
 
-  // Fragments first — frames paint behind lifelines and messages.
-  for (const frag of t.fragments ?? []) {
-    const fragStart = cmds.length;
-    const box = fragmentBox(t, frag);
-    cmds.push({
-      op: "path",
-      d: roundedRectPath(box.x, box.y, box.w, box.h, 6),
-      fill: palette.surface2,
-      fillAlpha: 0.25,
-      stroke: palette.border,
-      strokeWidth: 1.2,
-    });
-    // Pentagon operator tab.
-    const tabW = approxTextWidth(frag.kind, 10, "mono") + 26;
-    cmds.push({
-      op: "path",
-      d: `M ${box.x} ${box.y} h ${tabW} v ${FRAG_HEAD_H - 9} l -9 9 h ${-(tabW - 9)} Z`,
-      fill: palette.surface2,
-      stroke: palette.border,
-      strokeWidth: 1,
-    });
-    cmds.push({ op: "text", x: box.x + 8, y: box.y + 14, text: frag.kind, size: 10, font: "mono", weight: 700, color: palette.text });
-    if (frag.label) {
-      cmds.push({ op: "text", x: box.x + tabW + 8, y: box.y + 14, text: `[${frag.label}]`, size: 10, font: "mono", color: palette.textDim });
-    }
-    // Branch dividers.
-    for (const branch of frag.elses ?? []) {
-      const idx = msgIndex.get(branch.at);
-      if (idx === undefined) continue;
-      const y = rowY(idx) - 20;
-      cmds.push({ op: "path", d: `M ${box.x} ${y} h ${box.w}`, stroke: palette.border, strokeWidth: 1, dash: [5, 4] });
-      cmds.push({
-        op: "text",
-        x: box.x + 8,
-        y: y + 13,
-        text: `[${branch.label || "else"}]`,
-        size: 10,
-        font: "mono",
-        color: palette.textDim,
-        knockout: { color: palette.bg, padX: 3, height: 13 },
-      });
-    }
-    stamp(fragStart, `fragment:${frag.id}`, dayOf(laterDate(mDate.get(frag.from), mDate.get(frag.to))));
-  }
-
-  // Lifelines, then activation bars over them.
+  // Lifelines first, then activation bars over them.
   t.participants.forEach((p, i) => {
     const lifeStart = cmds.length;
     const x = lifelineX(i);
     cmds.push({ op: "path", d: `M ${x} ${HEADER_H} V ${lifeEnd}`, stroke: palette.border, strokeWidth: 1.2, dash: [6, 5] });
     stamp(lifeStart, `participant:${p.id}`, dayOf(p.date));
   });
+  // Where each bar is, for the messages: one that meets a bar stops at its edge.
+  const bars: Array<{ participant: string; top: number; height: number }> = [];
   for (const act of t.activations ?? []) {
     const actStart = cmds.length;
     const box = activationBox(t, act);
+    bars.push({ participant: act.participant, top: box.y, height: box.h });
     const accent = accents[t.participants.find((p) => p.id === act.participant)?.kind ?? "service"];
     cmds.push({
       op: "path",
@@ -333,6 +295,47 @@ export function emitSequence(
     stamp(headStart, `participant:${p.id}`, dayOf(p.date));
   });
 
+  // Frames next, over the bars: the order the canvas paints in (lifelines and
+  // headers at zIndex 500, bars 600, frames 650, notes 700, messages 800).
+  // Painted first, a frame lost its guard to any bar running through its top
+  // left corner, and the shipped example's "[retry ×3]" read "[retry  3]".
+  for (const frag of t.fragments ?? []) {
+    const fragStart = cmds.length;
+    const box = fragmentBox(t, frag);
+    cmds.push({
+      op: "path",
+      d: roundedRectPath(box.x, box.y, box.w, box.h, 6),
+      fill: palette.surface2,
+      fillAlpha: 0.25,
+      stroke: palette.border,
+      strokeWidth: 1.2,
+    });
+    // Pentagon operator tab.
+    const tabW = approxTextWidth(frag.kind, 10, "mono") + 26;
+    cmds.push({
+      op: "path",
+      d: `M ${box.x} ${box.y} h ${tabW} v ${FRAG_HEAD_H - 9} l -9 9 h ${-(tabW - 9)} Z`,
+      fill: palette.surface2,
+      stroke: palette.border,
+      strokeWidth: 1,
+    });
+    cmds.push({ op: "text", x: box.x + 8, y: box.y + 14, text: frag.kind, size: 10, font: "mono", weight: 700, color: palette.text });
+    // A guard runs on over whatever stands in its frame's corner, so it wears
+    // a halo of the page: a bar's border through the letters reads as one more.
+    const guard = (x: number, y: number, text: string) =>
+      cmds.push({ op: "text", x, y, text: `[${text}]`, size: 10, font: "mono", color: palette.textDim, halo: { color: palette.bg, width: 3 } });
+    if (frag.label) guard(box.x + tabW + 8, box.y + 14, frag.label);
+    // Branch dividers.
+    for (const branch of frag.elses ?? []) {
+      const idx = msgIndex.get(branch.at);
+      if (idx === undefined) continue;
+      const y = rowY(idx) - 20;
+      cmds.push({ op: "path", d: `M ${box.x} ${y} h ${box.w}`, stroke: palette.border, strokeWidth: 1, dash: [5, 4] });
+      guard(box.x + 8, y + 13, branch.label || "else");
+    }
+    stamp(fragStart, `fragment:${frag.id}`, dayOf(laterDate(mDate.get(frag.from), mDate.get(frag.to))));
+  }
+
   // Notes — BEFORE the messages, because that is the order the canvas paints
   // them in (a note node sits at zIndex 700, a message edge at 800). A note
   // drawn last covered the arrow running through it, which is the one thing
@@ -361,7 +364,9 @@ export function emitSequence(
     const msgStart = cmds.length;
     const y = rowY(i);
     const dash = m.style === "sync" ? undefined : m.style === "async" ? [7, 5] : [4, 4];
-    const textStart = pushMessage(cmds, palette, skin, order, m, i, y, dash, autonumber);
+    const onBar = (participant: string | null) =>
+      participant !== null && bars.some((bar) => bar.participant === participant && barCoversRow(bar.top, bar.height, y));
+    const textStart = pushMessage(cmds, palette, skin, order, m, i, y, dash, autonumber, onBar);
     // Stamp BEFORE the splice, so the text carries this message's tag into the
     // final pass — the HTML player scrubs both runs as one element.
     stamp(msgStart, `message:${m.id}`, dayOf(mDate.get(m.id)));
@@ -418,31 +423,45 @@ function pushMessage(
   y: number,
   dash: number[] | undefined,
   autonumber: boolean,
+  /** Whether an activation bar is on that participant's lifeline at this row. */
+  onBar: (participant: string | null) => boolean,
 ): number {
   const color = palette.textDim;
   const number = autonumber ? `${index + 1}. ` : "";
   const labelText = `${number}${m.label}`;
 
-  const arrowAt = (x: number, dir: 1 | -1, open: boolean) => {
+  const arrowAt = (x: number, dir: 1 | -1, open: boolean, at = y) => {
     if (open) {
-      cmds.push({ op: "path", d: `M ${x - 9 * dir} ${y - 4.5} L ${x} ${y} L ${x - 9 * dir} ${y + 4.5}`, stroke: color, strokeWidth: 1.6, round: true });
+      cmds.push({ op: "path", d: `M ${x - 9 * dir} ${at - 4.5} L ${x} ${at} L ${x - 9 * dir} ${at + 4.5}`, stroke: color, strokeWidth: 1.6, round: true });
     } else {
-      cmds.push({ op: "poly", points: "0,-4.5 9,0 0,4.5", fill: color, tx: x, ty: y, rotateDeg: dir === 1 ? 0 : 180 });
+      // Drawn back from its point, like the chevron: the point is where the message arrives.
+      cmds.push({ op: "poly", points: "-9,-4.5 0,0 -9,4.5", fill: color, tx: x, ty: at, rotateDeg: dir === 1 ? 0 : 180 });
     }
   };
   const open = m.style !== "sync";
+  // A filled head takes over from the line short of its point: run to the
+  // point, the line is wider than the point and shows past it.
+  const stop = open ? 0 : endGlyphInset("arrow");
 
-  // Self-message: rectangular loop to the right of the lifeline.
+  // Self-message: a rectangular loop out to the right of the lifeline and back.
   if (m.from !== null && m.from === m.to) {
-    const x = lifelineX(order.get(m.from) ?? 0) + BAR_W / 2;
+    const life = lifelineX(order.get(m.from) ?? 0);
+    const bar = onBar(m.from);
+    // It leaves and comes back where the participant is: a bar's edge, else the lifeline.
+    const from = life + barReach(bar);
+    const out = life + BAR_W / 2 + SELF_LOOP_W - 14 - from;
     cmds.push({
       op: "path",
-      d: `M ${x} ${y - 10} h ${SELF_LOOP_W - 14} v 20 h ${-(SELF_LOOP_W - 14)}`,
+      d: `M ${from} ${y - 10} h ${out} v 20 h ${-(out - stop)}`,
       stroke: color,
       strokeWidth: 1.6,
       dash,
     });
-    arrowAt(x + 1, -1, open);
+    // The head is on the line coming back, ten below the row. A chevron's point
+    // sits a pixel off a bar, clear of its border; a filled head's touches it.
+    arrowAt(from + (open && bar ? 1 : 0), -1, open, y + 10);
+    // The words stay where a bar would leave them, bar or none.
+    const x = life + BAR_W / 2;
     const selfTextStart = cmds.length;
     cmds.push({ op: "text", x: x + 12, y: y - 16, text: labelText, size: skin.labelSize, font: skin.labelFont, ...(skin.marketing ? { weight: 500 } : {}), color: skin.labelColor, knockout: { color: palette.bg, padX: 4, height: 15 } });
     const selfTech = m.tech && skin.edgeTech;
@@ -460,10 +479,19 @@ function pushMessage(
   const x1 = fromX ?? (toX! > 0 ? toX! - STUB : toX! + STUB);
   const x2 = toX ?? (fromX! > 0 ? fromX! + STUB : fromX! - STUB);
 
-  cmds.push({ op: "path", d: `M ${x1} ${y} H ${x2}`, stroke: color, strokeWidth: 1.6, dash });
-  arrowAt(x2, x2 > x1 ? 1 : -1, open);
-  if (m.from === null) cmds.push({ op: "circle", cx: x1, cy: y, r: 4, fill: color });
-  if (m.to === null) cmds.push({ op: "circle", cx: x2, cy: y, r: 4, fill: color });
+  const dir = x2 > x1 ? 1 : -1;
+  // The line leaves the edge of a bar its sender is in. The head's point is on
+  // the lifeline, at the near edge of a bar that is on it, or at the near edge
+  // of a lost message's dot.
+  const start = x1 + barReach(onBar(m.from)) * dir;
+  const toBar = onBar(m.to);
+  // A chevron's point sits a pixel off a bar, as on a message to itself.
+  const tip = x2 - (m.to === null ? LOST_DOT_R : barReach(toBar) + (open && toBar ? 1 : 0)) * dir;
+  const end = open ? (m.to === null ? x2 : tip) : tip - stop * dir;
+  cmds.push({ op: "path", d: `M ${start} ${y} H ${end}`, stroke: color, strokeWidth: 1.6, dash });
+  arrowAt(tip, dir, open);
+  if (m.from === null) cmds.push({ op: "circle", cx: x1, cy: y, r: LOST_DOT_R, fill: color });
+  if (m.to === null) cmds.push({ op: "circle", cx: x2, cy: y, r: LOST_DOT_R, fill: color });
 
   const midX = (x1 + x2) / 2;
   const textStart = cmds.length;

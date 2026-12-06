@@ -5,6 +5,9 @@
  * webview lands in the text as one formatted, undoable edit.
  */
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
 const vscode = require("vscode");
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -89,6 +92,139 @@ const tests = {
     // No file by that name, but a diagram beside it with that title.
     await webview(shop, { type: "navigate", ref: "Card payments" });
     await until("billing.json to open", () => opened("billing.json"));
+  },
+
+  async "opens a diagram from a pasted path, wherever the file is"(folder) {
+    // Outside the workspace, where no explorer row opens it, and in a folder with a space in its name.
+    const outside = fs.mkdtempSync(path.join(os.tmpdir(), "bd outside-"));
+    const file = path.join(outside, "approvals.json");
+    const lone = { version: 1, meta: { title: "Approvals" }, nodes: [{ id: "clerk", label: "Clerk", kind: "service", x: 0, y: 0 }], edges: [] };
+    fs.writeFileSync(file, `${JSON.stringify(lone, null, 2)}\n`);
+    const before = fs.readFileSync(file, "utf8");
+    const inFront = () => {
+      const input = vscode.window.tabGroups.activeTabGroup.activeTab?.input;
+      return input instanceof vscode.TabInputCustom && input.viewType === "betterDiagrams.editor" ? input.uri.toString() : undefined;
+    };
+    const open = (pasted) => vscode.commands.executeCommand("betterDiagrams.openFromFile", pasted);
+    try {
+      // As it is copied: plain, quoted by a shell, with its spaces escaped, or as a file: URI.
+      for (const pasted of [file, `"${file}"`, file.replace(/ /g, "\\ "), vscode.Uri.file(file).toString()]) {
+        const uri = await open(pasted);
+        assert.equal(uri?.fsPath, file, `opened from ${pasted}`);
+        await until(`the diagram editor on ${pasted}`, () => inFront() === uri.toString());
+        await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+      }
+      // The webview reads it where it is, and opening it writes nothing.
+      const uri = await open(file);
+      const loss = await until("the webview to read the file", async () => (await webview(uri)).find((m) => m.type === "loss"));
+      assert.deepEqual(loss.lines, []);
+      assert.equal(fs.readFileSync(file, "utf8"), before);
+      assert.deepEqual(fs.readdirSync(outside), ["approvals.json"], "nothing is copied beside it");
+      // A path that isn't absolute is one in the workspace.
+      const inside = await open("order-flow.json");
+      assert.equal(inside?.toString(), vscode.Uri.joinPath(folder, "order-flow.json").toString());
+      await until("order-flow.json to open", () => inFront() === inside.toString());
+      // Nothing there, or not JSON: says so, and opens nothing.
+      await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+      assert.equal(await open(path.join(outside, "missing.json")), undefined);
+      assert.equal(await open(".prettierrc"), undefined);
+      assert.equal(inFront(), undefined);
+    } finally {
+      fs.rmSync(outside, { recursive: true, force: true });
+    }
+  },
+
+  async "Save Diagram As… writes a copy, keeps the diagram editor on it, and leaves the file it was saved from as it was"(folder) {
+    const shop = vscode.Uri.joinPath(folder, "shop.json");
+    const copy = vscode.Uri.joinPath(folder, "shop copy.json");
+    const onDisk = fs.readFileSync(shop.fsPath, "utf8");
+    const diagramTabs = () =>
+      vscode.window.tabGroups.all
+        .flatMap((group) => group.tabs)
+        .filter((tab) => tab.input instanceof vscode.TabInputCustom && tab.input.viewType === "betterDiagrams.editor")
+        .map((tab) => tab.input.uri.toString());
+    try {
+      await vscode.commands.executeCommand("vscode.openWith", shop, "betterDiagrams.editor");
+      await until("the webview to start", async () => (await webview(shop)).some((m) => m.type === "ready"));
+      const document = await vscode.workspace.openTextDocument(shop);
+      // An edit that isn't saved: Save As takes what is on screen.
+      const doc = JSON.parse(document.getText());
+      doc.nodes.push({ id: "cache", label: "Cache", kind: "service", x: 0, y: 240 });
+      await webview(shop, { type: "edit", doc });
+      // Asked for in the same breath as the edit: it waits for the edit to be in the text.
+      const saved = await vscode.commands.executeCommand("betterDiagrams.saveAs", shop, copy);
+      assert.equal(saved?.toString(), copy.toString());
+      const text = fs.readFileSync(copy.fsPath, "utf8");
+      assert.ok(text.includes('"Cache"'), "the copy holds the unsaved edit");
+      assert.match(text, /^\{\n\t"version": 1,/, "as the editor formatted it");
+      // The file saved from keeps what it had on disk, and is no longer dirty: the edit went with the copy.
+      assert.equal(fs.readFileSync(shop.fsPath, "utf8"), onDisk);
+      await until("the file saved from to be reverted", () => !document.isDirty && document.getText() === onDisk);
+      // The copy is in front in the diagram editor, in the place of the one it was saved from.
+      await until("the diagram editor on the copy", () => {
+        const tab = vscode.window.tabGroups.activeTabGroup.activeTab;
+        return tab?.input instanceof vscode.TabInputCustom && tab.input.uri.toString() === copy.toString();
+      });
+      await until("the first editor to go", () => !diagramTabs().includes(shop.toString()));
+      assert.deepEqual(diagramTabs(), [copy.toString()]);
+      const loss = await until("the copy's webview to read it", async () => (await webview(copy)).find((m) => m.type === "loss"));
+      assert.deepEqual(loss.lines, []);
+      // From here on it is the copy that is edited.
+      const next = JSON.parse(text);
+      next.nodes.push({ id: "queue", label: "Queue", kind: "service", x: 320, y: 240 });
+      await webview(copy, { type: "edit", doc: next });
+      const copied = await vscode.workspace.openTextDocument(copy);
+      await until("the edit to land in the copy", () => copied.getText().includes('"Queue"'));
+      assert.ok(!document.getText().includes('"Queue"'));
+      // A name that isn't .json is refused: the diagram editor couldn't open it.
+      const before = fs.readdirSync(folder.fsPath).sort();
+      assert.equal(await vscode.commands.executeCommand("betterDiagrams.saveAs", copy, vscode.Uri.joinPath(folder, "shop.txt")), undefined);
+      assert.deepEqual(fs.readdirSync(folder.fsPath).sort(), before);
+    } finally {
+      await vscode.commands.executeCommand("workbench.action.revertAndCloseActiveEditor").then(undefined, () => {});
+      fs.rmSync(copy.fsPath, { force: true });
+    }
+  },
+
+  async "puts the diagram editor back after VS Code's own Save As, and leaves any other .json as text"(folder) {
+    const flow = vscode.Uri.joinPath(folder, "order-flow.json");
+    const copy = vscode.Uri.joinPath(folder, "order-flow copy.json");
+    const other = vscode.Uri.joinPath(folder, "billing copy.json");
+    const inGroup = (uri) =>
+      vscode.window.tabGroups.activeTabGroup.tabs
+        .filter((tab) => tab.input?.uri?.toString() === uri.toString())
+        .map((tab) => (tab.input instanceof vscode.TabInputCustom ? "diagram" : tab.input instanceof vscode.TabInputText ? "text" : "other"));
+    const diagramTab = (uri) =>
+      vscode.window.tabGroups.activeTabGroup.tabs.find((tab) => tab.input instanceof vscode.TabInputCustom && tab.input.uri.toString() === uri.toString());
+    /** What VS Code's Save As does, as an extension sees it: `to` is saved holding `text`, then takes the diagram editor's place as text. */
+    const saveAsVsCodeDoes = async (from, to, text) => {
+      fs.writeFileSync(to.fsPath, "");
+      const document = await vscode.workspace.openTextDocument(to);
+      const edit = new vscode.WorkspaceEdit();
+      edit.insert(to, new vscode.Position(0, 0), text);
+      assert.ok(await vscode.workspace.applyEdit(edit));
+      assert.ok(await document.save());
+      await vscode.window.showTextDocument(document, { viewColumn: vscode.ViewColumn.Active, preview: false });
+      await vscode.window.tabGroups.close(diagramTab(from));
+    };
+    try {
+      await vscode.commands.executeCommand("vscode.openWith", flow, "betterDiagrams.editor");
+      await until("the webview to start", async () => (await webview(flow)).some((m) => m.type === "ready"));
+      // A copy of the diagram, as a formatter that runs on save would leave it: the diagram editor comes back.
+      const held = JSON.parse(fs.readFileSync(flow.fsPath, "utf8"));
+      await saveAsVsCodeDoes(flow, copy, `${JSON.stringify(held, null, 4)}\n`);
+      await until("the diagram editor on the copy", () => inGroup(copy).join() === "diagram");
+      assert.deepEqual(inGroup(flow), []);
+      await until("the copy's webview to start", async () => (await webview(copy)).some((m) => m.type === "ready"));
+      // Another diagram saved and opened as text where a diagram editor was: not a Save As of it, so it stays text.
+      await saveAsVsCodeDoes(copy, other, fs.readFileSync(vscode.Uri.joinPath(folder, "billing.json").fsPath, "utf8"));
+      await sleep(1500);
+      assert.deepEqual(inGroup(other), ["text"]);
+    } finally {
+      await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+      fs.rmSync(copy.fsPath, { force: true });
+      fs.rmSync(other.fsPath, { force: true });
+    }
   },
 
   async "never writes over JSON that isn't a diagram"(folder) {
@@ -180,7 +316,9 @@ const tests = {
     for (const command of [
       "betterDiagrams.open",
       "betterDiagrams.openToSide",
+      "betterDiagrams.openFromFile",
       "betterDiagrams.showJson",
+      "betterDiagrams.saveAs",
       "betterDiagrams.new",
       "betterDiagrams.newFromExample",
       "betterDiagrams.deriveSequence",

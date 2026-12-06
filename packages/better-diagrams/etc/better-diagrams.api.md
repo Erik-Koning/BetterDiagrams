@@ -125,6 +125,7 @@ export interface ArchitectureStudioProps {
     onNodesDelete?: (nodes: DiagramNode[], template: DiagramTemplate) => void;
     onNodesMove?: (moves: NodeMove[], template: DiagramTemplate) => void;
     onOpenFile?: () => Promise<File | null>;
+    onOpenPath?: (path: string) => Promise<void>;
     onPinsChange?: (pins: Pin[]) => void;
     onSave?: (template: DiagramTemplate) => void | Promise<void>;
     onSaveFileAs?: () => void;
@@ -305,6 +306,27 @@ export const BUILTIN_PROVIDERS: Record<string, ProviderDef>;
 
 // @public (undocumented)
 export const BUILTIN_SEQUENCE_EXPORTERS: Record<string, ExporterDef<SequenceTemplate>>;
+
+// @public
+export const CAPTION_WIDTH = 132;
+
+// @public
+export function captionLines(label: string): string[];
+
+// @public
+export type CaptionSide = "bottom" | "top" | "right" | "left";
+
+// @public
+export function captionSides(template: {
+    nodes: readonly DiagramNode[];
+    edges: readonly DiagramEdge[];
+} | DiagramTemplate): Map<string, CaptionSide>;
+
+// @public
+export function captionSize(label: string): {
+    w: number;
+    h: number;
+};
 
 // @public (undocumented)
 export interface ChangedEntry {
@@ -1030,7 +1052,7 @@ export function diffTemplates(base: DiagramTemplate, current: DiagramTemplate, o
 }): TemplateDiff;
 
 // @public
-export const DIRECTED_METHODS: readonly ["best", "layered", "anneal", "stress"];
+export const DIRECTED_METHODS: readonly ["best", "layered", "anneal", "stress", "reading"];
 
 // @public
 export const DIRECTED_PRIORITIES: readonly ["crossings", "mostly-crossings", "balanced", "mostly-direction", "direction"];
@@ -2073,7 +2095,17 @@ export const GROUP_CONTENTS: readonly ["show", "hide"];
 export type GroupContents = (typeof GROUP_CONTENTS)[number];
 
 // @public
+export function hangBelow(node: {
+    kind: string;
+    label: string;
+    assignees?: readonly string[];
+}): number;
+
+// @public
 export function hasField(doc: FieldDocument, ref: Pin): boolean;
+
+// @public
+export function hasLanes(template: DiagramTemplate): boolean;
 
 // @public
 export function hasOverlaps(template: DiagramTemplate, opts?: {
@@ -2273,7 +2305,16 @@ export const isGhostEdgeId: (id: string) => boolean;
 export const isGhostNodeId: (id: string) => boolean;
 
 // @public
+export function isGlyphKind(kind: string, kindShapes?: Readonly<Record<string, NodeShape>>): boolean;
+
+// @public
+export function isGlyphShape(shape: NodeShape | undefined): boolean;
+
+// @public
 export function isOverdue(date: DiagramDate | undefined | null, status: string | undefined, today?: DiagramDate): boolean;
+
+// @public
+export function isPointedShape(shape: NodeShape | undefined): boolean;
 
 // @public
 export function isTaskLink(edge: TaskDocument["edges"][number]): boolean;
@@ -2384,6 +2425,48 @@ export const KIND_DEFAULT_SIZE: Record<string, {
 export function kindDef(registry: ResolvedRegistry, kind: NodeKind): NodeKindDef;
 
 // @public
+export const LANE_BAND = 30;
+
+// @public
+export const LANE_KINDS: readonly string[];
+
+// @public
+export function laneBandRect(box: {
+    x: number;
+    y: number;
+    w: number;
+    h: number;
+}): {
+    x: number;
+    y: number;
+    w: number;
+    h: number;
+};
+
+// @public
+export function laneLayout(template: DiagramTemplate, options?: LaneOptions): DiagramTemplate;
+
+// @public
+export interface LaneOptions {
+    containerKinds?: readonly string[];
+    direction?: LayoutDirection;
+    draft?: boolean;
+    fitText?: boolean;
+    nodeGap?: number;
+    rankGap?: number;
+    spacing?: LayoutSpacing;
+}
+
+// @public
+export function laneRuns(box: {
+    w: number;
+    h: number;
+}): "across" | "down";
+
+// @public
+export function lanesRun(template: DiagramTemplate, direction?: LayoutDirection): "across" | "down";
+
+// @public
 export const LAYOUT_ALGORITHMS: readonly ["auto", "layered", "tree", "radial", "organic", "grid"];
 
 // @public
@@ -2405,7 +2488,7 @@ export const LAYOUT_GAP_RANGE: {
 export const LAYOUT_LINT_RULES: Record<string, LintRuleDef>;
 
 // @public
-export const LAYOUT_RULE_IDS: readonly ["box-overlap", "line-through-box", "line-crossing", "line-overlap", "words-collision", "words-on-line", "words-on-border", "box-too-close", "outside-container", "region-collision", "intruder", "line-over-title", "line-on-border", "almost-level", "text-clipped", "near-alignment", "uneven-spacing", "against-the-flow", "long-line", "line-detour", "loose-container", "sparse-canvas", "shallow-crossing", "close-lines", "line-hook", "curve-bulge", "ambiguous-words", "crowded-ends", "too-dense"];
+export const LAYOUT_RULE_IDS: readonly ["box-overlap", "line-through-box", "line-crossing", "line-overlap", "words-collision", "words-on-line", "words-on-border", "box-too-close", "outside-container", "region-collision", "intruder", "uneven-lanes", "line-over-title", "line-on-border", "almost-level", "text-clipped", "near-alignment", "uneven-spacing", "against-the-flow", "long-line", "line-detour", "loose-container", "sparse-canvas", "shallow-crossing", "close-lines", "line-hook", "curve-bulge", "ambiguous-words", "crowded-ends", "too-dense"];
 
 // @public
 export const LAYOUT_RULES: Record<LayoutRuleId, RuleMeta>;
@@ -2819,13 +2902,13 @@ export interface NestOptions {
 }
 
 // @public (undocumented)
-export const NODE_KINDS: readonly ["service", "database", "queue", "gateway", "client", "external", "table", "enum", "group", "text", "point", "decision", "terminator", "io", "task", "milestone", "lm-small", "lm-medium", "llm"];
+export const NODE_KINDS: readonly ["service", "database", "queue", "gateway", "client", "external", "table", "enum", "group", "text", "point", "decision", "terminator", "io", "task", "milestone", "lm-small", "lm-medium", "llm", "process", "subprocess", "document", "state", "start", "end", "event", "exclusive", "parallel", "inclusive", "lane"];
 
 // @public
 export const NODE_OUTLINES: readonly ["solid", "dashed", "dotted", "none"];
 
 // @public
-export const NODE_SHAPES: readonly ["card", "person", "cylinder", "pipe", "diamond", "parallelogram"];
+export const NODE_SHAPES: readonly ["card", "person", "cylinder", "pipe", "diamond", "parallelogram", "rounded", "document", "subroutine", "circle", "circle-bold", "circle-double", "diamond-cross", "diamond-plus", "diamond-ring"];
 
 // @public
 export const NODE_STATUSES: readonly ["proposed", "planned", "stubbed", "dark", "active", "deprecated", "retired"];
@@ -3137,6 +3220,16 @@ export function prerequisites(doc: TaskDocument): Map<string, string[]>;
 
 // @public
 export const PRESENTATION_FORMAT = "better-diagrams/presentation";
+
+// @public
+export const PROCESS_KINDS: readonly string[];
+
+// @public
+export function processReads(template: {
+    nodes: ReadonlyArray<{
+        kind: string;
+    }>;
+}): LayoutDirection | undefined;
 
 // @public (undocumented)
 export interface PromptOptions {
@@ -3501,6 +3594,7 @@ export function rollupLabel(r: TaskRollup): string;
 // @public
 export function routeOrthogonal(doc: DiagramTemplate, frame: string | null, opts?: {
     containerKinds?: readonly string[];
+    keepSides?: boolean;
 }): DiagramTemplate;
 
 // @public (undocumented)
@@ -3971,6 +4065,7 @@ export interface SequenceStudioProps {
     onLinkFile?: () => void;
     onNewFileOnDisk?: () => void;
     onOpenFile?: () => Promise<File | null>;
+    onOpenPath?: (path: string) => Promise<void>;
     onSave?: (template: SequenceTemplate) => void | Promise<void>;
     onSaveFileAs?: () => void;
     onSelectionChange?: (selection: SequenceSelection) => void;
@@ -4053,6 +4148,7 @@ export interface SettleOptions {
     frames?: "root" | "all" | {
         drill: string;
     };
+    keepSides?: boolean;
     keepWords?: boolean;
     tight?: boolean;
 }
@@ -4081,6 +4177,12 @@ export interface Silhouette {
     contentInlinePad: number;
     contentTop: number;
     detail?: string;
+    mark?: {
+        d: string;
+        fill: boolean;
+        width: number;
+    };
+    weight?: number;
 }
 
 // @public (undocumented)
@@ -5041,6 +5143,7 @@ export interface WelcomeModalProps {
     onInsertOther?: (doc: unknown, name: string) => void;
     onLinkFile?: () => void;
     onNewFileOnDisk?: () => void;
+    onOpenPath?: (path: string) => Promise<void>;
     parse: (text: string) => unknown;
     parseOther?: (text: string) => unknown;
     promptForClouds?: (clouds: string[], opts?: {

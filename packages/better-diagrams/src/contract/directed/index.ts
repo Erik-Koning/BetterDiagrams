@@ -287,7 +287,9 @@ export function directedLayout(template: DiagramTemplate, options: DirectedOptio
   // crossings and lengths, and has no charge for boxes that share no row or
   // column, which is what readers mark a picture by distance down for).
   const ways: Array<() => DiagramTemplate> = method === "stress" ? [ranked("stress")] : [ranked("reading")];
-  if (method === "best" && large) ways.push(ranked("searched"));
+  if (method === "reading") {
+    // The reader's ranks and nothing after them: see `DIRECTED_METHODS`.
+  } else if (method === "best" && large) ways.push(ranked("searched"));
   else {
     if (method === "best" || method === "layered") ways.push(ranked("searched"), ranked("eager"), ranked("strict"));
     if (method === "best" || method === "anneal") ways.push(ranked("annealed"));

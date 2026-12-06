@@ -6,6 +6,7 @@
 import { describe, expect, it } from "vitest";
 import { autoLayout, hasOverlaps } from "./layout";
 import { autoPlace } from "./arrange";
+import { directedLayout } from "./directed";
 import { ARRANGE_FIXTURES } from "./arrange.fixtures";
 import { lintLayout } from "./layout-lint";
 import { validateTemplate, type DiagramNode, type DiagramTemplate } from "./schema";
@@ -373,13 +374,32 @@ describe("Best fit against the other ways of ranking", () => {
   });
 
   it("keeps its own picture for a tree, a ring and a hub, and when the document asks for something", () => {
-    for (const name of ["orgTree", "ring", "gatewayHub", "flowchart", "pipeline"]) {
+    for (const name of ["orgTree", "ring", "gatewayHub", "pipeline"]) {
       const t = ARRANGE_FIXTURES[name]!();
       expect(autoLayout(t, { mode: "auto", frames: "all" }), name).toEqual(autoPlace(t, { frames: "all" }));
     }
     const hub = ARRANGE_FIXTURES.roughlyPlaced!();
     const asked = { ...hub, settings: { ...hub.settings, layout: { direction: "down" as const } } };
     expect(autoLayout(asked, { mode: "auto", frames: "all" })).toEqual(autoPlace(asked, { frames: "all" }));
+  });
+
+  it("draws a process as a process: a flow chart reads down, in the order it is followed", () => {
+    const t = ARRANGE_FIXTURES.flowchart!();
+    const best = autoLayout(t, { mode: "auto", frames: "all" });
+    // The reader's ranks and no search past them, and the document still says Best fit.
+    expect(best).toEqual({
+      ...directedLayout(t, { method: "reading", direction: "down", frames: "all" }),
+      ...(t.settings ? { settings: t.settings } : {}),
+    });
+    // Every step the flow goes on to is below the step it came from: only a way back runs up.
+    const y = (id: string) => best.nodes.find((n) => n.id === id)!.y;
+    const first = t.nodes.find((n) => n.kind === "terminator")!;
+    for (const n of best.nodes) if (n.id !== first.id) expect(y(n.id), n.id).toBeGreaterThan(y(first.id));
+    // A direction the document asks for is the one it gets.
+    const across = { ...t, settings: { ...t.settings, layout: { direction: "right" as const } } };
+    const laid = autoLayout(across, { mode: "auto", frames: "all" });
+    const x = (id: string) => laid.nodes.find((n) => n.id === id)!.x;
+    for (const n of laid.nodes) if (n.id !== first.id) expect(x(n.id), n.id).toBeGreaterThan(x(first.id));
   });
 });
 

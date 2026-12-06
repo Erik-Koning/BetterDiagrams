@@ -269,6 +269,8 @@ export interface SequenceStudioProps {
   onOpenFile?: () => Promise<File | null>;
   /** Start a new diagram file on disk and edit it there — same contract as the architecture editor. */
   onNewFileOnDisk?: () => void;
+  /** Open the diagram file at a path pasted into the welcome modal — same contract as the architecture editor. */
+  onOpenPath?: (path: string) => Promise<void>;
   /** Save the open file somewhere the person picks — same contract as the architecture editor. */
   onSaveFileAs?: () => void;
   /** The host keeps the undo history — same contract as the architecture editor. */
@@ -380,6 +382,7 @@ function SequenceInner({
   onLinkFile,
   onOpenFile,
   onNewFileOnDisk,
+  onOpenPath,
   onSaveFileAs,
   hostHistory,
   onSelectionChange: onHostSelectionChange,
@@ -2176,6 +2179,7 @@ function SequenceInner({
             onDismiss={handleWelcomeDismiss}
             onLinkFile={onLinkFile}
             onNewFileOnDisk={onNewFileOnDisk}
+            onOpenPath={onOpenPath}
           />
         ) : null}
 

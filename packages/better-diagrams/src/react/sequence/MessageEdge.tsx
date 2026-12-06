@@ -19,14 +19,17 @@ import {
   EdgeLabelRenderer,
   useInternalNode,
   useReactFlow,
+  useStore,
   type Edge,
   type EdgeProps,
+  type ReactFlowState,
 } from "@xyflow/react";
 import type { PointerEvent as ReactPointerEvent } from "react";
 import { useSequence } from "./context";
 import type { SeqMessage } from "../../contract/sequence";
 import { formatDiagramDate } from "../../contract/timeline";
-import { BAR_W, HEADER_W, SELF_LOOP_W } from "../../contract/sequence-layout";
+import { BAR_W, HEADER_W, LOST_DOT_R, SELF_LOOP_W, barCoversRow, barReach } from "../../contract/sequence-layout";
+import { endGlyphInset } from "../../contract/geometry";
 
 export type MessageEdgeType = Edge<
   { message: SeqMessage; index: number; y: number; future?: boolean },
@@ -38,6 +41,19 @@ const STUB = 90;
 
 /** Movement that separates a drag from a click. Matches the other gestures. */
 const DRAG_THRESHOLD = 4;
+
+/**
+ * Whether an activation bar is on `participant`'s lifeline at row `y`, as the
+ * canvas has it now: a bar being dragged or stretched counts where it is, so
+ * the arrows that meet it follow the gesture.
+ */
+const onBarAt = (state: ReactFlowState, participant: string, y: number): boolean =>
+  state.nodes.some(
+    (node) =>
+      node.type === "activation" &&
+      node.parentId === participant &&
+      barCoversRow(node.position.y, node.height ?? node.measured?.height ?? 0, y),
+  );
 
 export const MessageEdge = memo(function MessageEdge({
   id,
@@ -51,6 +67,8 @@ export const MessageEdge = memo(function MessageEdge({
   const s = useInternalNode(source);
   const t = useInternalNode(target);
   const rowY = data?.y ?? 0;
+  const fromBar = useStore((state) => onBarAt(state, source, rowY));
+  const toBar = useStore((state) => onBarAt(state, target, rowY));
 
   const startDrag = useCallback(
     (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -129,13 +147,27 @@ export const MessageEdge = memo(function MessageEdge({
   const x1 = m.from !== null ? sx : tx - STUB;
   const x2 = m.to !== null ? (isSelf ? sx : tx) : sx + STUB;
 
-  const path = isSelf
-    ? `M ${sx + BAR_W / 2} ${y - 10} h ${SELF_LOOP_W - 14} v 20 h ${-(SELF_LOOP_W - 14)}`
-    : `M ${x1} ${y} H ${x2}`;
-
   const dir = isSelf ? -1 : x2 > x1 ? 1 : -1;
-  const tipX = isSelf ? sx + BAR_W / 2 + 1 : x2;
+  // A message meets a participant at the edge of a bar that is on its lifeline
+  // at this row, else on the lifeline. A lost or found end has no participant.
+  const fromReach = m.from !== null ? barReach(fromBar) : 0;
+  const toReach = m.to !== null ? barReach(toBar) : 0;
+  // A message to itself loops out to the right and back to where it left.
+  const selfX = sx + fromReach;
+  const selfOut = sx + BAR_W / 2 + SELF_LOOP_W - 14 - selfX;
+  // Where the head's point is: where the message arrives (a chevron a pixel off
+  // a bar, so its round join stays clear of the border), or the near edge of a
+  // lost message's dot.
+  const tipX = isSelf
+    ? selfX + (open && fromBar ? 1 : 0)
+    : x2 - (m.to === null ? LOST_DOT_R : toReach + (open && toReach ? 1 : 0)) * dir;
   const tipY = isSelf ? y + 10 : y;
+  // A filled head takes over from the line short of its point: run to the
+  // point, the line is wider than the point and shows past it.
+  const stop = open ? 0 : endGlyphInset("arrow");
+  const path = isSelf
+    ? `M ${selfX} ${y - 10} h ${selfOut} v 20 h ${-(selfOut - stop)}`
+    : `M ${x1 + fromReach * dir} ${y} H ${open ? (m.to === null ? x2 : tipX) : tipX - stop * dir}`;
 
   const labelX = isSelf ? sx + BAR_W / 2 + 12 : (x1 + x2) / 2;
   const stripW = Math.max(Math.abs(x2 - x1), SELF_LOOP_W + 40);
@@ -158,13 +190,14 @@ export const MessageEdge = memo(function MessageEdge({
       ) : (
         <polygon
           className="as-seq-msg__arrow"
-          points="0,-4.5 9,0 0,4.5"
+          // Drawn back from its point, like the chevron: the point is where the message arrives.
+          points="-9,-4.5 0,0 -9,4.5"
           transform={`translate(${tipX} ${tipY})${dir === -1 ? " rotate(180)" : ""}`}
           style={{ pointerEvents: "none" }}
         />
       )}
-      {m.from === null ? <circle className="as-seq-msg__dot" cx={x1} cy={y} r={4} /> : null}
-      {m.to === null ? <circle className="as-seq-msg__dot" cx={x2} cy={y} r={4} /> : null}
+      {m.from === null ? <circle className="as-seq-msg__dot" cx={x1} cy={y} r={LOST_DOT_R} /> : null}
+      {m.to === null ? <circle className="as-seq-msg__dot" cx={x2} cy={y} r={LOST_DOT_R} /> : null}
 
       <EdgeLabelRenderer>
         <div

@@ -111,7 +111,7 @@ describe("resolveRegistry", () => {
   it("returns the built-ins when given nothing", () => {
     const r = resolveRegistry();
     expect(r.kindOrder).toContain("service");
-    expect(r.containerKinds).toEqual(["group"]);
+    expect(r.containerKinds).toEqual(["group", "lane"]);
     expect(r.annotationKinds).toEqual(["text"]);
     expect(r.exporterOrder).toContain("png");
   });
@@ -157,6 +157,17 @@ describe("resolveRegistry", () => {
       "decision",
       "terminator",
       "io",
+      "process",
+      "subprocess",
+      "document",
+      "state",
+      "start",
+      "end",
+      "event",
+      "exclusive",
+      "parallel",
+      "inclusive",
+      "lane",
       "task",
       "milestone",
       "point",

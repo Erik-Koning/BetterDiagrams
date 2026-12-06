@@ -29,6 +29,7 @@ import {
 } from "./layout-lint";
 import { fieldAnchors, KIND_SHAPES, resolveRouting, type DiagramEdge, type DiagramTemplate, type EdgeAnchor, type EdgeRouting } from "./schema";
 import { routeOrthogonal } from "./route-orthogonal";
+import { isDiamondShape, isPointedShape } from "./shapes";
 import { cardParentIdsOf } from "./layout-frames";
 
 type Pt = { x: number; y: number };
@@ -53,6 +54,14 @@ export interface SettleOptions {
    * settles the winner again without this.
    */
   draft?: boolean;
+  /**
+   * The sides the arrangement gave each line (`auto`) are where a right-angle
+   * connector is first tried, whether or not the arrangement drew the way
+   * between them. For an arrangement whose sides are its picture: in
+   * swimlanes, which point of a gateway a branch leaves by says which lane it
+   * is going to.
+   */
+  keepSides?: boolean;
 }
 
 /**
@@ -643,7 +652,7 @@ function spreadEnds(doc: DiagramTemplate, frame: string | null, opts: SettleOpti
     const consider = (which: "start" | "end", box: SceneBox, other: SceneBox) => {
       const anchor = which === "start" ? edge.start : edge.end;
       const field = which === "start" ? edge.startField : edge.endField;
-      if (field || !freeToMove(anchor) || KIND_SHAPES[box.node.kind as string] === "diamond") return;
+      if (field || !freeToMove(anchor) || isPointedShape(KIND_SHAPES[box.node.kind as string])) return;
       const side = sides[which];
       const [x, y] = points.length
         ? which === "start"
@@ -876,7 +885,7 @@ function placeWords(doc: DiagramTemplate, frame: string | null, opts: SettleOpti
 
   // A "yes" or a "no" answers the decision it leaves, so it reads right next to it.
   // Anywhere else it's a label on a line, and the middle is as good as anywhere.
-  const homeOf = (line: SceneLine) => (KIND_SHAPES[line.source.node.kind as string] === "diamond" ? 0.2 : 0.5);
+  const homeOf = (line: SceneLine) => (isDiamondShape(KIND_SHAPES[line.source.node.kind as string]) ? 0.2 : 0.5);
   for (let pass = 0; pass < 2; pass += 1) {
     for (const line of worded) {
       const home = homeOf(line);

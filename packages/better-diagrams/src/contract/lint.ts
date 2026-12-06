@@ -22,7 +22,7 @@
  * "queue", "group", "text") directly — the contract half has no registry, and
  * custom kinds are the host's own to lint.
  */
-import type { DiagramNode, DiagramTemplate } from "./schema";
+import { PROCESS_KINDS, type DiagramNode, type DiagramTemplate } from "./schema";
 import { edgeFieldIds, type FieldRef } from "./fields";
 import { dataModelLintRules } from "./data-model-lint";
 import { taskLintRules } from "./task-lint";
@@ -69,7 +69,7 @@ const SEVERITY_RANK: Record<LintSeverity, number> = { error: 0, warning: 1, info
 
 /** Kinds that are not architecture elements for linting purposes. */
 const isAnnotation = (n: DiagramNode) => n.kind === "text";
-const isContainer = (n: DiagramNode) => n.kind === "group";
+const isContainer = (n: DiagramNode) => n.kind === "group" || n.kind === "lane";
 /** The bare dot at the end of a dangling arrow — notation, not a component. */
 const isPoint = (n: DiagramNode) => n.kind === "point";
 /**
@@ -77,7 +77,7 @@ const isPoint = (n: DiagramNode) => n.kind === "point";
  * parallelogram. They are steps in a procedure, not systems anyone owns or
  * deploys, so ownership and dependency rules have nothing to say about them.
  */
-const FLOWCHART_KINDS = new Set(["decision", "terminator", "io"]);
+const FLOWCHART_KINDS = new Set(PROCESS_KINDS);
 const isFlowchart = (n: DiagramNode) => FLOWCHART_KINDS.has(n.kind as string);
 
 /**

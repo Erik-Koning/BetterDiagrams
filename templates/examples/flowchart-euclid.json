@@ -1,0 +1,341 @@
+{
+  "version": 1,
+  "nodes": [
+    {
+      "id": "entry",
+      "label": "Start",
+      "kind": "terminator",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": 208,
+      "y": 0,
+      "w": 160,
+      "h": 56,
+      "fontSize": 13
+    },
+    {
+      "id": "input",
+      "label": "Input A, B",
+      "kind": "io",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": 198,
+      "y": 152,
+      "w": 180,
+      "h": 70,
+      "fontSize": 13
+    },
+    {
+      "id": "zero",
+      "label": "B = 0?",
+      "kind": "decision",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": 203,
+      "y": 318,
+      "w": 170,
+      "h": 100,
+      "fontSize": 13
+    },
+    {
+      "id": "greater",
+      "label": "A > B?",
+      "kind": "decision",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": 94,
+      "y": 514,
+      "w": 170,
+      "h": 100,
+      "fontSize": 13
+    },
+    {
+      "id": "a-less",
+      "label": "A ← A − B",
+      "kind": "process",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": 0,
+      "y": 825,
+      "w": 170,
+      "h": 64,
+      "fontSize": 13
+    },
+    {
+      "id": "b-less",
+      "label": "B ← B − A",
+      "kind": "process",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": 514,
+      "y": 825,
+      "w": 170,
+      "h": 64,
+      "fontSize": 13
+    },
+    {
+      "id": "print",
+      "label": "Print A",
+      "kind": "io",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": 304,
+      "y": 529,
+      "w": 180,
+      "h": 70,
+      "fontSize": 13
+    },
+    {
+      "id": "end",
+      "label": "End",
+      "kind": "terminator",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": 314,
+      "y": 829,
+      "w": 160,
+      "h": 56,
+      "fontSize": 13
+    }
+  ],
+  "edges": [
+    {
+      "id": "entry-input",
+      "source": "entry",
+      "target": "input",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "start": {
+        "side": "bottom",
+        "auto": true
+      },
+      "end": {
+        "side": "top",
+        "auto": true
+      }
+    },
+    {
+      "id": "input-zero",
+      "source": "input",
+      "target": "zero",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "start": {
+        "side": "bottom",
+        "auto": true
+      },
+      "end": {
+        "side": "top",
+        "auto": true
+      }
+    },
+    {
+      "id": "zero-greater",
+      "source": "zero",
+      "target": "greater",
+      "label": "no",
+      "labelT": 0.55,
+      "style": "solid",
+      "color": "slate",
+      "start": {
+        "side": "left",
+        "auto": true
+      },
+      "end": {
+        "side": "top",
+        "auto": true
+      },
+      "points": [
+        [
+          179,
+          368
+        ]
+      ]
+    },
+    {
+      "id": "zero-print",
+      "source": "zero",
+      "target": "print",
+      "label": "yes",
+      "labelT": 0.2,
+      "style": "solid",
+      "color": "slate",
+      "start": {
+        "side": "bottom",
+        "auto": true
+      },
+      "end": {
+        "side": "top",
+        "auto": true
+      },
+      "points": [
+        [
+          288,
+          486
+        ],
+        [
+          394,
+          486
+        ]
+      ]
+    },
+    {
+      "id": "greater-a-less",
+      "source": "greater",
+      "target": "a-less",
+      "label": "yes",
+      "labelT": 0.2,
+      "style": "solid",
+      "color": "slate",
+      "start": {
+        "side": "bottom",
+        "auto": true
+      },
+      "end": {
+        "side": "top",
+        "auto": true
+      },
+      "points": [
+        [
+          179,
+          801
+        ],
+        [
+          85,
+          801
+        ]
+      ]
+    },
+    {
+      "id": "greater-b-less",
+      "source": "greater",
+      "target": "b-less",
+      "label": "no",
+      "labelT": 0.2,
+      "style": "solid",
+      "color": "slate",
+      "start": {
+        "side": "bottom",
+        "auto": true
+      },
+      "end": {
+        "side": "top",
+        "auto": true
+      },
+      "points": [
+        [
+          179,
+          642
+        ],
+        [
+          599,
+          642
+        ]
+      ]
+    },
+    {
+      "id": "a-less-zero",
+      "source": "a-less",
+      "target": "zero",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "start": {
+        "side": "left",
+        "auto": true
+      },
+      "end": {
+        "side": "top",
+        "auto": true
+      },
+      "points": [
+        [
+          -28,
+          857
+        ],
+        [
+          -28,
+          283
+        ],
+        [
+          288,
+          283
+        ]
+      ]
+    },
+    {
+      "id": "b-less-zero",
+      "source": "b-less",
+      "target": "zero",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "start": {
+        "side": "right",
+        "auto": true
+      },
+      "end": {
+        "side": "top",
+        "auto": true
+      },
+      "points": [
+        [
+          712,
+          857
+        ],
+        [
+          712,
+          297
+        ],
+        [
+          288,
+          297
+        ]
+      ]
+    },
+    {
+      "id": "print-end",
+      "source": "print",
+      "target": "end",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "start": {
+        "side": "bottom",
+        "auto": true
+      },
+      "end": {
+        "side": "top",
+        "auto": true
+      }
+    }
+  ],
+  "meta": {
+    "title": "Euclid's algorithm",
+    "routing": "orthogonal",
+    "versionTag": "Flow chart · two loops back to one test"
+  }
+}

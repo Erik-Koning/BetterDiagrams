@@ -25,6 +25,7 @@
  *   bd-layout best <file.json> [--write | --out <file>]
  *       Keep the author's arrangement if it's any good (polished), otherwise
  *       place from the graph. The one to run after a model writes a diagram.
+ *       A swimlane is always set out by its lanes, whatever placement it has.
  *
  * Every command also takes --kinds <a,b> for kinds of your own (a registry's),
  * and --container-kinds <a,b> for those of them that hold other boxes. Without

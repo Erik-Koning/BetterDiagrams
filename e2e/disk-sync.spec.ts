@@ -560,6 +560,58 @@ test.describe("linked files", () => {
       .toBeUndefined();
   });
 
+  test("a file's path pasted into the New dialog opens it where it is: no dialog, nothing copied, and the reason when it can't", async ({
+    studio,
+    page,
+  }) => {
+    const links = join(E2E_TEMPLATES_DIR, "symlinks");
+    // A folder with a space in its name, whose path a shell hands over quoted.
+    const dir = join(dirname(E2E_PICK_FILE), `pasted ${base}`);
+    const file = join(dir, `${base}-pasted.json`);
+    created.push(dir);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(file, JSON.stringify(plan(`Pasted ${base}`), null, 2));
+    const before = readFileSync(file, "utf8");
+    await studio.goto();
+    await studio.newFile();
+    const welcome = page.getByRole("dialog", { name: "Get started" });
+    const box = welcome.getByLabel("Diagram JSON");
+
+    // Broken JSON is marked as broken JSON; a path is not.
+    await box.fill('{ "nodes": [');
+    await expect(welcome.locator(".cm-lint-marker-error")).toHaveCount(1);
+    await box.fill(join(dir, "missing.json"));
+    await expect(welcome.locator(".cm-lint-marker-error")).toHaveCount(0);
+    await expect(welcome.getByRole("button", { name: "Insert diagram" })).toHaveCount(0);
+    // Nothing there: the dialog says so, and stays for another go.
+    await welcome.getByRole("button", { name: "Open file" }).click();
+    await expect(welcome.getByRole("alert")).toContainText("isn't there");
+
+    await box.fill(`"${file}"`);
+    await welcome.getByRole("button", { name: "Open file" }).click();
+    await expect(title(page, "design")).toHaveText("Design");
+    await expect(welcome).toBeHidden();
+    // In the blank file's place, bound to the file through a link.
+    await expect.poll(async () => (await studio.workspace()).files.map((f) => f.name)).toEqual([`${base}-seed`, `Pasted ${base}`]);
+    const bound = ((await studio.workspace()).files.find((f) => f.name === `Pasted ${base}`) as { disk?: { folder: string; file: string } }).disk;
+    expect(bound?.folder).toBe("symlinks");
+    const link = join(links, bound!.file);
+    created.push(link);
+    expect(lstatSync(link).isSymbolicLink()).toBe(true);
+    expect(realpathSync(link)).toBe(realpathSync(file));
+    // Opening wrote nothing, and put nothing beside the file.
+    expect(readFileSync(file, "utf8")).toBe(before);
+    expect(readdirSync(dir)).toEqual([basename(file)]);
+
+    // From here it is a linked file like any other: edits save to it where it is, and its own reload.
+    await page.locator('.react-flow__node[data-id="design"]').getByRole("checkbox").click();
+    await expect.poll(() => (nodeOf(read(file), "design") as { done?: boolean }).done).toBe(true);
+    editOnDisk(file, (doc) => {
+      nodeOf(doc, "build").label = "Build it";
+    });
+    await expect(title(page, "build")).toHaveText("Build it");
+  });
+
   test("a link removed and remade under its name for another file never takes the open copy for that file", async ({ studio, page }) => {
     await linkFromWelcome(studio, page);
     const other = join(dirname(E2E_PICK_FILE), `other-${base}`, basename(E2E_PICK_FILE));
@@ -858,5 +910,107 @@ test.describe("save as", () => {
     expect(existsSync(join(E2E_TEMPLATES_DIR, "symlinks", "Architecture.json"))).toBe(false);
     await page.locator('.react-flow__node[data-id="s"]').getByRole("checkbox").click();
     await expect.poll(() => (read(target).nodes[0] as { done?: boolean }).done).toBe(true);
+  });
+
+  test("Save as… where there is no save dialog takes a typed path: says why not, asks before replacing, and keeps editing the file there", async ({
+    studio,
+    page,
+  }) => {
+    // A server on Windows, or on a Linux without zenity: every listing it answers says it has no save dialog.
+    await page.route(/\/__templates(\/save-as)?$/, async (route) => {
+      const response = await route.fetch();
+      const body = await response.json().catch(() => null);
+      if (!body || typeof body !== "object" || !("savePicker" in body)) return route.fulfill({ response });
+      await route.fulfill({ response, json: { ...body, savePicker: false } });
+    });
+    // A folder with a space in its name, as a path copied from a terminal comes quoted.
+    const dir = join(E2E_SAVE_DIR, `${base} typed`);
+    const target = join(dir, `${base}-typed.json`);
+    const taken = join(dir, `${base}-taken.json`);
+    const notes = join(dir, "notes.json");
+    mkdirSync(dir, { recursive: true });
+    const takenText = JSON.stringify(plan(`Taken ${base}`), null, 2);
+    writeFileSync(taken, takenText);
+    writeFileSync(notes, '{ "not": "a diagram" }');
+    created.push(dir, join(E2E_TEMPLATES_DIR, "symlinks", basename(target)), join(E2E_TEMPLATES_DIR, "symlinks", basename(taken)));
+    await studio.goto();
+    await expect.poll(() => existsSync(join(SCRATCH, `${base}-seed.json`))).toBe(true);
+
+    // Save as… is offered all the same, and asks for the path in the Settings menu.
+    await (await studio.openFileMenu()).getByRole("menuitem", { name: /^Save as…/ }).click();
+    const form = page.getByRole("form", { name: "Save as" });
+    const field = form.getByRole("textbox", { name: "File path" });
+    await expect(field).toBeFocused();
+    const save = form.getByRole("button", { name: "Save", exact: true });
+    await expect(save).toBeDisabled();
+
+    // Nowhere to write it: the reason under the box, and nothing made.
+    await field.fill(join(dir, "nowhere", "plan.json"));
+    await save.click();
+    await expect(form.getByRole("alert")).toContainText("isn't a folder");
+    expect(existsSync(join(dir, "nowhere"))).toBe(false);
+    // A file that isn't a diagram is never written over.
+    await field.fill(notes);
+    await save.click();
+    await expect(form.getByRole("alert")).toContainText("not a diagram");
+    expect(readFileSync(notes, "utf8")).toBe('{ "not": "a diagram" }');
+    // A diagram that is there: asked about first, as a save dialog would.
+    await field.fill(taken);
+    await save.click();
+    await expect(form.getByRole("alert")).toContainText("exists already");
+    await expect(form.getByRole("button", { name: "Replace" })).toBeVisible();
+    expect(readFileSync(taken, "utf8")).toBe(takenText);
+
+    // Another path — quoted — is no longer a replace, and is saved to.
+    await field.fill(`"${target}"`);
+    await expect(form.getByRole("button", { name: "Replace" })).toHaveCount(0);
+    await field.press("Enter");
+    await expect(page.locator("[data-sonner-toast]").filter({ hasText: `Saved ${base}-seed to ${target}` })).toBeVisible();
+    await expect(form).toHaveCount(0);
+    expect(read(target).nodes.map((n) => n.id)).toEqual(["s"]);
+    expect(realpathSync(join(E2E_TEMPLATES_DIR, "symlinks", basename(target)))).toBe(realpathSync(target));
+    // Bound to it — its scratch copy is gone — and live both ways.
+    await expect.poll(() => existsSync(join(SCRATCH, `${base}-seed.json`))).toBe(false);
+    expect((await studio.workspace()).files[0]).toMatchObject({ disk: { folder: "symlinks", file: basename(target), target } });
+    await page.locator('.react-flow__node[data-id="s"]').getByRole("checkbox").click();
+    await expect.poll(() => (read(target).nodes[0] as { done?: boolean }).done).toBe(true);
+    editOnDisk(target, (doc) => {
+      doc.nodes[0].label = "Seed, edited there";
+    });
+    await expect(title(page, "s")).toHaveText("Seed, edited there");
+
+    // From the Settings menu this time, onto the diagram that's there: Replace writes over it.
+    await page.getByRole("button", { name: "Settings" }).click();
+    await page
+      .getByRole("menu", { name: "Settings" })
+      .getByRole("menuitem", { name: /^Save .* as…/ })
+      .click();
+    // It starts beside the file this one is open from, under its name.
+    await expect(field).toHaveValue(target);
+    await field.fill(taken);
+    await save.click();
+    await form.getByRole("button", { name: "Replace" }).click();
+    await expect(page.locator("[data-sonner-toast]").filter({ hasText: `to ${taken}` })).toBeVisible();
+    expect(read(taken).nodes.map((n) => n.id)).toEqual(["s"]);
+    expect((await studio.workspace()).files[0]).toMatchObject({ disk: { folder: "symlinks", file: basename(taken), target: taken } });
+    // The file saved before keeps what it held.
+    expect(read(target).nodes[0].label).toBe("Seed, edited there");
+  });
+
+  test("Save as… on a server that turns out to have no save dialog asks for the path instead, and says why", async ({ studio, page }) => {
+    // A Linux without zenity: the listing offers a dialog, and asking for it finds none.
+    await page.route("**/__templates/save-as", (route) =>
+      route.request().postDataJSON()?.pick ? route.fulfill({ json: { unsupported: true } }) : route.continue(),
+    );
+    const target = join(E2E_SAVE_DIR, `${base}-asked.json`);
+    created.push(target, join(E2E_TEMPLATES_DIR, "symlinks", basename(target)));
+    await studio.goto();
+    await (await studio.openFileMenu()).getByRole("menuitem", { name: /^Save as…/ }).click();
+    const form = page.getByRole("form", { name: "Save as" });
+    await expect(form).toContainText("No save dialog on this system — type the path instead.");
+    await form.getByRole("textbox", { name: "File path" }).fill(target);
+    await form.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(page.locator("[data-sonner-toast]").filter({ hasText: `Saved ${base}-seed to ${target}` })).toBeVisible();
+    expect(read(target).nodes.map((n) => n.id)).toEqual(["s"]);
   });
 });

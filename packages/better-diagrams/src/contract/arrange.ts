@@ -34,9 +34,10 @@ import { pageArcs, type Arc } from "./directed/arcs";
 import { settleLines } from "./route-lines";
 import { resolveRouting } from "./schema";
 // A cycle with layout.ts, which is fine: each uses the other only when called.
-import { bestFit } from "./layout";
+import { autoLayout, bestFit } from "./layout";
+import { hasLanes } from "./lanes";
 import { floatingSides } from "./geometry";
-import { shapeInsets, type NodeShape } from "./shapes";
+import { isDiamondShape, isPointedShape, shapeInsets, type NodeShape } from "./shapes";
 import {
   COLLAPSED_SIZE,
   CONTAINER_KINDS,
@@ -44,6 +45,9 @@ import {
   DEFAULT_FONT_SIZE,
   fieldRowT,
   KIND_SHAPES,
+  STEP_KINDS,
+  hangBelow,
+  isGlyphKind,
   nodeTextWidth,
   wrappedBoxSize,
   wrappedDescWidth,
@@ -58,7 +62,7 @@ import {
 } from "./schema";
 import { approxTextWidth, wrappedLineCount } from "./text";
 import type { DiagramZone } from "./zones";
-import { ASSIGNEE_STRIP_HEIGHT, DEPENDENCY_RELATION, hasAssigneeStrip, TASK_KIND } from "./tasks";
+import { DEPENDENCY_RELATION, TASK_KIND } from "./tasks";
 import { cardParentIdsOf, frameResolver, variantGroups } from "./layout-frames";
 
 export interface ArrangeOptions {
@@ -101,6 +105,8 @@ const COMPARE_LIMIT = 150;
 const TITLE_SLACK_LIMIT = 160;
 /** The narrowest and widest a box grows to fit its words, before they wrap instead. */
 const WIDEST_FIT = 264;
+/** The widest a process step grows before its name wraps. */
+const WIDEST_STEP = 184;
 
 interface Prefs {
   algorithm: LayoutAlgorithm;
@@ -138,7 +144,7 @@ export function layoutGaps(template: DiagramTemplate, options: ArrangeOptions = 
 
 // ─── Text that fits ──────────────────────────────────────────────────────────
 
-const FIXED_BOX_KINDS = new Set(["text", "point", "table", "enum", "group", TASK_KIND]);
+const FIXED_BOX_KINDS = new Set(["text", "point", "table", "enum", "group", "lane", TASK_KIND]);
 const DIAMOND_KINDS = new Set(["decision", "milestone"]);
 
 /**
@@ -158,7 +164,8 @@ function growToFit(n: DiagramNode): DiagramNode {
     const h = Math.max(n.h, Math.ceil(lines * font * 1.35 + 22));
     return w === n.w && h === n.h ? n : { ...n, w, h };
   }
-  if (FIXED_BOX_KINDS.has(n.kind as string)) return n;
+  // A glyph's name hangs under it: the mark never grows to hold it.
+  if (FIXED_BOX_KINDS.has(n.kind as string) || isGlyphKind(n.kind as string)) return n;
 
   const hasIcon = !!n.icon;
   const font = n.fontSize ?? DEFAULT_FONT_SIZE;
@@ -170,7 +177,9 @@ function growToFit(n: DiagramNode): DiagramNode {
   const describes = (w: number) =>
     !n.description || wrappedLineCount(n.description, DESC_FONT_SIZE, "sans", wrappedDescWidth(w)) <= 2;
   let w = n.w;
-  while (w < WIDEST_FIT && (room(w) < titleNeed || !describes(w))) w += 4;
+  // A step wraps a long name sooner than a card does: a process is many small boxes.
+  const widest = STEP_KINDS.includes(n.kind as string) ? Math.max(n.w, WIDEST_STEP) : WIDEST_FIT;
+  while (w < widest && (room(w) < titleNeed || !describes(w))) w += 4;
   if (room(w) >= titleNeed && describes(w)) return w === n.w ? n : { ...n, w };
   // Past the widest a box should go: show it all by wrapping, which grows it downward.
   if (DIAMOND_KINDS.has(n.kind as string)) {
@@ -188,8 +197,12 @@ function growToFit(n: DiagramNode): DiagramNode {
 function evenUpSizes(nodes: readonly DiagramNode[]): DiagramNode[] {
   const groups = new Map<string, DiagramNode[]>();
   for (const n of nodes) {
-    if (n.locked || n.wrap || FIXED_BOX_KINDS.has(n.kind as string) || n.fields?.length) continue;
-    const key = `${n.parentId ?? ""}|${n.zoneId ?? ""}|${n.kind}`;
+    // A wrapped box is the size its words need, and is left at it — but a
+    // step only ever grows here, and wrapped words fit a bigger box.
+    const step = STEP_KINDS.includes(n.kind as string);
+    if (n.locked || (n.wrap && !step) || FIXED_BOX_KINDS.has(n.kind as string) || isGlyphKind(n.kind as string) || n.fields?.length) continue;
+    // The steps of a process are one size wherever they stand: its lanes are one picture.
+    const key = step ? `step|${n.kind}` : `${n.parentId ?? ""}|${n.zoneId ?? ""}|${n.kind}`;
     const g = groups.get(key);
     if (g) g.push(n);
     else groups.set(key, [n]);
@@ -245,6 +258,8 @@ const ARC_CLEAR = 48;
 const ARC_STEP = 28;
 /** How far apart the ends of arcs sharing a side of a box sit: room for an arrowhead each. */
 const ARC_END_PITCH = 14;
+/** How far before a decision an arc that joins the flow into it turns in. */
+const ARC_JOIN = 26;
 /** The radius an arc turns its corners on, room allowing. */
 const ARC_CORNER = 40;
 /** How far past a corner the first of the two points holding the run straight sits; the second is three times this further on. */
@@ -467,7 +482,8 @@ function composeCanvas(
 
   /** A member's box as this level spaces it, before its contents are known. */
   const leafSize = (n: DiagramNode) => {
-    const h = hasAssigneeStrip(n) ? n.h + ASSIGNEE_STRIP_HEIGHT : n.h;
+    // What hangs under a box is spaced with it: a task's tabs, a glyph's name.
+    const h = n.h + hangBelow(n);
     return chips.has(n.id) ? { ...COLLAPSED_SIZE } : { w: n.w, h };
   };
 
@@ -555,7 +571,8 @@ function composeCanvas(
       // middle of that room, and that's where its lines arrive.
       const tabOffset = (nodeId: string, item: string) => {
         const n = item === nodeId ? nodeById.get(nodeId) : undefined;
-        return n && hasAssigneeStrip(n) && !flowsVertically ? { x: 0, y: -ASSIGNEE_STRIP_HEIGHT / 2 } : undefined;
+        const hang = n ? hangBelow(n) : 0;
+        return hang && !flowsVertically ? { x: 0, y: -hang / 2 } : undefined;
       };
       // Between two tables, row to row, it is their heads that are levelled. A
       // line from a row low in one table to the first row of the next is level
@@ -1178,7 +1195,7 @@ function channelled(doc: DiagramTemplate, routes: readonly LaidRoute[], cardPare
     carried.set(`${route.from}\u0000${route.to}`, { route, dx, dy });
   }
   if (!carried.size) return doc;
-  const isDiamond = (id: string) => KIND_SHAPES[byId.get(id)?.kind as string] === "diamond";
+  const isDiamond = (id: string) => isPointedShape(KIND_SHAPES[byId.get(id)?.kind as string]);
   /** How many lines have taken each channel so far: the second runs beside the first. */
   const taken = new Map<string, number>();
   const sharing = new Map<string, number>();
@@ -1398,7 +1415,7 @@ function pinFlowSides(
       };
     };
     // Lines that go round are given their sides and depths together: see `directed/arcs.ts`.
-    const arcs: Array<Arc & { sideways: boolean; s: SceneBox; t: SceneBox }> = [];
+    const arcs: Array<Arc & { sideways: boolean; s: SceneBox; t: SceneBox; own: Flow }> = [];
     /** Lines leaving what an arc goes round, toward each side: each is one it would cut across. */
     const tollOf = (run: readonly SceneBox[], s: SceneBox, t: SceneBox, sideways: boolean) => {
       const inside = new Set(run.filter((b) => b !== s && b !== t).map((b) => b.id));
@@ -1416,11 +1433,13 @@ function pinFlowSides(
       }
       return { low, high };
     };
-    const arcOf = (id: string, s: SceneBox, t: SceneBox, sideways: boolean, run: readonly SceneBox[], natural: "low" | "high") => {
+    const arcOf = (id: string, s: SceneBox, t: SceneBox, own: Flow, run: readonly SceneBox[], natural: "low" | "high") => {
+      const sideways = own === "right" || own === "left";
       const toll = tollOf(run, s, t, sideways);
       arcs.push({
         id,
         sideways,
+        own,
         s,
         t,
         from: sideways ? s.x + s.w / 2 : s.y + s.h / 2,
@@ -1516,7 +1535,7 @@ function pinFlowSides(
             ? b.x + b.w > Math.min(s.x, t.x) && b.x < Math.max(s.x + s.w, t.x + t.w)
             : b.y + b.h > Math.min(s.y, t.y) && b.y < Math.max(s.y + s.h, t.y + t.h),
         );
-        arcOf(edge.id, s, t, flowsSideways, round.length ? round : [s, t], side === across.low ? "low" : "high");
+        arcOf(edge.id, s, t, own, round.length ? round : [s, t], side === across.low ? "low" : "high");
         continue;
       }
       if (!ahead) continue;
@@ -1552,7 +1571,7 @@ function pinFlowSides(
               return want === low ? here < across.sc - 1 : here > across.sc + 1;
             }).length;
           const side = count(low) <= count(high) ? low : high;
-          arcOf(edge.id, s, t, flowsSideways, [...inTheWay, s, t], side === low ? "low" : "high");
+          arcOf(edge.id, s, t, own, [...inTheWay, s, t], side === low ? "low" : "high");
           continue;
         }
       }
@@ -1560,7 +1579,7 @@ function pinFlowSides(
       // A decision has four points to branch from. A branch that carries straight
       // on keeps going out of the far point; one that heads off to the side leaves
       // by the point on that side and comes round into the top of what it reaches.
-      if (KIND_SHAPES[s.node.kind as string] === "diamond") {
+      if (isDiamondShape(KIND_SHAPES[s.node.kind as string])) {
         const out = scene.lines.filter((l) => l.source.id === s.id && l.target.id !== s.id);
         const sc = flowsSideways ? s.y + s.h / 2 : s.x + s.w / 2;
         const tc = flowsSideways ? t.y + t.h / 2 : t.x + t.w / 2;
@@ -1576,7 +1595,7 @@ function pinFlowSides(
       // Likewise into a decision or a milestone: more than one line can't all land
       // on one point. What comes from level with it takes the near point, and what
       // comes from the side takes the point on that side.
-      if (KIND_SHAPES[t.node.kind as string] === "diamond") {
+      if (isDiamondShape(KIND_SHAPES[t.node.kind as string])) {
         const arrivals = scene.lines.filter((l) => l.target.id === t.id && l.source.id !== t.id);
         const sc = flowsSideways ? s.y + s.h / 2 : s.x + s.w / 2;
         const tc = flowsSideways ? t.y + t.h / 2 : t.x + t.w / 2;
@@ -1617,9 +1636,27 @@ function pinFlowSides(
       // heading the same way the one further out leaves from further behind, so
       // no two cross at the box they share and every arc leaves its box dead level.
       const along = (b: SceneBox) => (sideways ? { start: b.x, size: b.w } : { start: b.y, size: b.h });
+      // A decision's answers leave by its points, and a line that arrives by a
+      // point an answer leaves from reads as that answer's line. An arc that
+      // would comes round to where the flow arrives instead, and joins it: the
+      // merge above the test that a flow chart draws for a loop.
+      const answers = (box: SceneBox, side: Side) =>
+        scene.lines.some((l) => l.source.id === box.id && l.target.id !== box.id && !group.some((a) => a.id === l.edge.id) && pins.get(l.edge.id)?.start === side);
+      const joins = new Map<string, { side: Side; at: number }>();
+      for (const arc of group) {
+        if (!isDiamondShape(KIND_SHAPES[arc.t.node.kind as string]) || !answers(arc.t, sideOf(arc))) continue;
+        const { start, size } = along(arc.t);
+        const upstream = arc.own === "down" || arc.own === "right";
+        joins.set(arc.id, {
+          side: arc.own === "down" ? "top" : arc.own === "up" ? "bottom" : arc.own === "right" ? "left" : "right",
+          at: upstream ? start - ARC_JOIN : start + size + ARC_JOIN,
+        });
+      }
       const ends = new Map<string, Array<{ arc: (typeof group)[number]; which: "from" | "to"; ahead: boolean; depth: number }>>();
       for (const arc of group) {
         for (const which of ["from", "to"] as const) {
+          // What joins the flow has no place on this side to be given.
+          if (which === "to" && joins.has(arc.id)) continue;
           const box = which === "from" ? arc.s : arc.t;
           const other = which === "from" ? arc.to : arc.from;
           const here = which === "from" ? arc.from : arc.to;
@@ -1647,8 +1684,9 @@ function pinFlowSides(
         const side = sideOf(arc);
         const out = ARC_CLEAR + (page.depth - 1) * ARC_STEP;
         const bulge = page.side === "low" ? arc.wallLow - out : arc.wallHigh + out;
+        const join = joins.get(arc.id);
         const from = attach.get(arc.id)?.from ?? arc.from;
-        const to = attach.get(arc.id)?.to ?? arc.to;
+        const to = join?.at ?? attach.get(arc.id)?.to ?? arc.to;
         // A bracket: out, round a corner, straight along, round a corner, and back
         // in. One point in the middle lets a long arc sag toward it and wander
         // across its neighbours, so each corner is three: one half way round the
@@ -1678,7 +1716,12 @@ function pinFlowSides(
           const { start, size } = along(box);
           return Math.min(0.95, Math.max(0.05, (position - start) / size));
         };
-        pins.set(arc.id, { start: side, end: side, points, startT: fraction(arc.s, from), endT: fraction(arc.t, to) });
+        pins.set(
+          arc.id,
+          join
+            ? { start: side, end: join.side, points, startT: fraction(arc.s, from) }
+            : { start: side, end: side, points, startT: fraction(arc.s, from), endT: fraction(arc.t, to) },
+        );
       }
     }
   }
@@ -2155,9 +2198,20 @@ const AUTHOR_MARGIN = 8;
  * is kept (polished) unless the algorithm's is clearly better; one with nothing
  * placed gets the algorithm's. The better the author, the more of its choices
  * survive, with no setting to flip.
+ *
+ * Swimlanes are the exception, and nothing is measured for them. What makes
+ * lanes a swimlane (each as long as the process, each against the next) is what
+ * the lane layout sets and what neither candidate here keeps: polishing fits
+ * every lane to its own steps, and placing from the graph stands the lanes
+ * apart as boxes. So a document in lanes is set out as Tidy sets it out.
  */
 export function arrangeBest(template: DiagramTemplate, options: ArrangeOptions = {}): ArrangeResult {
   const lintOptions = { containerKinds: options.containerKinds, frames: options.frames ?? ("root" as const) };
+  // The same documents `autoLayout` lays in lanes: not a roadmap, whose lanes are its dates'.
+  if ((template.settings?.arrange ?? "auto") !== "roadmap" && typeof options.frames !== "object" && hasLanes(template)) {
+    const lanes = autoLayout(template, options);
+    return { template: lanes, source: "placed", report: lintLayout(lanes, lintOptions) };
+  }
   const placed = autoPlace(template, options);
   const placedReport = lintLayout(placed, lintOptions);
   if (!hasPlacement(template)) return { template: placed, source: "placed", report: placedReport };

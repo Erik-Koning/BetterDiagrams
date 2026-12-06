@@ -1,0 +1,620 @@
+{
+  "version": 1,
+  "nodes": [
+    {
+      "id": "approvals",
+      "label": "Approvals",
+      "kind": "group",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": 0,
+      "y": 0,
+      "w": 1855,
+      "h": 1543,
+      "fontSize": 13
+    },
+    {
+      "id": "customer",
+      "label": "Customer",
+      "kind": "lane",
+      "icon": "none",
+      "description": "",
+      "parentId": "approvals",
+      "zoneId": null,
+      "x": 10,
+      "y": 30,
+      "w": 268,
+      "h": 1503,
+      "fontSize": 13
+    },
+    {
+      "id": "sales",
+      "label": "Sales",
+      "kind": "lane",
+      "icon": "none",
+      "description": "",
+      "parentId": "approvals",
+      "zoneId": null,
+      "x": 278,
+      "y": 30,
+      "w": 230,
+      "h": 1503,
+      "fontSize": 13
+    },
+    {
+      "id": "contracts",
+      "label": "Contracts",
+      "kind": "lane",
+      "icon": "none",
+      "description": "",
+      "parentId": "approvals",
+      "zoneId": null,
+      "x": 508,
+      "y": 30,
+      "w": 560,
+      "h": 1503,
+      "fontSize": 13
+    },
+    {
+      "id": "legal",
+      "label": "Legal",
+      "kind": "lane",
+      "icon": "none",
+      "description": "",
+      "parentId": "approvals",
+      "zoneId": null,
+      "x": 1068,
+      "y": 30,
+      "w": 529,
+      "h": 1503,
+      "fontSize": 13
+    },
+    {
+      "id": "fulfillment",
+      "label": "Fulfillment",
+      "kind": "lane",
+      "icon": "none",
+      "description": "",
+      "parentId": "approvals",
+      "zoneId": null,
+      "x": 1597,
+      "y": 30,
+      "w": 248,
+      "h": 1503,
+      "fontSize": 13
+    },
+    {
+      "id": "submit",
+      "label": "Customer submits PO",
+      "kind": "terminator",
+      "icon": "none",
+      "description": "",
+      "parentId": "customer",
+      "zoneId": null,
+      "x": 22,
+      "y": 60,
+      "w": 224,
+      "h": 56,
+      "fontSize": 13
+    },
+    {
+      "id": "log",
+      "label": "Rep logs PO, enters order",
+      "kind": "process",
+      "icon": "none",
+      "description": "",
+      "parentId": "sales",
+      "zoneId": null,
+      "wrap": true,
+      "x": 22,
+      "y": 172,
+      "w": 186,
+      "h": 99,
+      "fontSize": 13
+    },
+    {
+      "id": "review",
+      "label": "Contracts agent reviews order",
+      "kind": "process",
+      "icon": "none",
+      "description": "",
+      "parentId": "contracts",
+      "zoneId": null,
+      "wrap": true,
+      "x": 58,
+      "y": 327,
+      "w": 186,
+      "h": 99,
+      "fontSize": 13
+    },
+    {
+      "id": "standard",
+      "label": "Standard terms?",
+      "kind": "decision",
+      "icon": "none",
+      "description": "",
+      "parentId": "contracts",
+      "zoneId": null,
+      "x": 22,
+      "y": 482,
+      "w": 258,
+      "h": 100,
+      "fontSize": 13
+    },
+    {
+      "id": "approve",
+      "label": "Agent approves order",
+      "kind": "process",
+      "icon": "none",
+      "description": "",
+      "parentId": "contracts",
+      "zoneId": null,
+      "wrap": true,
+      "x": 58,
+      "y": 1107,
+      "w": 186,
+      "h": 99,
+      "fontSize": 13
+    },
+    {
+      "id": "request",
+      "label": "Agent requests approval",
+      "kind": "process",
+      "icon": "none",
+      "description": "",
+      "parentId": "contracts",
+      "zoneId": null,
+      "wrap": true,
+      "x": 329,
+      "y": 638,
+      "w": 186,
+      "h": 99,
+      "fontSize": 13
+    },
+    {
+      "id": "acceptable",
+      "label": "Changes acceptable?",
+      "kind": "decision",
+      "icon": "none",
+      "description": "",
+      "parentId": "legal",
+      "zoneId": null,
+      "wrap": true,
+      "x": 22,
+      "y": 793,
+      "w": 273,
+      "h": 103,
+      "fontSize": 13
+    },
+    {
+      "id": "ok",
+      "label": "Attorney marks it OK, returns to agent",
+      "kind": "process",
+      "icon": "none",
+      "description": "",
+      "parentId": "legal",
+      "zoneId": null,
+      "wrap": true,
+      "x": 66,
+      "y": 952,
+      "w": 186,
+      "h": 99,
+      "fontSize": 13
+    },
+    {
+      "id": "refuse",
+      "label": "Attorney marks it No, returns to agent",
+      "kind": "process",
+      "icon": "none",
+      "description": "",
+      "parentId": "legal",
+      "zoneId": null,
+      "wrap": true,
+      "x": 321,
+      "y": 952,
+      "w": 186,
+      "h": 99,
+      "fontSize": 13
+    },
+    {
+      "id": "cancel",
+      "label": "Agent cancels order",
+      "kind": "process",
+      "icon": "none",
+      "description": "",
+      "parentId": "contracts",
+      "zoneId": null,
+      "wrap": true,
+      "x": 329,
+      "y": 1107,
+      "w": 186,
+      "h": 99,
+      "fontSize": 13
+    },
+    {
+      "id": "notified",
+      "label": "Rep is notified",
+      "kind": "process",
+      "icon": "none",
+      "description": "",
+      "parentId": "sales",
+      "zoneId": null,
+      "x": 22,
+      "y": 1280,
+      "w": 186,
+      "h": 64,
+      "fontSize": 13
+    },
+    {
+      "id": "not-shipped",
+      "label": "Order is not shipped",
+      "kind": "terminator",
+      "icon": "none",
+      "description": "",
+      "parentId": "contracts",
+      "zoneId": null,
+      "x": 306,
+      "y": 1284,
+      "w": 232,
+      "h": 56,
+      "fontSize": 13
+    },
+    {
+      "id": "pick",
+      "label": "Pick order, log shipment",
+      "kind": "process",
+      "icon": "none",
+      "description": "",
+      "parentId": "fulfillment",
+      "zoneId": null,
+      "wrap": true,
+      "x": 31,
+      "y": 1262,
+      "w": 186,
+      "h": 99,
+      "fontSize": 13
+    },
+    {
+      "id": "shipped",
+      "label": "Order is shipped",
+      "kind": "terminator",
+      "icon": "none",
+      "description": "",
+      "parentId": "fulfillment",
+      "zoneId": null,
+      "x": 22,
+      "y": 1417,
+      "w": 204,
+      "h": 56,
+      "fontSize": 13
+    }
+  ],
+  "edges": [
+    {
+      "id": "submit-log",
+      "source": "submit",
+      "target": "log",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "start": {
+        "side": "bottom",
+        "auto": true
+      },
+      "end": {
+        "side": "left",
+        "t": 0.5051,
+        "auto": true
+      },
+      "points": [
+        [
+          144,
+          252
+        ]
+      ]
+    },
+    {
+      "id": "log-review",
+      "source": "log",
+      "target": "review",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "start": {
+        "side": "right",
+        "t": 0.5051,
+        "auto": true
+      },
+      "end": {
+        "side": "top",
+        "auto": true
+      },
+      "points": [
+        [
+          659,
+          252
+        ]
+      ]
+    },
+    {
+      "id": "review-standard",
+      "source": "review",
+      "target": "standard",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "start": {
+        "side": "bottom",
+        "auto": true
+      },
+      "end": {
+        "side": "top",
+        "auto": true
+      }
+    },
+    {
+      "id": "standard-approve",
+      "source": "standard",
+      "target": "approve",
+      "label": "Yes",
+      "labelT": 0.2,
+      "style": "solid",
+      "color": "slate",
+      "start": {
+        "side": "bottom",
+        "auto": true
+      },
+      "end": {
+        "side": "top",
+        "auto": true
+      }
+    },
+    {
+      "id": "standard-request",
+      "source": "standard",
+      "target": "request",
+      "label": "No",
+      "labelT": 0.2,
+      "style": "solid",
+      "color": "slate",
+      "start": {
+        "side": "right",
+        "auto": true
+      },
+      "end": {
+        "side": "top",
+        "auto": true
+      },
+      "points": [
+        [
+          930,
+          562
+        ]
+      ]
+    },
+    {
+      "id": "request-acceptable",
+      "source": "request",
+      "target": "acceptable",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "start": {
+        "side": "right",
+        "t": 0.5051,
+        "auto": true
+      },
+      "end": {
+        "side": "top",
+        "t": 0.5018,
+        "auto": true
+      },
+      "points": [
+        [
+          1227,
+          718
+        ]
+      ]
+    },
+    {
+      "id": "acceptable-ok",
+      "source": "acceptable",
+      "target": "ok",
+      "label": "Yes",
+      "labelT": 0.25,
+      "style": "solid",
+      "color": "slate",
+      "start": {
+        "side": "bottom",
+        "t": 0.5018,
+        "auto": true
+      },
+      "end": {
+        "side": "top",
+        "auto": true
+      }
+    },
+    {
+      "id": "acceptable-refuse",
+      "source": "acceptable",
+      "target": "refuse",
+      "label": "No",
+      "labelT": 0.2,
+      "style": "solid",
+      "color": "slate",
+      "start": {
+        "side": "right",
+        "t": 0.5049,
+        "auto": true
+      },
+      "end": {
+        "side": "top",
+        "auto": true
+      },
+      "points": [
+        [
+          1482,
+          875
+        ]
+      ]
+    },
+    {
+      "id": "ok-approve",
+      "source": "ok",
+      "target": "approve",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "start": {
+        "side": "left",
+        "t": 0.5051,
+        "auto": true
+      },
+      "end": {
+        "side": "right",
+        "t": 0.5051,
+        "auto": true
+      },
+      "points": [
+        [
+          773,
+          1032
+        ],
+        [
+          773,
+          1187
+        ]
+      ]
+    },
+    {
+      "id": "refuse-cancel",
+      "source": "refuse",
+      "target": "cancel",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "start": {
+        "side": "bottom",
+        "auto": true
+      },
+      "end": {
+        "side": "right",
+        "t": 0.5051,
+        "auto": true
+      },
+      "points": [
+        [
+          1482,
+          1187
+        ]
+      ]
+    },
+    {
+      "id": "cancel-notified",
+      "source": "cancel",
+      "target": "notified",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "start": {
+        "side": "left",
+        "t": 0.5051,
+        "auto": true
+      },
+      "end": {
+        "side": "right",
+        "auto": true
+      },
+      "points": [
+        [
+          787,
+          1187
+        ],
+        [
+          787,
+          1342
+        ]
+      ]
+    },
+    {
+      "id": "cancel-not-shipped",
+      "source": "cancel",
+      "target": "not-shipped",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "start": {
+        "side": "bottom",
+        "auto": true
+      },
+      "end": {
+        "side": "top",
+        "auto": true
+      }
+    },
+    {
+      "id": "approve-pick",
+      "source": "approve",
+      "target": "pick",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "start": {
+        "side": "bottom",
+        "auto": true
+      },
+      "end": {
+        "side": "top",
+        "auto": true
+      },
+      "points": [
+        [
+          659,
+          1268
+        ],
+        [
+          1721,
+          1268
+        ]
+      ]
+    },
+    {
+      "id": "pick-shipped",
+      "source": "pick",
+      "target": "shipped",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "start": {
+        "side": "bottom",
+        "auto": true
+      },
+      "end": {
+        "side": "top",
+        "auto": true
+      }
+    }
+  ],
+  "meta": {
+    "title": "Approvals",
+    "routing": "orthogonal",
+    "versionTag": "Cross-functional flow chart · who does what"
+  },
+  "settings": {
+    "layout": {
+      "direction": "down"
+    }
+  }
+}

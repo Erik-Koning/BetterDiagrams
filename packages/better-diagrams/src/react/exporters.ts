@@ -12,8 +12,10 @@
  */
 import {
   hiddenInline,
+  LANE_KINDS,
   onlyEdgeBetween,
   POINT_KINDS,
+  processReads,
   toReactFlow,
   visibleAnchor,
   visibleElements,
@@ -230,7 +232,7 @@ export function renderTemplateToC4Puml(rawTemplate: DiagramTemplate): string {
 
   const emitLevel = (parentId: string | null, indent: string) => {
     for (const n of children.get(parentId) ?? []) {
-      if (n.kind === "group") {
+      if (isFrameKind(n.kind as string)) {
         lines.push(`${indent}Container_Boundary(${safe(n.id)}, "${q(n.label)}") {`);
         emitLevel(n.id, `${indent}  `);
         lines.push(`${indent}}`);
@@ -254,7 +256,7 @@ export function renderTemplateToC4Puml(rawTemplate: DiagramTemplate): string {
     const zone = zoneById.get(zoneId)!;
     lines.push(`Deployment_Node(${safeZone(zone.id)}, "${q(zone.label)}", "${q(zone.provider)}") {`);
     for (const n of members) {
-      if (n.kind === "group") {
+      if (isFrameKind(n.kind as string)) {
         lines.push(`  Container_Boundary(${safe(n.id)}, "${q(n.label)}") {`);
         emitLevel(n.id, "    ");
         lines.push("  }");
@@ -265,7 +267,7 @@ export function renderTemplateToC4Puml(rawTemplate: DiagramTemplate): string {
     lines.push("}");
   }
   for (const n of byZone.get(null) ?? []) {
-    if (n.kind === "group") {
+    if (isFrameKind(n.kind as string)) {
       lines.push(`Container_Boundary(${safe(n.id)}, "${q(n.label)}") {`);
       emitLevel(n.id, "  ");
       lines.push("}");
@@ -288,9 +290,15 @@ export function renderTemplateToC4Puml(rawTemplate: DiagramTemplate): string {
   return lines.join("\n");
 }
 
+/** A frame round other boxes: a group, or a swimlane, which exports as one. */
+const isFrameKind = (kind: string) => kind === "group" || LANE_KINDS.includes(kind);
+
 // ─── Mermaid ─────────────────────────────────────────────────────────────────
 
 const ARROW: Record<string, string> = { solid: "-->", dashed: "-.->", dotted: "-.->" };
+
+/** What a gateway's diamond holds when it has no name of its own. */
+const GATEWAY_MARK: Record<string, string> = { exclusive: "X", parallel: "+", inclusive: "O" };
 
 /**
  * Mermaid keywords that cannot stand as a node id. `end` is the one that
@@ -400,7 +408,7 @@ export function renderTemplateToMermaid(rawTemplate: DiagramTemplate): string {
     (n) =>
       visible.nodes.has(n.id) &&
       n.kind !== "text" &&
-      n.kind !== "group" &&
+      !isFrameKind(n.kind as string) &&
       !POINT_KINDS.includes(n.kind as string),
   );
   if (boxes.length && boxes.every((n) => n.fields?.length)) {
@@ -417,7 +425,10 @@ export function renderTemplateToMermaid(rawTemplate: DiagramTemplate): string {
     // its tail standing as a statement Mermaid cannot parse.
     lines.push(`%% zone: ${oneLine(zone.label)} on ${oneLine(zone.provider)}`);
   }
-  lines.push("flowchart LR");
+  // A flow chart reads down the page, and so does anything asked to; the rest
+  // reads across, as it always has.
+  const reads = template.settings?.layout?.direction ?? processReads(template);
+  lines.push(reads === "down" ? "flowchart TD" : "flowchart LR");
 
   const children = new Map<string | null, DiagramNode[]>();
   for (const n of template.nodes) {
@@ -446,6 +457,14 @@ export function renderTemplateToMermaid(rawTemplate: DiagramTemplate): string {
     const cloudShape = CLOUD_NODE_KINDS[n.kind as string]?.shape;
     if (n.kind === "database" || cloudShape === "cylinder") lines.push(`${indent}${safe(n.id)}[(${text})]`);
     else if (n.kind === "decision") lines.push(`${indent}${safe(n.id)}{${text}}`);
+    // A gateway is a diamond that holds its mark; Mermaid has the diamond, and
+    // the mark stands in for a name it wasn't given.
+    else if (n.kind in GATEWAY_MARK) lines.push(`${indent}${safe(n.id)}{${n.label.trim() ? text : `"${GATEWAY_MARK[n.kind as string]}"`}}`);
+    // An event is a ring: one for a start or something on the way, two for an end.
+    else if (n.kind === "start" || n.kind === "event") lines.push(`${indent}${safe(n.id)}((${n.label.trim() ? text : '" "'}))`);
+    else if (n.kind === "end") lines.push(`${indent}${safe(n.id)}(((${n.label.trim() ? text : '" "'})))`);
+    else if (n.kind === "state") lines.push(`${indent}${safe(n.id)}(${text})`);
+    else if (n.kind === "subprocess") lines.push(`${indent}${safe(n.id)}[[${text}]]`);
     else if (n.kind === "terminator" || n.kind === "client" || n.kind === "external")
       lines.push(`${indent}${safe(n.id)}([${text}])`);
     else if (n.kind === "io") lines.push(`${indent}${safe(n.id)}[/${text}/]`);
@@ -456,7 +475,7 @@ export function renderTemplateToMermaid(rawTemplate: DiagramTemplate): string {
   const emitLevel = (parentId: string | null, indent: string) => {
     for (const n of children.get(parentId) ?? []) {
       if (n.kind === "text") continue;
-      if (n.kind === "group") {
+      if (isFrameKind(n.kind as string)) {
         lines.push(`${indent}subgraph ${safe(n.id)}["${oneLine(n.label).replace(/"/g, "'")}"]`);
         emitLevel(n.id, `${indent}  `);
         lines.push(`${indent}end`);

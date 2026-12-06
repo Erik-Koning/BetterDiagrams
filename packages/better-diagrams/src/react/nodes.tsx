@@ -35,6 +35,7 @@ import {
   teamColor,
 } from "./shapes";
 import { MILESTONE_KIND, TASK_KIND, hasAssigneeStrip, rollupFraction, rollupLabel, type TaskRollup } from "../contract/tasks";
+import { CAPTION_WIDTH, isGlyphShape, laneRuns } from "../contract/shapes";
 
 import { TASK_DONE_INK, taskStateInk, taskStatePill } from "../contract/task-states";
 
@@ -48,12 +49,15 @@ import {
   DEFAULT_FONT_SIZE,
   FIELD_TAG_HIDDEN,
   FIELD_TAG_RO,
+  LANE_KINDS,
   NODE_MIN_SIZE,
+  STEP_KINDS,
   defaultTextAlign,
   fieldTagBadge,
   ghostSourceId,
   isBoundaryNodeId,
   isGhostNodeId,
+  isProcessKind,
   type DiagramNodeData,
   type NodeField,
 } from "../contract/schema";
@@ -344,11 +348,14 @@ export const ShapeNode = memo(function ShapeNode({
   width,
   height,
 }: NodeProps<ShapeNodeType>) {
-  const { registry, readOnly, mode, tagFilter, showTeams, showLinks, requestCommit, navigateFile, drillInto, navigateToNode, setRenamingId, childCounts, dimmedIds, pinnedFields, highlightFields, domainTint, blockedIds, taskStates, taskLabelOf, personPreview, personFocus, overdueIds, reachedIds, taskFilterIds, today, nodeDecorations } = useStudio();
+  const { registry, readOnly, mode, tagFilter, showTeams, showLinks, requestCommit, navigateFile, drillInto, navigateToNode, setRenamingId, childCounts, captionSides, dimmedIds, pinnedFields, highlightFields, domainTint, blockedIds, taskStates, taskLabelOf, personPreview, personFocus, overdueIds, reachedIds, taskFilterIds, today, nodeDecorations } = useStudio();
   const { updateNodeData, updateNode } = useReactFlow();
   const def = kindDef(registry, data.kind);
   const paths = iconPaths(registry, data.icon);
   const shape = def.shape ?? "card";
+  // A glyph (an event, a gateway) is its mark: the name hangs under the box
+  // and nothing else of a card is drawn.
+  const glyph = isGlyphShape(shape);
   // Marketing mode draws a bigger glyph in a bigger chip. The size is a
   // pixel attribute on the SVG, so it cannot come from the stylesheet the way
   // the chip's does.
@@ -412,6 +419,9 @@ export const ShapeNode = memo(function ShapeNode({
   );
   const room =
     wrappedRoom ?? (sil ? { top: sil.contentTop, bottom: sil.contentBottom, inline: sil.contentInlinePad, centred: false } : null);
+  // A step's wrapped name sits in the middle of its box, as its one line
+  // does: there is nothing under it to read on to.
+  const stepCentred = !!data.wrap && STEP_KINDS.includes(data.kind) && !data.description && !data.date;
 
   // The document node this card stands for — a ghost's rows and its place
   // in a reachable set belong to the real thing.
@@ -465,7 +475,7 @@ export const ShapeNode = memo(function ShapeNode({
       : {}),
     ...(domainTint?.get(docId) ? { "--as-node-domain": domainTint.get(docId) } : {}),
     ...(deco?.ring ? { "--as-deco-ring": deco.ring } : {}),
-    ...(room
+    ...(room && !glyph
       ? {
           paddingTop: 6 + room.top,
           paddingBottom: 6 + room.bottom,
@@ -480,6 +490,7 @@ export const ShapeNode = memo(function ShapeNode({
   const className = [
     "as-node",
     shape !== "card" ? `as-node--shaped as-node--${shape}` : "",
+    glyph ? "as-node--glyph" : "",
     data.fields?.length ? "as-node--record" : "",
     selected ? "as-node--selected" : "",
     data.ghost || scopeGhost ? "as-ghost" : "",
@@ -505,7 +516,9 @@ export const ShapeNode = memo(function ShapeNode({
     textAlign !== "left" ? `as-node--align-${textAlign}` : "",
     data.textVAlign ? `as-node--valign-${data.textVAlign}` : "",
     data.wrap ? "as-node--wrap" : "",
-    room?.centred ? "as-node--wrap-centred" : "",
+    room?.centred || stepCentred ? "as-node--wrap-centred" : "",
+    // A process's kinds set their titles at one size in every presentation.
+    isProcessKind(data.kind) && !glyph ? "as-node--flowtext" : "",
   ]
     .filter(Boolean)
     .join(" ");
@@ -514,13 +527,15 @@ export const ShapeNode = memo(function ShapeNode({
     <>
       <NodeResizer
         isVisible={handles.visible}
-        minWidth={NODE_MIN_SIZE.shape.w}
+        minWidth={glyph ? NODE_MIN_SIZE.glyph.w : NODE_MIN_SIZE.shape.w}
         // Rows and a wrapped title are CONTENT: `validateTemplate` grows the
         // stored height to hold them, so a box dragged shorter than they need
         // spilled its text out of the card AND saved a height the canvas was
         // not showing — the file then reloaded taller than the screen. The
-        // floor is whatever the content actually needs.
-        minHeight={minHeight}
+        // floor is whatever the content actually needs. A glyph holds no
+        // text, and stays as round as it was.
+        minHeight={glyph ? NODE_MIN_SIZE.glyph.h : minHeight}
+        keepAspectRatio={glyph}
         lineClassName="as-resize-line"
         onResizeStart={handles.onResizeStart}
         onResizeEnd={onResizeEnd}
@@ -558,15 +573,55 @@ export const ShapeNode = memo(function ShapeNode({
             <path className="as-node__silhouette-glow" d={sil.body} />
             <path className="as-node__silhouette-base" d={sil.body} />
             <path className="as-node__silhouette-grad" d={sil.body} fill={`url(#${gradientId})`} />
-            <path className="as-node__silhouette-tint" d={sil.body} />
+            <path
+              className="as-node__silhouette-tint"
+              d={sil.body}
+              style={sil.weight ? { strokeWidth: sil.weight } : undefined}
+            />
             {sil.detail ? <path className="as-node__silhouette-detail" d={sil.detail} /> : null}
+            {sil.mark ? (
+              <path
+                className={`as-node__silhouette-mark${sil.mark.fill ? " as-node__silhouette-mark--fill" : ""}`}
+                d={sil.mark.d}
+                style={sil.mark.fill ? undefined : { strokeWidth: sil.mark.width }}
+              />
+            ) : null}
           </svg>
         ) : null}
-        {paths ? (
+        {glyph ? (
+          <>
+            {paths ? (
+              <span className="as-node__glyphicon" aria-hidden="true">
+                <SvgIcon paths={paths} size={Math.round(Math.min(w, h) * 0.5)} color={nodeAccent(data, def.accent)} />
+              </span>
+            ) : null}
+            {/* The name, under the mark — or on the first side no line uses
+                (`captionSides`). As wide as a caption runs, whatever the
+                mark's own width, and centred on it. */}
+            <div
+              className={`as-node__caption as-node__caption--${captionSides?.get(id) ?? "bottom"} nodrag`}
+              style={{ width: CAPTION_WIDTH }}
+              onDoubleClick={onDoubleClick}
+            >
+              <InlineName
+                id={id}
+                className="as-node__captiontext"
+                value={data.label}
+                title={data.label}
+                onCommit={(label) => {
+                  updateNodeData(id, { label });
+                  requestCommit();
+                }}
+              />
+            </div>
+          </>
+        ) : null}
+        {paths && !glyph ? (
           <span className="as-node__iconbox" aria-hidden="true">
             <SvgIcon paths={paths} size={iconSize} color={nodeAccent(data, def.accent)} />
           </span>
         ) : null}
+        {glyph ? null : (
         <div className="as-node__body">
           <div className="as-node__kind">
             {/* The kind's name in its own span so marketing mode can tuck it
@@ -661,9 +716,10 @@ export const ShapeNode = memo(function ShapeNode({
           {data.fields?.length ? <FieldList nodeId={docId} fields={data.fields} rowsFiltered={rowsFiltered} /> : null}
           {textBelow ? null : dateChip}
         </div>
+        )}
         {/* A wrapped card reads like a document: the icon and title head it,
             and the description runs the card's full width underneath. */}
-        {textBelow && (data.description || data.date) ? (
+        {textBelow && !glyph && (data.description || data.date) ? (
           <div className="as-node__below">
             {data.description ? <div className="as-node__desc">{data.description}</div> : null}
             {dateChip}
@@ -955,7 +1011,7 @@ function AssigneeStrip({ assignees, team, width }: { assignees: readonly string[
 
 // ─── Group ───────────────────────────────────────────────────────────────────
 
-export const GroupNode = memo(function GroupNode({ id, data, selected }: NodeProps<GroupNodeType>) {
+export const GroupNode = memo(function GroupNode({ id, data, selected, width, height }: NodeProps<GroupNodeType>) {
   const { registry, readOnly, showTeams, requestCommit, focus, drillInto, navigateToNode, childCounts, dimmedIds, rollups, today, nodeDecorations } = useStudio();
   const { updateNodeData, getNodes, setNodes } = useReactFlow();
   // A phase's or sprint's progress, when it holds tasks: "8/21 pts" and a
@@ -1139,27 +1195,69 @@ export const GroupNode = memo(function GroupNode({ id, data, selected }: NodePro
     );
   }
 
+  const resizer = (
+    <NodeResizer
+      isVisible={handles.visible}
+      // Never smaller than what it contains: shrinking past a child used to
+      // leave it parented but hanging outside the frame, visibly not in the
+      // box it still belongs to.
+      minWidth={Math.max(NODE_MIN_SIZE.group.w, contentBox.w)}
+      minHeight={Math.max(NODE_MIN_SIZE.group.h, contentBox.h)}
+      onResize={holdChildrenStill}
+      onResizeEnd={(event, params) => {
+        holdChildrenStill(event, params);
+        resizeOrigin.current = null;
+        handles.onResizeEnd();
+        requestCommit();
+      }}
+      onResizeStart={(_event, params) => {
+        resizeOrigin.current = { x: params.x, y: params.y };
+        handles.onResizeStart();
+      }}
+    />
+  );
+
+  if (LANE_KINDS.includes(data.kind)) {
+    // A swimlane: a plain band the length of its process, its name along one
+    // end — up the left of a lane that runs across, over the top of one that
+    // runs down (`laneRuns`, by the lane's own box). No name chip and no
+    // collapse: a lane folded to a chip is no longer a lane of the picture.
+    const runs = laneRuns({ w: width ?? 900, h: height ?? 170 });
+    const laneStyle = {
+      ...decoStyle,
+      "--as-group-fill":
+        data.fill === false ? "transparent" : tinted ? fill : "color-mix(in srgb, var(--as-surface) 45%, transparent)",
+    } as CSSProperties;
+    return (
+      <>
+        {resizer}
+        <ConnectHandles hidden={readOnly} />
+        <div
+          ref={handles.hostRef}
+          className={`as-group as-lane as-lane--${runs}${selected ? " as-group--selected" : ""}${data.status ? ` as-node--status-${data.status}` : ""}${decoClass}`}
+          style={laneStyle}
+        >
+          <DecorationBadge deco={deco} />
+          <div className="as-lane__band" title={data.label} onDoubleClick={onDoubleClick}>
+            <InlineName
+              id={id}
+              className="as-lane__name"
+              value={data.label}
+              title={data.label}
+              onCommit={(label) => {
+                updateNodeData(id, { label });
+                requestCommit();
+              }}
+            />
+          </div>
+        </div>
+      </>
+    );
+  }
+
   return (
     <>
-      <NodeResizer
-        isVisible={handles.visible}
-        // Never smaller than what it contains: shrinking past a child used to
-        // leave it parented but hanging outside the frame, visibly not in the
-        // box it still belongs to.
-        minWidth={Math.max(NODE_MIN_SIZE.group.w, contentBox.w)}
-        minHeight={Math.max(NODE_MIN_SIZE.group.h, contentBox.h)}
-        onResize={holdChildrenStill}
-        onResizeEnd={(event, params) => {
-          holdChildrenStill(event, params);
-          resizeOrigin.current = null;
-          handles.onResizeEnd();
-          requestCommit();
-        }}
-        onResizeStart={(_event, params) => {
-          resizeOrigin.current = { x: params.x, y: params.y };
-          handles.onResizeStart();
-        }}
-      />
+      {resizer}
       <ConnectHandles hidden={readOnly} />
       <div
         ref={handles.hostRef}

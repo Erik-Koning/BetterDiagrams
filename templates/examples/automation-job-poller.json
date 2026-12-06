@@ -1,0 +1,283 @@
+{
+  "version": 1,
+  "nodes": [
+    {
+      "id": "start",
+      "label": "Start",
+      "kind": "start",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": 0,
+      "y": 32,
+      "w": 36,
+      "h": 36,
+      "fontSize": 13
+    },
+    {
+      "id": "submit",
+      "label": "Submit job",
+      "kind": "process",
+      "icon": "bolt",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": 146,
+      "y": 10,
+      "w": 186,
+      "h": 81,
+      "fontSize": 13
+    },
+    {
+      "id": "wait",
+      "label": "Wait X seconds",
+      "kind": "event",
+      "icon": "clock",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": 442,
+      "y": 30,
+      "w": 40,
+      "h": 40,
+      "fontSize": 13
+    },
+    {
+      "id": "status",
+      "label": "Get job status",
+      "kind": "process",
+      "icon": "search",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": 592,
+      "y": 10,
+      "w": 186,
+      "h": 81,
+      "fontSize": 13
+    },
+    {
+      "id": "complete",
+      "label": "Job complete?",
+      "kind": "decision",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": 888,
+      "y": 0,
+      "w": 238,
+      "h": 100,
+      "fontSize": 13
+    },
+    {
+      "id": "final",
+      "label": "Get final job status",
+      "kind": "process",
+      "icon": "check",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "wrap": true,
+      "x": 1236,
+      "y": 10,
+      "w": 186,
+      "h": 81,
+      "fontSize": 13
+    },
+    {
+      "id": "failed",
+      "label": "Job failed",
+      "kind": "end",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": 1311,
+      "y": 131,
+      "w": 36,
+      "h": 36,
+      "fontSize": 13
+    },
+    {
+      "id": "done",
+      "label": "End",
+      "kind": "end",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": 1533,
+      "y": 32,
+      "w": 36,
+      "h": 36,
+      "fontSize": 13
+    }
+  ],
+  "edges": [
+    {
+      "id": "start-submit",
+      "source": "start",
+      "target": "submit",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "start": {
+        "side": "right",
+        "auto": true
+      },
+      "end": {
+        "side": "left",
+        "t": 0.4938,
+        "auto": true
+      }
+    },
+    {
+      "id": "submit-wait",
+      "source": "submit",
+      "target": "wait",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "start": {
+        "side": "right",
+        "t": 0.4938,
+        "auto": true
+      },
+      "end": {
+        "side": "left",
+        "auto": true
+      }
+    },
+    {
+      "id": "wait-status",
+      "source": "wait",
+      "target": "status",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "start": {
+        "side": "right",
+        "auto": true
+      },
+      "end": {
+        "side": "left",
+        "t": 0.4938,
+        "auto": true
+      }
+    },
+    {
+      "id": "status-complete",
+      "source": "status",
+      "target": "complete",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "start": {
+        "side": "right",
+        "t": 0.4938,
+        "auto": true
+      },
+      "end": {
+        "side": "left",
+        "auto": true
+      }
+    },
+    {
+      "id": "complete-final",
+      "source": "complete",
+      "target": "final",
+      "label": "SUCCEEDED",
+      "labelT": 0.35,
+      "style": "solid",
+      "color": "slate",
+      "start": {
+        "side": "right",
+        "auto": true
+      },
+      "end": {
+        "side": "left",
+        "t": 0.4938,
+        "auto": true
+      }
+    },
+    {
+      "id": "complete-failed",
+      "source": "complete",
+      "target": "failed",
+      "label": "FAILED",
+      "labelT": 0.6166666666666666,
+      "style": "solid",
+      "color": "slate",
+      "start": {
+        "side": "bottom",
+        "auto": true
+      },
+      "end": {
+        "side": "left",
+        "auto": true
+      },
+      "points": [
+        [
+          1007,
+          149
+        ]
+      ]
+    },
+    {
+      "id": "complete-wait",
+      "source": "complete",
+      "target": "wait",
+      "label": "still running",
+      "labelT": 0.2,
+      "style": "solid",
+      "color": "slate",
+      "start": {
+        "side": "top",
+        "auto": true
+      },
+      "end": {
+        "side": "top",
+        "auto": true
+      },
+      "points": [
+        [
+          1007,
+          -28
+        ],
+        [
+          462,
+          -28
+        ]
+      ]
+    },
+    {
+      "id": "final-done",
+      "source": "final",
+      "target": "done",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "start": {
+        "side": "right",
+        "t": 0.4938,
+        "auto": true
+      },
+      "end": {
+        "side": "left",
+        "auto": true
+      }
+    }
+  ],
+  "meta": {
+    "title": "Job poller",
+    "routing": "orthogonal",
+    "versionTag": "Automation · goes round until the job is done"
+  }
+}

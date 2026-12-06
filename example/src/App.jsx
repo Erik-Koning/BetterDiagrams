@@ -139,6 +139,13 @@ function bindingOf(entry, linked) {
 /** Is a workspace file bound to this disk file? */
 const boundTo = (f, path) => f.disk?.folder === path.folder && f.disk?.file === path.file;
 
+/** A path as typed or pasted into a form: without the quotes a shell needs round one with a space in it. */
+function typedPath(text) {
+  const path = text.trim();
+  const quoted = /^(["'`])(.*)\1$/.exec(path);
+  return quoted ? quoted[2].trim() : path;
+}
+
 /** Where a file dialog about this workspace file opens: beside the file it's synced with, if any. */
 function nearOf(f, linked) {
   if (!f?.disk) return undefined;
@@ -1278,15 +1285,47 @@ export default function App() {
 
   const openLinkForm = useCallback((group) => {
     setLinkForm(group ? { group } : {});
+    setSaveForm(null);
     // A re-link starts from where the folder was: often it was only renamed.
     setLinkPath(group?.display ?? "");
     setLinkError(null);
     setSettingsOpen(true);
   }, []);
 
-  // The form belongs to the menu: closing the menu puts it away.
+  /**
+   * Save as… where the server has no save dialog to show (Windows, a Linux
+   * without zenity): the same menu takes the path typed. null, or `{ id,
+   * name, suggested, note? }` — the file it saves, by id and by name, the
+   * file name to suggest, and why the form came up unasked.
+   */
+  const [saveForm, setSaveForm] = useState(null);
+  const [savePath, setSavePath] = useState("");
+  const [saveError, setSaveError] = useState(null);
+  const [saveBusy, setSaveBusy] = useState(false);
+  /** The path the server said holds a diagram already: saving to it again replaces that one. */
+  const [saveExists, setSaveExists] = useState(null);
+
+  const openSaveForm = useCallback((note) => {
+    const { files: current, activeId } = workspaceRef.current;
+    const f = current.find((x) => x.id === activeId);
+    if (!f) return;
+    // As a save dialog would: beside the file this one is synced with, under its name.
+    const near = nearOf(f, linkedRef.current);
+    const suggested = f.disk ? f.disk.file.split("/").pop() : templateFile(f.name, "diagram");
+    // The studio calls this with nothing; a click would hand it the event.
+    setSaveForm({ id: f.id, name: f.name, suggested, note: typeof note === "string" ? note : null });
+    setLinkForm(null);
+    setSavePath(near ? `${near.slice(0, Math.max(near.lastIndexOf("/"), near.lastIndexOf("\\")) + 1)}${suggested}` : "");
+    setSaveError(null);
+    setSaveExists(null);
+    setSettingsOpen(true);
+  }, []);
+
+  // The forms belong to the menu: closing the menu puts them away.
   useEffect(() => {
-    if (!settingsOpen) setLinkForm(null);
+    if (settingsOpen) return;
+    setLinkForm(null);
+    setSaveForm(null);
   }, [settingsOpen]);
 
   // One warning per lost folder, kept up until it is re-linked (or its files
@@ -1702,6 +1741,22 @@ export default function App() {
   }, [pickAndLink, openLinked]);
 
   /**
+   * Open a diagram by its path, typed or pasted into the New dialog's box:
+   * linked where it is, exactly as Link a file… links one it picks, with no
+   * dialog in between — so it needs none. Rejects with the reason, which the
+   * dialog shows under the box.
+   */
+  const openDiskPath = useCallback(
+    async (path) => {
+      const answer = await linkFile({ path });
+      if (!answer.entry) throw new Error(answer.error || "Couldn't open that file");
+      applyListing(answer);
+      await openLinked(answer.entry);
+    },
+    [applyListing, openLinked],
+  );
+
+  /**
    * Name a file that isn't there yet through the system's save dialog: the
    * server makes it — blank, of the open file's kind — links it, and it
    * opens. A name picked that is there already is linked as it is.
@@ -1798,10 +1853,33 @@ export default function App() {
   // formatted the way that repo formats JSON — and binds the open file to it
   // as if it had been opened from there: a folder the menu lists binds
   // there, anywhere else is symlinked into templates/symlinks/. From then on
-  // edits save there, and edits made there reload here.
+  // edits save there, and edits made there reload here. Where the server has
+  // no save dialog to show, the Settings menu takes the path typed instead.
 
   /** A save dialog is up: another click would only stack a second one behind it. */
   const savingAsRef = useRef(false);
+
+  /** Save as… wrote `f` where `answer` says: bind it there, and say so. `before` is where it was kept until now. */
+  const boundWhereSaved = useCallback(
+    (f, before, answer) => {
+      applyListing(answer);
+      const path = bindingOf(answer.entry, answer.linked);
+      const where = whereIs(answer.linked, path.folder, path.file, answer.templates);
+      // A file open from the one just replaced is a copy of its own now: two bound to one would write over each other.
+      for (const twin of workspaceRef.current.files.filter((x) => x.id !== f.id && boundTo(x, path))) {
+        unbindFile(twin.id);
+        toast.info(`${twin.name} was open from ${where}`, { description: `It's a copy of its own now, saved to scratch — the file holds ${f.name}.` });
+      }
+      // In sync as of the document sent; an edit made while it was being saved saves next.
+      bindTo(f.id, path, JSON.stringify(f.doc));
+      lossRef.current.delete(f.id);
+      toast.dismiss(`loss:${f.id}`);
+      // Its scratch copy has a real home now — unless that home is the scratch copy itself.
+      if (!f.disk && before?.folder === SCRATCH && !boundTo({ disk: before }, path)) void removeTemplate(before.file);
+      toast.success(`Saved ${f.name} to ${where}`, { description: "Edits save there as you work, and edits made there reload here." });
+    },
+    [applyListing, bindTo, unbindFile],
+  );
 
   const saveAs = useCallback(async () => {
     const { files: current, activeId } = workspaceRef.current;
@@ -1820,33 +1898,55 @@ export default function App() {
       const answer = await saveFileAs({ pick: true, name, ...(near ? { near } : {}), doc: f.doc });
       if (answer.cancelled) return;
       if (answer.unsupported) {
+        // The server thought it had a dialog (a Linux without zenity): the path is typed from now on.
         setSavePicker(false);
-        toast.error("No save dialog on this system", { description: "Link the folder from Settings → Templates instead, and open the file from there." });
+        openSaveForm("No save dialog on this system — type the path instead.");
         return;
       }
       if (!answer.entry) {
         toast.error(`Couldn't save ${f.name}`, { description: answer.error });
         return;
       }
-      applyListing(answer);
-      const path = bindingOf(answer.entry, answer.linked);
-      const where = whereIs(answer.linked, path.folder, path.file, answer.templates);
-      // A file open from the one just replaced is a copy of its own now: two bound to one would write over each other.
-      for (const twin of workspaceRef.current.files.filter((x) => x.id !== f.id && boundTo(x, path))) {
-        unbindFile(twin.id);
-        toast.info(`${twin.name} was open from ${where}`, { description: `It's a copy of its own now, saved to scratch — the file holds ${f.name}.` });
-      }
-      // In sync as of the document sent; an edit made while the dialog was up saves next.
-      bindTo(f.id, path, JSON.stringify(f.doc));
-      lossRef.current.delete(f.id);
-      toast.dismiss(`loss:${f.id}`);
-      // Its scratch copy has a real home now — unless that home is the scratch copy itself.
-      if (!f.disk && before?.folder === SCRATCH && !boundTo({ disk: before }, path)) void removeTemplate(before.file);
-      toast.success(`Saved ${f.name} to ${where}`, { description: "Edits save there as you work, and edits made there reload here." });
+      boundWhereSaved(f, before, answer);
     } finally {
       savingAsRef.current = false;
     }
-  }, [applyListing, bindTo, unbindFile]);
+  }, [boundWhereSaved, openSaveForm]);
+
+  /**
+   * The form's Save: the same write and the same binding as the dialog's,
+   * to the path typed. A diagram already there is replaced only on a second
+   * Save of the same path — a save dialog asks first, and so does this.
+   */
+  const saveAsTyped = useCallback(async () => {
+    const f = workspaceRef.current.files.find((x) => x.id === saveForm?.id);
+    const path = typedPath(savePath);
+    if (!f) {
+      setSaveForm(null);
+      return;
+    }
+    if (!path) return;
+    setSaveBusy(true);
+    setSaveError(null);
+    try {
+      const before = diskPaths(workspaceRef.current.files).get(f.id);
+      const answer = await saveFileAs({ path, overwrite: saveExists === path, doc: f.doc });
+      if (answer.exists) {
+        setSaveExists(path);
+        setSaveError(`${answer.error} already. Replace saves over it.`);
+        return;
+      }
+      if (!answer.entry) {
+        setSaveError(answer.error ?? "Couldn't save there");
+        return;
+      }
+      setSaveForm(null);
+      setSettingsOpen(false);
+      boundWhereSaved(f, before, answer);
+    } finally {
+      setSaveBusy(false);
+    }
+  }, [saveForm, savePath, saveExists, boundWhereSaved]);
 
   // ── Keeping the workspace in this browser ─────────────────────────────────
   //
@@ -1977,9 +2077,12 @@ export default function App() {
   const onLinkFile = templatesDir && filePicker ? linkDiskFile : undefined;
   /** Open file… links a diagram it opens — through that dialog, which says where the file is. */
   const onOpenFile = templatesDir && openPicker ? openDiskFile : undefined;
-  /** Save as… and New file on disk… need its save dialog the same way. */
-  const onSaveFileAs = templatesDir && savePicker ? saveAs : undefined;
+  /** Save as… goes through its save dialog, and where there is none takes the path typed: only a store that links files is needed. */
+  const onSaveFileAs = templatesDir?.symlinks ? (savePicker ? saveAs : openSaveForm) : undefined;
+  /** New file on disk… needs that dialog. */
   const onNewFileOnDisk = templatesDir && savePicker ? newDiskFile : undefined;
+  /** A path pasted into the New dialog opens that file where it is: no dialog needed, only a store that links files. */
+  const onOpenPath = templatesDir?.symlinks ? openDiskPath : undefined;
   /**
    * The Settings menu's Templates sections, `[folder, caption, note, title?,
    * link?]` each: only the folders this server keeps (`better-diagrams` keeps
@@ -2153,6 +2256,52 @@ export default function App() {
                       </button>
                       <button type="submit" className="app__link-btn app__link-btn--primary" disabled={linkBusy || !linkPath.trim()}>
                         {linkForm.group ? "Re-link" : "Link"}
+                      </button>
+                    </div>
+                  </form>
+                ) : null}
+                {/* Save as…, where the server has no save dialog: the path is typed. */}
+                {saveForm ? (
+                  <form
+                    className="app__link-form"
+                    aria-label="Save as"
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      void saveAsTyped();
+                    }}
+                  >
+                    <span className="app__dropdown-caption">Save as</span>
+                    <span className="app__dropdown-note">
+                      {saveForm.note ? `${saveForm.note} ` : ""}
+                      Where to write {saveForm.name}: the path of a .json file. It stays open from there — edits save to it, and edits made to it
+                      reload here.
+                    </span>
+                    <div className="app__link-row">
+                      <input
+                        className="app__link-input"
+                        aria-label="File path"
+                        placeholder={`~/path/to/${saveForm.suggested}`}
+                        spellCheck={false}
+                        autoFocus
+                        value={savePath}
+                        onChange={(event) => {
+                          setSavePath(event.target.value);
+                          setSaveError(null);
+                          setSaveExists(null);
+                        }}
+                      />
+                    </div>
+                    {saveError ? (
+                      <span className="app__link-error" role="alert">
+                        {saveError}
+                      </span>
+                    ) : null}
+                    <div className="app__link-row app__link-row--end">
+                      <button type="button" className="app__link-btn" onClick={() => setSaveForm(null)}>
+                        Cancel
+                      </button>
+                      <button type="submit" className="app__link-btn app__link-btn--primary" disabled={saveBusy || !typedPath(savePath)}>
+                        {saveExists !== null && saveExists === typedPath(savePath) ? "Replace" : "Save"}
                       </button>
                     </div>
                   </form>
@@ -2359,18 +2508,21 @@ export default function App() {
                         <span className="app__dropdown-desc">A blank diagram made where you pick — in another repo, say — and linked like Link a file…</span>
                       </button>
                     ) : null}
-                    {savePicker && active ? (
+                    {onSaveFileAs && active ? (
                       <button
                         type="button"
                         role="menuitem"
                         className="app__dropdown-item"
                         onClick={() => {
-                          setSettingsOpen(false);
-                          void saveAs();
+                          // The dialog is the server's; the form for a typed path is this menu's own.
+                          if (savePicker) setSettingsOpen(false);
+                          void onSaveFileAs();
                         }}
                       >
                         Save {active.name} as…
-                        <span className="app__dropdown-desc">Write it to a folder you pick — another repo, say — and keep editing it there</span>
+                        <span className="app__dropdown-desc">
+                          Write it to a {savePicker ? "folder you pick" : "path you type"} — another repo, say — and keep editing it there
+                        </span>
                       </button>
                     ) : null}
                   </>
@@ -2436,6 +2588,7 @@ export default function App() {
               onLinkFile={onLinkFile}
               onOpenFile={onOpenFile}
               onNewFileOnDisk={onNewFileOnDisk}
+              onOpenPath={onOpenPath}
               {...fileProps}
             />
           ) : isSequence ? (
@@ -2457,6 +2610,7 @@ export default function App() {
               onLinkFile={onLinkFile}
               onOpenFile={onOpenFile}
               onNewFileOnDisk={onNewFileOnDisk}
+              onOpenPath={onOpenPath}
               onSaveFileAs={onSaveFileAs}
               {...fileProps}
             />
@@ -2486,6 +2640,7 @@ export default function App() {
               onLinkFile={onLinkFile}
               onOpenFile={onOpenFile}
               onNewFileOnDisk={onNewFileOnDisk}
+              onOpenPath={onOpenPath}
               onSaveFileAs={onSaveFileAs}
               {...fileProps}
             />

@@ -57,6 +57,22 @@ describe("JsonCodeEditor", () => {
     expect(onChange).toHaveBeenCalledWith(JSON.stringify({ version: 1, nodes: [] }, null, 2));
   });
 
+  it("pastes a file path as it is where the host opens one, brackets and all", () => {
+    const path = "/tmp/shop [2]/approvals.json";
+    // Otherwise the bracket reads as the start of JSON, and the paste is healed into it.
+    const healed = vi.fn();
+    const plain = render(<JsonCodeEditor value="" onChange={healed} />);
+    paste(plain.container, path);
+    expect(healed).toHaveBeenCalledWith(JSON.stringify([2], null, 2));
+    plain.unmount();
+
+    const onChange = vi.fn();
+    const { container } = render(<JsonCodeEditor value="" onChange={onChange} acceptsPath />);
+    paste(container, path);
+    // Ours declined; whatever CodeMirror's own paste did under jsdom, the path is whole.
+    for (const call of onChange.mock.calls) expect(call[0]).toBe(path);
+  });
+
   it("leaves an unhealable paste to the default insert and the linter", () => {
     const onChange = vi.fn();
     const { container } = render(<JsonCodeEditor value="" onChange={onChange} />);

@@ -56,6 +56,78 @@ describe("SequenceStudio", () => {
     expect(screen.getByText("Idempotent by order id")).toBeInTheDocument();
   });
 
+  it("draws a solid arrowhead back from its point on the lifeline, the line stopping inside it", async () => {
+    // Two lifelines, at x=140 and x=340.
+    const doc = validateSequence({
+      version: 1,
+      participants: [
+        { id: "a", label: "A", kind: "service" },
+        { id: "b", label: "B", kind: "service" },
+      ],
+      messages: [
+        { id: "call", from: "a", to: "b", label: "call", style: "sync" },
+        { id: "think", from: "b", to: "b", label: "think", style: "sync" },
+        { id: "answer", from: "b", to: "a", label: "answer", style: "reply" },
+      ],
+    });
+    const { container } = mount(<SequenceStudio defaultValue={doc} />);
+    await waitFor(() => expect(container.querySelectorAll(".as-seq-msg__line").length).toBe(3));
+    const edge = (id: string) => container.querySelector(`.react-flow__edge[data-id="${id}"]`)!;
+    const d = (id: string) => edge(id).querySelector(".as-seq-msg__line")!.getAttribute("d")!;
+
+    // The head's point is the polygon's origin, moved onto the target's lifeline.
+    const head = edge("call").querySelector(".as-seq-msg__arrow")!;
+    expect(head.getAttribute("points")).toBe("-9,-4.5 0,0 -9,4.5");
+    expect(head.getAttribute("transform")).toMatch(/^translate\(340 \d+\)$/);
+    expect(d("call")).toMatch(/^M 140 \d+ H 333$/);
+
+    // To itself: out from the lifeline and back to it.
+    expect(edge("think").querySelector(".as-seq-msg__arrow")!.getAttribute("transform")).toMatch(/^translate\(340 \d+\) rotate\(180\)$/);
+    expect(d("think")).toMatch(/^M 340 \d+ h 48 v 20 h -41$/);
+
+    // An open head is drawn on a line that still reaches the lifeline.
+    expect(edge("answer").querySelector(".as-seq-msg__arrow")).toBeNull();
+    expect(d("answer")).toMatch(/^M 340 \d+ H 140$/);
+    expect(edge("answer").querySelector(".as-seq-msg__arrow-open")!.getAttribute("d")).toMatch(/ L 140 \d+ L /);
+  });
+
+  it("stops a message at the edge of an activation bar it meets, and starts it there", async () => {
+    // Both are active from the call to its answer: bars 12 wide about 140 and 340.
+    const doc = validateSequence({
+      version: 1,
+      participants: [
+        { id: "a", label: "A", kind: "service" },
+        { id: "b", label: "B", kind: "service" },
+      ],
+      messages: [
+        { id: "call", from: "a", to: "b", label: "call", style: "sync" },
+        { id: "think", from: "b", to: "b", label: "think", style: "sync" },
+        { id: "answer", from: "b", to: "a", label: "answer", style: "reply" },
+        { id: "later", from: "a", to: "b", label: "later", style: "sync" },
+      ],
+      activations: [
+        { id: "waiting", participant: "a", from: "call", to: "answer" },
+        { id: "busy", participant: "b", from: "call", to: "answer" },
+      ],
+    });
+    const { container } = mount(<SequenceStudio defaultValue={doc} />);
+    await waitFor(() => expect(container.querySelectorAll(".as-seq-msg__line").length).toBe(4));
+    const edge = (id: string) => container.querySelector(`.react-flow__edge[data-id="${id}"]`)!;
+    const d = (id: string) => edge(id).querySelector(".as-seq-msg__line")!.getAttribute("d")!;
+    const head = (id: string) => edge(id).querySelector(".as-seq-msg__arrow")!.getAttribute("transform")!;
+
+    await waitFor(() => expect(head("call")).toMatch(/^translate\(334 \d+\)$/));
+    expect(d("call")).toMatch(/^M 146 \d+ H 327$/);
+    expect(head("think")).toMatch(/^translate\(346 \d+\) rotate\(180\)$/);
+    expect(d("think")).toMatch(/^M 346 \d+ h 42 v 20 h -35$/);
+    // A chevron sits a pixel off the bar, so its round point stays clear of the border.
+    expect(d("answer")).toMatch(/^M 334 \d+ H 147$/);
+    expect(edge("answer").querySelector(".as-seq-msg__arrow-open")!.getAttribute("d")).toMatch(/ L 147 \d+ L /);
+    // Below the bars, the lifelines again.
+    expect(head("later")).toMatch(/^translate\(340 \d+\)$/);
+    expect(d("later")).toMatch(/^M 140 \d+ H 333$/);
+  });
+
   it("adds a participant from the Insert menu", async () => {
     const user = userEvent.setup();
     const onChange = vi.fn();

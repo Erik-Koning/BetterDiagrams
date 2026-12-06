@@ -7,6 +7,8 @@
  * real one: what is under test is which colour, alpha and page size the
  * pipeline asks for, and no browser is needed to answer that.
  */
+import { readFileSync, readdirSync } from "node:fs";
+import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createRegistry } from "./create-registry";
 import { teamColor } from "./shapes";
@@ -285,6 +287,74 @@ describe("self-loops are exported", () => {
 });
 
 // ─── 4. Group frames honour `status` ─────────────────────────────────────────
+
+describe("a line's stroke stops where its end glyph takes over", () => {
+  const pair = (edge: Record<string, unknown>) =>
+    doc({
+      nodes: [
+        { id: "a", label: "A", kind: "service", icon: "none", description: "", x: 0, y: 0, w: 100, h: 50 },
+        { id: "b", label: "B", kind: "service", icon: "none", description: "", x: 300, y: 0, w: 100, h: 50 },
+      ],
+      edges: [{ id: "e", source: "a", target: "b", label: "", style: "solid", color: "slate", ...edge }],
+    });
+  /** The line itself: the one stroked path that starts at the source's right edge. */
+  const lineOf = (template: DiagramTemplate, mode: "technical" | "marketing" = "technical") =>
+    paths(emitTemplate(template, registry, undefined, { mode }).cmds).find((c) => c.stroke && !c.fill && /^M 1\d\d(\.\d+)? 25 /.test(c.d))!;
+  const lastX = (d: string) => Number(d.trim().split(/[\s,]+/).slice(-2)[0]);
+
+  it("inside a filled arrow, in both modes: no line shows past the point", () => {
+    for (const mode of ["technical", "marketing"] as const) {
+      const cmds = paths(emitTemplate(pair({}), registry, undefined, { mode }).cmds);
+      // The head still reaches the box at x=300, drawn back to its base at 291.
+      expect(cmds.some((c) => c.fill && c.d === "M 300 25 L 291 20.5 L 291 29.5 Z"), mode).toBe(true);
+      const line = lineOf(pair({}), mode);
+      expect(lastX(line.d), mode).toBeGreaterThan(291);
+      // Short of the point by more than the line is wide, round cap and all.
+      expect(lastX(line.d) + (line.strokeWidth ?? 0), mode).toBeLessThan(300);
+    }
+  });
+
+  it("at the back of a hollow one, and at the box where an end has none", () => {
+    // UML generalization: the hollow triangle's base is 11 back from the box.
+    expect(lastX(lineOf(pair({ endHead: "triangle" })).d)).toBeGreaterThanOrEqual(288);
+    expect(lastX(lineOf(pair({ endHead: "triangle" })).d)).toBeLessThanOrEqual(289);
+    expect(lastX(lineOf(pair({ direction: "none" })).d)).toBe(300);
+    // A crow's foot is drawn on the line.
+    expect(lastX(lineOf(pair({ direction: "none", endLabel: "0..*" })).d)).toBe(300);
+    // Both ends of a two-way arrow.
+    const both = lineOf(pair({ direction: "both" })).d;
+    expect(Number(both.split(" ")[1])).toBeGreaterThan(104);
+    expect(lastX(both)).toBeLessThan(296);
+  });
+
+  it("in every example: whatever way a line was routed, it stops inside its arrow", () => {
+    // A router whose path `strokePath` cannot read is stroked whole, point and
+    // all, and nothing else says so: this is what would.
+    const dir = join(__dirname, "../../../../templates/examples");
+    const nums = (d: string) => (d.match(/-?\d+(?:\.\d+)?(?:e[-+]?\d+)?/g) ?? []).map(Number);
+    let arrows = 0;
+    for (const name of readdirSync(dir).filter((file) => file.endsWith(".json"))) {
+      const json = JSON.parse(readFileSync(join(dir, name), "utf8"));
+      if (!Array.isArray(json.nodes)) continue;
+      const cmds = paths(emitTemplate(validateTemplate(json) as DiagramTemplate, registry, undefined, { mode: "marketing" }).cmds);
+      cmds.forEach((head, i) => {
+        // A filled arrow: `M point L corner L corner Z`, drawn right after its line.
+        const line = cmds[i - 1];
+        if (!head.fill || head.stroke || !/^M [^LZ]+ L [^LZ]+ L [^LZ]+ Z$/.test(head.d)) return;
+        if (!line?.stroke || line.fill) return;
+        const [tipX, tipY] = nums(head.d);
+        const [endX, endY] = nums(line.d).slice(-2);
+        const short = Math.hypot(tipX - endX, tipY - endY);
+        if (short > 12) return; // not this line's head
+        arrows++;
+        // Short of the point by more than the line is wide, and still under the head.
+        expect(short, `${name}: ${line.d}`).toBeGreaterThan(5);
+        expect(short, `${name}: ${line.d}`).toBeLessThan(9);
+      });
+    }
+    expect(arrows).toBeGreaterThan(100);
+  });
+});
 
 describe("a group's lifecycle stage reaches the export", () => {
   const group = (status: string) =>

@@ -14,7 +14,7 @@
  * always was.
  */
 
-import { cylinderLidRadius, parallelogramSkew, pipeEndRadius, type NodeShape } from "./shapes";
+import { cylinderLidRadius, documentWave, isPointedShape, parallelogramSkew, pipeEndRadius, roundedRadius, type NodeShape } from "./shapes";
 
 export interface Box {
   x: number;
@@ -55,6 +55,19 @@ export interface EdgeGeometry {
   angle: number;
   /** Evaluate the curve at any t in [0,1] — used for label drag hit-testing. */
   at(t: number): { x: number; y: number };
+  /**
+   * Set on a line that loops back to its own box: the side of the loop its
+   * words go on, and the loop's outermost point there. A loop's words sit
+   * outside it — on the stroke they would be on the box.
+   */
+  loop?: LoopWords;
+}
+
+/** Where the words of a loop back to its own box go: see `EdgeGeometry.loop`. */
+export interface LoopWords {
+  side: "top" | "right" | "bottom" | "left";
+  x: number;
+  y: number;
 }
 
 const MIN_CONTROL_OFFSET = 40;
@@ -324,9 +337,32 @@ export function onOutline(box: Box, side: EdgeAnchorSpec["side"], at: Pt, shape:
   const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
   const cx = box.x + box.width / 2;
   const cy = box.y + box.height / 2;
+  // A diamond's four points and a circle's four quarters are where the middle
+  // of each side of its box touches it.
+  if (isPointedShape(shape)) return anchorPoint(box, side);
   switch (shape) {
-    case "diamond":
-      return anchorPoint(box, side);
+    case "rounded": {
+      // Past where a side runs straight, the corner curves away from it.
+      const r = roundedRadius(box.width, box.height);
+      if (side === "left" || side === "right") {
+        const dy = Math.abs(at.y - cy) - (box.height / 2 - r);
+        if (dy <= 0) return at;
+        const inset = r - Math.sqrt(Math.max(0, r * r - dy * dy));
+        return { x: side === "left" ? box.x + inset : box.x + box.width - inset, y: at.y };
+      }
+      const dx = Math.abs(at.x - cx) - (box.width / 2 - r);
+      if (dx <= 0) return at;
+      const inset = r - Math.sqrt(Math.max(0, r * r - dx * dx));
+      return { x: at.x, y: side === "top" ? box.y + inset : box.y + box.height - inset };
+    }
+    case "document": {
+      // Only the foot is not where the box says: it dips left of the middle
+      // and lifts right of it, about a line the wave's height up.
+      if (side !== "bottom") return at;
+      const wave = documentWave(box.height);
+      const f = clamp((at.x - box.x) / box.width, 0, 1);
+      return { x: at.x, y: box.y + box.height - wave + Math.sin(f * Math.PI * 2) * wave * 0.75 };
+    }
     case "parallelogram": {
       const skew = parallelogramSkew(box.width);
       if (side === "top") return { x: clamp(at.x, box.x + skew, box.x + box.width), y: at.y };
@@ -354,6 +390,9 @@ export function onOutline(box: Box, side: EdgeAnchorSpec["side"], at: Pt, shape:
       const inset = ry - ry * Math.sqrt(Math.max(0, 1 - along * along));
       return { x: at.x, y: side === "top" ? box.y + inset : box.y + box.height - inset };
     }
+    default:
+      // A subroutine's outline is its box.
+      return at;
   }
 }
 
@@ -704,6 +743,236 @@ export function orthogonalEdgeGeometry(
   return polylineGeometry(points, labelT, ORTH_CORNER_RADIUS);
 }
 
+/** How far a loop back to its own box stands off it, and how far along each side it takes. */
+export const LOOP_REACH = 22;
+/** The width of a loop that leaves and returns by the same side. */
+const LOOP_SPAN = 34;
+/** How far in from the corner a same-side loop starts. */
+const LOOP_INSET = 14;
+/** The corner rounding of a loop that goes right round its box. */
+const LOOP_WRAP_RADIUS = 14;
+
+type Side = EdgeAnchorSpec["side"];
+const sideLength = (box: Box, side: Side) => (isHorizontal(side) ? box.height : box.width);
+
+/**
+ * A line from a box back to itself: a retry, a self-transition, "repeat until
+ * done". Three pictures, by the sides its ends are on:
+ *
+ *   adjacent sides — out of one, three quarters of the way round the corner
+ *                    between them, and into the other. The default: out of the
+ *                    right side and into the top, round the top-right corner,
+ *                    the part of a box a flow rarely uses.
+ *   the same side  — a lobe standing off that side.
+ *   opposite sides — out, round the top (or the right) of the box, and in.
+ *
+ * Curved by default and squared for right-angle connectors. Waypoints reshape
+ * it as they do any line. Its words go outside it (`EdgeGeometry.loop`).
+ */
+function selfLoopGeometry(
+  box: Box,
+  routing: "curved" | "orthogonal" | "straight" | undefined,
+  labelT: number,
+  spec: EdgePathSpec | undefined,
+  waypoints: readonly Pt[],
+): EdgeGeometry {
+  const squared = routing === "orthogonal";
+  const shape = spec?.startShape;
+
+  if (waypoints.length) {
+    // Each free end faces the handle nearest it, so the loop never starts
+    // out by crossing its own box.
+    const startSide = spec?.start?.side ?? autoSide(box, waypoints[0]);
+    const endSide = spec?.end?.side ?? autoSide(box, waypoints[waypoints.length - 1]);
+    // Where a hand-shaped loop has always left and arrived when nobody said.
+    const p1 = onOutline(box, startSide, anchorPoint(box, startSide, spec?.start?.t ?? 0.3), shape);
+    const p2 = onOutline(box, endSide, anchorPoint(box, endSide, spec?.end?.t ?? 0.7), shape);
+    return squared
+      ? orthogonalSpecGeometry(p1, startSide, waypoints, p2, endSide, labelT)
+      : curvedSpecGeometry(p1, startSide, waypoints, p2, endSide, labelT);
+  }
+
+  // One end pinned: the other keeps it company on the same side.
+  const startSide: Side = spec?.start?.side ?? spec?.end?.side ?? "right";
+  const endSide: Side = spec?.end?.side ?? spec?.start?.side ?? "top";
+  const cx = box.x + box.width / 2;
+  const cy = box.y + box.height / 2;
+
+  if (startSide === endSide) {
+    // A lobe. It sits toward the far end of its side (the right of a top or
+    // bottom, the top of a left or right), clear of the middle, where the
+    // flow's own lines arrive; and it runs clockwise, like the others.
+    const side = startSide;
+    const length = sideLength(box, side);
+    const span = Math.min(LOOP_SPAN, length * 0.5);
+    const inset = Math.min(LOOP_INSET, length * 0.12);
+    const farHigh = side === "top" || side === "bottom";
+    const far = farHigh ? (length - inset) / length : inset / length;
+    const near = farHigh ? (length - inset - span) / length : (inset + span) / length;
+    // Clockwise: left to right along the top, down the right, right to left
+    // along the bottom, up the left.
+    const forward = side === "top" || side === "right";
+    const lowT = Math.min(far, near);
+    const highT = Math.max(far, near);
+    const defStart = forward ? lowT : highT;
+    const defEnd = forward ? highT : lowT;
+    const step = (span / (length || 1)) * (forward ? 1 : -1);
+    const clampT = (t: number) => Math.min(1, Math.max(0, t));
+    const givenStart = spec?.start?.t;
+    const givenEnd = spec?.end?.t;
+    const startT = givenStart ?? (givenEnd !== undefined ? clampT(givenEnd - step) : defStart);
+    const endT = givenEnd ?? (givenStart !== undefined ? clampT(givenStart + step) : defEnd);
+    const p1 = onOutline(box, side, anchorPoint(box, side, startT), shape);
+    const p2 = onOutline(box, side, anchorPoint(box, side, endT), shape);
+    const n = outwardNormal(side);
+    const chord = Math.hypot(p2.x - p1.x, p2.y - p1.y);
+    const height = Math.max(18, Math.min(40, chord * 0.8));
+    // The lobe stands off the side itself, wherever a silhouette set its ends back.
+    const face = anchorPoint(box, side);
+    const out = (p: Pt, d: number): Pt =>
+      isHorizontal(side) ? { x: face.x + n.x * d, y: p.y } : { x: p.x, y: face.y + n.y * d };
+    const words: LoopWords = {
+      side,
+      x: isHorizontal(side) ? face.x + n.x * height : (p1.x + p2.x) / 2,
+      y: isHorizontal(side) ? (p1.y + p2.y) / 2 : face.y + n.y * height,
+    };
+    if (squared) return { ...polylineGeometry([p1, out(p1, height), out(p2, height), p2], labelT, ORTH_CORNER_RADIUS), loop: words };
+    // A cubic's apex is three quarters of the way to its controls.
+    const reach = (height * 4) / 3;
+    return { ...cubicGeometry([{ a: p1, c1: out(p1, reach), c2: out(p2, reach), b: p2 }], labelT), loop: words };
+  }
+
+  const opposite = isHorizontal(startSide) === isHorizontal(endSide);
+  if (opposite) {
+    // Out, round the top of the box (the right, between top and bottom), and in.
+    const p1 = onOutline(box, startSide, anchorPoint(box, startSide, spec?.start?.t), shape);
+    const p2 = onOutline(box, endSide, anchorPoint(box, endSide, spec?.end?.t), shape);
+    const n1 = outwardNormal(startSide);
+    const n2 = outwardNormal(endSide);
+    const r = LOOP_REACH;
+    const a = { x: p1.x + n1.x * r, y: p1.y + n1.y * r };
+    const b = { x: p2.x + n2.x * r, y: p2.y + n2.y * r };
+    const round: Pt[] = isHorizontal(startSide)
+      ? [{ x: a.x, y: box.y - r }, { x: b.x, y: box.y - r }]
+      : [{ x: box.x + box.width + r, y: a.y }, { x: box.x + box.width + r, y: b.y }];
+    const words: LoopWords = isHorizontal(startSide)
+      ? { side: "top", x: cx, y: box.y - r }
+      : { side: "right", x: box.x + box.width + r, y: cy };
+    return { ...polylineGeometry([p1, a, ...round, b, p2], labelT, squared ? ORTH_CORNER_RADIUS : LOOP_WRAP_RADIUS), loop: words };
+  }
+
+  // Adjacent sides: round the corner they share.
+  const vertical: Side = isHorizontal(startSide) ? endSide : startSide;
+  const horizontal: Side = isHorizontal(startSide) ? startSide : endSide;
+  const corner: Pt = {
+    x: horizontal === "right" ? box.x + box.width : box.x,
+    y: vertical === "top" ? box.y : box.y + box.height,
+  };
+  /** How far from the corner an end sits along its side: where it was put, else a loop's reach. */
+  const along = (side: Side, t: number | undefined): number => {
+    const length = sideLength(box, side);
+    if (t === undefined) return Math.min(LOOP_REACH, length * 0.45);
+    const fromLow = Math.min(1, Math.max(0, t)) * length;
+    const cornerLow = isHorizontal(side) ? vertical === "top" : horizontal === "left";
+    return Math.max(4, cornerLow ? fromLow : length - fromLow);
+  };
+  const a = along(startSide, spec?.start?.t);
+  const b = along(endSide, spec?.end?.t);
+  // Unit vectors from the corner along each side, toward its end of the loop.
+  const u: Pt = isHorizontal(startSide) ? { x: 0, y: vertical === "top" ? 1 : -1 } : { x: horizontal === "right" ? -1 : 1, y: 0 };
+  const v: Pt = isHorizontal(endSide) ? { x: 0, y: vertical === "top" ? 1 : -1 } : { x: horizontal === "right" ? -1 : 1, y: 0 };
+  const rawP1 = { x: corner.x + u.x * a, y: corner.y + u.y * a };
+  const rawP2 = { x: corner.x + v.x * b, y: corner.y + v.y * b };
+  // Words above a loop on a top corner, under one on a bottom corner: the
+  // loop is as wide as its end on the top or bottom side is far from the corner.
+  const tall = isHorizontal(startSide) ? a : b;
+  const words: LoopWords = { side: vertical, x: corner.x, y: corner.y + (vertical === "top" ? -tall : tall) };
+
+  if (shape === "diamond") {
+    // A diamond offers only its points: a leaf from one to the next, bowed out
+    // past the edge between them.
+    const p1 = anchorPoint(box, startSide);
+    const p2 = anchorPoint(box, endSide);
+    const n1 = outwardNormal(startSide);
+    const n2 = outwardNormal(endSide);
+    const reach = Math.max(LOOP_REACH, Math.min(box.width, box.height) * 0.42);
+    const c1 = { x: p1.x + n1.x * reach, y: p1.y + n1.y * reach };
+    const c2 = { x: p2.x + n2.x * reach, y: p2.y + n2.y * reach };
+    const tip = vertical === "top" ? Math.min(p1.y, p2.y) : Math.max(p1.y, p2.y);
+    const leaf: LoopWords = { side: vertical, x: (p1.x + p2.x) / 2 + (horizontal === "right" ? reach : -reach) * 0.35, y: tip };
+    if (squared) return { ...polylineGeometry([p1, c1, { x: c1.x, y: c2.y }, c2, p2], labelT, ORTH_CORNER_RADIUS), loop: leaf };
+    return { ...cubicGeometry([{ a: p1, c1, c2, b: p2 }], labelT), loop: leaf };
+  }
+
+  const p1 = onOutline(box, startSide, rawP1, shape);
+  const p2 = onOutline(box, endSide, rawP2, shape);
+  if (squared) {
+    const n1 = outwardNormal(startSide);
+    const n2 = outwardNormal(endSide);
+    const o1 = { x: rawP1.x + n1.x * b, y: rawP1.y + n1.y * b };
+    const o2 = { x: rawP2.x + n2.x * a, y: rawP2.y + n2.y * a };
+    const far = { x: corner.x + n1.x * b + n2.x * a, y: corner.y + n1.y * b + n2.y * a };
+    return { ...polylineGeometry([p1, o1, far, o2, p2], labelT, ORTH_CORNER_RADIUS), loop: words };
+  }
+  // Three quarters of an ellipse about the corner: it leaves square to one
+  // side and arrives square to the other by construction. A quarter at a time,
+  // each a cubic with the circular-arc constant.
+  const at = (phi: number): Pt => ({
+    x: corner.x + a * Math.cos(phi) * u.x - b * Math.sin(phi) * v.x,
+    y: corner.y + a * Math.cos(phi) * u.y - b * Math.sin(phi) * v.y,
+  });
+  const tangent = (phi: number): Pt => ({
+    x: -a * Math.sin(phi) * u.x - b * Math.cos(phi) * v.x,
+    y: -a * Math.sin(phi) * u.y - b * Math.cos(phi) * v.y,
+  });
+  const segments: CubicSegment[] = [];
+  for (let q = 0; q < 3; q++) {
+    const from = (q * Math.PI) / 2;
+    const to = ((q + 1) * Math.PI) / 2;
+    const p = q === 0 ? p1 : at(from);
+    const e = q === 2 ? p2 : at(to);
+    const t0 = tangent(from);
+    const t1 = tangent(to);
+    segments.push({
+      a: p,
+      c1: { x: p.x + t0.x * ARC_KAPPA, y: p.y + t0.y * ARC_KAPPA },
+      c2: { x: e.x - t1.x * ARC_KAPPA, y: e.y - t1.y * ARC_KAPPA },
+      b: e,
+    });
+  }
+  return { ...cubicGeometry(segments, labelT), loop: words };
+}
+
+type CubicSegment = { a: Pt; c1: Pt; c2: Pt; b: Pt };
+
+/** The geometry of a run of cubic Béziers, end to end. */
+function cubicGeometry(segments: readonly CubicSegment[], labelT: number): EdgeGeometry {
+  const first = segments[0];
+  const last = segments[segments.length - 1];
+  const path =
+    `M ${first.a.x} ${first.a.y} ` +
+    segments.map((s) => `C ${s.c1.x} ${s.c1.y}, ${s.c2.x} ${s.c2.y}, ${s.b.x} ${s.b.y}`).join(" ");
+  const flat: Pt[] = [first.a];
+  for (const s of segments) {
+    for (let k = 1; k <= SPLINE_SAMPLES; k++) {
+      const t = k / SPLINE_SAMPLES;
+      const w = 1 - t;
+      flat.push({
+        x: w * w * w * s.a.x + 3 * w * w * t * s.c1.x + 3 * w * t * t * s.c2.x + t * t * t * s.b.x,
+        y: w * w * w * s.a.y + 3 * w * w * t * s.c1.y + 3 * w * t * t * s.c2.y + t * t * t * s.b.y,
+      });
+    }
+  }
+  const at = arcLengthAt(flat);
+  return {
+    path,
+    label: at(clampLabelT(labelT)),
+    tip: last.b,
+    angle: Math.atan2(last.b.y - last.c2.y, last.b.x - last.c2.x),
+    at,
+  };
+}
+
 /**
  * One entry point for both routings, so the on-screen edge and the exporters
  * can never disagree about which router an edge uses. Pass the edge's stored
@@ -720,34 +989,14 @@ export function edgeGeometryFor(
   const waypoints: Pt[] = (spec?.points ?? []).map(([x, y]) => ({ x, y }));
 
   // A self-loop: both ends on the same box. Every point-to-point router
-  // degenerates here (zero-length chord), so the loop is its own case: out
-  // one face, around, back into an adjacent one — a retry arrow. Always the
-  // spline, whatever the routing: a right-angle loop is a follow-up, not a
-  // degenerate elbow. Pinned anchors move the ends; waypoints reshape the
-  // loop; with neither, a synthetic bulge past the corner shapes it.
+  // degenerates here (zero-length chord), so the loop is its own case.
   if (
     source.x === target.x &&
     source.y === target.y &&
     source.width === target.width &&
     source.height === target.height
   ) {
-    const startSide = spec?.start?.side ?? "right";
-    const endSide = spec?.end?.side ?? "top";
-    const p1 = anchorPoint(source, startSide, spec?.start?.t ?? 0.3);
-    const p2 = anchorPoint(target, endSide, spec?.end?.t ?? 0.7);
-    let loopPts = waypoints;
-    if (!loopPts.length) {
-      const n1 = outwardNormal(startSide);
-      const n2 = outwardNormal(endSide);
-      const reach = 40;
-      loopPts = [
-        {
-          x: (p1.x + n1.x * reach + p2.x + n2.x * reach) / 2,
-          y: (p1.y + n1.y * reach + p2.y + n2.y * reach) / 2,
-        },
-      ];
-    }
-    return curvedSpecGeometry(p1, startSide, loopPts, p2, endSide, labelT);
+    return selfLoopGeometry(source, routing, labelT, spec, waypoints);
   }
 
   if (!spec?.start && !spec?.end && !waypoints.length) {
@@ -1125,6 +1374,180 @@ export function edgeHeadPath(
       // The classic solid triangle, apex at the attachment.
       return { d: `M ${at(0)} L ${at(9, 4.5)} L ${at(9, -4.5)} Z`, filled: true };
   }
+}
+
+// ─── Where the stroke stops at an end glyph ──────────────────────────────────
+
+/**
+ * How far short of the attachment point the line's own stroke stops, per end
+ * glyph. A stroke run to the point of a filled arrow is wider than the point
+ * is: the point is buried and a stub of line shows past the head. One run
+ * through a hollow glyph shows inside it. So the stroke ends inside a filled
+ * glyph, where the glyph is wider than any line and a round cap, and under the
+ * back of a hollow one's outline. A chevron and a tee are drawn ON the line,
+ * which still runs to the box.
+ */
+const HEAD_INSET: Record<EdgeHeadSpec, number> = {
+  arrow: 7,
+  "diamond-filled": 6,
+  diamond: 12,
+  triangle: 11.5,
+  circle: 7.5,
+  open: 0,
+  bar: 0,
+};
+
+/**
+ * How far back from its attachment point a line's stroke stops at an end that
+ * draws this glyph: see `strokePath`. A crow's foot is drawn on the line, like
+ * no glyph at all, so both keep the stroke to the box.
+ */
+export function endGlyphInset(head: EdgeHeadSpec | undefined, marker?: CardinalityMarker): number {
+  if (marker || !head) return 0;
+  return HEAD_INSET[head] ?? HEAD_INSET.arrow;
+}
+
+/** One stretch of a path: the control points of a Bézier of degree one to three. */
+type Stretch = Pt[];
+
+/** The stretches of a path made of one `M` and then `L`, `Q` and `C`, which is every path a router builds. */
+function pathStretches(d: string): { start: Pt; stretches: Stretch[] } | undefined {
+  const tokens = d.match(/-?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?|[a-zA-Z]/g);
+  if (!tokens || tokens[0] !== "M") return undefined;
+  const takes: Record<string, number> = { M: 2, L: 2, Q: 4, C: 6 };
+  const stretches: Stretch[] = [];
+  let start: Pt | undefined;
+  let at: Pt | undefined;
+  let command = "";
+  let numbers: number[] = [];
+  for (const token of tokens) {
+    if (/^[a-zA-Z]$/.test(token)) {
+      // A second `M` is a second line, and anything else is not ours to cut.
+      if (!(token in takes) || numbers.length || (token === "M" && start)) return undefined;
+      command = token;
+      continue;
+    }
+    numbers.push(Number(token));
+    if (numbers.length < takes[command]) continue;
+    const points: Pt[] = [];
+    for (let i = 0; i < numbers.length; i += 2) points.push({ x: numbers[i], y: numbers[i + 1] });
+    numbers = [];
+    if (command === "M") {
+      if (start) return undefined;
+      start = points[0];
+    } else if (at) {
+      stretches.push([at, ...points]);
+    }
+    at = points[points.length - 1];
+  }
+  return start && !numbers.length ? { start, stretches } : undefined;
+}
+
+/** The two halves of a stretch cut at `t`, by de Casteljau. */
+function splitStretch(stretch: Stretch, t: number): [Stretch, Stretch] {
+  const left: Pt[] = [];
+  const right: Pt[] = [];
+  let level = stretch;
+  while (level.length) {
+    left.push(level[0]);
+    right.unshift(level[level.length - 1]);
+    const next: Pt[] = [];
+    for (let i = 0; i + 1 < level.length; i++) {
+      next.push({ x: level[i].x + (level[i + 1].x - level[i].x) * t, y: level[i].y + (level[i + 1].y - level[i].y) * t });
+    }
+    level = next;
+  }
+  return [left, right];
+}
+
+/** A piece whose control points stray this little from its chord has the chord's length, near enough. */
+const FLAT_PIECE = 0.001;
+/** A piece of curve this short runs evenly in `t`, near enough: a place inside it is read off in proportion. */
+const SHORT_PIECE = 0.25;
+/** Halvings after which a piece is taken as it is: a cusp never goes flat. */
+const DEEPEST_PIECE = 40;
+
+/**
+ * Where a stretch has run `length` from its start: the `t`, or, when the
+ * stretch is shorter than that, how much of `length` is `left` at its end.
+ *
+ * A curve does not run evenly in `t`, and chords sampled along it miss most of
+ * a tight turn, so the stretch is halved until a piece is flat: its length is
+ * then known, between its chord and the polygon of its control points. The
+ * pieces are walked from the start and only made as far as the place, so a
+ * length near the start costs the same on a short stretch and a very long
+ * one, and is as exact. Measure from the end being cut (see `cutFarEnd`).
+ */
+function runAlong(stretch: Stretch, length: number): { t: number } | { left: number } {
+  let left = length;
+  const walk = (piece: Stretch, from: number, to: number, depth: number): number | undefined => {
+    const chord = Math.hypot(piece[piece.length - 1].x - piece[0].x, piece[piece.length - 1].y - piece[0].y);
+    let polygon = 0;
+    for (let i = 0; i + 1 < piece.length; i++) polygon += Math.hypot(piece[i + 1].x - piece[i].x, piece[i + 1].y - piece[i].y);
+    const deepest = depth >= DEEPEST_PIECE;
+    if (polygon - chord <= FLAT_PIECE || deepest) {
+      const run = (chord + polygon) / 2;
+      if (run <= left) {
+        left -= run;
+        return undefined;
+      }
+      // A straight line runs evenly whatever its length, a curve only over a short piece.
+      if (piece.length === 2 || polygon <= SHORT_PIECE || deepest) return from + ((to - from) * left) / run;
+    }
+    const [near, far] = splitStretch(piece, 0.5);
+    const mid = (from + to) / 2;
+    return walk(near, from, mid, depth + 1) ?? walk(far, mid, to, depth + 1);
+  };
+  const t = walk(stretch, 0, 1, 0);
+  return t === undefined ? { left } : { t };
+}
+
+/** The stretches with `distance` along the line cut off their far end. */
+function cutFarEnd(stretches: readonly Stretch[], distance: number): Stretch[] {
+  const out = [...stretches];
+  let left = distance;
+  while (out.length && left > 0) {
+    const last = out[out.length - 1];
+    // Walked back from the end being cut, not out from the far start: what is
+    // measured is the few pixels cut, never the length of the line.
+    const reached = runAlong([...last].reverse(), left);
+    if ("left" in reached) {
+      out.pop();
+      left = reached.left;
+      continue;
+    }
+    out[out.length - 1] = splitStretch(last, 1 - reached.t)[0];
+    left = 0;
+  }
+  return out;
+}
+
+const turnedRound = (stretches: readonly Stretch[]): Stretch[] => stretches.map((s) => [...s].reverse()).reverse();
+
+/**
+ * The line as it is stroked: `geo.path`, stopped `startInset` short of its
+ * first point and `endInset` short of its last, measured along the line. Pass
+ * each end's `endGlyphInset`, and the stroke ends where its glyph takes over
+ * instead of showing past an arrow's point or through a hollow diamond.
+ *
+ * Only the visible stroke is cut. `geo.path`, `geo.tip` and `geo.at` still
+ * describe the whole line, box to box: that is what a pointer grabs, where the
+ * glyph is drawn and what a label rides. A line shorter than its glyphs has no
+ * stroke left to draw.
+ */
+export function strokePath(geo: EdgeGeometry, startInset: number, endInset: number): string {
+  if (!(startInset > 0) && !(endInset > 0)) return geo.path;
+  const parsed = pathStretches(geo.path);
+  if (!parsed) return geo.path;
+  let stretches = cutFarEnd(parsed.stretches, Math.max(0, endInset));
+  if (startInset > 0) stretches = turnedRound(cutFarEnd(turnedRound(stretches), startInset));
+  const first = stretches[0]?.[0] ?? parsed.start;
+  const num = (value: number) => Math.round(value * 1000) / 1000;
+  const put = (p: Pt) => `${num(p.x)} ${num(p.y)}`;
+  return [
+    `M ${put(first)}`,
+    ...stretches.map((s) => `${"LQC"[s.length - 2]} ${s.slice(1).map(put).join(s.length === 4 ? ", " : " ")}`),
+  ].join(" ");
 }
 
 /** Distance from the box to the crow's foot's apex. */

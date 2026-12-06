@@ -25,6 +25,9 @@ import {
   visibleElements,
   COLLAPSED_SIZE,
   DEFAULT_CONTAINER_OPACITY,
+  LANE_KINDS,
+  STEP_KINDS,
+  isProcessKind,
   DEFAULT_ZONE_OPACITY,
   EDGE_COLOR_HEX,
   EDGE_DASH,
@@ -56,9 +59,11 @@ import {
   crowsFootPath,
   edgeGeometryFor,
   edgeHeadPath,
+  endGlyphInset,
   endLabelInset,
   endNotation,
   startAngle,
+  strokePath,
   tAtDistance,
   type Box,
 } from "../contract/geometry";
@@ -238,6 +243,17 @@ const LIGHT_NODE_ACCENTS: Record<string, string> = {
   decision: "#a16207",
   terminator: "#15803d",
   io: "#0369a1",
+  process: "#0e7490",
+  subprocess: "#0e7490",
+  document: "#475569",
+  state: "#7e22ce",
+  start: "#15803d",
+  end: "#be123c",
+  event: "#b45309",
+  exclusive: "#c2410c",
+  parallel: "#c2410c",
+  inclusive: "#c2410c",
+  lane: "#475569",
   "lm-small": "#a21caf",
   "lm-medium": "#9333ea",
   llm: "#7e22ce",
@@ -583,6 +599,8 @@ type RawDrawCmd =
       alpha?: number;
       weight?: number;
       anchor?: "start" | "middle" | "end";
+      /** Turned about its own (x, y), in degrees: −90 reads from the bottom up, as a lane's name does. */
+      rotateDeg?: number;
       /** Knock a bg-coloured rect out behind the text (edge labels over lines). */
       knockout?: { color: string; padX: number; height: number };
       /**
@@ -616,6 +634,8 @@ type RawDrawCmd =
 // height with the same measurement the renderer lays it out with. Re-exported
 // here so the drawing code keeps reading as one module.
 import { approxTextWidth, ellipsise, wrapText, wrappedLineCount } from "../contract/text";
+import { CAPTION_FONT, CAPTION_GAP, CAPTION_PITCH, captionLines, isGlyphShape, laneBandRect, laneRuns } from "../contract/shapes";
+import { captionSides } from "../contract/captions";
 
 export { approxTextWidth, ellipsise, wrapText, wrappedLineCount };
 
@@ -1453,6 +1473,9 @@ export function emitTemplate(
     }
   };
 
+  // Which side each glyph's name stands on: clear of the lines (`captionSides`).
+  const nameSides = captionSides(template);
+
   // Expanded container boundaries. Collapsed chips paint later, with the
   // leaves — they are solid cards, and edges travel under cards, not over.
   for (const { node, box, chip } of placed) {
@@ -1476,6 +1499,51 @@ export function emitTemplate(
     const frameDash =
       statusDashOf(node.status) ??
       (frameOutline === "dashed" ? [6, 5] : frameOutline === "dotted" ? [2, 4] : undefined);
+    if (LANE_KINDS.includes(node.kind as string)) {
+      // A swimlane (`.as-lane`): a square, solid band, its hairline centred on
+      // the box's edge so two lanes side by side share it, and its name in a
+      // band along one end — turned to read up the left end of a lane that
+      // runs across the page.
+      const runs = laneRuns({ w: box.width, h: box.height });
+      const band = laneBandRect({ x: box.x, y: box.y, w: box.width, h: box.height });
+      const laneInk = mix(frameInk, palette.border, 0.7);
+      const laneD = `M ${box.x} ${box.y} h ${box.width} v ${box.height} h ${-box.width} Z`;
+      cmds.push({
+        op: "path",
+        d: laneD,
+        ...(node.fill === false
+          ? {}
+          : frameTinted
+            ? { fill: frameInk, fillAlpha: (node.opacity ?? DEFAULT_CONTAINER_OPACITY) * frameDim }
+            : { fill: palette.surface, fillAlpha: 0.45 * frameDim }),
+      });
+      cmds.push({
+        op: "path",
+        d: `M ${band.x} ${band.y} h ${band.w} v ${band.h} h ${-band.w} Z`,
+        fill: mix(frameInk, palette.surface, 0.12),
+        ...(frameDim < 1 ? { fillAlpha: frameDim } : {}),
+        stroke: laneInk,
+        strokeWidth: 1,
+        ...(frameDim < 1 ? { strokeAlpha: frameDim } : {}),
+      });
+      cmds.push({ op: "path", d: laneD, stroke: laneInk, strokeWidth: 1, ...(frameDim < 1 ? { strokeAlpha: frameDim } : {}) });
+      const room = (runs === "across" ? band.h : band.w) - 14;
+      cmds.push({
+        op: "text",
+        x: band.x + band.w / 2 + (runs === "across" ? 4 : 0),
+        y: band.y + band.h / 2 + (runs === "across" ? 0 : 4),
+        text: ellipsise(node.label, 12, "sans", room),
+        size: 12,
+        font: "sans",
+        weight: 600,
+        color: palette.text,
+        anchor: "middle",
+        ...(runs === "across" ? { rotateDeg: -90 } : {}),
+        ...(frameDim < 1 ? { alpha: frameDim } : {}),
+      });
+      stamp(nodeStart, `node:${node.id}`, dayOf(nodeDates.get(node.id)));
+      continue;
+    }
     const frameD = roundedRectPath(box.x, box.y, box.width, box.height, skin.groupRadius);
     cmds.push({
       op: "path",
@@ -1601,7 +1669,6 @@ export function emitTemplate(
     const color = edgeHex[edge.color] ?? edgeHex.slate;
     const direction = edge.direction ?? "forward";
 
-    cmds.push({ op: "path", d: geo.path, stroke: color, strokeWidth: skin.edgeWidth, dash: EDGE_DASH[edge.style], ...(skin.marketing ? { round: true } : {}) });
     // An end stating its cardinality draws the crow's-foot symbol instead of
     // an end glyph — the same rule the canvas applies, from the same parser.
     // Otherwise, the same glyph resolution as the canvas: `direction` decides
@@ -1612,6 +1679,9 @@ export function emitTemplate(
     const endMarker = endEnd.marker;
     const endHead = edge.endHead ?? (direction !== "none" ? "arrow" : undefined);
     const startHead = edge.startHead ?? (direction === "both" ? "arrow" : undefined);
+    // The stroke stops where an end glyph takes over, as on the canvas.
+    const stroked = strokePath(geo, endGlyphInset(startHead, startMarker), endGlyphInset(endHead, endMarker));
+    cmds.push({ op: "path", d: stroked, stroke: color, strokeWidth: skin.edgeWidth, dash: EDGE_DASH[edge.style], ...(skin.marketing ? { round: true } : {}) });
     if (endHead && !endMarker) {
       const glyph = edgeHeadPath(endHead, geo.tip, geo.angle);
       cmds.push(
@@ -1897,6 +1967,7 @@ export function emitTemplate(
     const sil = silhouettePath(def.shape ?? "card", box.x + 0.75, box.y + 0.75, box.width - 1.5, box.height - 1.5, {
       radius: skin.radius,
     });
+    const glyph = isGlyphShape(def.shape);
     const paint = skin.card(accent, box, !!node.fields?.length);
     // Base coat first, so a gradient with light stops still sits on the
     // surface rather than on the page. The shadow rides the base coat: it is
@@ -1912,14 +1983,75 @@ export function emitTemplate(
       d: sil.body,
       // Technical washes the surface with 6% of the accent; marketing lays a
       // full gradient — or its flat coat — over it (`.as-root--marketing
-      // .as-node`).
-      ...cardFill(paint, accent, 0.06, dim),
-      stroke: paint.stroke,
-      strokeAlpha: (skin.marketing ? 1 : 0.4) * dim,
-      strokeWidth: paint.strokeWidth,
+      // .as-node`). A glyph is a mark rather than a card: a firmer wash and
+      // outline in either mode, and an end's ring at its own heavy weight.
+      ...(glyph ? { fill: accent, fillAlpha: 0.14 * dim } : cardFill(paint, accent, 0.06, dim)),
+      stroke: sil.weight ? skin.iconInk(accent) : glyph ? accent : paint.stroke,
+      strokeAlpha: (sil.weight ? 1 : glyph ? 0.7 : skin.marketing ? 1 : 0.4) * dim,
+      strokeWidth: sil.weight ?? (glyph ? 1.5 : paint.strokeWidth),
       ...(statusDash ? { dash: statusDash } : {}),
     });
-    if (sil.detail) cmds.push({ op: "path", d: sil.detail, stroke: accent, strokeAlpha: 0.35 * dim, strokeWidth: 1.2 });
+    if (sil.detail) cmds.push({ op: "path", d: sil.detail, stroke: accent, strokeAlpha: (glyph ? 0.7 : 0.35) * dim, strokeWidth: 1.2 });
+    // A shape's own mark, in its ink at full strength: a gateway's cross,
+    // plus or ring, the dot of an end (`.as-node__silhouette-mark`).
+    if (sil.mark) {
+      cmds.push(
+        sil.mark.fill
+          ? { op: "path", d: sil.mark.d, fill: skin.iconInk(accent), fillAlpha: dim }
+          : { op: "path", d: sil.mark.d, stroke: skin.iconInk(accent), strokeAlpha: dim, strokeWidth: sil.mark.width, round: true },
+      );
+    }
+    if (glyph) {
+      // A glyph is its mark and nothing else of a card: an icon in the middle
+      // of an event, and the name under the box, centred on it and wrapped as
+      // the canvas wraps it (`.as-node__caption`, measured by `captionLines`).
+      const glyphIcon = iconPaths(registry, node.icon);
+      if (glyphIcon) {
+        const size = Math.round(Math.min(box.width, box.height) * 0.5);
+        for (const d of glyphIcon) {
+          cmds.push({
+            op: "path",
+            d,
+            stroke: skin.iconInk(accent),
+            strokeAlpha: dim,
+            strokeWidth: 1.8,
+            round: true,
+            transform: { tx: box.x + (box.width - size) / 2, ty: box.y + (box.height - size) / 2, scale: size / 24 },
+          });
+        }
+      }
+      const captionSide = nameSides.get(node.id) ?? "bottom";
+      const named = captionLines(node.label);
+      const besideTop = box.y + box.height / 2 - (named.length * CAPTION_PITCH) / 2;
+      named.forEach((line, i) =>
+        cmds.push({
+          op: "text",
+          x:
+            captionSide === "right"
+              ? box.x + box.width + 7
+              : captionSide === "left"
+                ? box.x - 7
+                : box.x + box.width / 2,
+          y:
+            captionSide === "bottom"
+              ? box.y + box.height + CAPTION_GAP + (i + 1) * CAPTION_PITCH - 4
+              : captionSide === "top"
+                ? box.y - CAPTION_GAP - (named.length - 1 - i) * CAPTION_PITCH - 4
+                : besideTop + (i + 1) * CAPTION_PITCH - 4,
+          text: line,
+          size: CAPTION_FONT,
+          font: "sans",
+          weight: 500,
+          color: palette.text,
+          alpha: dim,
+          anchor: captionSide === "right" ? "start" : captionSide === "left" ? "end" : "middle",
+          // A line that leaves by the foot of the mark runs behind its name.
+          halo: { color: palette.bg, width: 3 },
+        }),
+      );
+      endLeaf(leafStart, node);
+      continue;
+    }
     if (status === "dark") {
       // Black/white hazard tape: a black underlay with white dashes over it,
       // matching the editor's two-layer border. Undimmed on purpose — the
@@ -1969,7 +2101,10 @@ export function emitTemplate(
     // stylesheet does (`.as-node--wrap .as-node__title`): the box's height was
     // MEASURED at 13px and holds exactly those lines.
     const authorSize = node.fontSize && node.fontSize !== DEFAULT_FONT_SIZE ? node.fontSize : undefined;
-    const fontSize = authorSize ?? (skin.marketing && !node.wrap ? skin.titleSize : DEFAULT_FONT_SIZE);
+    // A process's kinds keep it too (`.as-node--flowtext`): their boxes are
+    // sized to their words at that size, and a chart of them is one text.
+    const fontSize =
+      authorSize ?? (skin.marketing && !node.wrap && !isProcessKind(node.kind as string) ? skin.titleSize : DEFAULT_FONT_SIZE);
     // Marketing tucks the kind away — the icon has already said it — and keeps
     // the row only for a lifecycle status, which the icon has not, or a pill.
     // A live milestone keeps its row even before it is reached: the page can
@@ -2045,7 +2180,8 @@ export function emitTemplate(
     const slack = Math.max(0, box.height - cTop - cBottom - blockH);
     // Wrapped text reads from the top, as a document does — except in a
     // diamond, which only has room for it in the middle.
-    const vShift = room.centred
+    const stepCentred = !!node.wrap && STEP_KINDS.includes(node.kind as string) && !node.description && !node.date;
+    const vShift = room.centred || stepCentred
       ? slack / 2
       : rows.length || textBelow
         ? 0
@@ -2519,7 +2655,7 @@ export function emitTemplate(
         const ink = edgeHex[def.color] ?? edgeHex.slate;
         const x0 = lx + LEGEND_PAD;
         const y = cursor + 9;
-        cmds.push({ op: "path", d: `M ${x0 + 1} ${y} H ${x0 + 31}`, stroke: ink, strokeWidth: skin.edgeWidth, dash: EDGE_DASH[def.style] });
+        cmds.push({ op: "path", d: `M ${x0 + 1 + endGlyphInset(def.startHead)} ${y} H ${x0 + 31 - endGlyphInset(def.endHead)}`, stroke: ink, strokeWidth: skin.edgeWidth, dash: EDGE_DASH[def.style] });
         for (const glyph of [
           def.startHead ? edgeHeadPath(def.startHead, { x: x0 + 1, y }, Math.PI) : null,
           def.endHead ? edgeHeadPath(def.endHead, { x: x0 + 31, y }, 0) : null,
@@ -2757,6 +2893,11 @@ export function drawToCanvas(ctx: CanvasRenderingContext2D, cmds: DrawCmd[]): vo
       }
       case "text": {
         ctx.save();
+        if (cmd.rotateDeg) {
+          ctx.translate(cmd.x, cmd.y);
+          ctx.rotate((cmd.rotateDeg * Math.PI) / 180);
+          ctx.translate(-cmd.x, -cmd.y);
+        }
         ctx.font = `${cmd.weight ?? 400} ${cmd.size}px ${fontOf(cmd.font)}`;
         ctx.textAlign = cmd.anchor === "middle" ? "center" : cmd.anchor === "end" ? "right" : "left";
         if (cmd.knockout) {
@@ -2912,6 +3053,7 @@ export function drawToSvg(cmds: DrawCmd[], opts: { gridId?: string } = {}): stri
           cmd.alpha !== undefined ? `fill-opacity="${cmd.alpha}"` : "",
           cmd.anchor === "middle" ? `text-anchor="middle"` : "",
           cmd.anchor === "end" ? `text-anchor="end"` : "",
+          cmd.rotateDeg ? `transform="rotate(${cmd.rotateDeg} ${cmd.x} ${cmd.y})"` : "",
         ]
           .filter(Boolean)
           .join(" ");

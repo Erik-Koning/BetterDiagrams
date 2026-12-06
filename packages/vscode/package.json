@@ -2,7 +2,7 @@
   "name": "better-diagrams-vscode",
   "displayName": "Better Diagrams",
   "description": "Open Better Diagrams architecture and sequence diagrams in VS Code, in the same editor as the web app, and give agents the format to write them in.",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "private": true,
   "type": "module",
   "publisher": "mosphere",
@@ -158,10 +158,20 @@
         "icon": "$(type-hierarchy-sub)"
       },
       {
+        "command": "betterDiagrams.openFromFile",
+        "title": "Open Diagram from File…",
+        "category": "Better Diagrams"
+      },
+      {
         "command": "betterDiagrams.showJson",
         "title": "Show JSON",
         "category": "Better Diagrams",
         "icon": "$(go-to-file)"
+      },
+      {
+        "command": "betterDiagrams.saveAs",
+        "title": "Save Diagram As…",
+        "category": "Better Diagrams"
       },
       {
         "command": "betterDiagrams.new",
@@ -237,6 +247,10 @@
         },
         {
           "command": "betterDiagrams.showJson",
+          "when": "activeCustomEditorId == betterDiagrams.editor"
+        },
+        {
+          "command": "betterDiagrams.saveAs",
           "when": "activeCustomEditorId == betterDiagrams.editor"
         },
         {
@@ -338,6 +352,12 @@
         "command": "betterDiagrams.showJson",
         "key": "ctrl+l",
         "mac": "cmd+l",
+        "when": "activeCustomEditorId == betterDiagrams.editor"
+      },
+      {
+        "command": "betterDiagrams.saveAs",
+        "key": "ctrl+shift+s",
+        "mac": "cmd+shift+s",
         "when": "activeCustomEditorId == betterDiagrams.editor"
       },
       {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { HostMessage } from "./protocol";
-import { DocumentSync, changedSpan, readText, type SyncHost } from "./sync";
+import { changedSpan, DocumentSync, readText, sameDocument, type SyncHost } from "./sync";
 
 const diagram = (title: string) => ({ version: 1, meta: { title }, nodes: [], edges: [] });
 const json = (doc: unknown) => `${JSON.stringify(doc, null, 2)}\n`;
@@ -368,5 +368,31 @@ describe("changedSpan", () => {
     ]) {
       expect(apply(before, after)).toBe(after);
     }
+  });
+});
+
+describe("sameDocument", () => {
+  const doc = { version: 1, meta: { title: "Shop" }, nodes: [{ id: "web", label: "Storefront" }], edges: [] };
+
+  it("is the same text, whatever its line endings", () => {
+    const text = JSON.stringify(doc, null, 2);
+    expect(sameDocument(text, text)).toBe(true);
+    expect(sameDocument(text, text.replace(/\n/g, "\r\n"))).toBe(true);
+  });
+
+  it("is the same value once a formatter has been over the copy", () => {
+    expect(sameDocument(JSON.stringify(doc, null, 2), `${JSON.stringify(doc, null, "\t")}\n`)).toBe(true);
+    expect(sameDocument(JSON.stringify(doc), JSON.stringify(doc, null, 4))).toBe(true);
+  });
+
+  it("tells two documents apart", () => {
+    const other = { ...doc, meta: { title: "Billing" } };
+    expect(sameDocument(JSON.stringify(doc, null, 2), JSON.stringify(other, null, 2))).toBe(false);
+  });
+
+  it("holds text that isn't JSON the same only as itself", () => {
+    expect(sameDocument("{ broken", "{ broken")).toBe(true);
+    expect(sameDocument("{ broken", "{ broken ")).toBe(false);
+    expect(sameDocument("{ broken", JSON.stringify(doc))).toBe(false);
   });
 });

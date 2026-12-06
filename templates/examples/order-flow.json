@@ -148,7 +148,7 @@
       "id": "n1",
       "text": "Idempotent by order id",
       "side": "right",
-      "participant": "api",
+      "participant": "db",
       "at": "m4"
     }
   ]

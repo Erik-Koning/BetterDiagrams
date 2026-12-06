@@ -34,6 +34,8 @@ import {
   DEFAULT_FONT_SIZE,
   fieldAnchors,
   KIND_SHAPES,
+  LANE_KINDS,
+  isGlyphKind,
   lineEndSlots,
   nodeTextWidth,
   resolveRouting,
@@ -46,6 +48,7 @@ import {
   type Notation,
 } from "./schema";
 import { approxTextWidth, wrapText, wrappedLineCount } from "./text";
+import { laneBandRect, laneRuns } from "./shapes";
 import type { DiagramZone } from "./zones";
 import { DEPENDENCY_RELATION } from "./tasks";
 import { cardParentIdsOf, frameResolver } from "./layout-frames";
@@ -100,6 +103,8 @@ const WORDS_MIN_WRAP = 72;
 const WORDS_SIDE_WRAP = 160;
 const WORDS_MAX_LINES = 4;
 const WORDS_SIDE_GAP = 8;
+/** Gap between a loop back to its own box and its words: `LOOP_LABEL_GAP` in react/shapes.ts. */
+const LOOP_WORDS_GAP = 6;
 const WORDS_SUB_PITCH = 11;
 const TECH_FONT = 9;
 
@@ -114,6 +119,22 @@ export function edgeWordsRect(
   edge: Partial<Pick<DiagramEdge, "label" | "tech" | "seq" | "date">>,
 ): Rect | undefined {
   if (!edge.label && !edge.tech && !edge.seq && !edge.date) return undefined;
+  if (geo.loop) {
+    // A loop back to its own box: the words sit outside it, never wrapped to its width.
+    const lines = edge.label ? wrapText(edge.label, WORDS_FONT, "mono", WORDS_SIDE_WRAP, WORDS_MAX_LINES) : [];
+    const widest = lines.reduce((m, l) => Math.max(m, approxTextWidth(l, WORDS_FONT, "mono")), 0);
+    const subLines = (edge.tech ? 1 : 0) + (edge.date ? 1 : 0);
+    const sub = Math.max(
+      edge.tech ? approxTextWidth(`[${edge.tech}]`, TECH_FONT, "mono") : 0,
+      edge.date ? approxTextWidth(String(edge.date), TECH_FONT, "mono") : 0,
+    );
+    const w = Math.max(widest, sub, edge.seq ? 16 : 0);
+    const h = lines.length * WORDS_PITCH + subLines * WORDS_SUB_PITCH;
+    const { side, x, y } = geo.loop;
+    if (side === "top") return { x: x - w / 2, y: y - LOOP_WORDS_GAP - h, w, h };
+    if (side === "bottom") return { x: x - w / 2, y: y + LOOP_WORDS_GAP, w, h };
+    return { x: side === "right" ? x + LOOP_WORDS_GAP : x - LOOP_WORDS_GAP - w, y: y - h / 2, w, h };
+  }
   const { x, y } = geo.label;
   const beside = runsVerticallyAt(geo, labelT);
   const origin = geo.at(0);
@@ -143,6 +164,8 @@ export function edgeWordsRect(
  * name's own width, plus the chrome around it (a collapse button and a count).
  */
 export function titleRect(frame: Rect & { node: DiagramNode }): Rect {
+  // A lane's name runs the whole of one end of it, in a band of its own.
+  if (LANE_KINDS.includes(frame.node.kind as string)) return laneBandRect(frame);
   return titleRectOf(frame, frame.node.label, 72);
 }
 
@@ -231,7 +254,7 @@ export function buildScene(
       w: chip ? COLLAPSED_SIZE.w : n.w,
       h: chip ? COLLAPSED_SIZE.h : n.h,
       // An empty group still draws its frame: it is a region, not a box in the way.
-      frame: containers.has(n.kind as string) && !chip && (hasKids || n.kind === "group"),
+      frame: containers.has(n.kind as string) && !chip && (hasKids || n.kind === "group" || n.kind === "lane"),
       ancestors,
     };
     boxes.push(box);
@@ -657,6 +680,7 @@ export const LAYOUT_RULE_IDS = [
   "outside-container",
   "region-collision",
   "intruder",
+  "uneven-lanes",
   "line-over-title",
   "line-on-border",
   "almost-level",
@@ -705,6 +729,7 @@ export const LAYOUT_RULES: Record<LayoutRuleId, RuleMeta> = {
   "outside-container": { label: "Spills out of its container", description: "A box sits outside the group or zone it belongs to.", severity: "error", penalty: 7, cap: 35, cost: 30 },
   "region-collision": { label: "Regions overlap", description: "Two zones partly overlap, with neither inside the other, so it is unclear what belongs to which.", severity: "warning", penalty: 7, cap: 28, cost: 24 },
   intruder: { label: "A box sits in someone else's frame", description: "A box that doesn't belong to a group or zone is drawn inside it.", severity: "warning", penalty: 6, cap: 24, cost: 22 },
+  "uneven-lanes": { label: "Lanes don't line up", description: "Swimlanes read as one chart while every lane is as long as the process and lies against the next. A lane that is shorter, or stands apart, reads as a box of its own.", severity: "error", penalty: 7, cap: 28, cost: 30 },
   "line-crossing": { label: "Lines cross", description: "Each crossing makes a reader stop and work out which line goes where.", severity: "info", penalty: 1.5, cap: 20, cost: 9 },
   "line-overlap": { label: "Lines run on top of each other", description: "Two lines share a stretch of canvas, so they read as one.", severity: "warning", penalty: 3, cap: 18, cost: 12 },
   "words-collision": { label: "Words collide", description: "A line's label sits on a box or on another label.", severity: "warning", penalty: 3, cap: 21, cost: 11 },
@@ -776,6 +801,47 @@ const CROWDED_SLACK = 0.75;
 /** Below this many lines, a picture isn't dense, however small it is. */
 const DENSE_LINES = 20;
 
+/** Lanes this near to one length, or to touching, are one length and touching. */
+const LANE_SLACK = 4;
+
+/**
+ * What is out of line among the lanes of one pool. Read both ways, as rows (one
+ * length across the page, one under the next) and as columns, and reported the
+ * way that leaves least to say: a pool that is sound either way has nothing
+ * wrong with it, whichever way its lanes' own boxes happen to lie.
+ */
+function unevenLanes(lanes: SceneBox[], name: (b: SceneBox) => string): LintIssue[] {
+  const read = (columns: boolean): LintIssue[] => {
+    const along = (b: SceneBox) => (columns ? { at: b.y, size: b.h } : { at: b.x, size: b.w });
+    const across = (b: SceneBox) => (columns ? { at: b.x, size: b.w } : { at: b.y, size: b.h });
+    const start = Math.min(...lanes.map((l) => along(l).at));
+    const end = Math.max(...lanes.map((l) => along(l).at + along(l).size));
+    const issues: LintIssue[] = [];
+    for (const l of lanes) {
+      const run = along(l);
+      if (run.at - start > LANE_SLACK || end - (run.at + run.size) > LANE_SLACK) {
+        issues.push({ message: `${name(l)} is not as long as the lanes beside it`, nodeIds: [l.id] });
+      }
+    }
+    // Two lanes on top of each other are frames that overlap, which has a rule of its own.
+    const order = [...lanes].sort((a, b) => across(a).at - across(b).at);
+    for (let i = 1; i < order.length; i += 1) {
+      const before = across(order[i - 1]!);
+      if (across(order[i]!).at - (before.at + before.size) > LANE_SLACK) {
+        issues.push({
+          message: `${name(order[i - 1]!)} and ${name(order[i]!)} stand apart`,
+          nodeIds: [order[i - 1]!.id, order[i]!.id],
+        });
+      }
+    }
+    return issues;
+  };
+  const rows = read(false);
+  const columns = read(true);
+  if (rows.length !== columns.length) return rows.length < columns.length ? rows : columns;
+  return laneRuns(lanes[0]!) === "across" ? rows : columns;
+}
+
 /** Past this many boxes on one canvas the pairwise polish rules are skipped. */
 const PAIRWISE_LIMIT = 400;
 /** Past this many lines, crossings are not worth counting one by one. */
@@ -827,6 +893,16 @@ function lintScene(scene: Scene, emit: Emit): void {
       }
     }
   }
+  // Lanes that share a parent are one pool: a chart only while they keep together.
+  const pools = new Map<string, SceneBox[]>();
+  for (const f of frames) {
+    if (!LANE_KINDS.includes(f.node.kind as string)) continue;
+    const pool = f.ancestors[0] ?? "";
+    pools.set(pool, [...(pools.get(pool) ?? []), f]);
+  }
+  for (const lanes of pools.values()) {
+    if (lanes.length > 1) for (const issue of unevenLanes(lanes, name)) emit("uneven-lanes", issue);
+  }
   const zoneOf = (z: DiagramZone): Rect => ({ x: z.x, y: z.y, w: z.w, h: z.h });
   for (let i = 0; i < zones.length; i += 1) {
     for (let j = i + 1; j < zones.length; j += 1) {
@@ -855,8 +931,12 @@ function lintScene(scene: Scene, emit: Emit): void {
     }
   }
   for (const f of frames) {
+    // A swimlane is as long as its process, however little of it this role does.
+    if (LANE_KINDS.includes(f.node.kind as string)) continue;
     const members = boxes.filter((b) => b.ancestors[0] === f.id);
     if (!members.length) continue;
+    // Lanes fill the pool they are in: its room is theirs to account for.
+    if (members.every((m) => LANE_KINDS.includes(m.node.kind as string))) continue;
     const area = members.reduce((sum, m) => sum + m.w * m.h, 0);
     if (area / (f.w * f.h) < 0.12) {
       emit("loose-container", { message: `${name(f)} is much bigger than what's in it`, nodeIds: [f.id] });
@@ -1038,7 +1118,8 @@ function lintScene(scene: Scene, emit: Emit): void {
       }
       continue;
     }
-    if (n.fields?.length) continue;
+    // A glyph's name hangs under its mark, as long as it likes.
+    if (n.fields?.length || isGlyphKind(n.kind as string)) continue;
     const font = n.fontSize ?? DEFAULT_FONT_SIZE;
     if (approxTextWidth(n.label, font, "sans") > nodeTextWidth(b.w, !!n.icon)) {
       emit("text-clipped", { message: `${name(b)} is cut off`, nodeIds: [b.id] });

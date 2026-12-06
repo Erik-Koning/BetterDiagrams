@@ -3,6 +3,110 @@
 All notable changes to `@mosphere/better-diagrams`. The public API is pinned in
 `packages/better-diagrams/etc/*.api.md`; a change there is listed here.
 
+## 0.5.0 — 2026-12-06
+
+### Added
+
+- **Processes.** Eleven kinds for the diagrams a process is drawn as: `process`, `subprocess` and
+  `document` steps; `state`; the events `start`, `end` and `event` (a ring, a heavy ring round a
+  dot, a double ring holding the kind's icon); the gateways `exclusive`, `parallel` and `inclusive`
+  (a diamond holding ×, + or ○); and `lane`, a container. Nine silhouettes draw them (`rounded`,
+  `document`, `subroutine`, `circle`, `circle-bold`, `circle-double`, `diamond-cross`,
+  `diamond-plus`, `diamond-ring`), the same on the canvas and in every picture export. Insert has
+  Process step, State, Start event, End event, Gateway and Swimlane; the kind picker has them all.
+- Events and gateways are **glyphs**: a mark with its name outside the box, under it unless a line
+  uses that side, then above, right or left. The side is derived from the lines and never stored
+  (`captionSides`), and every arrangement allows for the name's room (`hangBelow`). Lines meet a
+  diamond or a ring only at its four points. Retyping a card to a glyph, or back, resizes it about
+  its middle.
+- **Swimlanes.** A document with `lane` nodes is set out by its process whichever arrangement is
+  chosen: lanes of one length laid against each other, as rows or (with
+  `settings.layout.direction: "down"`) as columns, each step placed along its lane by the whole
+  process and kept on its role's line, a gateway's branches leaving by the point that faces where
+  they go. A lane draws its name in a band along one edge, turned on its side for a row.
+  `laneLayout`, `hasLanes`, `lanesRun`, `laneRuns`, `laneBandRect` and `LANE_BAND` are exported.
+  A diagram that has just arrived is set out the same way, whatever placement it came with:
+  `arrangeBest` (a generated diagram in the editor, `bd-layout best`) does not weigh the author's
+  arrangement for a document in lanes, since neither polishing it nor placing it from the graph
+  keeps lanes together.
+- The layout linter has **`uneven-lanes`** (an error): the lanes of one pool are not one length, or
+  stand apart, so they read as separate boxes and not as one chart. Polish leaves a swimlane as it
+  is rather than fit each lane to its own steps.
+- Directed flow has a fifth method, **As read** (`settings.directed.method: "reading"`): the ranks
+  a reader meets the boxes in and nothing searched, so only the line that closes a loop runs back.
+- A way back that would arrive at a decision by a side one of its answers leaves from now comes
+  round and joins the flow where the flow arrives.
+- `settleLines` takes `keepSides`: a right-angle connector keeps a side an arrangement gave one end
+  of it, with the other end left to the router.
+- Mermaid export draws events as circles, gateways as diamonds, a subprocess as `[[…]]`, a state
+  as a rounded box and a lane as a `subgraph`, and opens with `flowchart TD` for a flow chart or a
+  document whose direction is `down`. C4-PlantUML draws a lane as a boundary.
+- The system prompt (`buildSystemPrompt`) describes flow charts, process models, swimlanes and
+  state machines, and says a loop is an ordinary edge and a step is never drawn twice. For
+  swimlanes it says how to ask for columns (`settings.layout.direction: "down"`) and to leave the
+  placement of lanes and their steps out, which the lane layout sets.
+- Five examples in `templates/examples/`, each a well-known diagram redrawn: `flowchart-euclid`,
+  `bpmn-shipment`, `swimlane-approvals`, `state-machine-turnstile`, `automation-job-poller`.
+- Exported from the contract: `PROCESS_KINDS`, `LANE_KINDS`, `processReads`, `isGlyphKind`,
+  `isGlyphShape`, `isPointedShape`, `captionLines`, `captionSize`, `CAPTION_WIDTH`, and the type
+  `CaptionSide`, beside the functions named above.
+- **A file's path opens the file.** `onOpenPath` on both editors and the welcome modal: a file
+  path pasted into the modal's JSON box, where the JSON itself was expected, offers **Open file**
+  in place of Insert diagram, and the host opens that file where it is. A path is one line that
+  starts `/`, `~/`, `./`, `../`, with a drive letter or `file://`; a shell's quotes and escaped
+  spaces are read through, and the box no longer marks it as broken JSON. In the example app and
+  `better-diagrams` the server links the file as **Link a file on disk…** does, with no dialog in
+  between, so it works where the system has none: edits save back to the file and nothing is
+  copied. A path with nothing at it, or a file that isn't a diagram, says so under the box.
+- **Save as… without a save dialog** (the example app and `better-diagrams`). Where the server has
+  no system save dialog to show (Windows, a Linux without `zenity`), Save as… used to be missing
+  from the file menu, `⇧⌘S` and Settings. It is offered now, and the Settings menu asks for the
+  file's path: typed or pasted, written and bound exactly as the dialog's pick is, with a diagram
+  already there replaced only on a second, **Replace**, press. A server that finds it has no
+  dialog only when asked falls back to the same form.
+
+### Changed
+
+- **Best fit arranges a process as a process.** A document where at least half the boxes are flow
+  chart, process-model or state kinds is laid out as a directed flow in the order it is followed:
+  down the page for a flow chart, across for a model with events or gateways. It used to get the
+  compact arrangement any other graph gets, which could run a flow chart bottom to top. Asking Best
+  fit for a particular algorithm or shape still gets that.
+- A line from a box to itself is a rounder loop that leaves by the right side and returns by the
+  top, with its words outside it; ends pinned to one side make a lobe on that side, and ends on
+  opposite sides go round the box. The words used to sit on the stroke.
+- `terminator` and `io` boxes centre their words, as a decision always did, and so do the new step
+  kinds. A box with a stored `textAlign` keeps it.
+- In marketing mode the flow-chart and process kinds draw their titles at the stored size, not the
+  larger one a service card gets: a chart's boxes are sized for their words.
+- The layout linter no longer calls a swimlane, or the pool holding lanes, loose for its empty
+  room, or a glyph's name clipped for being wider than its mark.
+
+### Fixed
+
+- **An arrow's point is its end.** A line was stroked all the way to the point of its arrowhead,
+  and a stroke is wider than a point: the point was buried, and a stub of line showed between the
+  head and the box. The stroke now stops inside a filled head (the arrow, the filled diamond) and
+  at the back of a hollow one (the diamond, the triangle and the ring, which the line used to run
+  straight through), so the head's own point meets the box. On the canvas, in every picture export
+  and the HTML page, and in the two relationship keys. What a pointer grabs is still the whole
+  line, and a chevron, a tee and a crow's foot are still drawn on a line that reaches the box.
+- **Sequence diagrams:** a solid arrowhead was drawn forward of the lifeline it arrives at, its
+  point nine pixels past it and through any activation bar there. It is drawn back from its point,
+  like the open one, the line stops inside it, and a lost message points at its dot instead of
+  through it. A message that meets an activation bar stops at the bar's edge and leaves from it,
+  where it used to run to the lifeline in the middle of the bar; in the editor the arrows follow a
+  bar as it is dragged or stretched. A message to itself leaves and returns at its bar's edge, or
+  on the lifeline when there is no bar: it used to float six pixels off a bare lifeline. In the
+  editor and the picture export, where a message to itself also had its head hanging in the middle
+  of the loop instead of on the line coming back.
+- **Sequence diagrams:** in a picture export an activation bar painted over the guard of a frame
+  it runs through, so "[retry ×3]" read "[retry  3]". The picture now paints in the order the
+  canvas stacks: bars, then frames, then notes, then messages. A guard wears a halo of the page,
+  on the canvas and in the picture, so a bar's border behind it does not read as one more letter.
+  The `order-flow` template had its note printed across the arrow it explains; it sits beside the
+  database, where the built-in example already had it.
+
 ## 0.4.0 — 2026-12-03
 
 ### Added

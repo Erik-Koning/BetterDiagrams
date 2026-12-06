@@ -8,10 +8,113 @@
  * read the same numbers — and the contract may not import from `react/`.
  */
 
-/** Every node silhouette, C4-style: shape conveys the element's nature at a glance. */
-export const NODE_SHAPES = ["card", "person", "cylinder", "pipe", "diamond", "parallelogram"] as const;
+import { approxTextWidth, wrapText } from "./text";
+
+/**
+ * Every node silhouette: shape conveys the element's nature at a glance.
+ * C4's first, then a flow chart's and a process model's:
+ *
+ *   rounded        — a state: a box with well-rounded corners
+ *   document       — a document: a box with a wavy foot
+ *   subroutine     — a step that is a process of its own: a box with doubled sides
+ *   circle         — where a flow starts: a ring
+ *   circle-bold    — where it ends: a heavy ring round a dot
+ *   circle-double  — something that happens on the way: two rings
+ *   diamond-cross / -plus / -ring — a gateway: one path, every path, any of them
+ *
+ * The circles and the marked diamonds are GLYPHS (`isGlyphShape`): small, with
+ * the node's name under them instead of inside.
+ */
+export const NODE_SHAPES = [
+  "card",
+  "person",
+  "cylinder",
+  "pipe",
+  "diamond",
+  "parallelogram",
+  "rounded",
+  "document",
+  "subroutine",
+  "circle",
+  "circle-bold",
+  "circle-double",
+  "diamond-cross",
+  "diamond-plus",
+  "diamond-ring",
+] as const;
 /** Node silhouette — what a kind draws as (`NodeKindDef.shape`); `card` is the plain box. */
 export type NodeShape = (typeof NODE_SHAPES)[number];
+
+/** A diamond, marked or not: a line meets it at one of its four points. */
+export function isDiamondShape(shape: NodeShape | undefined): boolean {
+  return shape === "diamond" || shape === "diamond-cross" || shape === "diamond-plus" || shape === "diamond-ring";
+}
+
+/** A ring of any weight. */
+export function isCircleShape(shape: NodeShape | undefined): boolean {
+  return shape === "circle" || shape === "circle-bold" || shape === "circle-double";
+}
+
+/**
+ * A shape a line meets only at the middle of a side: a diamond's four points,
+ * a circle's four quarters. Two lines onto one side share that point; spread
+ * along the side, as on a box, they would end in thin air.
+ */
+export function isPointedShape(shape: NodeShape | undefined): boolean {
+  return isDiamondShape(shape) || isCircleShape(shape);
+}
+
+/**
+ * A glyph: a small mark with its name under it, the way a process model draws
+ * an event or a gateway. The box is the mark; the name hangs below it
+ * (`captionLines`) and is never made to fit inside.
+ */
+export function isGlyphShape(shape: NodeShape | undefined): boolean {
+  return isCircleShape(shape) || (isDiamondShape(shape) && shape !== "diamond");
+}
+
+/** The widest a glyph's name runs under it before it wraps. */
+export const CAPTION_WIDTH = 132;
+/** Type size and line pitch of a glyph's name. */
+export const CAPTION_FONT = 12;
+export const CAPTION_PITCH = 15;
+/** Gap between a glyph and the first line of its name. */
+export const CAPTION_GAP = 5;
+/** The most lines of a name shown under a glyph. */
+export const CAPTION_MAX_LINES = 3;
+
+/** A glyph's name as it is drawn under it: wrapped, a few lines at most. */
+export function captionLines(label: string): string[] {
+  const text = label.trim();
+  return text ? wrapText(text, CAPTION_FONT, "sans", CAPTION_WIDTH, CAPTION_MAX_LINES) : [];
+}
+
+/**
+ * The room a glyph's name takes under it, and how wide it runs: what a
+ * layout has to keep clear below the box, the way it does a task's tabs.
+ * Nothing for a glyph with no name (a state machine's start and end).
+ */
+export function captionSize(label: string): { w: number; h: number } {
+  const lines = captionLines(label);
+  if (!lines.length) return { w: 0, h: 0 };
+  return {
+    w: lines.reduce((m, l) => Math.max(m, approxTextWidth(l, CAPTION_FONT, "sans")), 0),
+    h: CAPTION_GAP + lines.length * CAPTION_PITCH,
+  };
+}
+
+/** How far a document's wavy foot rises and falls about its bottom edge. */
+export function documentWave(h: number): number {
+  return Math.min(9, h * 0.12);
+}
+
+/** How far in from each side a subroutine's second line stands. */
+export const SUBROUTINE_BAR = 9;
+
+/** The corner of a rounded box: a state's. */
+export function roundedRadius(w: number, h: number): number {
+  return Math.min(18, h / 2, w / 2);
+}
 
 /** Room a shape's outline takes from its box, on top of the card's own padding. */
 export interface ShapeInsets {
@@ -71,7 +174,46 @@ export function shapeInsets(shape: NodeShape, w: number, h: number): ShapeInsets
       return { top: h * 0.16, bottom: h * 0.16, inline: w * 0.18 };
     case "parallelogram":
       return { top: 0, bottom: 0, inline: parallelogramSkew(w) * 0.7 };
+    case "diamond-cross":
+    case "diamond-plus":
+    case "diamond-ring":
+      return { top: h * 0.16, bottom: h * 0.16, inline: w * 0.18 };
+    case "document":
+      // The wave dips into the box on one side of its foot.
+      return { top: 0, bottom: documentWave(h) * 1.4, inline: 0 };
+    case "subroutine":
+      return { top: 0, bottom: 0, inline: SUBROUTINE_BAR - 2 };
+    case "rounded":
+      return { top: 0, bottom: 0, inline: roundedRadius(w, h) * 0.25 };
     default:
       return { top: 0, bottom: 0, inline: 0 };
   }
+}
+
+// ─── Swimlanes ───────────────────────────────────────────────────────────────
+
+/**
+ * The band a swimlane's name runs along, in px: down the left end of a lane
+ * that runs across the page, along the top of one that runs down it. The
+ * canvas and the exports draw it, a layout starts the lane's steps past it,
+ * and a line is routed clear of it.
+ */
+export const LANE_BAND = 30;
+
+/**
+ * Which way a lane runs, from its own box: across the page (a row, its name
+ * read up the left end) when it is at least as wide as it is tall, down it (a
+ * column, its name along the top) otherwise. From the box and not from a
+ * setting, so a lane dragged from long to tall turns its name with it, and a
+ * layout that sets lanes side by side has said so by sizing them.
+ */
+export function laneRuns(box: { w: number; h: number }): "across" | "down" {
+  return box.w >= box.h ? "across" : "down";
+}
+
+/** The band's own box, inside the lane's. */
+export function laneBandRect(box: { x: number; y: number; w: number; h: number }): { x: number; y: number; w: number; h: number } {
+  return laneRuns(box) === "across"
+    ? { x: box.x, y: box.y, w: Math.min(LANE_BAND, box.w), h: box.h }
+    : { x: box.x, y: box.y, w: box.w, h: Math.min(LANE_BAND, box.h) };
 }

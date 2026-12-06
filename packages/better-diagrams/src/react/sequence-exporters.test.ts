@@ -3,7 +3,7 @@
  * emitter's palette-parameterized structure.
  */
 import { describe, expect, it } from "vitest";
-import { EXAMPLE_SEQUENCE, validateSequence } from "../contract/sequence";
+import { EXAMPLE_SEQUENCE, toSequenceFlow, validateSequence } from "../contract/sequence";
 import { createRegistry } from "./create-registry";
 import { emitSequence } from "./sequence-draw";
 import { LIGHT_EXPORT_PALETTE } from "./draw";
@@ -191,6 +191,52 @@ describe("emitSequence images", () => {
     );
   });
 
+  /**
+   * The canvas stacks by zIndex: a bar under a frame, a frame under a note, a
+   * note under a message. The picture painted frames first, so a bar running
+   * through a frame's corner painted over its guard, and the shipped example's
+   * "[retry ×3]" came out "[retry  3]". The order is read off the canvas's own
+   * numbers here, so the two cannot be changed apart.
+   */
+  it("paints bars, frames, notes and messages in the order the canvas stacks them", () => {
+    const { nodes, edges } = toSequenceFlow(t);
+    const z = (type: string) => nodes.find((n) => n.type === type)?.zIndex ?? Number.NaN;
+    const families = [
+      { tag: "activation:", z: z("activation") },
+      { tag: "fragment:", z: z("fragment") },
+      { tag: "note:", z: z("seqnote") },
+      { tag: "message:", z: edges[0].zIndex ?? Number.NaN },
+    ].sort((a, b) => a.z - b.z);
+    expect(families.map((family) => family.tag)).toEqual(["activation:", "fragment:", "note:", "message:"]);
+
+    const { cmds } = emitSequence(t);
+    const span = (tag: string) => {
+      const at = cmds.flatMap((cmd, i) => (cmd.tag?.id.startsWith(tag) ? [i] : []));
+      return { first: at[0], last: at[at.length - 1] };
+    };
+    for (let i = 0; i + 1 < families.length; i++) {
+      const under = families[i].tag;
+      const over = families[i + 1].tag;
+      expect(span(under).last, `${under} under ${over}`).toBeLessThan(span(over).first);
+    }
+  });
+
+  /**
+   * A guard runs on over whatever stands in its frame's corner. A halo of the
+   * page keeps a bar's border out of its letters; a plate the colour of the
+   * page, which the branch guards had, takes a bite out of the bar instead.
+   */
+  it("draws a frame's guards with a halo, and no plate behind them", () => {
+    const guards = emitSequence(t).cmds.flatMap((cmd) =>
+      cmd.op === "text" && cmd.tag?.id.startsWith("fragment:") && cmd.text.startsWith("[") ? [cmd] : [],
+    );
+    expect(guards.map((cmd) => cmd.text)).toEqual(["[retry ×3]", "[card valid]", "[card declined]"]);
+    for (const cmd of guards) {
+      expect(cmd.halo, cmd.text).toBeDefined();
+      expect(cmd.knockout, cmd.text).toBeUndefined();
+    }
+  });
+
   it("changes only colours between palettes, never structure", () => {
     const dark = emitSequence(t);
     const light = emitSequence(t, LIGHT_EXPORT_PALETTE);
@@ -291,5 +337,92 @@ describe("marketing without gradients", () => {
     // And the default still has them.
     const glossy = await (BUILTIN_SEQUENCE_EXPORTERS.svg.run({ ...ctx, gradients: undefined }) as { blob: Blob }).blob.text();
     expect(glossy).toMatch(/<linearGradient/);
+  });
+});
+
+describe("a message's arrowhead points at where the message arrives", () => {
+  // Two lifelines, at x=140 and x=340.
+  const doc = validateSequence({
+    version: 1,
+    participants: [
+      { id: "a", label: "A", kind: "service" },
+      { id: "b", label: "B", kind: "service" },
+    ],
+    messages: [
+      { id: "call", from: "a", to: "b", label: "call", style: "sync" },
+      { id: "answer", from: "b", to: "a", label: "answer", style: "reply" },
+      { id: "think", from: "b", to: "b", label: "think", style: "sync" },
+      { id: "gone", from: "a", to: null, label: "gone", style: "sync" },
+    ],
+  });
+  const { cmds } = emitSequence(doc);
+  const ink = (id: string) => cmds.filter((c) => c.tag?.id === `message:${id}` && c.op !== "text");
+  const poly = (id: string) => ink(id).find((c) => c.op === "poly") as Extract<(typeof cmds)[number], { op: "poly" }>;
+  const line = (id: string) => (ink(id).find((c) => c.op === "path") as Extract<(typeof cmds)[number], { op: "path" }>).d;
+
+  it("a solid head is drawn back from its point, which is on the lifeline", () => {
+    // It used to be drawn forward of the lifeline, its point nine past it.
+    expect(poly("call")).toMatchObject({ points: "-9,-4.5 0,0 -9,4.5", tx: 340, rotateDeg: 0 });
+    // The line stops inside the head: run to the point, it shows past it.
+    expect(line("call")).toMatch(/^M 140 \d+ H 333$/);
+  });
+
+  it("an open head's line still runs to its point", () => {
+    expect(ink("answer").some((c) => c.op === "poly")).toBe(false);
+    const [stroke, chevron] = ink("answer") as Array<Extract<(typeof cmds)[number], { op: "path" }>>;
+    expect(stroke.d).toMatch(/^M 340 \d+ H 140$/);
+    expect(chevron.d).toMatch(/^M 149 [\d.]+ L 140 \d+ L 149 [\d.]+$/);
+  });
+
+  it("a message to itself leaves its lifeline and points back at it", () => {
+    // It used to float 6 to the right, where a bar's edge would be, bar or none.
+    expect(poly("think")).toMatchObject({ tx: 340, rotateDeg: 180 });
+    // Out 48, down 20, and back all but the 7 the head covers.
+    expect(line("think")).toMatch(/^M 340 \d+ h 48 v 20 h -41$/);
+    // The head is on the line coming back: it used to hang in the middle of the loop.
+    expect(poly("think").ty).toBe(Number(line("think").split(" ")[2]) + 20);
+  });
+
+  it("a message that meets an activation bar stops at its edge, and leaves from it", () => {
+    // Both are active from the call to its answer: bars 12 wide about 140 and 340.
+    const barred = emitSequence(
+      validateSequence({
+        version: 1,
+        participants: doc.participants,
+        messages: [
+          { id: "call", from: "a", to: "b", label: "call", style: "sync" },
+          { id: "think", from: "b", to: "b", label: "think", style: "sync" },
+          { id: "answer", from: "b", to: "a", label: "answer", style: "reply" },
+          { id: "later", from: "a", to: "b", label: "later", style: "sync" },
+        ],
+        activations: [
+          { id: "waiting", participant: "a", from: "call", to: "answer" },
+          { id: "busy", participant: "b", from: "call", to: "answer" },
+        ],
+      }),
+    ).cmds;
+    const inkOf = (id: string) => barred.filter((c) => c.tag?.id === `message:${id}` && c.op !== "text");
+    const polyOf = (id: string) => inkOf(id).find((c) => c.op === "poly") as Extract<(typeof cmds)[number], { op: "poly" }>;
+    const pathsOf = (id: string) => inkOf(id).filter((c) => c.op === "path") as Array<Extract<(typeof cmds)[number], { op: "path" }>>;
+
+    // Run to the lifeline, the head ended in the middle of the bar.
+    expect(polyOf("call").tx).toBe(334);
+    expect(pathsOf("call")[0].d).toMatch(/^M 146 \d+ H 327$/);
+    // To itself, inside its bar: out from the bar's edge and back to it.
+    expect(polyOf("think").tx).toBe(346);
+    expect(pathsOf("think")[0].d).toMatch(/^M 346 \d+ h 42 v 20 h -35$/);
+    // A reply's chevron, too: a pixel off the bar, so its round point stays clear of the border.
+    expect(pathsOf("answer")[0].d).toMatch(/^M 334 \d+ H 147$/);
+    expect(pathsOf("answer")[1].d).toMatch(/^M 156 [\d.]+ L 147 \d+ L 156 [\d.]+$/);
+    // Below the bars, the lifelines again.
+    expect(polyOf("later").tx).toBe(340);
+    expect(pathsOf("later")[0].d).toMatch(/^M 140 \d+ H 333$/);
+  });
+
+  it("a lost message points at its dot, not through it", () => {
+    const dot = ink("gone").find((c) => c.op === "circle") as Extract<(typeof cmds)[number], { op: "circle" }>;
+    expect(dot).toMatchObject({ cx: 230, r: 4 });
+    expect(poly("gone").tx).toBe(226);
+    expect(line("gone")).toMatch(/^M 140 \d+ H 219$/);
   });
 });

@@ -20,10 +20,13 @@ import { approxTextWidth, wrapText, type TextFont } from "../contract/text";
 import { runsVerticallyAt, type EdgeGeometry } from "../contract/geometry";
 import {
   cylinderLidRadius,
+  documentWave,
   parallelogramSkew,
   personHeadRadius,
   pipeEndRadius,
+  roundedRadius,
   shapeInsets,
+  SUBROUTINE_BAR,
 } from "../contract/shapes";
 
 export interface Silhouette {
@@ -31,6 +34,14 @@ export interface Silhouette {
   body: string;
   /** Optional stroke-only detail (the cylinder's inner lid arc). */
   detail?: string;
+  /**
+   * Optional mark drawn in the shape's own ink at full strength: a gateway's
+   * cross, plus or ring, the dot of an end, the heavy ring round it. `fill`
+   * says whether it is a filled patch or a stroke of `width`.
+   */
+  mark?: { d: string; fill: boolean; width: number };
+  /** The outline's own weight, where it is not the usual hairline: an end's heavy ring. */
+  weight?: number;
   /** Extra top inset the node content needs to clear the shape. */
   contentTop: number;
   /**
@@ -105,6 +116,80 @@ export function silhouettePath(
       const body = `M ${cx} ${y} L ${x + w} ${cy} L ${cx} ${y + h} L ${x} ${cy} Z`;
       return { body, ...room };
     }
+    case "diamond-cross":
+    case "diamond-plus":
+    case "diamond-ring": {
+      // A gateway: the diamond, and inside it the mark that says how many of
+      // its paths are taken — one (a cross), all (a plus), any (a ring).
+      const cx = x + w / 2;
+      const cy = y + h / 2;
+      const body = `M ${cx} ${y} L ${x + w} ${cy} L ${cx} ${y + h} L ${x} ${cy} Z`;
+      const r = Math.min(w, h) * 0.2;
+      const d =
+        shape === "diamond-plus"
+          ? `M ${cx - r} ${cy} H ${cx + r} M ${cx} ${cy - r} V ${cy + r}`
+          : shape === "diamond-cross"
+            ? `M ${cx - r * 0.72} ${cy - r * 0.72} L ${cx + r * 0.72} ${cy + r * 0.72} M ${cx + r * 0.72} ${cy - r * 0.72} L ${cx - r * 0.72} ${cy + r * 0.72}`
+            : circlePath(cx, cy, r * 0.95, r * 0.95);
+      return { body, mark: { d, fill: false, width: Math.max(2, Math.min(w, h) * 0.055) }, ...room };
+    }
+    case "circle":
+    case "circle-bold":
+    case "circle-double": {
+      const cx = x + w / 2;
+      const cy = y + h / 2;
+      const rx = w / 2;
+      const ry = h / 2;
+      const body = circlePath(cx, cy, rx, ry);
+      if (shape === "circle-double") {
+        // An event on the way: a second ring just inside the first.
+        const gap = Math.max(2.5, Math.min(rx, ry) * 0.16);
+        return { body, detail: circlePath(cx, cy, rx - gap, ry - gap), ...room };
+      }
+      if (shape === "circle-bold") {
+        // The end: a heavy ring round a dot, a state machine's final state
+        // and a process model's end event at once.
+        const heavy = Math.max(2.5, Math.min(rx, ry) * 0.16);
+        const dot = circlePath(cx, cy, rx * 0.5, ry * 0.5);
+        // Drawn inside its box, so the heavy stroke stays on the node.
+        const ring = circlePath(cx, cy, rx - heavy / 2 + 0.75, ry - heavy / 2 + 0.75);
+        return { body: ring, mark: { d: dot, fill: true, width: 0 }, weight: heavy, ...room };
+      }
+      return { body, ...room };
+    }
+    case "rounded": {
+      const r = roundedRadius(w, h);
+      const body =
+        `M ${x + r} ${y} H ${x + w - r} A ${r} ${r} 0 0 1 ${x + w} ${y + r} ` +
+        `V ${y + h - r} A ${r} ${r} 0 0 1 ${x + w - r} ${y + h} ` +
+        `H ${x + r} A ${r} ${r} 0 0 1 ${x} ${y + h - r} ` +
+        `V ${y + r} A ${r} ${r} 0 0 1 ${x + r} ${y} Z`;
+      return { body, ...room };
+    }
+    case "document": {
+      // A sheet of paper: square top, and a foot that curls down on the left
+      // and up on the right.
+      const wave = documentWave(h);
+      const r = Math.min(4, opts.radius ?? 4);
+      const by = y + h - wave;
+      const body =
+        `M ${x + r} ${y} H ${x + w - r} A ${r} ${r} 0 0 1 ${x + w} ${y + r} V ${by} ` +
+        `C ${x + w * 0.75} ${by - wave * 2.1}, ${x + w * 0.5} ${by + wave * 0.4}, ${x + w * 0.5} ${by} ` +
+        `C ${x + w * 0.5} ${by + wave * 0.4}, ${x + w * 0.25} ${by + wave * 2.1}, ${x} ${by} ` +
+        `V ${y + r} A ${r} ${r} 0 0 1 ${x + r} ${y} Z`;
+      return { body, ...room };
+    }
+    case "subroutine": {
+      // A predefined process: a plain box whose sides are drawn twice.
+      const r = Math.min(4, opts.radius ?? 4);
+      const body =
+        `M ${x + r} ${y} H ${x + w - r} A ${r} ${r} 0 0 1 ${x + w} ${y + r} ` +
+        `V ${y + h - r} A ${r} ${r} 0 0 1 ${x + w - r} ${y + h} ` +
+        `H ${x + r} A ${r} ${r} 0 0 1 ${x} ${y + h - r} ` +
+        `V ${y + r} A ${r} ${r} 0 0 1 ${x + r} ${y} Z`;
+      const detail = `M ${x + SUBROUTINE_BAR} ${y} V ${y + h} M ${x + w - SUBROUTINE_BAR} ${y} V ${y + h}`;
+      return { body, detail, ...room };
+    }
     case "parallelogram": {
       const skew = parallelogramSkew(w);
       const body = `M ${x + skew} ${y} H ${x + w} L ${x + w - skew} ${y + h} H ${x} Z`;
@@ -122,6 +207,10 @@ export function silhouettePath(
   }
 }
 
+/** A closed ellipse as two arcs, so `Path2D` and an SVG both take it. */
+function circlePath(cx: number, cy: number, rx: number, ry: number): string {
+  return `M ${cx - rx} ${cy} A ${rx} ${ry} 0 1 1 ${cx + rx} ${cy} A ${rx} ${ry} 0 1 1 ${cx - rx} ${cy} Z`;
+}
 
 /**
  * Horizontal offset of the seq badge from the label centre — one formula for
@@ -184,8 +273,9 @@ export function edgeLabelLayout(
   size: number,
   font: TextFont,
 ): EdgeLabelLayout {
-  const { x, y } = geo.label;
   const pitch = Math.round(size * 1.25);
+  if (geo.loop) return loopLabelLayout(geo.loop, text, size, font, pitch);
+  const { x, y } = geo.label;
   const beside = runsVerticallyAt(geo, labelT);
   const origin = geo.at(0);
   const room = beside
@@ -231,6 +321,53 @@ export function edgeLabelLayout(
     techY,
     dateY: text.tech ? techY + EDGE_SUBLABEL_PITCH : techY,
     seq: { cx: x, cy: y },
+    rise: 0,
+  };
+}
+
+/** Gap between a loop and the words outside it. */
+const LOOP_LABEL_GAP = 6;
+
+/**
+ * The words of a line that loops back to its own box: outside the loop, on
+ * the side the geometry names. Above a loop on the top of its box and under
+ * one on the bottom, centred on it; beside one on the left or right. Never
+ * wrapped to the loop's own width, which is a few dozen pixels.
+ */
+function loopLabelLayout(
+  loop: NonNullable<EdgeGeometry["loop"]>,
+  text: { label?: string; tech?: boolean; date?: boolean; seq?: boolean },
+  size: number,
+  font: TextFont,
+  pitch: number,
+): EdgeLabelLayout {
+  const lines = text.label ? wrapText(text.label, size, font, EDGE_LABEL_SIDE_WRAP, EDGE_LABEL_MAX_LINES) : [];
+  const subs = (text.tech ? 1 : 0) + (text.date ? 1 : 0);
+  const stack = lines.length * pitch + subs * EDGE_SUBLABEL_PITCH;
+  const widest = lines.reduce((m, l) => Math.max(m, approxTextWidth(l, size, font)), 0);
+  const upright = loop.side === "top" || loop.side === "bottom";
+  // The block's top edge, and the x its lines hang from.
+  const top =
+    loop.side === "top"
+      ? loop.y - LOOP_LABEL_GAP - stack
+      : loop.side === "bottom"
+        ? loop.y + LOOP_LABEL_GAP
+        : loop.y - stack / 2;
+  const x = upright ? loop.x : loop.side === "right" ? loop.x + LOOP_LABEL_GAP : loop.x - LOOP_LABEL_GAP - widest;
+  const baselines = lines.map((_, i) => top + (i + 1) * pitch - Math.round(pitch * 0.25));
+  const afterLabel = baselines.length ? baselines[baselines.length - 1] : top - 2;
+  const techY = afterLabel + EDGE_SUBLABEL_PITCH;
+  return {
+    lines,
+    x,
+    baselines,
+    anchor: upright ? "middle" : "start",
+    beside: !upright,
+    subX: x,
+    techY,
+    dateY: text.tech ? techY + EDGE_SUBLABEL_PITCH : techY,
+    // The step badge rides the loop's outermost point.
+    seq: { cx: loop.x, cy: loop.y },
     rise: 0,
   };
 }

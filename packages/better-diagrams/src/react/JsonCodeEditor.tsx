@@ -24,6 +24,7 @@ import { tags } from "@lezer/highlight";
 import type { JsonDocLint } from "./schema-lint";
 import { docDiagnostics } from "./schema-lint-diagnostics";
 import { approximateJsonFix, repairJsonText } from "../contract/json-repair";
+import { pastedFilePath } from "./path-text";
 
 export interface JsonCodeEditorProps {
   value: string;
@@ -44,6 +45,12 @@ export interface JsonCodeEditorProps {
    * is wrong somewhere.
    */
   onDiagnostics?: (found: Array<{ severity: string; message: string }>) => void;
+  /**
+   * The host opens a file from a path typed here (the welcome modal's
+   * `onOpenPath`). A line that reads as one is then no broken JSON: it is
+   * pasted as it is, and neither linter marks it.
+   */
+  acceptsPath?: boolean;
 }
 
 const jsonHighlight = HighlightStyle.define([
@@ -111,10 +118,10 @@ const editorTheme = EditorView.theme({
  * "Approximate a fix" action that swaps in the lossy recovery — a reasonable
  * guess at every damaged spot — so the rest of the document survives.
  */
-const jsonLinter = linter(
+const jsonLinter = (isPath: (text: string) => boolean) => linter(
   (view) => {
     const text = view.state.doc.toString();
-    if (!text.trim()) return [];
+    if (!text.trim() || isPath(text)) return [];
     const base = jsonParseLinter()(view);
     if (!base.length) return [];
     const fix = approximateJsonFix(text);
@@ -176,10 +183,11 @@ export function transformPastedJson(raw: string): string | null {
   return JSON.stringify(JSON.parse(healed.text), null, 2);
 }
 
-const healingPaste = EditorView.domEventHandlers({
+const healingPaste = (isPath: (text: string) => boolean) => EditorView.domEventHandlers({
   paste(event, view) {
     const raw = event.clipboardData?.getData("text/plain") ?? "";
-    if (!raw.trim()) return false;
+    // A path with a bracket in it (`a[1].json`) is not JSON to heal.
+    if (!raw.trim() || isPath(raw)) return false;
     const { doc, selection } = view.state;
     const sel = selection.main;
     // Only a paste that becomes the whole document is healed — a fragment
@@ -205,6 +213,7 @@ export function JsonCodeEditor({
   autoFocus,
   lint,
   onDiagnostics,
+  acceptsPath,
 }: JsonCodeEditorProps) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const viewRef = useRef<EditorView | null>(null);
@@ -230,6 +239,10 @@ export function JsonCodeEditor({
   const placeholderCompartment = useRef(new Compartment());
   const lintRef = useRef(lint);
   lintRef.current = lint;
+  const acceptsPathRef = useRef(acceptsPath);
+  acceptsPathRef.current = acceptsPath;
+  /** A file path the host will open, not JSON gone wrong. */
+  const isPath = useRef((text: string) => !!acceptsPathRef.current && pastedFilePath(text) !== null).current;
 
   useEffect(() => {
     if (!hostRef.current) return;
@@ -243,16 +256,14 @@ export function JsonCodeEditor({
         drawSelection(),
         bracketMatching(),
         json(),
-        healingPaste,
-        jsonLinter,
+        healingPaste(isPath),
+        jsonLinter(isPath),
         lintCompartment.current.of(
           linter(
             (view) => {
               const active = lintRef.current;
-              const found =
-                active && view.state.doc.toString().trim()
-                  ? docDiagnostics(view.state, active)
-                  : [];
+              const text = view.state.doc.toString();
+              const found = active && text.trim() && !isPath(text) ? docDiagnostics(view.state, active) : [];
               // Reported out as well as drawn, so the modal can LIST what it
               // found. A squiggle plus a hover tooltip is invisible to anyone
               // who does not happen to hover exactly the right word, and
@@ -305,8 +316,8 @@ export function JsonCodeEditor({
           linter(
             (v) => {
               const active = lintRef.current;
-              const found =
-                active && v.state.doc.toString().trim() ? docDiagnostics(v.state, active) : [];
+              const text = v.state.doc.toString();
+              const found = active && text.trim() && !isPath(text) ? docDiagnostics(v.state, active) : [];
               onDiagnosticsRef.current?.(
                 found.map((d) => ({ severity: d.severity, message: d.message })),
               );

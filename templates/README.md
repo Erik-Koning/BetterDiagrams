@@ -20,7 +20,7 @@ edits back here, so they show in `git diff` like any other change. Add one by
 dropping a file in (or copying it up from `scratch/`); it appears the next time
 the menu opens. The app never deletes a file here.
 
-Seven ship:
+Twelve ship:
 
 - `multi-cloud-deployment`: zones and provider toggles.
 - `order-flow`: a sequence.
@@ -35,6 +35,26 @@ Seven ship:
   top to bottom, joined by milestone gates; each card's team badge is the
   track that owns it, and a plain text note under each header stands in for
   a subtitle.
+
+Five are processes, each a well-known diagram redrawn, and each arranged by
+**Tidy** as it stands:
+
+- `flowchart-euclid`: a flow chart with two ways back to one test (Euclid's
+  algorithm by subtraction, after the chart on Wikimedia Commons). Terminators,
+  input and output, decisions and steps; both loops come round and join the
+  flow above the test instead of arriving at a point an answer leaves from.
+- `bpmn-shipment`: a process model in a pool of three lanes (the "Shipment
+  process of a hardware retailer" from OMG's *BPMN 2.0 by Example*). Start and
+  end events, tasks, and the three gateways: exclusive, inclusive, parallel.
+- `swimlane-approvals`: a cross-functional flow chart in five columns, one per
+  department (after the example on Wikipedia's *Swimlane* page). Its
+  `settings.layout.direction` is `down`, which is what lays lanes as columns.
+- `state-machine-turnstile`: two states and an initial dot (the coin-operated
+  turnstile from Wikipedia's *Finite-state machine* page). A pair of opposite
+  transitions, and a labelled loop on each state.
+- `automation-job-poller`: an automation that goes round until its job is done
+  (the job poller from the AWS Step Functions documentation). A timer event,
+  a choice, and a labelled line back over two steps to the wait.
 
 Every architecture here is also a round-trip case in
 `folder/generic.test.ts` — it must survive export → import unchanged, so a file
@@ -91,6 +111,10 @@ menu, or under **Settings → Templates → Link a file…**. The dev server sho
 the system's file dialog and makes a symlink to the pick here, named after the
 file (a name another link holds gets a number).
 
+Or skip the dialog: paste the file's path into the JSON box of a new file's
+welcome modal, and **Open file** links it the same way. Either way the file
+stays where it is. What is made here is a link, never a copy.
+
 The file opens bound to its link and is live like `examples/`: edits in the
 app save through the link to the file itself, and edits made to the file where
 it lives reload in the app. Picking a file the menu already lists (an example,
@@ -112,6 +136,7 @@ first one stops syncing rather than writing into the second.
 **Save as…** (the editor's file menu, `⇧⌘S`) makes links here too: it writes
 the open file wherever the system's save dialog says — another repo, say — and
 links it as if it had been opened from there. Saved into a linked folder, it is
-bound there instead. **New file on disk…** (beside Link a file on disk…) does
+bound there instead. Where there is no save dialog (Windows, a Linux without
+`zenity`), the Settings menu takes the file's path typed. **New file on disk…** (beside Link a file on disk…) does
 the same with a blank diagram, for a file that isn't there yet; a name picked
 that is there already is linked as it is, never written over.

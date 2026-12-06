@@ -78,6 +78,9 @@ describe("canvas legend", () => {
     // The sample is the line itself: a diamond drawn for the composition, none for the reference.
     expect(rows[0].querySelectorAll("svg.as-legend__line path")).toHaveLength(2);
     expect(rows[1].querySelectorAll("svg.as-legend__line path")).toHaveLength(1);
+    // As on the canvas, the sample's stroke starts inside the filled diamond, not at its nose.
+    expect(rows[0].querySelector("svg.as-legend__line path")!.getAttribute("d")).toBe("M 7 6 H 31");
+    expect(rows[1].querySelector("svg.as-legend__line path")!.getAttribute("d")).toBe("M 1 6 H 31");
     expect(rows[0].getAttribute("title")).toBe(RELATION_KINDS.composition!.description);
     // Nothing else claims the key: no zones, no lit paths.
     expect(within(container).queryByText("Infrastructure")).not.toBeInTheDocument();

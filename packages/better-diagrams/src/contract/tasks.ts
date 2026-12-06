@@ -36,7 +36,7 @@ export function isWorkItem(n: { kind?: string }): boolean {
  * CONTAINER_KINDS), text (its ANNOTATION_KINDS) and bare points. Spelled out
  * because schema.ts imports this module; a test holds the two lists together.
  */
-const PLAN_NEUTRAL_KINDS: ReadonlySet<string> = new Set(["group", "text", "point"]);
+const PLAN_NEUTRAL_KINDS: ReadonlySet<string> = new Set(["group", "lane", "text", "point"]);
 
 /**
  * Whether a document reads as a work plan rather than a system: it holds

@@ -1410,6 +1410,138 @@
   stroke-width: 1.2;
 }
 
+/* A shape's own mark, in its ink at full strength: a gateway's cross, plus
+   or ring, the dot of an end. */
+.as-node__silhouette-mark {
+  fill: none;
+  stroke: var(--as-node-ink);
+  stroke-linecap: round;
+}
+
+.as-node__silhouette-mark--fill {
+  fill: var(--as-node-ink);
+  stroke: none;
+}
+
+/* The end's heavy ring is its outline, so it takes the ink, not the hairline's
+   faint blend; a start's ring is a hairline, a little firmer than a card's. */
+.as-node--circle-bold .as-node__silhouette-tint {
+  stroke: var(--as-node-ink);
+}
+
+.as-node--circle .as-node__silhouette-tint,
+.as-node--circle-double .as-node__silhouette-tint,
+.as-node--diamond-cross .as-node__silhouette-tint,
+.as-node--diamond-plus .as-node__silhouette-tint,
+.as-node--diamond-ring .as-node__silhouette-tint {
+  fill-opacity: 0.14;
+  stroke: color-mix(in srgb, var(--as-node-accent) 70%, var(--as-border));
+}
+
+.as-node--circle-double .as-node__silhouette-detail {
+  stroke: color-mix(in srgb, var(--as-node-accent) 70%, var(--as-border));
+}
+
+.as-node--selected.as-node--glyph .as-node__silhouette-tint {
+  stroke: var(--as-accent);
+}
+
+/* ── Glyphs ──────────────────────────────────────────────────────────────── */
+/* An event or a gateway: the node's box is the mark, and its name hangs
+   under it — as wide as a caption runs, centred, however small the mark. The
+   numbers are the contract's (CAPTION_FONT, CAPTION_PITCH, CAPTION_GAP), which
+   is what a layout keeps clear under the box and an export draws. */
+.as-node--glyph {
+  padding: 0;
+  gap: 0;
+  justify-content: center;
+}
+
+.as-node__glyphicon {
+  position: relative;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+
+.as-node__glyphicon svg {
+  stroke: var(--as-node-ink);
+}
+
+.as-node__caption {
+  position: absolute;
+  top: calc(100% + 5px);
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+
+/* The name stands clear of a line that leaves by the bottom: above the mark,
+   or beside it, read from the mark outward. */
+.as-node__caption--top {
+  top: auto;
+  bottom: calc(100% + 5px);
+  align-items: flex-end;
+}
+
+.as-node__caption--right,
+.as-node__caption--left {
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+.as-node__caption--right {
+  left: calc(100% + 7px);
+  justify-content: flex-start;
+}
+
+.as-node__caption--left {
+  right: calc(100% + 7px);
+  left: auto;
+  justify-content: flex-end;
+}
+
+.as-node__caption--right .as-node__captiontext {
+  text-align: left;
+}
+
+.as-node__caption--left .as-node__captiontext {
+  text-align: right;
+}
+
+.as-node__captiontext {
+  display: -webkit-box;
+  overflow: hidden;
+  max-width: 100%;
+  /* A line that leaves by the foot of the mark runs behind its name: a halo
+     of the page, as a line's own words have. */
+  text-shadow:
+    0 0 3px var(--as-bg),
+    0 0 3px var(--as-bg),
+    0 0 2px var(--as-bg),
+    0 0 2px var(--as-bg);
+  font-size: 0.75rem;
+  font-weight: 500;
+  line-height: 15px;
+  text-align: center;
+  color: var(--as-text);
+  overflow-wrap: anywhere;
+  pointer-events: auto;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+.as-node__captiontext:empty {
+  display: none;
+}
+
+input.as-node__captiontext {
+  display: block;
+  width: 100%;
+}
+
 /* Content overlays the silhouette — a wrapped card's description too, which
    runs on beneath the body in a box of its own. */
 .as-node--shaped .as-node__iconbox,
@@ -3152,6 +3284,97 @@ button.as-task__check--blocked {
 .as-node--droptarget .as-group__label {
   border-color: var(--as-group-ink, var(--as-node-accent));
   color: var(--as-text);
+}
+
+/* ── Swimlanes ───────────────────────────────────────────────────────────── */
+/* A lane is a group drawn as a plain band: square, solid, and lying against
+   the next. Its outline is a hairline CENTRED on the box's edge (half a pixel
+   each side, as two shadows), so two lanes side by side draw one line between
+   them and not two. Its name runs along one end in a band of its own —
+   LANE_BAND, which a layout starts the steps past and a line keeps off. */
+.as-group.as-lane {
+  --as-lane-ink: color-mix(in srgb, var(--as-group-ink, var(--as-node-accent)) 70%, var(--as-border));
+  border: 0;
+  border-radius: 0;
+  box-shadow:
+    inset 0 0 0 0.5px var(--as-lane-ink),
+    0 0 0 0.5px var(--as-lane-ink);
+}
+
+.as-group.as-lane.as-group--selected {
+  border: 0;
+  box-shadow:
+    inset 0 0 0 1px var(--as-accent),
+    0 0 0 1px var(--as-accent);
+}
+
+.as-node--droptarget .as-group.as-lane {
+  border: 0;
+  box-shadow:
+    inset 0 0 0 1.5px var(--as-group-ink, var(--as-node-accent)),
+    0 0 0 0.5px var(--as-lane-ink);
+}
+
+.as-lane__band {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: color-mix(in srgb, var(--as-group-ink, var(--as-node-accent)) 12%, var(--as-surface));
+  color: var(--as-text);
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.as-lane--across .as-lane__band {
+  bottom: 0;
+  width: 30px;
+  box-shadow: 0.5px 0 0 0.5px var(--as-lane-ink);
+}
+
+.as-lane--down .as-lane__band {
+  right: 0;
+  height: 30px;
+  box-shadow: 0 0.5px 0 0.5px var(--as-lane-ink);
+}
+
+.as-lane__name {
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Read from the bottom up, as the name on a lane is everywhere. */
+.as-lane--across div.as-lane__name {
+  max-height: calc(100% - 12px);
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
+}
+
+.as-lane--down .as-lane__name {
+  max-width: calc(100% - 16px);
+}
+
+/* Renaming: a field the right way up, laid over the band from where it starts. */
+input.as-lane__name {
+  position: absolute;
+  top: calc(50% - 12px);
+  left: 3px;
+  z-index: 5;
+  width: 180px;
+  height: 24px;
+  background: var(--as-surface);
+  box-shadow: 0 0 0 1px var(--as-accent);
+}
+
+.as-lane--down input.as-lane__name {
+  top: 3px;
+  left: calc(50% - 90px);
 }
 
 /* A flex row rather than a line of text, so the truncation applies to the
@@ -5683,6 +5906,13 @@ button.as-task__check--blocked {
   color: var(--as-danger);
 }
 
+/* A file path in the JSON box: what Open file will do with it. */
+.as-welcome__path {
+  font-size: 0.75rem;
+  line-height: 1.5;
+  color: var(--as-text-dim);
+}
+
 /* The lossy-rescue offer sits with the error it answers. */
 .as-welcome__approx {
   display: block;
@@ -6077,6 +6307,13 @@ button.as-task__check--blocked {
    takes the pointer back from the frame and selects the fragment like the
    operator tab does. */
 .as-seq-frag__guard {
+  /* It runs on over whatever stands in the frame's corner: a halo of the page
+     keeps an activation bar's border from reading as one more letter. */
+  text-shadow:
+    0 0 3px var(--as-bg),
+    0 0 3px var(--as-bg),
+    0 0 2px var(--as-bg),
+    0 0 2px var(--as-bg);
   font-family: var(--as-mono);
   font-size: 0.625rem;
   color: var(--as-text-dim);
@@ -7322,7 +7559,8 @@ button.as-task__check--blocked {
   padding: 6px 12px;
 }
 
-.as-root--marketing .as-node--wrap .as-node__title {
+.as-root--marketing .as-node--wrap .as-node__title,
+.as-root--marketing .as-node--flowtext .as-node__title {
   font-size: var(--as-node-font, 0.8125rem);
   letter-spacing: 0;
 }
@@ -7384,7 +7622,7 @@ button.as-task__check--blocked {
 
 /* ── Groups ── */
 
-.as-root--marketing .as-group {
+.as-root--marketing .as-group:not(.as-lane) {
   border-radius: 16px;
 }
 

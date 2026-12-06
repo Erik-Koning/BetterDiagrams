@@ -14,6 +14,12 @@ one, and ⌘Z inside a text field undoes the typing. Typing in the JSON (**Bette
 opens it beside the diagram), pulling a branch or an agent rewriting the file moves the picture
 with it.
 
+**Save As keeps the diagram.** **⇧⌘S** with a diagram in front (**Better Diagrams: Save Diagram
+As…**) asks where, writes the copy and opens it in the diagram editor, in the first one's place.
+The copy holds what is on screen, unsaved edits included, and the file it was saved from keeps
+what it had on disk, as with any Save As. VS Code's own **File › Save As…** reopens a `.json`
+as text; the extension notices and puts the diagram editor back on the copy.
+
 ## Arranging
 
 **Arrange** lays the diagram out for you, each choice one ⌘Z: **Best fit** (whatever measures best,
@@ -30,6 +36,11 @@ to their defaults. The choice is stored in the file (`settings.arrange`, `settin
 - **Open With… → Better Diagrams** on any `.json` file, or **Open Diagram** from the explorer's
   context menu.
 - A `.json` that is a diagram gets a button in its title bar: **Open Diagram to the Side**.
+- **Better Diagrams: Open Diagram from File…** (⇧⌘P) opens a diagram anywhere on disk by its
+  path, which is the way in for a file outside the workspace: one an agent wrote to a scratch
+  folder, say. Paste the path as you copied it (quoted, with `~`, a `file:` URI, or relative to
+  the workspace); leave the box empty, or give a folder, to browse instead. The file opens where
+  it is, so edits save to it there and nothing is copied.
 - **Better Diagrams: New Diagram File…** starts an empty one, architecture or sequence, titled
   after its name (as `better-diagrams --new` does). A file that is already there opens as it is,
   never written over. **New Diagram from Example…** starts from one of the web app's examples.

@@ -22,7 +22,7 @@
  * DOM-free string building, like html-export.ts.
  */
 import type { DiagramTemplate } from "../contract/schema";
-import { isBoundaryNodeId, isGhostNodeId } from "../contract/schema";
+import { CONTAINER_KINDS, isBoundaryNodeId, isGhostNodeId } from "../contract/schema";
 import { MILESTONE_KIND, TASK_KIND, isTaskLink, isWorkItem, planProgress, taskRollups } from "../contract/tasks";
 import { documentNodeId, keptOnCanvas, representatives } from "./path-view";
 import type { ExplorerLevel } from "./html-explorer";
@@ -87,7 +87,7 @@ export function htmlTaskData(
   opts: { fileName: string; containerKinds?: readonly string[]; inks?: { faint: string; warn: string } },
 ): HtmlTaskData {
   const byId = new Map(template.nodes.map((n) => [n.id, n]));
-  const containers = new Set(opts.containerKinds ?? ["group"]);
+  const containers = new Set(opts.containerKinds ?? CONTAINER_KINDS);
   const folded = template.settings?.groupContents === "hide";
 
   const tasks: HtmlTaskData["tasks"] = {};

@@ -1,0 +1,655 @@
+{
+  "version": 1,
+  "nodes": [
+    {
+      "id": "retailer",
+      "label": "Hardware Retailer",
+      "kind": "group",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": 0,
+      "y": 0,
+      "w": 2144,
+      "h": 598,
+      "fontSize": 13
+    },
+    {
+      "id": "manager",
+      "label": "Logistics Manager",
+      "kind": "lane",
+      "icon": "none",
+      "description": "",
+      "parentId": "retailer",
+      "zoneId": null,
+      "x": 10,
+      "y": 30,
+      "w": 2124,
+      "h": 143,
+      "fontSize": 13
+    },
+    {
+      "id": "clerk",
+      "label": "Clerk",
+      "kind": "lane",
+      "icon": "none",
+      "description": "",
+      "parentId": "retailer",
+      "zoneId": null,
+      "x": 10,
+      "y": 173,
+      "w": 2124,
+      "h": 268,
+      "fontSize": 13
+    },
+    {
+      "id": "worker",
+      "label": "Warehouse Worker",
+      "kind": "lane",
+      "icon": "none",
+      "description": "",
+      "parentId": "retailer",
+      "zoneId": null,
+      "x": 10,
+      "y": 441,
+      "w": 2124,
+      "h": 147,
+      "fontSize": 13
+    },
+    {
+      "id": "start",
+      "label": "Goods to ship",
+      "kind": "start",
+      "icon": "none",
+      "description": "",
+      "parentId": "clerk",
+      "zoneId": null,
+      "x": 83,
+      "y": 54,
+      "w": 36,
+      "h": 36,
+      "fontSize": 13
+    },
+    {
+      "id": "split",
+      "label": "",
+      "kind": "parallel",
+      "icon": "none",
+      "description": "",
+      "parentId": "clerk",
+      "zoneId": null,
+      "x": 175,
+      "y": 46,
+      "w": 52,
+      "h": 52,
+      "fontSize": 13
+    },
+    {
+      "id": "decide",
+      "label": "Decide if normal post or special shipment",
+      "kind": "process",
+      "icon": "none",
+      "description": "",
+      "parentId": "clerk",
+      "zoneId": null,
+      "wrap": true,
+      "x": 283,
+      "y": 22,
+      "w": 186,
+      "h": 99,
+      "fontSize": 13
+    },
+    {
+      "id": "mode",
+      "label": "Mode of delivery",
+      "kind": "exclusive",
+      "icon": "none",
+      "description": "",
+      "parentId": "clerk",
+      "zoneId": null,
+      "x": 525,
+      "y": 46,
+      "w": 52,
+      "h": 52,
+      "fontSize": 13
+    },
+    {
+      "id": "check",
+      "label": "Check if extra insurance is necessary",
+      "kind": "process",
+      "icon": "none",
+      "description": "",
+      "parentId": "clerk",
+      "zoneId": null,
+      "wrap": true,
+      "x": 681,
+      "y": 22,
+      "w": 186,
+      "h": 99,
+      "fontSize": 13
+    },
+    {
+      "id": "quotes",
+      "label": "Request quotes from carriers",
+      "kind": "process",
+      "icon": "none",
+      "description": "",
+      "parentId": "clerk",
+      "zoneId": null,
+      "wrap": true,
+      "x": 681,
+      "y": 147,
+      "w": 186,
+      "h": 99,
+      "fontSize": 13
+    },
+    {
+      "id": "incl",
+      "label": "",
+      "kind": "inclusive",
+      "icon": "none",
+      "description": "",
+      "parentId": "clerk",
+      "zoneId": null,
+      "x": 990,
+      "y": 46,
+      "w": 52,
+      "h": 52,
+      "fontSize": 13
+    },
+    {
+      "id": "assign",
+      "label": "Assign a carrier and prepare paperwork",
+      "kind": "process",
+      "icon": "none",
+      "description": "",
+      "parentId": "clerk",
+      "zoneId": null,
+      "wrap": true,
+      "x": 923,
+      "y": 147,
+      "w": 186,
+      "h": 99,
+      "fontSize": 13
+    },
+    {
+      "id": "label",
+      "label": "Fill in a post label",
+      "kind": "process",
+      "icon": "none",
+      "description": "",
+      "parentId": "clerk",
+      "zoneId": null,
+      "wrap": true,
+      "x": 1209,
+      "y": 22,
+      "w": 186,
+      "h": 99,
+      "fontSize": 13
+    },
+    {
+      "id": "insure",
+      "label": "Take out extra insurance",
+      "kind": "process",
+      "icon": "none",
+      "description": "",
+      "parentId": "manager",
+      "zoneId": null,
+      "wrap": true,
+      "x": 1209,
+      "y": 22,
+      "w": 186,
+      "h": 99,
+      "fontSize": 13
+    },
+    {
+      "id": "incl-join",
+      "label": "",
+      "kind": "inclusive",
+      "icon": "none",
+      "description": "",
+      "parentId": "clerk",
+      "zoneId": null,
+      "x": 1451,
+      "y": 46,
+      "w": 52,
+      "h": 52,
+      "fontSize": 13
+    },
+    {
+      "id": "merge",
+      "label": "",
+      "kind": "exclusive",
+      "icon": "none",
+      "description": "",
+      "parentId": "clerk",
+      "zoneId": null,
+      "x": 1559,
+      "y": 46,
+      "w": 52,
+      "h": 52,
+      "fontSize": 13
+    },
+    {
+      "id": "package",
+      "label": "Package goods",
+      "kind": "process",
+      "icon": "none",
+      "description": "",
+      "parentId": "worker",
+      "zoneId": null,
+      "x": 283,
+      "y": 40,
+      "w": 186,
+      "h": 64,
+      "fontSize": 13
+    },
+    {
+      "id": "join",
+      "label": "",
+      "kind": "parallel",
+      "icon": "none",
+      "description": "",
+      "parentId": "worker",
+      "zoneId": null,
+      "x": 1667,
+      "y": 46,
+      "w": 52,
+      "h": 52,
+      "fontSize": 13
+    },
+    {
+      "id": "move",
+      "label": "Add paperwork and move package to pick area",
+      "kind": "process",
+      "icon": "none",
+      "description": "",
+      "parentId": "worker",
+      "zoneId": null,
+      "wrap": true,
+      "x": 1775,
+      "y": 22,
+      "w": 186,
+      "h": 99,
+      "fontSize": 13
+    },
+    {
+      "id": "end",
+      "label": "Goods available for pick",
+      "kind": "end",
+      "icon": "none",
+      "description": "",
+      "parentId": "worker",
+      "zoneId": null,
+      "x": 2017,
+      "y": 54,
+      "w": 36,
+      "h": 36,
+      "fontSize": 13
+    }
+  ],
+  "edges": [
+    {
+      "id": "start-split",
+      "source": "start",
+      "target": "split",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "start": {
+        "side": "right",
+        "auto": true
+      },
+      "end": {
+        "side": "left",
+        "auto": true
+      }
+    },
+    {
+      "id": "split-decide",
+      "source": "split",
+      "target": "decide",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "start": {
+        "side": "right",
+        "auto": true
+      },
+      "end": {
+        "side": "left",
+        "t": 0.5051,
+        "auto": true
+      }
+    },
+    {
+      "id": "split-package",
+      "source": "split",
+      "target": "package",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "start": {
+        "side": "bottom",
+        "auto": true
+      },
+      "end": {
+        "side": "left",
+        "auto": true
+      },
+      "points": [
+        [
+          211,
+          513
+        ]
+      ]
+    },
+    {
+      "id": "decide-mode",
+      "source": "decide",
+      "target": "mode",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "start": {
+        "side": "right",
+        "t": 0.5051,
+        "auto": true
+      },
+      "end": {
+        "side": "left",
+        "auto": true
+      }
+    },
+    {
+      "id": "mode-check",
+      "source": "mode",
+      "target": "check",
+      "label": "Normal post",
+      "labelT": 0.45,
+      "style": "solid",
+      "color": "slate",
+      "start": {
+        "side": "right",
+        "auto": true
+      },
+      "end": {
+        "side": "left",
+        "t": 0.5051,
+        "auto": true
+      }
+    },
+    {
+      "id": "mode-quotes",
+      "source": "mode",
+      "target": "quotes",
+      "label": "Special carrier",
+      "labelT": 0.2,
+      "style": "solid",
+      "color": "slate",
+      "start": {
+        "side": "bottom",
+        "auto": true
+      },
+      "end": {
+        "side": "left",
+        "t": 0.5051,
+        "auto": true
+      },
+      "points": [
+        [
+          561,
+          370
+        ]
+      ]
+    },
+    {
+      "id": "check-incl",
+      "source": "check",
+      "target": "incl",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "start": {
+        "side": "right",
+        "t": 0.5051,
+        "auto": true
+      },
+      "end": {
+        "side": "left",
+        "auto": true
+      }
+    },
+    {
+      "id": "incl-label",
+      "source": "incl",
+      "target": "label",
+      "label": "Always",
+      "labelT": 0.2,
+      "style": "solid",
+      "color": "slate",
+      "start": {
+        "side": "right",
+        "auto": true
+      },
+      "end": {
+        "side": "left",
+        "t": 0.5051,
+        "auto": true
+      }
+    },
+    {
+      "id": "incl-insure",
+      "source": "incl",
+      "target": "insure",
+      "label": "Extra insurance required",
+      "labelT": 0.2,
+      "style": "solid",
+      "color": "slate",
+      "start": {
+        "side": "top",
+        "auto": true
+      },
+      "end": {
+        "side": "left",
+        "t": 0.5051,
+        "auto": true
+      },
+      "points": [
+        [
+          1026,
+          102
+        ]
+      ]
+    },
+    {
+      "id": "label-incl-join",
+      "source": "label",
+      "target": "incl-join",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "start": {
+        "side": "right",
+        "t": 0.5051,
+        "auto": true
+      },
+      "end": {
+        "side": "left",
+        "auto": true
+      }
+    },
+    {
+      "id": "insure-incl-join",
+      "source": "insure",
+      "target": "incl-join",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "start": {
+        "side": "right",
+        "t": 0.5051,
+        "auto": true
+      },
+      "end": {
+        "side": "top",
+        "auto": true
+      },
+      "points": [
+        [
+          1487,
+          102
+        ]
+      ]
+    },
+    {
+      "id": "quotes-assign",
+      "source": "quotes",
+      "target": "assign",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "start": {
+        "side": "right",
+        "t": 0.5051,
+        "auto": true
+      },
+      "end": {
+        "side": "left",
+        "t": 0.5051,
+        "auto": true
+      }
+    },
+    {
+      "id": "incl-join-merge",
+      "source": "incl-join",
+      "target": "merge",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "start": {
+        "side": "right",
+        "auto": true
+      },
+      "end": {
+        "side": "left",
+        "auto": true
+      }
+    },
+    {
+      "id": "assign-merge",
+      "source": "assign",
+      "target": "merge",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "start": {
+        "side": "right",
+        "t": 0.5051,
+        "auto": true
+      },
+      "end": {
+        "side": "bottom",
+        "auto": true
+      },
+      "points": [
+        [
+          1595,
+          370
+        ]
+      ]
+    },
+    {
+      "id": "merge-join",
+      "source": "merge",
+      "target": "join",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "start": {
+        "side": "right",
+        "auto": true
+      },
+      "end": {
+        "side": "top",
+        "auto": true
+      },
+      "points": [
+        [
+          1703,
+          245
+        ]
+      ]
+    },
+    {
+      "id": "package-join",
+      "source": "package",
+      "target": "join",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "start": {
+        "side": "right",
+        "auto": true
+      },
+      "end": {
+        "side": "left",
+        "auto": true
+      }
+    },
+    {
+      "id": "join-move",
+      "source": "join",
+      "target": "move",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "start": {
+        "side": "right",
+        "auto": true
+      },
+      "end": {
+        "side": "left",
+        "t": 0.5051,
+        "auto": true
+      }
+    },
+    {
+      "id": "move-end",
+      "source": "move",
+      "target": "end",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "start": {
+        "side": "right",
+        "t": 0.5051,
+        "auto": true
+      },
+      "end": {
+        "side": "left",
+        "auto": true
+      }
+    }
+  ],
+  "meta": {
+    "title": "Shipment process of a hardware retailer",
+    "routing": "orthogonal",
+    "versionTag": "Process model in lanes · after BPMN 2.0 by Example"
+  }
+}

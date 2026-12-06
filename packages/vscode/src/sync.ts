@@ -46,6 +46,20 @@ export function readText(text: string): TextRead {
  */
 const sameText = (a: string | null, b: string) => a !== null && (a === b || a.replace(/\r\n/g, "\n") === b.replace(/\r\n/g, "\n"));
 
+/**
+ * The same document in two texts: text for text, or value for value, as a
+ * copy reads once a formatter that runs on save has been over it. Text that
+ * isn't JSON is only ever the same as itself.
+ */
+export function sameDocument(a: string, b: string): boolean {
+  if (sameText(a, b)) return true;
+  try {
+    return JSON.stringify(JSON.parse(a)) === JSON.stringify(JSON.parse(b));
+  } catch {
+    return false;
+  }
+}
+
 /** Whether offset `at` of `text` falls inside a pair of UTF-16 code units, or inside a CRLF. */
 const splitsPair = (text: string, at: number) => {
   if (at <= 0 || at >= text.length) return false;

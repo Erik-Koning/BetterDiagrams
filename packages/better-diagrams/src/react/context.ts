@@ -6,6 +6,7 @@
  * the registry into every node's `data` — out of the serialised document.
  */
 import type { Notation } from "../contract/schema";
+import type { CaptionSide } from "../contract/captions";
 import { createContext, useContext, type ReactNode } from "react";
 import { createRegistry } from "./create-registry";
 import type { ZoneBox } from "../contract/schema";
@@ -101,6 +102,12 @@ export interface StudioContextValue {
    * still counts.
    */
   childCounts: ReadonlyMap<string, number>;
+  /**
+   * The side a glyph's name is drawn on, for the glyphs whose name is not
+   * simply under the mark (`captionSides`): a line leaves by the bottom, so
+   * the name stands clear of it.
+   */
+  captionSides?: ReadonlyMap<string, CaptionSide>;
   /**
    * The element whose NAME is open for editing on the canvas, or null.
    *

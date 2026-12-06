@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.5.0 — 2026-12-06
+
+The library's 0.5.0 in the editor.
+
+- **Better Diagrams: Open Diagram from File…** in the command palette opens a diagram by its
+  path, wherever it is on disk: paste the path (quoted, `~`, a `file:` URI and a path relative to
+  the workspace all read), or leave the box empty to browse. The file opens where it is; nothing
+  is copied into the workspace.
+- **Save As keeps the diagram.** VS Code's Save As wrote the copy and then reopened it as JSON
+  text, since this editor is an option for a `.json` and not its default. **⇧⌘S** with a diagram
+  in front is now **Better Diagrams: Save Diagram As…**: it asks where, writes the copy (unsaved
+  edits included, the file saved from left as it is on disk) and opens it in the diagram editor
+  in the first one's place. VS Code's own **File › Save As…** is followed too: when its text
+  editor takes a diagram's place on the copy, the diagram editor is put back.
+- **Processes.** Flow charts, BPMN-style processes, state machines and automations draw with
+  their own kinds: process steps, documents, states, start, end and intermediate events,
+  exclusive, parallel and inclusive gateways. Events and gateways are marks with the name beside
+  them, on whichever side no line uses.
+- **Swimlanes.** A diagram with lanes is set out by its process, as rows or as columns, each step
+  kept in its role's lane, whichever arrangement is chosen. A diagram an agent has just written
+  is set out the same way.
+- The layout check reports lanes that are not one length or stand apart (`uneven-lanes`), and
+  Directed flow has a fifth method, **As read**.
+
 ## 0.4.0 — 2026-12-03
 
 The library's 0.4.0 in the editor.

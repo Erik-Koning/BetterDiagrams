@@ -106,6 +106,24 @@ export const BUILTIN_NODE_KINDS: Record<string, NodeKindDef> = {
   decision: { label: "Decision", fill: "#431407", accent: "#fb923c", text: "#fed7aa", icon: "none", shape: "diamond" },
   terminator: { label: "Start / End", fill: "#052e16", accent: "#4ade80", text: "#bbf7d0", icon: "none", shape: "pipe" },
   io: { label: "Input / Output", fill: "#172554", accent: "#60a5fa", text: "#bfdbfe", icon: "none", shape: "parallelogram" },
+  // The rest of a process's vocabulary. A step and a step that is a process
+  // of its own share a hue, since both are work being done; a document is
+  // paper-grey; a state has a hue of its own, since a state machine is a
+  // different picture from a flow.
+  process: { label: "Process", fill: "#083344", accent: "#22d3ee", text: "#a5f3fc", icon: "none" },
+  subprocess: { label: "Subprocess", fill: "#083344", accent: "#22d3ee", text: "#a5f3fc", icon: "none", shape: "subroutine" },
+  document: { label: "Document", fill: "#1e293b", accent: "#94a3b8", text: "#e2e8f0", icon: "none", shape: "document" },
+  state: { label: "State", fill: "#3b0764", accent: "#c084fc", text: "#e9d5ff", icon: "none", shape: "rounded" },
+  // Glyphs: a mark with its name under it. Green starts, rose ends, amber
+  // happens on the way, and a gateway wears a decision's orange.
+  start: { label: "Start event", fill: "#052e16", accent: "#4ade80", text: "#bbf7d0", icon: "none", shape: "circle" },
+  end: { label: "End event", fill: "#4c0519", accent: "#fb7185", text: "#fecdd3", icon: "none", shape: "circle-bold" },
+  event: { label: "Event", fill: "#451a03", accent: "#fbbf24", text: "#fde68a", icon: "clock", shape: "circle-double" },
+  exclusive: { label: "Exclusive gateway", fill: "#431407", accent: "#fb923c", text: "#fed7aa", icon: "none", shape: "diamond-cross" },
+  parallel: { label: "Parallel gateway", fill: "#431407", accent: "#fb923c", text: "#fed7aa", icon: "none", shape: "diamond-plus" },
+  inclusive: { label: "Inclusive gateway", fill: "#431407", accent: "#fb923c", text: "#fed7aa", icon: "none", shape: "diamond-ring" },
+  // A swimlane: a frame like a group, drawn as a band with its name along one end.
+  lane: { label: "Swimlane", fill: "transparent", accent: "#475569", text: "#94a3b8", icon: "none", container: true },
   // A work item. Indigo, the one hue no other built-in wears; no icon — the
   // corner check and the assignee tabs already say what it is.
   task: { label: "Task", fill: "#1e1b4b", accent: "#818cf8", text: "#c7d2fe", icon: "none" },
@@ -136,6 +154,17 @@ const BUILTIN_KIND_ORDER = [
   "decision",
   "terminator",
   "io",
+  "process",
+  "subprocess",
+  "document",
+  "state",
+  "start",
+  "end",
+  "event",
+  "exclusive",
+  "parallel",
+  "inclusive",
+  "lane",
   "task",
   "milestone",
   "point",

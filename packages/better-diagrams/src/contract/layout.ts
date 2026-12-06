@@ -24,10 +24,11 @@
  * arise; when it does, the fix is to drag the island or the node clear.
  */
 import { pointInZone } from "./zones";
-import { COLLAPSED_SIZE, CONTAINER_KINDS, visibleElements } from "./schema";
+import { COLLAPSED_SIZE, CONTAINER_KINDS, hangBelow, processReads, visibleElements } from "./schema";
 import type { ArrangeMode, DiagramNode, DiagramTemplate } from "./schema";
-import { ASSIGNEE_STRIP_HEIGHT, DEPENDENCY_RELATION, hasAssigneeStrip } from "./tasks";
+import { DEPENDENCY_RELATION } from "./tasks";
 import { roadmapLayout } from "./roadmap";
+import { hasLanes, laneLayout } from "./lanes";
 import { bilayerCrossings, cardParentIdsOf, frameResolver, isotonic, variantGroups } from "./layout-frames";
 import { autoPlace, draftsWorthIt, finishLines, roomForWords, type ArrangeOptions } from "./arrange";
 import { directedLayout } from "./directed";
@@ -786,6 +787,25 @@ function layoutUntangled(
  */
 export function autoLayout(template: DiagramTemplate, options: LayoutOptions = {}): DiagramTemplate {
   const mode = options.mode ?? template.settings?.arrange ?? "auto";
+  // Swimlanes are an arrangement of their own, whichever way of arranging is
+  // asked for: a lane is as long as its process and lies against the next, which
+  // no way of ranking boxes in groups gives. A roadmap's lanes are its dates'.
+  if (mode !== "roadmap" && typeof options.frames !== "object" && hasLanes(template)) {
+    const lanes = laneLayout(template, {
+      direction: options.direction,
+      spacing: options.spacing,
+      rankGap: options.rankGap,
+      nodeGap: options.nodeGap,
+      containerKinds: options.containerKinds,
+      fitText: options.fitText,
+    });
+    if (options.frames !== "all") return lanes;
+    // Every level, then: a card's own canvas is arranged as it would be without the lanes.
+    return [...cardParentIdsOf(lanes, options.containerKinds ?? CONTAINER_KINDS)].reduce<DiagramTemplate>(
+      (doc, id) => autoLayout(doc, { ...options, frames: { drill: id } }),
+      lanes,
+    );
+  }
   if (mode === "auto") {
     const { mode: _mode, aspect: _aspect, ...arrange } = options;
     return bestFit(template, arrange);
@@ -977,6 +997,19 @@ const COMPARE_PAST = 100;
 export function bestFit(template: DiagramTemplate, options: ArrangeOptions = {}): DiagramTemplate {
   const asked = { ...template.settings?.layout, ...options };
   const chose = (value: unknown, neutral: string) => value !== undefined && value !== neutral;
+  // A process is a directed flow, and which way it reads is settled by what
+  // kind of chart it is: a flow chart down the page, a process model across
+  // it. Nothing is compared: the conventions are what a reader expects. A
+  // document that asks for a family of layout gets that instead.
+  const reads = processReads(template);
+  if (reads && !chose(asked.algorithm, "auto") && !chose(asked.shape, "any")) {
+    const flow = directedLayout(template, {
+      ...options,
+      method: "reading",
+      ...(chose(asked.direction, "auto") || reads === "auto" ? {} : { direction: reads }),
+    });
+    return { ...flow, ...(template.settings ? { settings: template.settings } : {}) };
+  }
   const alone =
     chose(asked.algorithm, "auto") || chose(asked.direction, "auto") || chose(asked.shape, "any") || chose((asked as { inner?: string }).inner, "auto") ||
     template.nodes.length + template.edges.length > COMPARE_PAST || template.edges.length < 3;
@@ -1092,7 +1125,7 @@ function placeRanked(
     // A task's assignee tabs hang below its box, so it is SPACED by box and
     // tabs together — or the card under it would sit on the tabs. Only
     // containers ever store their spacing size, so the task's own stays put.
-    const h = hasAssigneeStrip(n) ? n.h + ASSIGNEE_STRIP_HEIGHT : n.h;
+    const h = n.h + hangBelow(n);
     sizes.set(n.id, chipped.has(n.id) ? { ...COLLAPSED_SIZE } : { w: n.w, h });
   }
 

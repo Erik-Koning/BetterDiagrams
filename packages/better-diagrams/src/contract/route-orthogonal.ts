@@ -28,6 +28,7 @@
  */
 import { buildScene, titleRect, zoneTitleRect, type Rect, type Scene, type SceneBox, type SceneLine } from "./layout-lint";
 import { fieldRowT, KIND_SHAPES, resolveRouting, type DiagramEdge, type DiagramTemplate, type EdgeAnchor, type EdgeAnchorSide } from "./schema";
+import { isPointedShape } from "./shapes";
 
 type Pt = { x: number; y: number };
 
@@ -160,7 +161,7 @@ const DIR_OF_SIDE: Record<EdgeAnchorSide, number> = { right: 0, bottom: 1, left:
 export function routeOrthogonal(
   doc: DiagramTemplate,
   frame: string | null,
-  opts: { containerKinds?: readonly string[] } = {},
+  opts: { containerKinds?: readonly string[]; keepSides?: boolean } = {},
 ): DiagramTemplate {
   const routing = resolveRouting(doc.meta?.routing);
   const scene = buildScene(doc, { containerKinds: opts.containerKinds, frame });
@@ -340,6 +341,9 @@ export function routeOrthogonal(
     // A way back the arrangement drew over or under the flow keeps the side it
     // was given: which side was chosen with the other arcs, so that they nest.
     const hinted = !!edge.points?.length && !!edge.start?.auto && !!edge.end?.auto;
+    // An arrangement whose sides are its picture (`keepSides`) may have given
+    // one end a side and left the other to be found.
+    const wished = (a: EdgeAnchor | undefined) => hinted || (!!opts.keepSides && !!a?.auto);
     const marked = (field: string | undefined, label: string | undefined) => !!field || !!label || !!edge.relation;
     const stubs = { start: marked(edge.startField, edge.startLabel) ? STUB_MARKED : STUB, end: marked(edge.endField, edge.endLabel) ? STUB_MARKED : STUB };
 
@@ -429,13 +433,20 @@ export function routeOrthogonal(
       }
       return false;
     };
-    const hintStart = hinted ? [DIR_OF_SIDE[edge.start!.side]].filter((d) => startDirs.includes(d)) : [];
-    const hintEnd = hinted ? [(DIR_OF_SIDE[edge.end!.side] + 2) % 4].filter((d) => endDirs.includes(d)) : [];
+    const hintStart = wished(edge.start) ? [DIR_OF_SIDE[edge.start!.side]].filter((d) => startDirs.includes(d)) : [];
+    const hintEnd = wished(edge.end) ? [(DIR_OF_SIDE[edge.end!.side] + 2) % 4].filter((d) => endDirs.includes(d)) : [];
+    const wishes: Array<[number[], number[], number, number]> = opts.keepSides
+      ? hintStart.length || hintEnd.length
+        ? [[hintStart.length ? hintStart : startDirs, hintEnd.length ? hintEnd : endDirs, stubs.start, stubs.end]]
+        : []
+      : hintStart.length && hintEnd.length
+        ? [[hintStart, hintEnd, stubs.start, stubs.end]]
+        : [];
     // With everything asked for; then without the arrangement's sides; then
     // without the stubs, for boxes too close together to have room for one.
     // … and each first nearby, then anywhere.
     const tries: Array<[number[], number[], number, number]> = [
-      ...(hintStart.length && hintEnd.length ? [[hintStart, hintEnd, stubs.start, stubs.end] as [number[], number[], number, number]] : []),
+      ...wishes,
       [startDirs, endDirs, stubs.start, stubs.end],
       [startDirs, endDirs, 0, 0],
     ];
@@ -583,7 +594,7 @@ function spreadPorts(routes: Route[]): void {
     const add = (which: "start" | "end") => {
       if (which === "start" ? route.startFixed : route.endFixed) return;
       const box = which === "start" ? route.line.source : route.line.target;
-      if (KIND_SHAPES[box.node.kind as string] === "diamond") return; // a decision's branches leave by its points
+      if (isPointedShape(KIND_SHAPES[box.node.kind as string])) return; // a decision's branches leave by its points
       const side = which === "start" ? route.startSide : route.endSide;
       const key = `${box.id}|${side}`;
       const list = groups.get(key);
@@ -707,7 +718,7 @@ function uncrossPorts(routes: Route[]): void {
       if (which === "start" ? route.startFixed : route.endFixed) continue;
       if (route.pts.length < 3) continue; // a straight line's place is its other end's too
       const box = which === "start" ? route.line.source : route.line.target;
-      if (KIND_SHAPES[box.node.kind as string] === "diamond") continue;
+      if (isPointedShape(KIND_SHAPES[box.node.kind as string])) continue;
       const side = which === "start" ? route.startSide : route.endSide;
       const key = `${box.id}|${side}`;
       const list = groups.get(key);
@@ -799,7 +810,7 @@ function tidyCorners(routes: Route[], obstacles: readonly Obstacle[]): void {
       if (route.pts.length < 4) continue;
       const pts = which === "start" ? route.pts : [...route.pts].reverse();
       const box = which === "start" ? route.line.source : route.line.target;
-      if (KIND_SHAPES[box.node.kind as string] === "diamond") continue;
+      if (isPointedShape(KIND_SHAPES[box.node.kind as string])) continue;
       const side = which === "start" ? route.startSide : route.endSide;
       const across = horizontalSide(side);
       const [port, a, b] = [pts[0]!, pts[1]!, pts[2]!];

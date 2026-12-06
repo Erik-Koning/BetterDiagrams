@@ -562,13 +562,51 @@ describe("end glyphs", () => {
     expect(container.querySelectorAll(".as-edge__crow")).toHaveLength(1);
   });
 
+  it("stops the stroke inside the arrowhead, so no line shows past its point", async () => {
+    // a (0,0)-(100,50) to b (300,0)-(400,50): a level line from x=100 to x=300.
+    const { container } = mountEdge(edgeData());
+    await waitFor(() => expect(container.querySelector(".as-edge__arrow")).toBeTruthy());
+    const lastX = (selector: string) => Number(container.querySelector(selector)!.getAttribute("d")!.trim().split(/[\s,]+/).slice(-2)[0]);
+    // The head is drawn from the box back: its point at 300, its base at 291.
+    expect(container.querySelector(".as-edge__arrow")!.getAttribute("d")).toBe("M 300 25 L 291 20.5 L 291 29.5 Z");
+    // The stroke ends between the two, where the head is wider than the line.
+    expect(lastX(".as-edge__stroke")).toBeGreaterThan(291);
+    expect(lastX(".as-edge__stroke")).toBeLessThan(300 - 3.4);
+    // What a pointer grabs is still the whole line.
+    expect(lastX(".as-edge__hit")).toBe(300);
+    expect(container.querySelector(".as-edge__stroke")!.getAttribute("d")!.startsWith("M 100 25 ")).toBe(true);
+  });
+
+  it("stops the stroke at the back of a hollow glyph, and runs it to the box where there is none", async () => {
+    const firstX = (root: HTMLElement) => Number(root.querySelector(".as-edge__stroke")!.getAttribute("d")!.split(" ")[1]);
+    // An aggregation's diamond is 12 long from the source's edge at x=100, and empty.
+    const hollow = mountEdge(edgeData({ startHead: "diamond" }));
+    await waitFor(() => expect(hollow.container.querySelector(".as-edge__crow")).toBeTruthy());
+    expect(firstX(hollow.container)).toBeCloseTo(112, 1);
+    hollow.unmount();
+    // No glyph at either end: the stroke is the line.
+    const bare = mountEdge(edgeData({ direction: "none" }));
+    await waitFor(() => expect(bare.container.querySelector(".as-edge__stroke")).toBeTruthy());
+    expect(bare.container.querySelector(".as-edge__stroke")!.getAttribute("d")).toBe(
+      bare.container.querySelector(".as-edge__hit")!.getAttribute("d"),
+    );
+    bare.unmount();
+    // A crow's foot is drawn on the line, which still reaches the box.
+    const foot = mountEdge(edgeData({ direction: "none", endLabel: "0..*" }));
+    await waitFor(() => expect(foot.container.querySelector(".as-edge__crow")).toBeTruthy());
+    expect(foot.container.querySelector(".as-edge__stroke")!.getAttribute("d")).toBe(
+      foot.container.querySelector(".as-edge__hit")!.getAttribute("d"),
+    );
+  });
+
   it("renders a self-loop with its arrowhead", async () => {
     const { container } = mountEdge(edgeData(), { selfLoop: true });
     await waitFor(() => expect(container.querySelector(".as-edge__stroke")).toBeTruthy());
     expect(container.querySelectorAll(".as-edge__arrow")).toHaveLength(1);
     const d = container.querySelector(".as-edge__stroke")!.getAttribute("d")!;
-    // Out the right face of node a (0,0)-(100,50), back into its top.
-    expect(d.startsWith("M 100 15")).toBe(true);
+    // Out the right face of node a (0,0)-(100,50), back into its top: round
+    // the corner between them, a loop's reach along each side.
+    expect(d.startsWith("M 100 22 ")).toBe(true);
   });
 });
 
@@ -701,8 +739,10 @@ describe("a lit path", () => {
     expect(glow.classList.contains("as-edge--c-violet")).toBe(true);
     expect(stroke.getAttribute("stroke")).toBe(EDGE_COLOR_HEX.rose);
     expect(flow.classList.contains("as-edge__flow--reverse")).toBe(true);
-    // The line's own geometry, painted before the line so it sits underneath.
-    expect(glow.getAttribute("d")).toBe(stroke.getAttribute("d"));
+    // The line's own geometry, painted before the line so it sits underneath:
+    // the halo the whole of it, box to box, the dashes what is stroked.
+    expect(glow.getAttribute("d")).toBe(container.querySelector(".as-edge__hit")!.getAttribute("d"));
+    expect(flow.getAttribute("d")).toBe(stroke.getAttribute("d"));
     expect(glow.compareDocumentPosition(stroke) & 4).toBeTruthy(); // DOCUMENT_POSITION_FOLLOWING
     // Placed in the pulse that travels the path.
     const group = glow.parentElement as HTMLElement;

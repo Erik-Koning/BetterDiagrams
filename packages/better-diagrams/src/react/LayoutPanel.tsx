@@ -128,6 +128,7 @@ const METHOD_LABEL: Record<DirectedMethod, { label: string; title: string }> = {
   layered: { label: "Ranked", title: "Ranks searched one box at a time, letting a line run backward where that is cheaper than the crossings it saves" },
   anneal: { label: "Annealed", title: "The same search, allowed to get worse on the way to better: slower, and sometimes finds what the other can't" },
   stress: { label: "By distance", title: "No ranks: boxes that are joined sit near each other, and every line that runs with the flow still does. Looser than ranks, with no rows or columns: one to try, not one Best of all picks" },
+  reading: { label: "As read", title: "Ranks in the order a reader follows the flow from its start, and no search after: only a line that returns to an earlier step runs backward. How a flow chart or a process is drawn" },
 };
 
 /**

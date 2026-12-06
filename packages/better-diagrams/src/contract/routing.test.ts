@@ -18,10 +18,14 @@ import {
   anchorFromPoint,
   edgeGeometryFor,
   edgeHeadPath,
+  endGlyphInset,
   floatingEdgeGeometry,
   floatingSides,
+  LOOP_REACH,
   pinnedSides,
+  strokePath,
   type Box,
+  type EdgeGeometry,
 } from "./geometry";
 import { copyFragment, pasteFragment } from "./clipboard";
 import { autoLayout } from "./layout";
@@ -347,17 +351,73 @@ describe("self-loops", () => {
 
   it("routes a loop out the right face and back into the top", () => {
     const geo = edgeGeometryFor("curved", box, box, 0.5);
+    // Round the top-right corner, the same reach along each side.
     const o = geo.at(0);
-    expect(o.x).toBe(220);
-    expect(o.y).toBeCloseTo(100 + 60 * 0.3, 5);
-    expect(geo.tip).toEqual({ x: 100 + 120 * 0.7, y: 100 });
-    // The loop genuinely leaves the box in between.
+    expect(o).toEqual({ x: 220, y: 100 + LOOP_REACH });
+    expect(geo.tip).toEqual({ x: 220 - LOOP_REACH, y: 100 });
+    // It arrives travelling straight down into the top.
+    expect(geo.angle).toBeCloseTo(Math.PI / 2, 5);
+    // The loop genuinely leaves the box in between, and never enters it.
     let escaped = false;
-    for (let i = 0; i <= 100; i++) {
+    for (let i = 1; i < 100; i++) {
       const q = geo.at(i / 100);
       if (q.x > 225 || q.y < 95) escaped = true;
+      expect(q.x > 220 - 0.01 || q.y < 100 + 0.01).toBe(true);
     }
     expect(escaped).toBe(true);
+  });
+
+  it("says where a loop's words go: outside it, above a top corner", () => {
+    const geo = edgeGeometryFor("curved", box, box, 0.5);
+    expect(geo.loop).toEqual({ side: "top", x: 220, y: 100 - LOOP_REACH });
+    // A line between two boxes has no such thing.
+    expect(edgeGeometryFor("curved", box, { ...box, x: 400 }, 0.5).loop).toBeUndefined();
+  });
+
+  it("squares the loop for right-angle connectors", () => {
+    const geo = edgeGeometryFor("orthogonal", box, box, 0.5);
+    expect(geo.at(0)).toEqual({ x: 220, y: 100 + LOOP_REACH });
+    expect(geo.tip).toEqual({ x: 220 - LOOP_REACH, y: 100 });
+    // Every sampled point is on one of the loop's four straight runs.
+    const R = LOOP_REACH;
+    for (let i = 0; i <= 50; i++) {
+      const q = geo.at(i / 50);
+      const onRun =
+        Math.abs(q.y - (100 + R)) < 0.01 || Math.abs(q.x - (220 + R)) < 0.01 || Math.abs(q.y - (100 - R)) < 0.01 || Math.abs(q.x - (220 - R)) < 0.01;
+      expect(onRun).toBe(true);
+    }
+  });
+
+  it("draws a lobe when both ends are on one side", () => {
+    const geo = edgeGeometryFor("curved", box, box, 0.5, { start: { side: "top" }, end: { side: "top" } });
+    const o = geo.at(0);
+    // Both ends on the top, toward its right end, left to right.
+    expect(o.y).toBe(100);
+    expect(geo.tip.y).toBe(100);
+    expect(o.x).toBeLessThan(geo.tip.x);
+    expect(o.x).toBeGreaterThan(160);
+    // It stands off the side, and its words go above it.
+    let top = Infinity;
+    for (let i = 0; i <= 50; i++) top = Math.min(top, geo.at(i / 50).y);
+    expect(top).toBeLessThan(100 - 15);
+    expect(geo.loop?.side).toBe("top");
+    expect(geo.loop?.y).toBeCloseTo(top, 0);
+  });
+
+  it("keeps a single pinned end company on its own side", () => {
+    const geo = edgeGeometryFor("curved", box, box, 0.5, { start: { side: "bottom", t: 0.5 } });
+    expect(geo.at(0)).toEqual({ x: 160, y: 160 });
+    expect(geo.tip.y).toBe(160);
+    expect(geo.loop?.side).toBe("bottom");
+  });
+
+  it("goes round the top between opposite sides", () => {
+    const geo = edgeGeometryFor("curved", box, box, 0.5, { start: { side: "left" }, end: { side: "right" } });
+    expect(geo.at(0)).toEqual({ x: 100, y: 130 });
+    expect(geo.tip).toEqual({ x: 220, y: 130 });
+    let top = Infinity;
+    for (let i = 0; i <= 50; i++) top = Math.min(top, geo.at(i / 50).y);
+    expect(top).toBeCloseTo(100 - LOOP_REACH, 5);
   });
 
   it("reaches the canvas — kept by validation AND by toReactFlow", () => {
@@ -424,6 +484,219 @@ describe("end glyphs (edgeHeadPath)", () => {
     expect(rf.edges[0].data.startHead).toBe("diamond");
     const back = fromReactFlow(rf.nodes, rf.edges, { meta: t.meta });
     expect(JSON.stringify(back)).toBe(JSON.stringify(t));
+  });
+});
+
+describe("where the stroke stops at an end glyph (strokePath)", () => {
+  const source: Box = { x: 0, y: 0, width: 100, height: 50 };
+  const target: Box = { x: 300, y: 0, width: 100, height: 50 };
+  /** The first and last point a path names, and its commands in order. */
+  const read = (d: string) => {
+    const n = d.match(/-?\d+(?:\.\d+)?(?:e[-+]?\d+)?/g)!.map(Number);
+    return { first: { x: n[0], y: n[1] }, last: { x: n[n.length - 2], y: n[n.length - 1] }, commands: d.replace(/[^A-Z]/g, "") };
+  };
+  const apart = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.hypot(a.x - b.x, a.y - b.y);
+  /** A line that is only its path, for the cases no router builds on request. */
+  const lineOf = (path: string) => ({ path }) as EdgeGeometry;
+
+  it("says how far short of the box each glyph's line stops", () => {
+    // A filled arrow is 9 long and as wide as it is long. The line ends inside
+    // it: past where the head is narrower than the widest line under a round
+    // cap (3.4 wide: about 3.8 back), short of the base.
+    expect(endGlyphInset("arrow")).toBeGreaterThan(4);
+    expect(endGlyphInset("arrow")).toBeLessThan(9);
+    expect(endGlyphInset("diamond-filled")).toBeGreaterThan(4);
+    expect(endGlyphInset("diamond-filled")).toBeLessThan(12);
+    // A hollow glyph is empty: the line ends at its back, under the outline's 1.8 stroke.
+    expect(endGlyphInset("diamond")).toBe(12);
+    expect(endGlyphInset("triangle")).toBeGreaterThanOrEqual(11);
+    expect(endGlyphInset("triangle")).toBeLessThan(11.9);
+    expect(endGlyphInset("circle")).toBeGreaterThanOrEqual(7);
+    expect(endGlyphInset("circle")).toBeLessThan(7.9);
+    // A chevron, a tee, a crow's foot and no glyph at all are drawn on a line that reaches the box.
+    expect(endGlyphInset("open")).toBe(0);
+    expect(endGlyphInset("bar")).toBe(0);
+    expect(endGlyphInset(undefined)).toBe(0);
+    expect(endGlyphInset("arrow", "one-many")).toBe(0);
+  });
+
+  it("is the line itself when neither end has a glyph to stop for", () => {
+    for (const routing of ["curved", "orthogonal", "straight"] as const) {
+      const geo = edgeGeometryFor(routing, source, { ...target, y: 140 }, 0.5);
+      expect(strokePath(geo, 0, 0)).toBe(geo.path);
+    }
+  });
+
+  it("stops a straight line that far short of each end, along the line", () => {
+    const geo = edgeGeometryFor("straight", source, { ...target, y: 140 }, 0.5);
+    const from = geo.at(0);
+    const { first, last, commands } = read(strokePath(geo, 5, 7));
+    expect(commands).toBe("ML");
+    expect(apart(first, from)).toBeCloseTo(5, 2);
+    expect(apart(last, geo.tip)).toBeCloseTo(7, 2);
+    // Still on the line: no turn between the cut ends and the whole line's.
+    const turn = (p: { x: number; y: number }) => (p.x - from.x) * (geo.tip.y - from.y) - (p.y - from.y) * (geo.tip.x - from.x);
+    expect(Math.abs(turn(first))).toBeLessThan(0.5);
+    expect(Math.abs(turn(last))).toBeLessThan(0.5);
+  });
+
+  it("stops a curve the same distance back along the curve, and stays on it", () => {
+    const geo = floatingEdgeGeometry(source, { ...target, y: 140 }, 0.5);
+    const d = strokePath(geo, 0, 7);
+    const { first, last, commands } = read(d);
+    expect(commands).toBe("MC");
+    expect(first).toEqual(geo.at(0));
+    // Seven along a gentle curve is seven as the crow flies, to a hair.
+    expect(apart(last, geo.tip)).toBeGreaterThan(6.95);
+    expect(apart(last, geo.tip)).toBeLessThanOrEqual(7.01);
+    let nearest = Infinity;
+    for (let i = 0; i <= 4000; i++) nearest = Math.min(nearest, apart(geo.at(i / 4000), last));
+    expect(nearest).toBeLessThan(0.05);
+  });
+
+  it("is exact where the curve runs level: 300 less 7", () => {
+    const geo = floatingEdgeGeometry(source, target, 0.5);
+    expect(read(strokePath(geo, 0, 7)).last.x).toBeCloseTo(293, 2);
+    expect(read(strokePath(geo, 12, 0)).first.x).toBeCloseTo(112, 2);
+  });
+
+  it("cuts back through an elbow when the last run is shorter than the glyph", () => {
+    // Along, round a corner of radius 8, then only 2 more to the box.
+    const d = strokePath(lineOf("M 0 0 L 92 0 Q 100 0 100 8 L 100 10"), 0, 7);
+    const { last, commands } = read(d);
+    expect(commands).toBe("MLQ");
+    expect(last.x).toBeLessThan(100);
+    expect(last.y).toBeLessThan(8);
+    expect(last.y).toBeGreaterThan(0);
+    // The corner as far as it is kept is the corner that was there.
+    expect(d.startsWith("M 0 0 L 92 0 Q ")).toBe(true);
+  });
+
+  it("keeps the stroke of a loop back to its own box inside the arrowhead", () => {
+    const box: Box = { x: 100, y: 100, width: 120, height: 60 };
+    const geo = edgeGeometryFor("curved", box, box, 0.5);
+    const { last } = read(strokePath(geo, 0, endGlyphInset("arrow")));
+    // Measured on the head's own axes: how far back from the point, how far off its middle.
+    const back = { x: -Math.cos(geo.angle), y: -Math.sin(geo.angle) };
+    const along = (last.x - geo.tip.x) * back.x + (last.y - geo.tip.y) * back.y;
+    const across = Math.abs((last.x - geo.tip.x) * back.y - (last.y - geo.tip.y) * back.x);
+    // The head is half as wide each side as it is far back: the 2.2 line fits inside it there.
+    expect(along).toBeGreaterThan(4);
+    expect(across + 1.1).toBeLessThan(along / 2);
+  });
+
+  it("leaves nothing to stroke of a line shorter than its glyphs", () => {
+    expect(strokePath(lineOf("M 0 0 L 8 0"), 0, 12)).toBe("M 0 0");
+    expect(strokePath(lineOf("M 0 0 L 8 0"), 7, 7)).not.toMatch(/[LQC]/);
+  });
+
+  it("leaves alone a path it was not built to cut", () => {
+    for (const path of ["M 0 0 A 5 5 0 1 0 10 0", "M 0 0 L 10 0 M 20 0 L 30 0", "M 0 0 H 10"]) {
+      expect(strokePath(lineOf(path), 3, 3)).toBe(path);
+    }
+  });
+
+  /** A path's length by fine chords: a measure that shares nothing with the one under test. */
+  const lengthOf = (d: string) => {
+    const takes: Record<string, number> = { M: 2, L: 2, Q: 4, C: 6 };
+    let at = { x: 0, y: 0 };
+    let command = "";
+    let numbers: number[] = [];
+    let total = 0;
+    for (const token of d.match(/-?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?|[A-Za-z]/g) ?? []) {
+      if (/^[A-Za-z]$/.test(token)) {
+        command = token;
+        continue;
+      }
+      numbers.push(Number(token));
+      if (numbers.length < takes[command]) continue;
+      const points = [at];
+      for (let i = 0; i < numbers.length; i += 2) points.push({ x: numbers[i], y: numbers[i + 1] });
+      numbers = [];
+      if (command !== "M") {
+        const steps = points.length === 2 ? 1 : 3000;
+        let prev = points[0];
+        for (let k = 1; k <= steps; k++) {
+          let level = points;
+          while (level.length > 1) {
+            const from = level;
+            level = from.slice(0, -1).map((p, i) => ({ x: p.x + ((from[i + 1].x - p.x) * k) / steps, y: p.y + ((from[i + 1].y - p.y) * k) / steps }));
+          }
+          total += apart(level[0], prev);
+          prev = level[0];
+        }
+      }
+      at = points[points.length - 1];
+    }
+    return total;
+  };
+  const SIDES = ["top", "right", "bottom", "left"] as const;
+
+  it("takes off what was asked, to a hundredth, on a line of any length and however it turns into its box", () => {
+    // Measured by chords sampled along the whole line, a long curve stopped a
+    // pixel and more off, and one that hooks round into the far side of its
+    // box by several: clear of a hollow diamond, or out through an arrow.
+    let cases = 0;
+    for (const routing of ["curved", "orthogonal", "straight"] as const) {
+      for (const far of [140, 1000, 16000]) {
+        for (const target of [{ x: far, y: 0 }, { x: far, y: far / 2 }, { x: -far, y: -far / 3 }]) {
+          const specs = [
+            undefined,
+            { points: [[far / 3, -200], [far / 2, 300]] as Array<[number, number]> },
+            ...SIDES.flatMap((start) => SIDES.map((end) => ({ start: { side: start }, end: { side: end } }))),
+          ];
+          for (const spec of specs) {
+            const geo = edgeGeometryFor(routing, source, { ...target, width: 100, height: 50 }, 0.5, spec);
+            const whole = lengthOf(geo.path);
+            for (const [start, end] of [[0, 7], [12, 7], [7.5, 11.5]]) {
+              const taken = whole - lengthOf(strokePath(geo, start, end));
+              expect(Math.abs(taken - start - end), `${routing} to ${target.x},${target.y} ${JSON.stringify(spec)}: ${geo.path}`).toBeLessThan(0.01);
+              cases++;
+            }
+          }
+        }
+      }
+    }
+    expect(cases).toBeGreaterThan(1000);
+  });
+
+  it("can cut every line a router draws: no routing, pinned side, waypoint, shape or loop is stroked whole", () => {
+    // A path it cannot read comes back uncut, point and all, and nothing else would say so.
+    const targets: Box[] = [
+      { x: 300, y: 0, width: 100, height: 50 },
+      { x: 300, y: 180, width: 100, height: 50 },
+      { x: 0, y: 200, width: 100, height: 50 },
+      { x: -320, y: -210, width: 100, height: 50 },
+      { x: 110, y: 0, width: 100, height: 50 },
+      source,
+    ];
+    const specs = [
+      {},
+      { points: [[200, -80]] as Array<[number, number]> },
+      { points: [[150, 100], [200, 150], [260, 90]] as Array<[number, number]> },
+      ...SIDES.flatMap((start) => SIDES.map((end) => ({ start: { side: start }, end: { side: end } }))),
+      ...SIDES.map((side) => ({ start: { side, t: 0.2 }, end: { side: "left" as const, t: 0.8 }, points: [[200, 100]] as Array<[number, number]> })),
+    ];
+    let lines = 0;
+    for (const routing of ["curved", "orthogonal", "straight"] as const) {
+      for (const target of targets) {
+        for (const spec of specs) {
+          for (const shape of [undefined, "diamond", "circle", "document", "parallelogram", "cylinder"] as const) {
+            const geo = edgeGeometryFor(routing, source, target, 0.5, { ...spec, ...(shape ? { startShape: shape, endShape: shape } : {}) });
+            const where = `${routing} ${JSON.stringify(spec)} ${shape ?? "card"}: ${geo.path}`;
+            const d = strokePath(geo, 7, 7);
+            expect(d, where).not.toMatch(/NaN|Infinity/);
+            if (lengthOf(geo.path) < 16) continue;
+            expect(d, where).not.toBe(geo.path);
+            // Never further from the box than was asked: a chord is no longer than its curve.
+            expect(apart(read(d).last, geo.tip), where).toBeLessThan(7.01);
+            expect(apart(read(d).first, geo.at(0)), where).toBeLessThan(7.01);
+            lines++;
+          }
+        }
+      }
+    }
+    expect(lines).toBeGreaterThan(2000);
   });
 });
 

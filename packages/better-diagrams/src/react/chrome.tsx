@@ -8,7 +8,7 @@
  */
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { EDGE_DASH, VERSION_TAG_POSITIONS, type VersionTagPosition } from "../contract/schema";
-import { edgeHeadPath } from "../contract/geometry";
+import { edgeHeadPath, endGlyphInset } from "../contract/geometry";
 import type { RelationKindDef } from "../contract/relations";
 import { SvgIcon } from "./icons";
 import { UiIcon, type UiIconName } from "./ui-icons";
@@ -1389,7 +1389,13 @@ export function RelationSwatch({ def }: { def: RelationKindDef }) {
   ];
   return (
     <svg className="as-legend__line" width="32" height="12" viewBox="0 0 32 12" aria-hidden="true">
-      <path d="M 1 6 H 31" fill="none" stroke={ink} strokeWidth="1.8" strokeDasharray={dash} />
+      <path
+        d={`M ${1 + endGlyphInset(def.startHead)} 6 H ${31 - endGlyphInset(def.endHead)}`}
+        fill="none"
+        stroke={ink}
+        strokeWidth="1.8"
+        strokeDasharray={dash}
+      />
       {heads.map((glyph, i) =>
         glyph ? (
           <path

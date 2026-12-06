@@ -119,6 +119,7 @@ shadow.
 | `onLinkFile` | `() => void` | Offer **Link a file on disk…** in the Import menu (right after **Open file…**, whose hint then says it reads a copy) and on the welcome modal. The host does the picking and linking (the example app has its dev server show the system's file dialog, symlinks the pick into `templates/symlinks/` and opens it live); the editor only calls back. A diagram read in through **Open file…** while it's set gets an import note saying edits don't go back to that file. Both editors take it. |
 | `onOpenFile` | `() => Promise<File \| null>` | Run **Open file…** through the host instead of the browser's picker, which never says where a file lives. The host shows its own dialog: a diagram JSON picked there it links and opens, as `onLinkFile` does, and resolves `null` (as it does on a cancel); any other file it resolves as a `File`, which the editor reads in as a copy, as Open file… always has. The example app has its dev server show the system's dialog for it. Both editors take it. |
 | `onNewFileOnDisk` | `() => void` | Offer **New file on disk…** right after **Link a file on disk…**, in the Import menu and on the welcome modal: the same thing for a file that isn't there yet. The host does the picking, making and linking (the example app has its dev server show the system's save dialog, makes a blank diagram of the open file's kind there, titled after its name, and opens it live; a name picked that is there already is linked as it is, never written over); the editor only calls back. Both editors take it. |
+| `onOpenPath` | `(path) => Promise<void>` | Open the diagram file at a path the person pasted into the welcome modal's JSON box, where it is: the box then offers **Open file** in place of Insert diagram. Reject with the reason when it can't be opened; the modal shows it. The host does the opening (the example app has its server link the file, as it does for **Link a file on disk…**, with no dialog in between, so edits save back to it and nothing is copied); the editor only calls back. Both editors take it. |
 | `onSaveFileAs` | `() => void` | Offer **Save as…** in the file menu, and on `⇧⌘S`. The host does the picking and writing (the example app has its dev server show the system's save dialog, writes the file there and keeps editing it there, as if it had been opened from there); the editor only calls back. Both editors take it. |
 | `hostHistory` | `HostHistory` | Leave the undo history to the host: the toolbar's Undo and Redo, and `⌘Z`, `⇧⌘Z` and `⌘Y`, call its `undo` and `redo` instead of stepping the editor's own, and the host's next `value` shows the result. For a host whose file already has an undo (the VS Code extension: the text's), so there is one history, not two. The buttons stay enabled unless `canUndo` / `canRedo` is `false`; the handle's `undo` and `redo` still step the editor's own. Both editors take it. |
 | `onNavigateFile` | `(ref) => void` | Fired when a node url with the `file:` prefix (e.g. `file:Order flow`) has its ↗ clicked — resolve by id, then name, and switch documents. |
@@ -238,6 +239,11 @@ ways in:
 - **New file on disk…** — when the host passes `onNewFileOnDisk`: the diagram should be a file
   in another folder that isn't there yet, and the host makes it there and opens it in this
   one's place.
+- **A file's path, pasted into the JSON box** — when the host passes `onOpenPath`: one line
+  that starts the way a path does (`/`, `~/`, `./`, `../`, a drive letter or `file://`, quoted
+  or with its spaces escaped as a shell hands it over) is no broken JSON. The primary button
+  reads **Open file**, and the host opens that file where it is, in this one's place. When it
+  can't (nothing there, not a diagram), the reason shows under the box.
 
 Escape and a backdrop click behave like the manual CTA — the modal never traps. It reappears
 for each new blank file, closes itself the moment the document gains content, and is suppressed
@@ -1699,9 +1705,9 @@ The schema and editor cover C4's notational essentials:
 | **Numbered dynamic flows** | `edge.seq` renders a circled step badge; C4-PlantUML export prefixes `1.` |
 | **Direction** — `forward` / `both` / `none` arrowheads | `edge.direction` |
 | **End glyphs** — solid arrow, open chevron, hollow diamond (aggregation), filled diamond (composition), hollow triangle (generalization), circle, bar | `edge.startHead` / `edge.endHead`; an explicit `startHead` renders even on a `forward` edge. Drawn back from the attachment so nodes can't cover them |
-| **Self-loops** | `source === target` draws a retry arrow out one face and back into an adjacent one; drag an edge's endpoint onto its own source to make one |
+| **Self-loops** | `source === target` draws a loop out of the right side and back into the top, round the corner a flow rarely uses, with its words outside the loop. Pin both ends to one side for a lobe on that side, or to opposite sides to go round the box; drag an edge's endpoint onto its own source to make one |
 | **Routing** — curved / right-angle / straight | `meta.routing` sets the diagram default (Arrange → connector picker); `edge.routing` overrides per edge. Right-angle elbows are rounded |
-| **Flow-chart kinds** — `decision` (diamond), `terminator` (stadium), `io` (parallelogram) | Insert or the kind picker; Mermaid exports each by its shape |
+| **Flow-chart kinds** — `decision` (diamond), `terminator` (stadium), `io` (parallelogram) | Insert or the kind picker; Mermaid exports each by its shape. The rest of a process (steps, events, gateways, states, swimlanes) is under [Processes](#processes-flow-charts-process-models-swimlanes-state-machines) |
 | **Language models** — `lm-small`, `lm-medium`, `llm` | One hue at three strengths, so the weight class is legible at a glance: a 1B router never looks like a frontier model. Provider-neutral — name the model in `description` ("Phi-3 mini", "Claude Opus 5"); use a cloud's own kind (`azure-openai`, `aws-bedrock`, `gcp-vertex-ai`) when the box is the hosting *service* |
 | **Collapsible groups** | ▾ on a group collapses it to a chip; contents hide, their edges re-route to the chip, and the stored size survives expand. Never destructive — collapse is view state that rides the undo stack. `settings.groupContents: "hide"` folds every group with contents at once, with a **Fold groups** toolbar toggle to flip it (see **Settings** above) |
 | **Tags + filter** | `node.tags` and `field.tags`; the View tag filter dims non-matching nodes — a table whose row carries the tag is kept, and its other rows dim — dim only, never hide, so the filter can't touch what persists |
@@ -1727,6 +1733,77 @@ The schema and editor cover C4's notational essentials:
 Zone **Supports** is editable in place: chips toggle registered providers, the free-text input
 adds any provider by name (neutral colour until the host registers it), and custom entries can
 be removed the same way.
+
+## Processes: flow charts, process models, swimlanes, state machines
+
+A process is drawn with kinds of its own, and arranged as one. Nothing about it is a mode: the
+kinds sit beside every other kind, in one document, and a line that goes back is an ordinary edge.
+
+| Kind | Drawn as | For |
+|---|---|---|
+| `process` | A card with its words centred | One step |
+| `subprocess` | A card with a bar down each side | A step that is a process of its own |
+| `document` | A card with a wave for a foot | A paper, a report, a file |
+| `state` | A rounded box | A state of a state machine |
+| `start` · `end` · `event` | A ring · a heavy ring round a dot · a double ring, with the kind's icon inside (a clock unless you pick another) | Where a process begins and ends, and what it waits for on the way |
+| `exclusive` · `parallel` · `inclusive` | A diamond holding ×, + or ○ | A gateway: one way out, all of them, or some |
+| `lane` | A frame with its name in a band along one edge | A swimlane: everything one role does |
+| `decision` · `terminator` · `io` | Diamond · stadium · parallelogram | The classic flow chart |
+
+Insert has the common ones (Process step, State, Start event, End event, Gateway, Swimlane); the
+kind picker in the inspector has them all. Retyping a card into an event or a gateway makes it the
+small mark it is, about its own middle, so its lines stay where they were.
+
+**Events and gateways are glyphs**: a mark the size of the mark, with the name outside it. The name
+stands under the mark and moves to the first side no line uses (above, then right, then left) when
+a branch leaves by the foot. That side is worked out from the lines as they are drawn and is never
+stored, so moving a line moves the name. `captionSides(doc)` returns it for a host drawing its own
+nodes, and `hangBelow(node)` is the room a name takes under its box, which every arrangement
+already allows for. Lines meet a diamond or a ring only at its four points.
+
+**Loops are ordinary edges.** A line from a box to itself is a loop on that box (see Self-loops
+above). A line back to an earlier step, with or without words, and a way round through another step
+and back, are edges like any other: never draw a step twice to avoid one. An arrangement keeps the
+order the process is followed in and draws only the line that closes a loop against it. Where a way
+back arrives at a decision by a side an answer leaves from, it comes round and joins the flow where
+the flow arrives instead, so no point of the diamond carries a line in and a line out.
+
+**Swimlanes.** A `lane` holds the steps of one role; sibling lanes are a pool, at the root or inside
+a `group` that names it. Tidy sets a document with lanes out by the process, whichever arrangement
+is chosen (Roadmap aside): every lane as long as the whole process, the lanes against each other in the order
+given, each step placed along its lane by where it comes in the process and across it by its own
+lane, with one role's work on one line and a second line only where two of its steps happen at
+once. A gateway's branches leave by the point that faces where each is going. Lanes are rows when
+`settings.layout.direction` is `right` and columns when it is `down`; with no direction asked for
+they stay the way they already lie, and a new lane is a row. A lane says which it is by its own
+box, wider than tall or taller than wide (`laneRuns`), and draws its name up the left band or along
+the top one. `laneLayout(doc, options)` is the same thing as a function.
+
+A diagram that has just arrived is set out the same way. `arrangeBest` (what a generated diagram
+goes through, and `bd-layout best`) does not weigh the placement a swimlane came with: polishing it
+would fit each lane to its own steps, and placing it from the graph would stand the lanes apart, so
+neither keeps the chart. The system prompt tells a model to leave a swimlane's placement out and to
+ask for columns with `settings.layout.direction: "down"`. The linter's `uneven-lanes` reports lanes
+of one pool that are not one length or do not lie against each other, and Polish leaves a swimlane
+as it is rather than break it.
+
+**Best fit knows a process.** A document where at least half the boxes are of these kinds (frames
+and notes aside) is arranged as a directed flow in the order it is followed: down the page for a flow chart, across for
+a process model with events or gateways, and whichever is the better picture for bare states.
+`processReads(doc)` says which. Directed flow has the method on its own too: **As read**
+(`settings.directed.method: "reading"`) ranks every box by the order a reader meets it and leaves
+the search for fewer crossings out, which is what stops a chart being turned inside out to shorten
+its way back.
+
+**Out of the app.** The picture exports draw all of it as the canvas does, lanes and names included.
+Mermaid gets rings for events (`((…))`, `(((…)))` for an end), a diamond for a gateway (holding
+`X`, `+` or `O` where it has no name), `[[…]]` for a subprocess, a rounded box for a state, a
+`subgraph` for a lane, and `flowchart TD` for a flow chart or a document that asks to read down.
+C4-PlantUML draws a lane as a boundary, like a group.
+
+Five worked examples ship in `templates/examples/`: `flowchart-euclid`, `bpmn-shipment`,
+`swimlane-approvals`, `state-machine-turnstile` and `automation-job-poller` (see
+`templates/README.md`).
 
 ## Task graphs
 
@@ -2110,6 +2187,13 @@ at the repo root, or beside the code of another repo:
   the save warning, or beside the link in the menu) points the link at where the file is now.
   The link keeps its name, so the open file stays bound and syncs again, asking whether to keep
   your edits or use the file when the two differ — saves wait for that, as for a folder.
+- **Or paste the file's path.** In the welcome modal of a new file, a path pasted into the JSON
+  box (`/Users/you/repo/docs/BetterDiagram.json`, `~/…`, quoted or not) turns Insert diagram
+  into **Open file**, which links that file exactly as Link a file on disk… does, without the
+  dialog. It is the quick way in for a diagram an agent or a script just wrote and named, and
+  the only one where the system has no file dialog. The file stays where it is: what lands in
+  `templates/symlinks/` is a link, never a copy. A path with nothing at it, or a file that
+  isn't a diagram, says so under the box and the dialog stays.
 - **Open file…** links too. With the dev server's dialogs on hand, Open file… asks through the
   system's own dialog, which says where the pick lives: a diagram `.json` is linked and opens
   bound to it, exactly as through Link a file on disk…; a `.sql` script, a dbt manifest, a
@@ -2136,7 +2220,10 @@ at the repo root, or beside the code of another repo:
   it had been opened from there: a folder the menu lists binds there, at any depth; anywhere
   else is symlinked into `templates/symlinks/`. From then on edits save there and edits made
   there reload. A new diagram's scratch copy goes, since it has a real home now. This is the
-  way to put a diagram made here into another repo.
+  way to put a diagram made here into another repo. Where the server has no save dialog to show
+  (Windows, a Linux without `zenity`), Save as… is still offered: the Settings menu asks for the
+  file's path, typed or pasted, writes and binds it the same way, and asks before replacing a
+  diagram that is there (the button turns to **Replace**).
 - **Nothing is dropped without asking.** Validation repairs rather than rejects, so a key this
   editor doesn't know (an agent's typo, a field of your own), a value outside its vocabulary or
   an edge to nowhere loads fine and would simply be gone from the next save. When a file read
@@ -2501,8 +2588,8 @@ get to decide what comes after what: for a return path or a monitoring tap.
 **`lintLayout` measures what's drawn**, using the same routes, row anchors and bundling as the
 canvas and the exporters, so a finding is a defect on the screen. No rule has an opinion about
 shape. It looks for boxes on boxes, lines through boxes, lines over lines, words on top of things,
-containers that don't hold what they should, text cut off, and the near-misses a reader sees as
-mistakes. It also looks for what readers complained about when the first rules missed it: lines
+containers that don't hold what they should, swimlanes whose lanes have come apart, text cut off,
+and the near-misses a reader sees as mistakes. It also looks for what readers complained about when the first rules missed it: lines
 crossing at a shallow angle, lines running a few pixels apart, a line that doubles back into its
 box, a curve that swings far out of its way, words as near another line as their own, line ends
 pushed on top of each other, and a picture too dense to read on one screen (reported, and counted
@@ -2524,7 +2611,9 @@ a crossing counts as nine backward lines, through `balanced` to `direction`, the
 `mostly-crossings` is three for one). It searches for ranks one box at a time, where moving a box
 past a neighbour turns the line between them round, and keeps a move when crossings, backward lines
 and skipped ranks together cost less (`settings.directed.method`: `layered`, `anneal` for the same
-search allowed to get worse on the way to better, `best` for both, or `stress` for no ranks at all).
+search allowed to get worse on the way to better, `best` for both, `stress` for no ranks at all, or
+`reading` for the reader's ranks with no search, which is how Best fit draws a
+[process](#processes-flow-charts-process-models-swimlanes-state-machines)).
 `stress` places boxes so that near in the graph is near on the page, and holds every line that runs
 with the flow to it by constraint: the picture is more compact and its boxes sit nearer what they
 talk to, at the price of the rows and columns a ranked layout gives. It is there to be asked for and
@@ -2590,7 +2679,8 @@ renumbered; and everything else (tags, links, teams, people, dates, host data) i
 **A model that places well keeps what it placed.** After a generation, `arrangeBest` measures both:
 the model's arrangement is polished and kept unless the auto-placer's scores clearly better, so a
 model that gets better at this keeps more of its choices, with no setting to flip, and one that
-can't place boxes at all is no worse off.
+can't place boxes at all is no worse off. A swimlane is the exception: it is always set out by its
+lanes (see [Processes](#processes-flow-charts-process-models-swimlanes-state-machines)).
 
 The same thing from the command line, for a script, a CI job or a model checking its own work:
 

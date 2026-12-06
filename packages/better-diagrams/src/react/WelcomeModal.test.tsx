@@ -549,4 +549,75 @@ describe("type picker", () => {
     expect(props.onInsert).not.toHaveBeenCalled();
     expect(props.onDismiss).not.toHaveBeenCalled();
   });
+
+  it("a file path in the box opens that file where it is, when the host can", async () => {
+    const user = userEvent.setup();
+    const onOpenPath = vi.fn(() => Promise.resolve());
+    const parse = vi.fn();
+    const props = mountModal({ onOpenPath, parse });
+    const editor = screen.getByLabelText("Diagram JSON");
+    await user.click(editor);
+    // As a shell hands it over: quoted, for the space in it.
+    await user.paste('"/private/tmp/My scratch/approvals.json"');
+    expect(screen.queryByRole("button", { name: "Insert diagram" })).not.toBeInTheDocument();
+    expect(screen.getByText(/A file path\. Open file opens it where it is/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Open file" }));
+    expect(onOpenPath).toHaveBeenCalledExactlyOnceWith("/private/tmp/My scratch/approvals.json");
+    // The host opens the file; nothing is parsed or inserted as this one's JSON.
+    expect(parse).not.toHaveBeenCalled();
+    expect(props.onInsert).not.toHaveBeenCalled();
+    expect(props.onDismiss).not.toHaveBeenCalled();
+    // JSON after all: Insert diagram is back.
+    await user.clear(editor);
+    await user.click(editor);
+    await user.paste('{"version": 1, "nodes": [], "edges": []}');
+    expect(screen.queryByRole("button", { name: "Open file" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Insert diagram" })).toBeInTheDocument();
+  });
+
+  it("says why a path couldn't be opened, and lets the person try again", async () => {
+    const user = userEvent.setup();
+    let fail: (reason: Error) => void = () => undefined;
+    const onOpenPath = vi.fn(() => new Promise<void>((_resolve, reject) => (fail = reject)));
+    mountModal({ onOpenPath });
+    await user.click(screen.getByLabelText("Diagram JSON"));
+    await user.paste("~/docs/missing.json");
+    await user.click(screen.getByRole("button", { name: "Open file" }));
+    // One file is opened once, however often the button is pressed meanwhile.
+    expect(screen.getByRole("button", { name: "Opening…" })).toBeDisabled();
+    fail(new Error("~/docs/missing.json isn't there"));
+    expect(await screen.findByRole("alert")).toHaveTextContent("~/docs/missing.json isn't there");
+    expect(screen.queryByRole("button", { name: /Approximate a fix/ })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Open file" }));
+    expect(onOpenPath).toHaveBeenCalledTimes(2);
+  });
+
+  it("a path is text that isn't JSON where the host opens none, or the dialog edits the current file", async () => {
+    const user = userEvent.setup();
+    const parse = vi.fn(() => {
+      throw new Error("Unexpected token /");
+    });
+    const { unmount } = render(
+      <WelcomeModal
+        kind="architecture"
+        defaultName="Untitled 1"
+        showNameField
+        systemPrompt="THE PROMPT"
+        parse={parse}
+        onInsert={vi.fn()}
+        onDismiss={vi.fn()}
+      />,
+    );
+    await user.click(screen.getByLabelText("Diagram JSON"));
+    await user.paste("/tmp/approvals.json");
+    expect(screen.queryByRole("button", { name: "Open file" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Insert diagram" }));
+    expect(screen.getByRole("alert")).toHaveTextContent("Unexpected token /");
+    unmount();
+
+    const onOpenPath = vi.fn(() => Promise.resolve());
+    mountModal({ onOpenPath, lockKind: true, initialText: "/tmp/approvals.json" });
+    expect(screen.queryByRole("button", { name: "Open file" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Insert diagram" })).toBeInTheDocument();
+  });
 });

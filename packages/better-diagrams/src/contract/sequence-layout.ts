@@ -35,6 +35,8 @@ export const FRAG_HEAD_H = 26;
 export const BOTTOM_PAD = 64;
 /** Horizontal extent of a self-message loop to the right of the lifeline. */
 export const SELF_LOOP_W = 56;
+/** Radius of the dot a lost or found message ends or starts in. */
+export const LOST_DOT_R = 4;
 
 // ── Order ↔ geometry ─────────────────────────────────────────────────────────
 
@@ -46,6 +48,16 @@ export const lifelineX = (order: number): number => slotX(order) + HEADER_W / 2;
 
 /** y of message row `index`. */
 export const rowY = (index: number): number => FIRST_MSG_Y + index * ROW_HEIGHT;
+
+/** Whether an activation bar from `top` down `height` is on its lifeline at a message row's `y`. */
+export const barCoversRow = (top: number, height: number, y: number): boolean => y >= top && y <= top + height;
+
+/**
+ * How far from its lifeline a message meets a participant: at the edge of an
+ * activation bar that is on the lifeline at that row, else on the lifeline
+ * itself. Run to the lifeline under a bar, an arrow ends in the middle of it.
+ */
+export const barReach = (onBar: boolean): number => (onBar ? BAR_W / 2 : 0);
 
 /** Nearest message row for a y — exact inverse of `rowY` at row centres. */
 export const messageRowAt = (y: number): number =>

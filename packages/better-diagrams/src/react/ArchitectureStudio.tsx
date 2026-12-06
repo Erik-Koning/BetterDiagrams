@@ -102,6 +102,8 @@ import {
   type ZoneBox,
   type ZoneNodeData,
 } from "../contract/schema";
+import { captionSides, type CaptionSide } from "../contract/captions";
+import { isGlyphShape } from "../contract/shapes";
 import { pinnedSides, type Box as EdgeBox } from "../contract/geometry";
 import { pathColor, type DiagramPath } from "../contract/paths";
 import { applyOutsideView, applyPathView, buildPathGlowIndex, canvasStandIns, documentNodeId, keptOnCanvas, representatives, transientPathColors } from "./path-view";
@@ -725,8 +727,9 @@ export interface ArchitectureStudioProps {
   /**
    * Show the welcome/import modal over a brand-new document (or an empty
    * workspace): brand mark, "Insert Node Manually", "Copy Schema & System
-   * Prompt", a paste-JSON editor, and "Link a file on disk…" when
-   * `onLinkFile` is set. Defaults to true; suppressed while `readOnly` or
+   * Prompt", a paste-JSON editor (which takes a file's path instead when
+   * `onOpenPath` is set), and "Link a file on disk…" when `onLinkFile` is
+   * set. Defaults to true; suppressed while `readOnly` or
    * `diffBase` is set.
    */
   welcome?: boolean;
@@ -796,6 +799,16 @@ export interface ArchitectureStudioProps {
    * neither offers it.
    */
   onNewFileOnDisk?: () => void;
+  /**
+   * Open the diagram file at a path the person typed or pasted, where it is.
+   * With it, a file path pasted into the welcome modal's JSON box offers
+   * Open file in place of Insert diagram, and the host opens that file as a
+   * file of its own, as `onLinkFile` does for one it picks (the example app
+   * has its server link the file, so edits save back to it and nothing is
+   * copied). Reject with the reason when it can't be opened; the modal shows
+   * it. Absent, a path in the box is text that isn't JSON.
+   */
+  onOpenPath?: (path: string) => Promise<void>;
   /**
    * Save the open file somewhere the person picks, and keep editing it there.
    * The host does the picking and the writing (the example app has its dev
@@ -1173,6 +1186,7 @@ function StudioInner({
   onLinkFile,
   onOpenFile,
   onNewFileOnDisk,
+  onOpenPath,
   onSaveFileAs,
   hostHistory,
   onNavigateFile,
@@ -2227,7 +2241,8 @@ function StudioInner({
         ? [{ id: "id", name: "id", type: "uuid", key: "pk" as const, required: true }]
         : undefined;
       const size = def.container
-        ? { w: 320, h: 240 }
+        ? // A swimlane arrives as the row it is, not as a group's box.
+          (KIND_DEFAULT_SIZE[kind] ?? { w: 320, h: 240 })
         : def.annotation
           ? { w: 280, h: 56 }
           : def.record
@@ -4401,10 +4416,24 @@ function StudioInner({
           // Size it like a freshly inserted node of the new kind. (The other
           // direction — shrinking a node INTO a dot — keeps the box; the
           // stored size survives the round trip, like a collapsed group's.)
-          const wasPoint = kindDef(registry, (n.data as DiagramNodeData).kind).point;
+          const was = kindDef(registry, (n.data as DiagramNodeData).kind);
+          const wasPoint = was.point;
+          // Likewise into or out of a glyph: an event is a small ring with its
+          // name under it, and a card's box drawn as one is a 170px ellipse,
+          // as a ring's box drawn as a card is a stub with no room for a word.
+          // It keeps its middle, so the lines to it stay where they were.
+          const reshaped =
+            !def.point && !def.container && !def.annotation && !was.container && !was.annotation && isGlyphShape(was.shape) !== isGlyphShape(def.shape);
           const bodied =
-            "kind" in own && wasPoint && !def.point
+            "kind" in own && ((wasPoint && !def.point) || reshaped)
               ? KIND_DEFAULT_SIZE[data.kind] ?? KIND_DEFAULT_SIZE.default
+              : null;
+          const recentred =
+            bodied && reshaped
+              ? {
+                  x: n.position.x + ((firstNumber(n.width, n.style?.width, n.measured?.width) ?? bodied.w) - bodied.w) / 2,
+                  y: n.position.y + ((firstNumber(n.height, n.style?.height, n.measured?.height) ?? bodied.h) - bodied.h) / 2,
+                }
               : null;
 
           return {
@@ -4414,6 +4443,7 @@ function StudioInner({
             zIndex: def.container ? 0 : LEAF_Z_INDEX,
             ...(bodied
               ? {
+                  ...(recentred ? { position: recentred } : {}),
                   width: bodied.w,
                   height: bodied.h,
                   style: { ...(n.style ?? {}), width: bodied.w, height: bodied.h },
@@ -8324,6 +8354,21 @@ function StudioInner({
     return counts;
   }, [childCountsSig]);
 
+  // Which side each glyph's name stands on, stabilized like the counts above:
+  // a drag changes the template on every frame and almost never this.
+  const captionSig = useMemo(
+    () => [...captionSides(template)].map(([id, side]) => `${side}:${id}`).join("|"),
+    [template],
+  );
+  const captionSideOf = useMemo(() => {
+    const sides = new Map<string, CaptionSide>();
+    for (const part of captionSig ? captionSig.split("|") : []) {
+      const cut = part.indexOf(":");
+      sides.set(part.slice(cut + 1), part.slice(0, cut) as CaptionSide);
+    }
+    return sides;
+  }, [captionSig]);
+
   /**
    * The document tables a multi-selection stands for, for the menu's pin
    * items: ghosts resolved to their tables, frames and zones left out, and a
@@ -8411,6 +8456,7 @@ function StudioInner({
       drillInto,
       navigateToNode,
       childCounts,
+      captionSides: captionSideOf,
       renamingId,
       setRenamingId,
       showToast,
@@ -8433,7 +8479,7 @@ function StudioInner({
       today,
       notation,
     }),
-    [registry, readOnly, studioMode, tagFilter, showTeams, showLinks, commitLater, beginZoneResize, endZoneResize, onNavigateFile, focusContext, drillInto, navigateToNode, childCounts, renamingId, showToast, openFieldMenu, pinnedFields, shownHighlights, dimmedIds, analysis.tint, blockedIds, sharedTaskStates, nodeDecorations, taskLabelOf, assigneeColorOf, personPreview, personFocus, taskGraph, taskFilterIds, today, notation],
+    [registry, readOnly, studioMode, tagFilter, showTeams, showLinks, commitLater, beginZoneResize, endZoneResize, onNavigateFile, focusContext, drillInto, navigateToNode, childCounts, captionSideOf, renamingId, showToast, openFieldMenu, pinnedFields, shownHighlights, dimmedIds, analysis.tint, blockedIds, sharedTaskStates, nodeDecorations, taskLabelOf, assigneeColorOf, personPreview, personFocus, taskGraph, taskFilterIds, today, notation],
   );
   const rootStyle = { ...themeToStyle(theme), ...style };
   const modeClass = modeClassName(studioMode, gradients);
@@ -8621,42 +8667,37 @@ function StudioInner({
                   </button>
                 ))}
                 <div className="as-menu__sep" role="separator" />
-                <button
-                  type="button"
-                  role="menuitem"
-                  className="as-menu__item"
-                  onClick={() => {
-                    addNode("terminator");
-                    setOpenMenu(null);
-                  }}
-                >
-                  <div className="as-menu__label">Start / End</div>
-                  <div className="as-menu__hint">Flow-chart terminator (stadium)</div>
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  className="as-menu__item"
-                  onClick={() => {
-                    addNode("decision");
-                    setOpenMenu(null);
-                  }}
-                >
-                  <div className="as-menu__label">Decision</div>
-                  <div className="as-menu__hint">Flow-chart branch (diamond) — label its edges yes/no</div>
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  className="as-menu__item"
-                  onClick={() => {
-                    addNode("io");
-                    setOpenMenu(null);
-                  }}
-                >
-                  <div className="as-menu__label">Input / Output</div>
-                  <div className="as-menu__hint">Flow-chart I/O (parallelogram)</div>
-                </button>
+                {/* A process: the flow chart's three shapes, then what a process
+                    model, a state machine and a swimlane diagram add to them.
+                    The rest (subprocess, document, timer event, the other two
+                    gateways) are a retype away in the inspector. */}
+                {(
+                  [
+                    ["terminator", "Start / End", "Flow-chart terminator (stadium)"],
+                    ["decision", "Decision", "Flow-chart branch (diamond) — label its edges yes/no"],
+                    ["io", "Input / Output", "Flow-chart I/O (parallelogram)"],
+                    ["process", "Process step", "One step of a process, its words centred"],
+                    ["state", "State", "A state of a state machine — drag a line back onto it for a loop"],
+                    ["start", "Start event", "Where a process begins (a ring, its name under it)"],
+                    ["end", "End event", "Where a process ends (a heavy ring)"],
+                    ["exclusive", "Gateway", "Process-model split or join (diamond with ×) — retype it for + or ○"],
+                    ["lane", "Swimlane", "A lane for one role — nest steps inside, and Tidy lays the lanes out"],
+                  ] as const
+                ).map(([kind, label, hint]) => (
+                  <button
+                    key={kind}
+                    type="button"
+                    role="menuitem"
+                    className="as-menu__item"
+                    onClick={() => {
+                      addNode(kind);
+                      setOpenMenu(null);
+                    }}
+                  >
+                    <div className="as-menu__label">{label}</div>
+                    <div className="as-menu__hint">{hint}</div>
+                  </button>
+                ))}
                 <button
                   type="button"
                   role="menuitem"
@@ -10876,6 +10917,7 @@ function StudioInner({
             onDismiss={handleWelcomeDismiss}
             onLinkFile={onLinkFile}
             onNewFileOnDisk={onNewFileOnDisk}
+            onOpenPath={onOpenPath}
             lint={welcomeLint}
           />
         ) : null}

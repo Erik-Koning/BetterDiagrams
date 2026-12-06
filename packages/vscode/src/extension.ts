@@ -6,7 +6,9 @@
  *
  *   Open With… → Better Diagrams, on any .json
  *   Better Diagrams: Open Diagram / Open Diagram to the Side   (a diagram's JSON)
+ *   Better Diagrams: Open Diagram from File…                    (by its path, pasted or picked — anywhere on disk)
  *   Better Diagrams: Show JSON                                  (from the diagram)
+ *   Better Diagrams: Save Diagram As…                           (⇧⌘S with a diagram in front: the copy stays a diagram)
  *   Better Diagrams: New Diagram File… / New Diagram from Example…
  *   Better Diagrams: Derive Sequence…                           (a sequence from an architecture's numbered flow)
  *   Better Diagrams: Copy Schema                                (the format, for an AI agent elsewhere)
@@ -14,6 +16,7 @@
  *   Better Diagrams: Add Agent Instructions…                    (for agents that read files)
  *   #betterDiagramsSchema, #betterDiagramsValidate               (tools for agents in VS Code's chat)
  */
+import { homedir } from "node:os";
 import * as vscode from "vscode";
 import {
   EXAMPLE_SEQUENCE,
@@ -27,6 +30,8 @@ import { schemaPrompt } from "./agent";
 import { registerAgentTools } from "./agent-tools";
 import { DiagramEditorProvider, EditorProbe, VIEW_TYPE, readView, writeView } from "./editor";
 import { createDiagramFile, diagramText, fileName, folderNear } from "./files";
+import { readPastedPath } from "./paths";
+import { followSaveAs, saveAsCommand } from "./save-as";
 import type { WebviewMessage } from "./protocol";
 import { SNIFF_LIMIT, readText } from "./sync";
 
@@ -45,6 +50,95 @@ async function openDiagram(uri: unknown, viewColumn: vscode.ViewColumn): Promise
     return;
   }
   await vscode.commands.executeCommand("vscode.openWith", target, VIEW_TYPE, viewColumn);
+}
+
+const OPEN_FROM_FILE = "Open Diagram from File";
+
+/** What is at a pasted path: the first place it may point that holds something. */
+async function findPasted(text: string): Promise<{ uri: vscode.Uri; type: vscode.FileType } | undefined> {
+  const read = readPastedPath(text, { home: homedir() });
+  if (!read) return undefined;
+  // A path that isn't absolute is looked for in each folder that's open, then beside the file in front.
+  const beside = folderNear(targetOf(undefined));
+  const bases = [...(vscode.workspace.workspaceFolders ?? []).map((folder) => folder.uri), ...(beside ? [beside] : [])];
+  const candidates =
+    read.kind === "uri"
+      ? [vscode.Uri.parse(read.uri)]
+      : read.kind === "absolute"
+        ? read.paths.map((path) => vscode.Uri.file(path))
+        : read.paths.flatMap((path) => bases.map((base) => vscode.Uri.joinPath(base, path)));
+  for (const uri of candidates) {
+    try {
+      return { uri, type: (await vscode.workspace.fs.stat(uri)).type };
+    } catch {
+      // Not there: the next place it may be.
+    }
+  }
+  return undefined;
+}
+
+const isFolder = (type: vscode.FileType) => (type & vscode.FileType.Directory) !== 0;
+
+/** Why a pasted path can't open as a diagram, for the person who pasted it; nothing when it can. */
+function refusal(text: string, found: { uri: vscode.Uri; type: vscode.FileType } | undefined): string | undefined {
+  if (!found) return `There's no file at ${text.trim()}.`;
+  if (!isFolder(found.type) && !/\.json$/i.test(found.uri.path)) return `${fileName(found.uri)} isn't a .json file.`;
+  return undefined;
+}
+
+/**
+ * A diagram anywhere on disk, by its path: the way in for a file outside the
+ * workspace, which has no explorer row to open it from — one an agent wrote
+ * to a scratch folder, say. The path is pasted as it was copied (quoted, `~`,
+ * a file: URI, or relative to the workspace); nothing typed, or a folder,
+ * browses for the file instead. It opens where it is: nothing is copied.
+ *
+ * `given` is the path, for a keybinding's `args` or another extension.
+ */
+async function openFromFile(given?: unknown): Promise<vscode.Uri | undefined> {
+  let text: string | undefined;
+  if (given instanceof vscode.Uri) text = given.toString();
+  else if (typeof given === "string") text = given;
+  else {
+    text = await vscode.window.showInputBox({
+      title: OPEN_FROM_FILE,
+      prompt: "The path of a diagram's .json file, anywhere on disk. Leave it empty to browse for one.",
+      placeHolder: "/path/to/diagram.json",
+      ignoreFocusOut: true,
+      validateInput: async (value) => {
+        if (!value.trim()) return undefined;
+        const found = await findPasted(value);
+        const refused = refusal(value, found);
+        if (refused) return refused;
+        return found && isFolder(found.type)
+          ? { message: "A folder: press Enter to pick a diagram in it.", severity: vscode.InputBoxValidationSeverity.Info }
+          : undefined;
+      },
+    });
+    if (text === undefined) return undefined;
+  }
+  let found = text.trim() ? await findPasted(text) : undefined;
+  if (text.trim()) {
+    const refused = refusal(text, found);
+    if (refused) {
+      void vscode.window.showErrorMessage(refused);
+      return undefined;
+    }
+  }
+  if (!found || isFolder(found.type)) {
+    const [picked] =
+      (await vscode.window.showOpenDialog({
+        defaultUri: found?.uri ?? folderNear(targetOf(undefined)),
+        canSelectMany: false,
+        filters: { "Diagram JSON": ["json"] },
+        openLabel: "Open",
+        title: OPEN_FROM_FILE,
+      })) ?? [];
+    if (!picked) return undefined;
+    found = { uri: picked, type: vscode.FileType.File };
+  }
+  await vscode.commands.executeCommand("vscode.openWith", found.uri, VIEW_TYPE);
+  return found.uri;
 }
 
 async function showJson(uri: unknown): Promise<void> {
@@ -198,16 +292,23 @@ export function activate(context: vscode.ExtensionContext): void {
       }),
     );
   }
+  const provider = new DiagramEditorProvider(context.extensionUri, log, probe);
   context.subscriptions.push(
     log,
-    vscode.window.registerCustomEditorProvider(VIEW_TYPE, new DiagramEditorProvider(context.extensionUri, log, probe), {
+    vscode.window.registerCustomEditorProvider(VIEW_TYPE, provider, {
       // React Flow's viewport, the selection and the studio's panels survive switching tabs.
       webviewOptions: { retainContextWhenHidden: true },
       supportsMultipleEditorsPerDocument: true,
     }),
     vscode.commands.registerCommand("betterDiagrams.open", (uri?: vscode.Uri) => openDiagram(uri, vscode.ViewColumn.Active)),
     vscode.commands.registerCommand("betterDiagrams.openToSide", (uri?: vscode.Uri) => openDiagram(uri, vscode.ViewColumn.Beside)),
+    vscode.commands.registerCommand("betterDiagrams.openFromFile", openFromFile),
     vscode.commands.registerCommand("betterDiagrams.showJson", showJson),
+    vscode.commands.registerCommand(
+      "betterDiagrams.saveAs",
+      saveAsCommand((uri) => provider.settled(uri)),
+    ),
+    followSaveAs(log),
     vscode.commands.registerCommand("betterDiagrams.new", newDiagram),
     vscode.commands.registerCommand("betterDiagrams.newFromExample", newFromExample),
     vscode.commands.registerCommand("betterDiagrams.deriveSequence", deriveSequence),

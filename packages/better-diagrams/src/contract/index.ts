@@ -102,6 +102,14 @@ export {
 // The silhouettes a kind can draw as — what a wrapped card is measured inside.
 export { NODE_SHAPES } from "./shapes";
 export type { NodeShape } from "./shapes";
+// Processes: the kinds a flow chart, a process model and a state machine are
+// drawn with, and what a host drawing its own nodes has to agree with — a
+// glyph's name hangs outside its box, on a side worked out from its lines, and
+// a swimlane lies the way its own box does, its name in a band along one edge.
+export { LANE_KINDS, PROCESS_KINDS, hangBelow, isGlyphKind, processReads } from "./schema";
+export { CAPTION_WIDTH, LANE_BAND, captionLines, captionSize, isGlyphShape, isPointedShape, laneBandRect, laneRuns } from "./shapes";
+export { captionSides, type CaptionSide } from "./captions";
+export { hasLanes, laneLayout, lanesRun, type LaneOptions } from "./lanes";
 // The one text measurement validation, the canvas and every exporter share.
 // Public because a host drawing its own node bodies has to agree with it.
 export { approxTextWidth, ellipsise, wrapText, wrappedLineCount } from "./text";

@@ -40,10 +40,12 @@ import {
   crowsFootPath,
   edgeGeometryFor,
   edgeHeadPath,
+  endGlyphInset,
   endNotation,
   endLabelInset,
   nearestTOnCurve,
   startAngle,
+  strokePath,
   tAtDistance,
   type Box,
   type EdgeGeometry,
@@ -640,6 +642,14 @@ export const LabeledEdge = memo(function LabeledEdge({
   const endEnd = endNotation(data?.endLabel, notation);
   const startMarker = startEnd.marker;
   const endMarker = endEnd.marker;
+  // What is stroked stops where an end glyph takes over: run to the point of
+  // an arrow it buries the point and shows past the head. The grab area keeps
+  // the whole line, box to box.
+  const stroked = strokePath(
+    geo,
+    endGlyphInset(startHead, startMarker),
+    endGlyphInset(endHead, endMarker),
+  );
   // Cardinality sits a fixed distance in from each box — near the end it
   // describes, wherever the middle label happens to be.
   const startLabelAt = startEnd.text
@@ -869,7 +879,7 @@ export const LabeledEdge = memo(function LabeledEdge({
           />
           <path
             className={`as-edge__flow as-edge--c-${glow.bright ? "route" : glow.color}${glow.reversed ? " as-edge__flow--reverse" : ""}`}
-            d={geo.path}
+            d={stroked}
             fill="none"
             stroke={glow.bright ? ROUTE_HEX : EDGE_COLOR_HEX[glow.color]}
             style={{ pointerEvents: "none" }}
@@ -899,7 +909,7 @@ export const LabeledEdge = memo(function LabeledEdge({
         ]
           .filter(Boolean)
           .join(" ")}
-        d={geo.path}
+        d={stroked}
         fill="none"
         stroke={color}
         strokeWidth={selected ? 2.6 : 1.8}

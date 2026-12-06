@@ -29,11 +29,11 @@ import {
   type ZoneShape,
 } from "./zones";
 import { ALL_CLOUD_KIND_IDS, CLOUD_KIND_SHAPES } from "./cloud";
-import { shapeInsets, type NodeShape, type ShapeInsets } from "./shapes";
+import { captionSize, isGlyphShape, shapeInsets, type NodeShape, type ShapeInsets } from "./shapes";
 import { normalizeDate, type DiagramDate } from "./timeline";
 import { parseLlmJsonReport } from "./json-repair";
 import { approxTextWidth, wrappedLineCount } from "./text";
-import { MILESTONE_KIND, TASK_KIND } from "./tasks";
+import { ASSIGNEE_STRIP_HEIGHT, hasAssigneeStrip, MILESTONE_KIND, TASK_KIND } from "./tasks";
 import { normalizeTaskStates, sameTaskStates } from "./task-states";
 import { validatePaths, type DiagramPath, type PathGlow } from "./paths";
 import { validateAnalyses, type SavedAnalysis } from "./analyses";
@@ -77,11 +77,29 @@ export const NODE_KINDS = [
   "lm-small", // on-device / a few B params
   "lm-medium", // self-hosted mid-size
   "llm", // frontier, typically hosted
+  // A process, as a flow chart, a process model or a state machine draws one.
+  "process", // a step — a plain box
+  "subprocess", // a step that is a process of its own — a box with doubled sides
+  "document", // a document or report a step reads or makes — a box with a wavy foot
+  "state", // a state something can be in — a rounded box
+  "start", // where a flow or a lifecycle begins — a ring, its name under it
+  "end", // where it ends — a heavy ring round a dot
+  "event", // something that happens on the way (a timer, a message) — two rings round an icon
+  "exclusive", // gateway: exactly one path is taken — a diamond with a cross
+  "parallel", // gateway: every path is taken, or all are waited for — a diamond with a plus
+  "inclusive", // gateway: one or more paths are taken — a diamond with a ring
+  "lane", // swimlane — a container for everything one role or system does
 ] as const;
 export type NodeKind = (typeof NODE_KINDS)[number] | (string & {});
 
 /** Kinds with container semantics. Children reference them via `parentId`. */
-export const CONTAINER_KINDS: readonly string[] = ["group"];
+export const CONTAINER_KINDS: readonly string[] = ["group", "lane"];
+/**
+ * Kinds that are swimlanes: containers laid side by side, each as long as the
+ * process, with the name along one end. What is in a lane is done by whoever
+ * the lane is named for. See `lanes.ts`.
+ */
+export const LANE_KINDS: readonly string[] = ["lane"];
 /** Kinds rendered as bare text rather than a box. */
 export const ANNOTATION_KINDS: readonly string[] = ["text"];
 /**
@@ -105,8 +123,80 @@ export const KIND_SHAPES: Readonly<Record<string, NodeShape>> = {
   terminator: "pipe",
   io: "parallelogram",
   milestone: "diamond",
+  subprocess: "subroutine",
+  document: "document",
+  state: "rounded",
+  start: "circle",
+  end: "circle-bold",
+  event: "circle-double",
+  exclusive: "diamond-cross",
+  parallel: "diamond-plus",
+  inclusive: "diamond-ring",
   ...CLOUD_KIND_SHAPES,
 };
+
+/**
+ * The kinds a process is drawn with — a flow chart's, a process model's and a
+ * state machine's. They are steps in a procedure, not systems anyone owns or
+ * deploys: the ownership rules pass them by, and a document made of them is
+ * arranged as a flow that reads one way (see `isProcessDocument`).
+ */
+export const PROCESS_KINDS: readonly string[] = [
+  "decision",
+  "terminator",
+  "io",
+  "process",
+  "subprocess",
+  "document",
+  "state",
+  "start",
+  "end",
+  "event",
+  "exclusive",
+  "parallel",
+  "inclusive",
+];
+
+/**
+ * Which way a document reads if it is a process, and undefined if it is not
+ * one: most of what it holds is drawn with a process's kinds. A flow chart
+ * reads down the page; a process model, with its events and gateways, reads
+ * across it, and so does a state machine that marks where it starts; any
+ * other set of states takes the shape its transitions give it ("auto").
+ */
+export function processReads(template: { nodes: ReadonlyArray<{ kind: string }> }): LayoutDirection | undefined {
+  const drawn = template.nodes.filter((n) => !CONTAINER_KINDS.includes(n.kind) && n.kind !== "text" && n.kind !== "point");
+  const steps = drawn.filter((n) => PROCESS_KINDS.includes(n.kind));
+  if (steps.length < 2 || steps.length * 2 < drawn.length) return undefined;
+  if (steps.some((n) => isGlyphKind(n.kind))) return "right";
+  return steps.some((n) => n.kind === "state") ? "auto" : "down";
+}
+
+/**
+ * Whether a node of this kind is a glyph: a small mark with its name under
+ * it (see `isGlyphShape`). By kind, for the same reason `KIND_SHAPES` is.
+ */
+export function isGlyphKind(kind: string, kindShapes: Readonly<Record<string, NodeShape>> = KIND_SHAPES): boolean {
+  return isGlyphShape(kindShapes[kind]);
+}
+
+/**
+ * The room a node's name takes UNDER its box: nothing, except for a glyph,
+ * whose name hangs there. A layout spaces the node by its box and this
+ * together, as it does a task and its assignee tabs.
+ */
+export function captionRoom(node: { kind: string; label: string }): { w: number; h: number } {
+  return isGlyphKind(node.kind) ? captionSize(node.label) : { w: 0, h: 0 };
+}
+
+/**
+ * How far a node's drawing hangs below its box: a task's assignee tabs, a
+ * glyph's name. Everything that spaces boxes spaces them by box and hang
+ * together, or the box underneath sits on what hangs.
+ */
+export function hangBelow(node: { kind: string; label: string; assignees?: readonly string[] }): number {
+  return hasAssigneeStrip(node) ? ASSIGNEE_STRIP_HEIGHT : captionRoom(node).h;
+}
 
 export const ICON_NAMES = [
   "none",
@@ -757,10 +847,15 @@ export type DirectedPriority = (typeof DIRECTED_PRIORITIES)[number];
  * are placed so that near in the graph is near on the page, and every line
  * that runs with the flow is held to it. It is there to be asked for and is
  * never chosen by "best": the boxes end up nearer what they join and share no
- * rows or columns, and readers shown both prefer the ranks. All of them keep
- * the direction: a ring or a mesh with none is Best fit's to draw, not this.
+ * rows or columns, and readers shown both prefer the ranks. "reading" ranks
+ * the boxes in the order a reader follows them, from where the flow starts,
+ * and searches no further: only a line that returns to an earlier step runs
+ * backward, however many there are. It is how a process is drawn — a flow
+ * chart with two ways back to one test keeps the test above both — and what
+ * Best fit uses for one. All of them keep the direction: a ring or a mesh
+ * with none is Best fit's to draw, not this.
  */
-export const DIRECTED_METHODS = ["best", "layered", "anneal", "stress"] as const;
+export const DIRECTED_METHODS = ["best", "layered", "anneal", "stress", "reading"] as const;
 export type DirectedMethod = (typeof DIRECTED_METHODS)[number];
 
 /** The parts of `settings.directed`. */
@@ -867,7 +962,30 @@ export type NodeTextAlign = (typeof NODE_TEXT_ALIGNS)[number];
  * because validation decides what to store and runs without a registry.
  */
 export function defaultTextAlign(kind: string): NodeTextAlign {
-  return kind === "decision" || kind === MILESTONE_KIND ? "center" : "left";
+  return kind === "decision" || kind === MILESTONE_KIND || CENTRED_KINDS.has(kind) ? "center" : "left";
+}
+
+/**
+ * The steps of a flow chart, a process model and a state machine: their one
+ * line of text sits in the middle of the shape, as every such chart draws it.
+ */
+const CENTRED_KINDS: ReadonlySet<string> = new Set(["terminator", "io", "process", "subprocess", "document", "state"]);
+
+/**
+ * The plain steps: a box holding a line or three of words and nothing else.
+ * A step with a long name wraps it rather than growing wide, its words sit in
+ * the middle of the box however many lines they take, and the steps of one
+ * process are one size — as every process chart is drawn.
+ */
+export const STEP_KINDS: readonly string[] = ["process", "subprocess", "document", "state"];
+
+/**
+ * Whether a node's title is set at the size the document stores in every
+ * presentation: the kinds a process is drawn with. Their boxes are sized to
+ * their words at that size, and a chart of them reads as one text.
+ */
+export function isProcessKind(kind: string): boolean {
+  return PROCESS_KINDS.includes(kind);
 }
 
 /** Vertical placement of a node's text block. "middle" is the default and never stored. */
@@ -928,6 +1046,22 @@ export const KIND_DEFAULT_SIZE: Record<string, { w: number; h: number }> = {
   task: { w: 200, h: 84 },
   // A diamond, like a decision: squarer, so the label still fits inside.
   milestone: { w: 170, h: 96 },
+  // A step holds a line or two, centred: a little lower than a service card,
+  // which has an icon and a description to fit.
+  process: { w: 170, h: 64 },
+  subprocess: { w: 180, h: 64 },
+  // The wavy foot takes a strip of the box.
+  document: { w: 170, h: 76 },
+  state: { w: 160, h: 60 },
+  // Glyphs: the mark itself. The name hangs under it and takes no part.
+  start: { w: 36, h: 36 },
+  end: { w: 36, h: 36 },
+  event: { w: 40, h: 40 },
+  exclusive: { w: 52, h: 52 },
+  parallel: { w: 52, h: 52 },
+  inclusive: { w: 52, h: 52 },
+  // A lane runs the length of its process.
+  lane: { w: 900, h: 170 },
   default: { w: 170, h: 76 },
 };
 
@@ -1584,7 +1718,10 @@ Rules:
 - "group" = boundary (VPC, cluster, tier, bounded context). Children set parentId${geo ? "; child x/y are RELATIVE to the group's top-left. Size groups to contain all children (+24px sides, +48px top). Children of a NON-group parent use small local coordinates starting near 0,0 (their own drilled canvas); never size the parent to contain them." : "."}
 - "text" = free annotation; put the sentence in label, fontSize 12-16${geo ? ", w~300 h~60" : ""}, no edges.
 - "point" = the bare endpoint of a dangling arrow: a tiny dot an edge can end on, for an arrow into empty space (a dependency on something that doesn't exist yet). label ""${geo ? ", w=h=12" : ""}; use ONLY as an edge's source/target, and only when the user asks for an open-ended/abstract arrow.
-- FLOW CHARTS: "terminator" (stadium) for start/end, "decision" (diamond) for branches — label its outgoing edges "yes"/"no" — "io" (parallelogram) for input/output, "service" for process steps. An edge may target its own source ("source"==="target") to draw a retry/self loop. Use these kinds only for flow charts, not architecture.
+- FLOW CHARTS: "terminator" (stadium) for start/end, "process" (plain box) for a step, "decision" (diamond) for a branch — put the question in its label and label its outgoing edges "yes"/"no" — "io" (parallelogram) for input/output, "document" (wavy foot) for a document or report, "subprocess" (doubled sides) for a step that is a process of its own. LOOPS are ordinary edges: an edge back to an earlier step draws a loop-back (label it with the condition, "no", "retry", "needs changes"), a rework loop goes out through its own step and back, and an edge whose "source"==="target" draws a retry/self loop on that one box. Never duplicate a step to avoid a loop. Use these kinds only for flow charts, processes and state machines, not architecture.
+- PROCESS MODELS (BPMN-style): "start" and "end" are small circles whose label is drawn UNDER them (name the event: "Order received"); "event" is something that happens on the way — give it the icon that says what ("clock" for a timer, "mail" for a message, "warning" for an error); the gateways "exclusive" (one path), "parallel" (all paths; use one to split and another to join) and "inclusive" (one or more) are small marked diamonds, also labelled underneath — or use "decision" when the question should sit inside the diamond. Steps are "process". Leave ${geo ? "the size of these glyphs alone (w=h 36-52) and " : ""}their labels short.
+- SWIMLANES: a "lane" is a container for everything one role, team or system does: one "lane" node per role, each step's parentId naming its lane, and edges crossing between lanes freely. Put the lanes of one organisation inside a "group" (the pool) when there is more than one organisation. Lanes run across the page with the flow going left to right; when the user asks for columns, set settings.layout {"direction":"down"} and the lanes stand side by side with the flow going down.${geo ? " Leave x/y/w/h off the lanes and everything in them: the lane layout sets them." : ""} Use lanes only when the user asks who does what.
+- STATE MACHINES: one "state" per state, "start" (label "") for the initial pseudo-state and "end" (label "") for a final one, and one edge per transition labelled "event [guard] / action". A transition from a state to itself is an edge with "source"==="target"; two states that go back and forth get two edges, one each way.
 - LANGUAGE MODELS: "lm-small" (on-device or a few B params), "lm-medium" (self-hosted mid-size), "llm" (frontier, typically hosted) — pick by the weight class the design depends on, and name the actual model in the description ("Phi-3 mini", "Llama 3 8B", "Claude Opus 5"). When the box is the cloud SERVICE hosting a model rather than the model itself, prefer that provider's own model kind where one is listed below.
 - TASKS: "task" = a unit of work, like a ticket. label = the summary; description = the detail (may span lines); "storyPoints" = the estimate as a number; "assignees" = the people's names as written ("Ana","Ravi"); "done":true only for finished work; "stage":"in-progress"|"in-review" for open work that has started; "priority":"p0"…"p3" when the user ranks urgency; ONLY when the user names their own workflow states, list them in order in settings.taskStates (["todo","doing","review","shipped"]: the first is where a task starts, the last counts as done), then a task in a state between says "stage":"review" and a task in the last says "done":true; "date" is a task's due date. "milestone" = a checkpoint (a release, a sign-off) that is reached when everything feeding it is done; give it a "date" and no assignees. A "group" of tasks is a phase or sprint; "capacity" on it caps its story points, and settings.capacity {"Name": points} caps each person's open points. An ordinary edge A→B means A is a PREREQUISITE of B (the arrow points at the next task); "relation":"dependency" marks a dependency on a task elsewhere in the plan, drawn only when either end is hovered. Use "task" only for work planning, and omit storyPoints/assignees/done when the user gives none.
 - Edge "startHead"/"endHead" (${EDGE_HEADS.join("|")}) override the glyph at each end when the user asks for UML-style notation (hollow "diamond" at the source = aggregation, "diamond-filled" at the source = composition, hollow "triangle" at the target = generalization/inheritance, "open" arrow = dependency); omit for normal arrows.
@@ -1598,7 +1735,7 @@ Rules:
 - Node text layout, all optional and all rarely needed — omit unless the user asks: "textAlign":"left"/"center"/"right" (default left, centred on a "decision" or "milestone"), "textVAlign":"top"/"bottom" (default middle), "wrap":true to show a long label and description in full instead of truncating them (the editor grows the node's height to fit; a "decision" or "milestone" diamond grows in both directions, so keep its description short). "fontSize" sets the label size in px (default 13).
 - A "group" may also be styled as a purely visual grouping frame: "fill":false drops its background, "outline":"none" drops its border, "outline":"dotted"/"solid" changes it (default dashed), and "color" is an "#rrggbb" ink the background tint derives from. Use "fill":false with "outline":"none" only when the user explicitly wants an invisible/abstract grouping box.
 - Node/edge/zone "date" = when that piece lands or landed, as "YYYY-MM-DD". Set it ONLY when the user gives a roadmap, phases, quarters, or a migration order; omit it everywhere else. Undated elements are treated as always present, so a phased plan dates the new pieces and leaves today's system undated. A node inside a group is never shown before the group, so date the group with its earliest phase.
-- parentId may reference ANY existing node. A child of a "group" renders inside its frame. A child of any other node is that component's INTERNAL decomposition (the next C4 level) — shown only when the user drills into that component, never on the parent's own diagram. Do NOT decompose a component into children unless the user explicitly asks for its internal detail. Never create a parent cycle.
+- parentId may reference ANY existing node. A child of a "group" or a "lane" renders inside its frame. A child of any other node is that component's INTERNAL decomposition (the next C4 level) — shown only when the user drills into that component, never on the parent's own diagram. Do NOT decompose a component into children unless the user explicitly asks for its internal detail. Never create a parent cycle.
 - DATA MODELS: an entity/table is a node of kind "table" whose columns are "fields" — {id, name, type, key:"pk"/"fk"/"pfk", required, unique, derived, description, tags}; "unique" marks a unique column, "derived" a computed/formula one; omit both when false. "description" is one short sentence saying what the column means (not drawn on the row); omit it when there is nothing to add to the name. "tags" is an optional list of short labels on the row ("ro" = read-only, "hidden" = not readable by the reader, or anything the user asks for such as "pii"); omit when none. An enumeration or picklist is a node of kind "enum" whose "fields" are its values (name only). Field ids are unique within their node.${geo ? " Give a table w 200-260; the editor grows its height to fit the rows, so h is only a hint." : ""} A relationship is an ordinary edge between the two tables: name the columns it joins with "startField"/"endField" (field ids on the source and target), and put cardinality in "startLabel"/"endLabel" ("1", "0..1", "0..*", "1..*") — these render as crow's-foot symbols, so write real cardinalities there rather than prose. Say what KIND of relationship it is with "relation": "composition" when the child cannot exist without the parent (owned, cascade delete), "reference" for an ordinary foreign key, "hierarchy" when a table points at itself, "polymorphic" when the target varies per row — "aggregation" for shared ownership (the part outlives the whole), "generalization" from a subtype to the type it extends (record types, table inheritance) — and dress the line to match (composition: solid rose with "startHead":"diamond-filled", "*" → "1"; aggregation: solid sky with "startHead":"diamond", "*" → "0..1"; reference: dashed slate, "*" → "0..1", or "*" → "1" when the foreign key is required; hierarchy: dashed violet; polymorphic: dotted amber; generalization: solid emerald with "endHead":"triangle" and no cardinality). Omit "relation" on an architecture edge. Use "fields" ONLY for data modelling — an ordinary architecture node omits the key entirely. Subject areas are "group" parents, exactly as elsewhere.
 - ZONES are infra backgrounds, drawn behind everything, in ABSOLUTE canvas coordinates (never relative). Provider ids: ${providers}. Omit the "zones" key entirely unless the request actually involves infrastructure or hosting.
 - Zone "color" (optional) is the OUTLINE hex; the background derives from it automatically. It may carry "/NN" percent alpha for fill strength ("#38bdf8/22"). Omit for the provider's default colour. Zone "outline" (optional): dashed for logical/planned boundaries, dotted for soft groupings, none for a pure background wash; omit for solid.
@@ -3017,6 +3154,8 @@ export const ZONE_DRAG_HANDLE = ".as-zone__grab";
 
 export const NODE_MIN_SIZE = {
   shape: { w: 110, h: 52 },
+  // A glyph is a mark, not a box of text: its name hangs under it.
+  glyph: { w: 20, h: 20 },
   group: { w: 160, h: 120 },
   annotation: { w: 80, h: 28 },
 } as const;

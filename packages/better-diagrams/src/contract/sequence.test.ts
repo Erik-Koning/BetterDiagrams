@@ -2,6 +2,8 @@
  * Tests for the sequence-diagram contract: repair rules, the id-anchored
  * span model, adapter totality, and the order-from-geometry pipeline.
  */
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   EXAMPLE_SEQUENCE,
@@ -62,6 +64,18 @@ describe("validateSequence — repair", () => {
     expect(JSON.stringify(validateSequence(JSON.parse(JSON.stringify(t))))).toBe(
       JSON.stringify(t),
     );
+  });
+
+  /**
+   * The example is kept twice: built in, and as a file the app lists under
+   * Templates. The built-in one had its note moved from the API to the DB, off
+   * the arrow it was printed across, and the file never followed.
+   */
+  it("ships the built-in example as templates/examples/order-flow.json, the same document", () => {
+    const shipped = JSON.parse(
+      readFileSync(join(__dirname, "../../../../templates/examples/order-flow.json"), "utf8"),
+    );
+    expect(validateSequence(shipped)).toEqual(validateSequence(EXAMPLE_SEQUENCE));
   });
 
   it("keeps self-messages and lost/found endpoints, drops both-null", () => {
