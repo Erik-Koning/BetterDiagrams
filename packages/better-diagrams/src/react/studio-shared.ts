@@ -46,7 +46,10 @@ export interface StudioDataField {
   key: string;
   label: string;
   /** What kind of input to show. Default "text". */
-  type?: "text" | "number" | "checkbox" | "select";
+  /** "approval" stores who approved and when (`{ by, at }`) — see `DocumentDataField`. */
+  type?: "text" | "number" | "checkbox" | "select" | "approval";
+  /** Only a person in the editor may set it (an approval always is). */
+  setBy?: "person";
   /** A select's choices: the stored value, or the value and what to call it. */
   options?: ReadonlyArray<string | { value: string; label: string }>;
   /** Show the field only on these node kinds. Default: every kind. */

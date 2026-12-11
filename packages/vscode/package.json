@@ -2,7 +2,7 @@
   "name": "better-diagrams-vscode",
   "displayName": "Better Diagrams",
   "description": "Open Better Diagrams architecture and sequence diagrams in VS Code, in the same editor as the web app, and give agents the format to write them in.",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "private": true,
   "type": "module",
   "publisher": "mosphere",
@@ -128,7 +128,7 @@
           "diagrams"
         ],
         "userDescription": "Check a Better Diagrams file the way the editor reads it.",
-        "modelDescription": "Checks a Better Diagrams diagram the way the Better Diagrams editor reads it: whether it parses and is a diagram, what the editor would repair or drop when it opens it (unknown keys, values outside the vocabulary, edges to nothing), and the diagram's checks (unconnected components, cycles, …). Call it after writing or editing a diagram file, and fix what it reports. Reads the file as VS Code has it, unsaved edits included.",
+        "modelDescription": "Checks a Better Diagrams diagram the way the Better Diagrams editor reads it: whether it parses and is a diagram, what the editor would repair or drop when it opens it (unknown keys, values outside the vocabulary, edges to nothing), and the diagram's checks (unconnected components, cycles, …). Call it after writing or editing a diagram file, and fix what it reports. Reads the file as VS Code has it, unsaved edits included. With fix: true it also repairs the file and writes it back.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -139,8 +139,42 @@
             "json": {
               "type": "string",
               "description": "The diagram's JSON text, to check it before writing it anywhere."
+            },
+            "fix": {
+              "type": "boolean",
+              "description": "Repair the file as the editor reads it — damaged JSON healed, what validation repairs repaired — and write it back in the editor's formatting. Answers what changed."
             }
           }
+        }
+      },
+      {
+        "name": "update_better_diagram_state",
+        "displayName": "Update Better Diagram State",
+        "toolReferenceName": "betterDiagramsUpdateState",
+        "canBeReferencedInPrompt": true,
+        "icon": "$(sync)",
+        "tags": [
+          "better-diagrams",
+          "diagrams"
+        ],
+        "userDescription": "Report progress on a Better Diagrams diagram's elements without rewriting the file.",
+        "modelDescription": "Reports progress on elements of a Better Diagrams diagram without rewriting the file: give the nodes by id and what their state is now — values in data (status, attempts, agentValidated…), a task's stage or done, a gate's met, links to add. Only those nodes change in the file; each change joins the diagram's history, and each changed node is stamped data.updatedAt (its heartbeat). Use \"increment\" for counters (attempts), \"expect\" to refuse the change if someone moved the node on, and \"heartbeat\": [ids] while a step is still running with nothing new. A person's approval (humanValidated) or a person-only gate is never an agent's to set: the tool refuses it. Prefer this to editing the JSON whenever only state changes.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "file": {
+              "type": "string",
+              "description": "The diagram's path: in the workspace, or absolute."
+            },
+            "patch": {
+              "type": "object",
+              "description": "{ \"by\": \"agent:<name>\", \"note\"?: \"why\", \"nodes\": { \"<id>\": { \"expect\"?: { \"stage\": \"build\" }, \"stage\"?: \"review\", \"done\"?: true, \"data\"?: { \"status\": \"passed\", \"agentValidated\": true }, \"increment\"?: { \"attempts\": 1 }, \"gates\"?: { \"<gate id>\": { \"met\": true } }, \"links\"?: { \"add\": [{ \"url\": \"https://…\", \"label\": \"PR #412\", \"kind\": \"pr\" }] } } }, \"heartbeat\"?: [\"<id>\"] }"
+            }
+          },
+          "required": [
+            "file",
+            "patch"
+          ]
         }
       }
     ],

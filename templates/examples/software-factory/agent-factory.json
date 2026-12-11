@@ -1,0 +1,488 @@
+{
+  "version": 1,
+  "nodes": [
+    {
+      "id": "spec",
+      "label": "Write the spec",
+      "kind": "task",
+      "icon": "doc",
+      "description": "Planner agent",
+      "parentId": null,
+      "zoneId": null,
+      "done": true,
+      "data": {
+        "agent": "planner",
+        "status": "passed",
+        "confidence": 0.94,
+        "agentValidated": true
+      },
+      "x": -28,
+      "y": 140,
+      "w": 214,
+      "h": 84,
+      "fontSize": 13
+    },
+    {
+      "id": "plan",
+      "label": "Break into tickets",
+      "kind": "task",
+      "icon": "branch",
+      "description": "Planner agent",
+      "parentId": null,
+      "zoneId": null,
+      "done": true,
+      "data": {
+        "agent": "planner",
+        "status": "passed",
+        "confidence": 0.9,
+        "agentValidated": true
+      },
+      "x": 266,
+      "y": 140,
+      "w": 242,
+      "h": 84,
+      "fontSize": 13
+    },
+    {
+      "id": "build",
+      "label": "Build",
+      "kind": "group",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "opacity": 0.46,
+      "data": {
+        "phase": "active"
+      },
+      "x": 588,
+      "y": 0,
+      "w": 348,
+      "h": 404,
+      "fontSize": 13
+    },
+    {
+      "id": "tests",
+      "label": "Integration tests",
+      "kind": "task",
+      "icon": "flask",
+      "description": "Tester agent",
+      "parentId": null,
+      "zoneId": null,
+      "data": {
+        "agent": "tester",
+        "status": "queued"
+      },
+      "x": 1016,
+      "y": 140,
+      "w": 234,
+      "h": 84,
+      "fontSize": 13
+    },
+    {
+      "id": "review",
+      "label": "Security review",
+      "kind": "task",
+      "icon": "shield",
+      "description": "Reviewer agent",
+      "parentId": null,
+      "zoneId": null,
+      "data": {
+        "agent": "reviewer",
+        "status": "queued"
+      },
+      "x": 1330,
+      "y": 140,
+      "w": 222,
+      "h": 84,
+      "fontSize": 13
+    },
+    {
+      "id": "ship",
+      "label": "Ship",
+      "kind": "milestone",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": 1646,
+      "y": 142,
+      "w": 108,
+      "h": 80,
+      "fontSize": 13
+    },
+    {
+      "id": "api",
+      "label": "Payments API",
+      "kind": "task",
+      "icon": "code",
+      "description": "Coder agent",
+      "parentId": "build",
+      "zoneId": null,
+      "data": {
+        "agent": "coder",
+        "status": "passed",
+        "confidence": 0.81,
+        "attempts": 1
+      },
+      "x": 40,
+      "y": 60,
+      "w": 210,
+      "h": 84,
+      "fontSize": 13
+    },
+    {
+      "id": "db",
+      "label": "Schema + migrations",
+      "kind": "task",
+      "icon": "database",
+      "description": "Coder agent",
+      "parentId": "build",
+      "zoneId": null,
+      "data": {
+        "agent": "coder",
+        "status": "running",
+        "confidence": 0.66,
+        "attempts": 1
+      },
+      "x": 40,
+      "y": 180,
+      "w": 268,
+      "h": 84,
+      "fontSize": 13
+    },
+    {
+      "id": "ui",
+      "label": "Checkout UI",
+      "kind": "task",
+      "icon": "window",
+      "description": "Coder agent",
+      "parentId": "build",
+      "zoneId": null,
+      "data": {
+        "agent": "coder",
+        "status": "failed",
+        "confidence": 0.38,
+        "attempts": 3
+      },
+      "x": 40,
+      "y": 300,
+      "w": 210,
+      "h": 84,
+      "fontSize": 13
+    }
+  ],
+  "edges": [
+    {
+      "id": "spec-plan",
+      "source": "spec",
+      "target": "plan",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate"
+    },
+    {
+      "id": "plan-api",
+      "source": "plan",
+      "target": "api",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate"
+    },
+    {
+      "id": "plan-db",
+      "source": "plan",
+      "target": "db",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate"
+    },
+    {
+      "id": "plan-ui",
+      "source": "plan",
+      "target": "ui",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate"
+    },
+    {
+      "id": "api-tests",
+      "source": "api",
+      "target": "tests",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate"
+    },
+    {
+      "id": "db-tests",
+      "source": "db",
+      "target": "tests",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate"
+    },
+    {
+      "id": "ui-tests",
+      "source": "ui",
+      "target": "tests",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate"
+    },
+    {
+      "id": "tests-ui",
+      "source": "tests",
+      "target": "ui",
+      "label": "failing cases",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "secondary": true,
+      "data": {
+        "kind": "feedback"
+      }
+    },
+    {
+      "id": "tests-review",
+      "source": "tests",
+      "target": "review",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate"
+    },
+    {
+      "id": "review-ship",
+      "source": "review",
+      "target": "ship",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate"
+    }
+  ],
+  "meta": {
+    "title": "Agent factory: checkout feature",
+    "versionTag": "Run 42"
+  },
+  "settings": {
+    "styleRules": [
+      {
+        "id": "queued",
+        "label": "Queued",
+        "description": "Not picked up by an agent yet",
+        "kinds": [
+          "task"
+        ],
+        "when": {
+          "field": "data.status",
+          "equals": "queued"
+        },
+        "style": {
+          "borderStyle": "dotted",
+          "opacity": 0.6
+        }
+      },
+      {
+        "id": "running",
+        "label": "Agent running",
+        "kinds": [
+          "task"
+        ],
+        "when": {
+          "field": "data.status",
+          "equals": "running"
+        },
+        "style": {
+          "ring": "sky",
+          "pulse": true,
+          "badge": "Running"
+        }
+      },
+      {
+        "id": "awaiting-review",
+        "label": "Awaiting review",
+        "description": "The agent passed it; nobody has validated it yet",
+        "kinds": [
+          "task"
+        ],
+        "when": {
+          "all": [
+            {
+              "field": "data.status",
+              "equals": "passed"
+            },
+            {
+              "field": "data.agentValidated",
+              "notEquals": true
+            }
+          ]
+        },
+        "style": {
+          "border": "amber",
+          "borderStyle": "dashed",
+          "borderWidth": 2,
+          "badge": "Awaiting review"
+        }
+      },
+      {
+        "id": "validated",
+        "label": "Checked by agent",
+        "description": "A person checked the agent's work",
+        "kinds": [
+          "task"
+        ],
+        "when": {
+          "field": "data.agentValidated",
+          "equals": true
+        },
+        "style": {
+          "fill": "green",
+          "border": "green",
+          "badge": "✓ Checked"
+        }
+      },
+      {
+        "id": "failed",
+        "label": "Failed",
+        "kinds": [
+          "task"
+        ],
+        "when": {
+          "field": "data.status",
+          "equals": "failed"
+        },
+        "style": {
+          "fill": "red",
+          "border": "red",
+          "fillOpacity": 0.12,
+          "borderWidth": 2,
+          "icon": "warning",
+          "badge": "Failed"
+        }
+      },
+      {
+        "id": "low-confidence",
+        "label": "Low confidence",
+        "kinds": [
+          "task"
+        ],
+        "when": {
+          "field": "data.confidence",
+          "lt": 0.5
+        },
+        "style": {
+          "badgeColor": "rose",
+          "badge": "Low confidence"
+        }
+      },
+      {
+        "id": "active-phase",
+        "kinds": [
+          "group"
+        ],
+        "when": {
+          "field": "data.phase",
+          "equals": "active"
+        },
+        "style": {
+          "fill": "sky",
+          "border": "sky",
+          "fillOpacity": 0.06,
+          "badge": "In progress"
+        }
+      },
+      {
+        "id": "unverified-handoff",
+        "label": "Unverified handoff",
+        "description": "Work flowing on from a task nobody has validated",
+        "target": "edge",
+        "when": {
+          "not": {
+            "field": "source.data.agentValidated",
+            "equals": true
+          }
+        },
+        "style": {
+          "color": "amber",
+          "style": "dashed"
+        }
+      },
+      {
+        "id": "feedback",
+        "label": "Feedback loop",
+        "target": "edge",
+        "when": {
+          "field": "data.kind",
+          "equals": "feedback"
+        },
+        "style": {
+          "color": "violet",
+          "width": 2.5,
+          "animated": true
+        }
+      }
+    ],
+    "dataFields": [
+      {
+        "key": "agentValidated",
+        "label": "Checked by agent",
+        "type": "checkbox",
+        "kinds": [
+          "task"
+        ]
+      },
+      {
+        "key": "status",
+        "label": "Agent status",
+        "type": "select",
+        "options": [
+          "queued",
+          "running",
+          "passed",
+          "failed"
+        ],
+        "kinds": [
+          "task"
+        ]
+      },
+      {
+        "key": "agent",
+        "label": "Agent",
+        "type": "select",
+        "options": [
+          "planner",
+          "coder",
+          "tester",
+          "reviewer"
+        ],
+        "kinds": [
+          "task"
+        ]
+      },
+      {
+        "key": "confidence",
+        "label": "Confidence",
+        "type": "number",
+        "kinds": [
+          "task"
+        ]
+      },
+      {
+        "key": "attempts",
+        "label": "Attempts",
+        "type": "number",
+        "kinds": [
+          "task"
+        ]
+      }
+    ]
+  }
+}

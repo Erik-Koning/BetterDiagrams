@@ -3,6 +3,193 @@
 All notable changes to `@mosphere/better-diagrams`. The public API is pinned in
 `packages/better-diagrams/etc/*.api.md`; a change there is listed here.
 
+## 0.6.0 — 2026-12-10
+
+### Changed
+
+- **A selected box's sides are easier to take.** Each side that resizes the width or the height
+  alone is a 10px band across the border, where it was the 1px line drawn on it; it looks the
+  same. The connect dot on each side and the corner squares still win where they sit, a box you
+  only hover has no bands, and a zone's sides take from just outside it (its inside is the
+  zone's move surface).
+- A group's fill strength is a percent box (0–100%) beside its fill colour, in a **Fill**
+  section of its own, where it was a 0–60% slider in **Frame**.
+- **The examples are kept by use.** `templates/examples/` may hold a folder per use
+  (`software-factory/`, `delivery/`, `architecture/`, `operations/`); the disk store lists the
+  examples folder at any depth, and Settings → Templates groups them under a caption per folder.
+  `agent-factory`, `architecture-change` and `delivery-plan-states` moved into theirs, and
+  `agent-factory`'s `isValidated` is now `agentValidated`.
+- **Boxes grow to show their whole name, by default.** `validateTemplate` now widens a box
+  whose name would be cut off (measured for both presentation modes), wraps one too long for
+  the widest box should go, and opens the layout out round what grew: what lies wholly right of
+  a grown box moves right, what lies wholly below moves down, by as much as it grew, so gaps,
+  rows and columns are kept; groups grow to keep holding their children, zones stretch and line
+  waypoints move. Growth validation already made — a wrapped name's lines, a table's rows —
+  makes room the same way. A document that fits is unchanged, and validation stays idempotent.
+  Opening an existing document whose names were cut off shows them whole; the file changes
+  only with the next edit. `settings.nodeLabels: "truncate"` keeps the old behaviour. Roadmaps
+  and locked boxes are left as they are.
+- Tidy's `fitText` defaults to the document's `nodeLabels`, so a document that keeps its sizes
+  keeps them through a Tidy.
+- The built-in examples (`EXAMPLE_TEMPLATE`, `EXAMPLE_ZONED_TEMPLATE`) ship with their boxes
+  already fitted.
+
+### Added
+
+- **Backgrounds for boxes, set the way a group's fill is.** `fillColor` (`#rrggbb`) is any
+  node's background — a card's, a note's, or a frame's fill — drawn at `opacity` (0–1; solid
+  when absent, and an alpha written on the hex, `#rrggbbaa` or `#rrggbb/NN`, becomes the
+  opacity). A group without one keeps its tint from `color` exactly as before. Drawn on the
+  canvas and in every export, described in the JSON Schema and the system prompt; a style
+  rule's `fill` still wins over it. The validation report names an `opacity` on a card with no
+  `fillColor`, and a `fillColor` that isn't a colour.
+- **One colour field, hex first, in every host.** The inspector's colours — a box's **Colour**
+  and new **Background**, a group's frame **Colour** and **Fill**, a zone's colour — are one
+  field: a swatch, the colour in hex, and for a background or fill an opacity in percent. A
+  button switches it to RGB or HSL; it opens on hex every time. The hex box reads `#rgb`,
+  `#rrggbb`, `#rrggbbaa` and a pasted `rgb()` or `hsl()`. The studio, the example app and the VS
+  Code extension share it.
+- **`settings.nodeLabels`** (`"fit"` | `"truncate"`) and **`settings.assignees`** (`"show"` |
+  `"hide"`), each stored only when not the default, described in the JSON Schema and the
+  system prompt. The editor's **View** menu has **Fit boxes to names** and **Show assignees**
+  — document edits, undoable; a read-only reader's **Show assignees** is their own view, and
+  reaches their picture exports. Hidden assignees leave every card and picture export,
+  drilled levels included; the People legend keeps listing them.
+- While names fit, a card's resize handle (and a multi-selection's) stops where its name would
+  be cut off, so a box is never grown straight back and its neighbours pushed.
+- A group's label bar, which is what an open group is dragged by, shows a grab cursor and says
+  so in its tooltip; the space inside the frame stays free for drag-selecting what it holds.
+- `titleWidthBound(text, size)`, beside `approxTextWidth`: a per-character measure of a semibold
+  title as drawn, never under the mean. `NODE_LABEL_MODES`, `ASSIGNEE_DISPLAYS` and their types
+  are exported with the other settings' vocabularies.
+
+- **Style rules.** `settings.styleRules` is how a document says what its elements look like by
+  what they hold: an ordered list of rules, each a condition (`when`) and a style. They are for
+  state that changes (an agent's run, work awaiting validation); the system prompt tells a model
+  so, and to report progress through `data` alone, leaving the rules as set. A node rule
+  takes `accent`, `fill` (a tint, `fillOpacity` 0.05–1), `border`, `borderStyle`, `borderWidth`,
+  `ring`, `text`, `opacity`, `strike`, `icon`, `badge`, `badgeColor` and `pulse`; an edge rule
+  takes `color`, `style`, `width`, `opacity` and `animated`. Later rules win, property by
+  property; badges add up, three to a card. The canvas, the PNG, PDF and SVG exports and the
+  interactive HTML page all draw them; `pulse` and `animated` move on the canvas only, and never
+  under reduced motion.
+- A condition tests one field — `{ "field": "data.agentValidated", "equals": true }`, with `equals`,
+  `notEquals`, `in`, `notIn`, `exists`, `gt`, `gte`, `lt`, `lte`, `contains` and `startsWith` —
+  or combines several with `all`, `any` and `not`. A field is `data.<key>` (dots go deeper), any
+  field of the element but its geometry, a computed one (`$state`, `$blocked`, `$ready`,
+  `$overdue`, `$reached`, `$children`, `$in`, `$out`, `$degree`), `parent.<field>` on a node, or
+  `source.<field>` / `target.<field>` on an edge. A list passes when one item does, equality is
+  loose between kinds (`3` is `"3"`, `true` is `"true"`), and `"$today"` compares with today.
+- **Style is data, never CSS.** A colour is a hex or one of `STYLE_COLOR_NAMES`; numbers are
+  clamped, words come from short lists, and text is capped and drawn as text. A rule styles only
+  the elements it matches: there are no selectors, no `url()`, no regular expressions, and a
+  condition is bounded in depth and size. A condition is read in full or not at all: a rule with
+  any part that can't be read is dropped, since leaving the part out would widen what it marks.
+  `validateTemplateReport` names every property, colour and rule it
+  dropped (`styleRuleIssues`), with its JSON Pointer.
+- The legend has a **Styles** section: each rule with a `label`, a swatch of its look, and how
+  many elements it marks now. A row is a toggle that keeps what the rule marks bright, cleared
+  from the highlight strip. Picture exports draw the same key. A picture of a drilled level,
+  timeline slice or selection judges rules on the whole document, as the canvas does
+  (`ExportContext.wholeDocument`, `PictureOptions.wholeDocument`, which also carry the
+  document-wide settings a level's view lacks), and its key counts what it draws.
+- **Document fields.** `settings.dataFields` names the custom fields a document's nodes carry in
+  `data` (`text`, `number`, `checkbox`, `select`, limited by `kinds`), and the node inspector
+  offers an input for each under Data, after the host's own `dataFields`. A model can invent a
+  field, style by it and hand a person a checkbox to change it, with no host code. The inspector
+  also lists the rules that style the selected node.
+- `ArchitectureStudio` takes `styleRules`: rules of the host's own, applied after the document's
+  and reaching the exports too (`ExportContext.styleRules`, `PictureOptions.styleRules`). Never
+  saved.
+- The system prompt teaches `data`, `settings.dataFields` and `settings.styleRules` from the same
+  lists the validator checks, and the JSON Schema describes both settings.
+- Exported from the contract: `validateStyleRules`, `validateDataFields`, `styleRuleMatches`,
+  `styleLegend`, `styleRuleIssues`, `nodeMatches`, `dataFieldsFor`, `dataFieldLabel`,
+  `ruleColor`, `ruleHex`, their limits and vocabularies, and the types `StyleRule`,
+  `StyleRuleInput`, `StyleCondition`, `StyleTest`, `NodeRuleStyle`, `EdgeRuleStyle`,
+  `DocumentDataField`, `ResolvedNodeStyle`, `ResolvedEdgeStyle`, `StyleRuleMatches` and
+  `StyleLegendEntry`.
+- Three examples: `software-factory/agent-factory` (agents' work, checked by the agent),
+  `architecture/architecture-change` (a change review: added, changed, removed, PII, risk) and
+  `delivery/delivery-plan-states` (a plan styled by blocked, ready, review and overdue).
+
+- **Gates.** A node's `gates` are what it waits on that isn't a task — an approval, access, a
+  decision — up to eight, each `{ id, label, met?, until?, setBy? }`. An open gate blocks its task
+  (`$blocked`, and the new `$gated`), holds a milestone back from reached, and is drawn as a speech
+  bubble rising from the blocked check ("Needs: Security sign-off", "+1"), or over a milestone's
+  top point, on the canvas and in every picture export. Pressing it, or the blocked check, grows
+  it into a panel: the unfinished tasks first (each a way to go to it), then each gate with its
+  verb — **Approve** for a person's sign-off (`setBy: "person"`), **Confirm** for any other, and
+  for one that opens by itself (`until`, a condition on the node's data) what it is watching and
+  its value now, with a quiet **Override**. What was just done shows who did it, with **Undo**.
+  Task reports and CSVs name the gates a task waits on. `openGates`, `gatedWork`, `gateWatch`,
+  `MAX_GATES`.
+- A person's change undone within the minute (a gate confirmed, then Undo; a check ticked and
+  unticked) leaves nothing in the run history, instead of a "cleared" entry.
+- **Links.** A node's `links` are its artifacts beyond `url` — `{ url, label?, kind?: "pr" | "ci"
+  | "log" | "doc" | "other" }`, up to twenty (`LINK_KINDS`, `MAX_NODE_LINKS`). A card with
+  several stacks up to three link icons; pressing them opens a chooser of every one. Exports
+  draw the stack, and an exported page's link opens the first.
+- **Metrics.** A `metric` kind: a card that reads its value, unit and target ("$12.4  target $20")
+  in large type, meant to sit inside the step it measures so the level above stays quiet. Fitting
+  names measures its value line too. `metricText`.
+- **Heartbeats.** `settings.heartbeat` (`{ after: "15m", when? }`) says when a running element's
+  silence (since `data.updatedAt`) means it stalled. New computed fields `$stale`, `$sinceUpdate`
+  (minutes) and `$quietFor` (`45m`, `3h`, `2d`); conditions compare date-times by time and take
+  `"$now-30m"`-style moments. `parseDuration`, `NOW_TOKEN`, `DEFAULT_HEARTBEAT_AFTER`.
+- **Badge templates.** A badge may read fields in braces — `"Attempt {data.attempts}"`,
+  `"Stalled · {$quietFor}"` — filled per card and cut to 24 characters. `badgeText`.
+- **Approvals.** A `settings.dataFields` field of type `approval` (or any field with
+  `setBy: "person"`) is set only by a person in the editor: the inspector's **Approve** records
+  `{ by, at }`, from `ArchitectureStudio`'s new `currentUser` prop. An outside edit to one is put
+  back when the document arrives, the person is told, and the corrected document goes back to
+  the host through `onChange`. `guardPersonFields`, `personOnlyKeys`.
+- **Run history.** A document's `events` (the newest 500, `MAX_EVENTS`) record each change to a
+  node's state — `{ at, node, by?, set, was? }` — appended by the editor (a person's edits, as
+  `person:<name>`, coalesced within a minute) and by state patches. **History** on the toolbar
+  steps the canvas through them, showing each card as it stood; the inspector lists one node's
+  history. The folder format keeps it in its manifest. `stateAt`, `stateEvents`.
+- **State patches.** `applyStatePatch(doc, patch)` and `applyStatePatchToText(text, patch)` apply
+  an agent's progress by node id — `data`, `stage`, `done`, `increment`, `gates`, `links`,
+  `heartbeat`, with `expect` to refuse a node someone moved on since — stamping `data.updatedAt`
+  and appending the history. The text form rewrites only the touched nodes and the history.
+  Refusals are per node, with why. A **`bd-state`** command does it from a shell (`set`,
+  `heartbeat`, `fix` to heal damaged JSON, `history`).
+- **Layout keeps room for gate bubbles.** `hangAbove(node)` (`GATE_BUBBLE_ROOM`) is the room an
+  open gate's bubble takes over its box; Arrange, lanes and Polish space boxes by it as they do by
+  what hangs below (Polish now spaces by both), and the layout linter counts a box on a bubble as
+  an overlap.
+- The system prompt teaches gates, links, metrics one level down, attempts as `data.attempts`,
+  heartbeats, `agentValidated`, and a person's approval only when the user asks for one; it tells
+  a model never to write `events`.
+- Six more examples, each in a folder for its use: `software-factory/agent-pipeline` and
+  `delivery/release-train` and `architecture/platform-migration` (each with a level to open:
+  stages onto agents' steps and metrics, epics onto team work, services onto internals and
+  latency), `software-factory/human-sign-off`, `delivery/incident-response` and
+  `operations/nightly-data-pipeline`.
+- **Insert on a line.** Right-click a line and pick what goes into it — a box like the ones it
+  joins (a step between steps, a task between tasks, a table between tables), a decision on a
+  process, a group, or a junction dot — and A → B becomes A → new → B. The box lands near where
+  the line was picked, inside the group or lane under the pointer, level with the ends when they
+  are level. Where there is no room for it and a gap either side (the gap the ends kept, no wider
+  than the arrangement's rank gap), the layout opens out the way it does for a name that grew:
+  what is past the spot moves along, groups grow, zones stretch, and in a swimlane every lane
+  opens at once so the lanes stay one length. The first half keeps the line's id, label and start;
+  the second its end; both keep its look. A path that walked the line goes through the new box.
+  One ⌘Z takes it all back.
+
+### Fixed
+
+- After a paste, a duplicate or an insert, the inspector shows what was just added, not what was
+  selected before.
+- A card's rule badges keep clear of its link as well as its check, on the canvas and in picture
+  exports, where the row now shrinks to fit as the canvas's does instead of running over.
+- A rule's border or fill on a diamond, cylinder or person no longer draws a box round it in the
+  technical look; it goes on the shape.
+- The neighbours shown beside a drilled level keep their wrapped names, instead of one cut-off
+  line.
+- `badge` in the JSON Schema takes a template's 80 characters, as validation does.
+
 ## 0.5.0 — 2026-12-06
 
 ### Added

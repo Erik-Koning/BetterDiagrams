@@ -24,7 +24,8 @@ const keysOf = (part: { properties: Record<string, unknown> }) => Object.keys(pa
 
 /** The repo's example documents — real ones, written in the editor. */
 const EXAMPLES_DIR = join(__dirname, "../../../../templates/examples");
-const examples = readdirSync(EXAMPLES_DIR)
+// Every example, the use-case subfolders included.
+const examples = (readdirSync(EXAMPLES_DIR, { recursive: true }) as string[])
   .filter((name) => name.endsWith(".json"))
   .map((name) => ({ name, doc: JSON.parse(readFileSync(join(EXAMPLES_DIR, name), "utf8")) }))
   .filter(({ doc }) => Array.isArray(doc.nodes));

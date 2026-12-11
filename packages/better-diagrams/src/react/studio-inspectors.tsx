@@ -84,10 +84,14 @@ import { SearchSelect, type SearchOption } from "./SearchSelect";
 import type { ResolvedRegistry } from "./registry-types";
 import { iconPaths, kindDef, providerDef, relationDef, zoneInk } from "./registry-types";
 import { SvgIcon } from "./icons";
+import { ColorField } from "./color-field";
 import { iconKeywords, suggestIcons } from "./icon-suggest";
 import { relationDressing } from "../contract/relations";
 import { useStudio } from "./context";
 import { isNodeLocked, type AlignMode, type EdgePatch, type NodePatch, type PatchOptions, type StudioDataField } from "./studio-shared";
+import type { NodeLink } from "../contract/schema";
+import type { NodeGate } from "../contract/gates";
+import type { StateEvent } from "../contract/events";
 
 const EMPTY_NAMES: readonly string[] = [];
 
@@ -337,7 +341,13 @@ export function MultiInspector({
   kindOf,
   assigneeOptions,
   taskStates,
+  dataFields,
+  currentUser,
 }: {
+  /** The custom fields to offer for the selection — see NodeInspector. */
+  dataFields?: readonly StudioDataField[];
+  /** Who is editing: the name an approval records. */
+  currentUser?: string;
   /** The selected document nodes (ghosts and boundary frames already excluded). */
   nodes: readonly Node[];
   /** A node's kind by canvas id — see EdgeInspector. */
@@ -436,6 +446,8 @@ export function MultiInspector({
           onPatch={onPatchNodes}
           assigneeOptions={assigneeOptions}
           taskStates={taskStates}
+          dataFields={dataFields}
+          currentUser={currentUser}
         />
       ) : null}
 
@@ -633,13 +645,13 @@ export function ZoneInspector({
             />
           ))}
         </div>
-        <input
-          className="as-swatch as-swatch--custom"
-          type="color"
-          value={ink}
-          onChange={(event) => onPatch(zone.id, { color: event.target.value.toLowerCase() }, { continuous: true })}
-          aria-label="Custom zone colour"
+        <ColorField
+          label="Zone outline colour"
+          pickerLabel="Custom zone colour"
+          value={zone.color}
+          fallback={ink}
           title="Pick any outline colour — the fill derives from it"
+          onColor={(hex, { continuous }) => onPatch(zone.id, { color: hex }, { continuous })}
         />
         {zone.color ? (
           <button
@@ -866,7 +878,19 @@ export function NodeInspector({
   taskStates,
   onSetDiagramTaskStates,
   dataFields,
+  styledBy,
+  currentUser,
+  history,
+  onShowMoment,
 }: {
+  /** The names of the document's style rules that style this node, in order — shown, not edited. */
+  styledBy?: readonly string[];
+  /** Who is editing: the name an approval records. */
+  currentUser?: string;
+  /** The node's run history, oldest first (`DiagramTemplate.events`). */
+  history?: readonly StateEvent[];
+  /** Show the diagram as it stood at a moment of its history. */
+  onShowMoment?: (at: string) => void;
   /** Name the states of every task in the diagram (`settings.taskStates`); null goes back to the default pair. Absent hides the offer. */
   onSetDiagramTaskStates?: (states: string[] | null, nodeIds: readonly string[]) => void;
   /** The host's own fields, each editing one key of `node.data` — see `StudioDataField`. */
@@ -956,8 +980,47 @@ export function NodeInspector({
   const wrap = read((d) => !!d.wrap);
   const outline = read((d) => d.outline ?? "dashed");
   const fill = read((d) => d.fill !== false);
-  const opacity = read((d) => d.opacity ?? DEFAULT_CONTAINER_OPACITY);
   const color = read((d) => d.color ?? "");
+  // The background — a box's, or a frame's fill — and how strong it is: a
+  // colour's own opacity (solid when unset), a frame's tint's, or nothing to
+  // show for a box that keeps its kind's wash.
+  const fillColor = read((d) => d.fillColor ?? "");
+  const fillAlpha = read((d): number | null =>
+    d.fillColor ? (d.opacity ?? 1) : kindDef(registry, d.kind).container ? (d.opacity ?? DEFAULT_CONTAINER_OPACITY) : null,
+  );
+  /**
+   * A new background colour for the whole selection. A frame that was tinted
+   * from its ink keeps the strength it showed, so only the hue changes; an
+   * alpha typed with the colour (`#rrggbbaa`) sets the strength. A run of
+   * them — a picker dragged, a hex typed — undoes as one.
+   */
+  const setFillColor = (hex: string, { alpha, continuous }: { alpha?: number; continuous: boolean }) =>
+    patch(
+      (d) => ({
+        fillColor: hex,
+        ...(alpha !== undefined
+          ? { opacity: alpha }
+          : !d.fillColor && kindDef(registry, d.kind).container && d.opacity === undefined
+            ? { opacity: DEFAULT_CONTAINER_OPACITY }
+            : {}),
+      }),
+      continuous ? { continuous, typing: "fillColor" } : undefined,
+    );
+  /**
+   * A new background strength. On a box it is the strength of its own
+   * colour, so a box that had none takes the colour its swatch was showing
+   * (its accent); a frame without one keeps tinting from its ink.
+   */
+  const setFillAlpha = (alpha: number, { continuous }: { continuous: boolean }) =>
+    patch(
+      (d) => ({
+        opacity: alpha,
+        ...(!d.fillColor && !kindDef(registry, d.kind).container
+          ? { fillColor: (d.color || kindDef(registry, d.kind).accent).toLowerCase() }
+          : {}),
+      }),
+      continuous ? { continuous, typing: "opacity" } : undefined,
+    );
   const team = read((d) => d.team ?? "");
   const date = read((d) => d.date);
   const startDate = read((d) => d.startDate);
@@ -1331,9 +1394,9 @@ export function NodeInspector({
         </InspectorSection>
       ) : null}
 
-      {/* Container frame — the same three controls a zone gets, because it is
-          the same vocabulary. Fill off + outline none is an invisible grouping
-          box that still nests, still accepts drops, and still drills in. */}
+      {/* Container frame — the same controls a zone gets, because it is the
+          same vocabulary. Fill off + outline none is an invisible grouping box
+          that still nests, still accepts drops, and still drills in. */}
       {allContainers ? (
         <InspectorSection caption="Frame">
           <SearchSelect
@@ -1347,40 +1410,57 @@ export function NodeInspector({
             aria-label="Frame outline style"
             title="Outline — solid, dashed, dotted, or none"
           />
-          <SharedCheck
-            checked={fill.value}
-            mixed={fill.mixed}
-            label="Fill"
-            title="Draw the background tint"
-            // Filled is the default; only the opt-out is stored.
-            onChange={(checked) => patch({ fill: checked ? undefined : false })}
-          />
-          <input
-            className="as-range"
-            type="range"
-            min={0}
-            max={0.6}
-            step={0.02}
-            value={opacity.mixed ? DEFAULT_CONTAINER_OPACITY : opacity.value}
-            disabled={!fill.mixed && !fill.value}
-            onChange={(event) => patch({ opacity: Number(event.target.value) }, { continuous: true })}
-            aria-label="Frame fill opacity"
-            title={opacity.mixed ? "Mixed — drag to set one tint for all" : "How strong the background tint is"}
-          />
-          <input
-            className="as-swatch as-swatch--custom"
-            type="color"
-            value={color.mixed || !color.value ? def.accent : color.value}
-            onChange={(event) => patch({ color: event.target.value }, { continuous: true })}
-            aria-label="Frame colour"
-            title={color.mixed ? "Mixed — pick one ink for all" : "Frame ink — the outline colour the fill is derived from"}
+          <ColorField
+            label="Frame colour"
+            value={color.mixed ? undefined : color.value || undefined}
+            fallback={color.mixed || !color.value ? def.accent : color.value}
+            mixed={color.mixed}
+            title={color.mixed ? "Mixed — pick one ink for all" : "Frame ink — the outline, and the fill's tint unless it has its own colour"}
+            onColor={(hex, { continuous }) => patch({ color: hex }, { continuous })}
           />
           {datas.some((d) => d.color) ? (
             <button
               type="button"
               className="as-chip"
-              onClick={() => patch({ color: undefined, opacity: undefined })}
+              // A frame with its own fill keeps that fill's strength.
+              onClick={() => patch((d) => ({ color: undefined, ...(d.fillColor ? {} : { opacity: undefined }) }))}
               title="Back to the kind's own colour"
+            >
+              Auto
+            </button>
+          ) : null}
+        </InspectorSection>
+      ) : null}
+
+      {/* A frame's fill: the tint from its ink by default, or a colour of its
+          own — set exactly as a box's background is, in hex and opacity. */}
+      {allContainers ? (
+        <InspectorSection caption="Fill">
+          <SharedCheck
+            checked={fill.value}
+            mixed={fill.mixed}
+            label="Fill"
+            title="Draw the background"
+            // Filled is the default; only the opt-out is stored.
+            onChange={(checked) => patch({ fill: checked ? undefined : false })}
+          />
+          <ColorField
+            label="Fill colour"
+            value={fillColor.mixed ? undefined : fillColor.value || undefined}
+            fallback={fillColor.mixed || !fillColor.value ? (color.mixed || !color.value ? def.accent : color.value) : fillColor.value}
+            mixed={fillColor.mixed}
+            disabled={!fill.mixed && !fill.value}
+            title={fillColor.mixed ? "Mixed — pick one fill for all" : "The fill's colour — without one it is a tint of the frame colour"}
+            onColor={setFillColor}
+            opacity={{ alpha: fillAlpha.mixed ? null : fillAlpha.value, mixed: fillAlpha.mixed, onAlpha: setFillAlpha }}
+          />
+          {datas.some((d) => d.fillColor) ? (
+            <button
+              type="button"
+              className="as-chip"
+              aria-label="Auto fill"
+              onClick={() => patch({ fillColor: undefined, opacity: undefined })}
+              title="Back to a tint of the frame colour"
             >
               Auto
             </button>
@@ -1411,13 +1491,14 @@ export function NodeInspector({
               );
             })}
           </div>
-          <input
-            className="as-swatch as-swatch--custom"
-            type="color"
-            value={color.mixed || !color.value ? def.accent : color.value}
-            onChange={(event) => patch({ color: event.target.value.toLowerCase() }, { continuous: true })}
-            aria-label="Custom node colour"
+          <ColorField
+            label="Node colour"
+            pickerLabel="Custom node colour"
+            value={color.mixed ? undefined : color.value || undefined}
+            fallback={color.mixed || !color.value ? def.accent : color.value}
+            mixed={color.mixed}
             title={color.mixed ? "Mixed — pick one colour for all" : "Pick any colour"}
+            onColor={(hex, { continuous }) => patch({ color: hex }, { continuous })}
           />
           {datas.some((d) => d.color) ? (
             <button
@@ -1425,6 +1506,34 @@ export function NodeInspector({
               className="as-chip"
               onClick={() => patch({ color: undefined })}
               title="Back to the kind's own colour"
+            >
+              Auto
+            </button>
+          ) : null}
+        </InspectorSection>
+      ) : null}
+
+      {/* A box's background, set the same way as a frame's fill: hex and
+          opacity. Without one the card keeps its kind's faint wash. */}
+      {!allContainers ? (
+        <InspectorSection caption="Background">
+          <ColorField
+            label="Background colour"
+            value={fillColor.mixed ? undefined : fillColor.value || undefined}
+            fallback={fillColor.mixed || !fillColor.value ? (color.mixed || !color.value ? def.accent : color.value) : fillColor.value}
+            autoText="Auto"
+            mixed={fillColor.mixed}
+            title={fillColor.mixed ? "Mixed — pick one background for all" : "The background colour"}
+            onColor={setFillColor}
+            opacity={{ alpha: fillAlpha.mixed ? null : fillAlpha.value, mixed: fillAlpha.mixed, onAlpha: setFillAlpha }}
+          />
+          {datas.some((d) => d.fillColor) ? (
+            <button
+              type="button"
+              className="as-chip"
+              aria-label="Auto background"
+              onClick={() => patch({ fillColor: undefined, opacity: undefined })}
+              title="Back to the kind's own background"
             >
               Auto
             </button>
@@ -1606,17 +1715,50 @@ export function NodeInspector({
         </InspectorSection>
       ) : null}
 
+      {single && noAnnotations ? (
+        <LinksEditor links={data.links ?? []} onChange={(links) => patch({ links })} />
+      ) : null}
+
+      {single && (data.kind === "task" || data.kind === "milestone") ? (
+        <GatesEditor gates={data.gates ?? []} onChange={(gates) => patch({ gates })} />
+      ) : null}
+
       {shownDataFields.length ? (
         <InspectorSection caption="Data">
           {shownDataFields.map((field) => {
             const stored = read((d) => d.data?.[field.key]);
             const value = stored.mixed ? undefined : stored.value;
+            if (field.type === "approval") {
+              // A person's sign-off: who and when, set here and only here.
+              const signed = value && typeof value === "object" ? (value as { by?: string; at?: string }) : null;
+              return (
+                <div className="as-datafield as-approval" key={field.key}>
+                  <span className="as-datafield__label">{field.label}</span>
+                  {signed ? (
+                    <span className="as-approval__by" title={signed.at ?? ""}>
+                      Approved by {signed.by || "someone"}
+                      {signed.at ? ` · ${whenText(signed.at)}` : ""}
+                    </span>
+                  ) : stored.mixed ? (
+                    <span className="as-approval__by">Mixed</span>
+                  ) : null}
+                  <button
+                    type="button"
+                    className={signed ? "as-btn" : "as-btn as-btn--primary"}
+                    onClick={() => setData(field.key, signed ? undefined : { by: currentUser || "Someone", at: new Date().toISOString() })}
+                  >
+                    {signed ? "Revoke" : "Approve"}
+                  </button>
+                </div>
+              );
+            }
             if (field.type === "checkbox") {
               return (
                 <label className="as-check" key={field.key}>
                   <input
                     type="checkbox"
-                    checked={value === true}
+                    // A model may well have written "true".
+                    checked={value === true || value === "true"}
                     onChange={(event) => setData(field.key, event.target.checked ? true : undefined)}
                   />
                   {field.label}
@@ -1633,6 +1775,12 @@ export function NodeInspector({
                     onChange={(event) => setData(field.key, event.target.value || undefined)}
                   >
                     <option value="">{stored.mixed ? "Mixed" : (field.placeholder ?? "None")}</option>
+                    {/* A value the options don't list is still the node's: shown, never lost. */}
+                    {typeof value === "string" &&
+                    value &&
+                    !(field.options ?? []).some((o) => (typeof o === "string" ? o : o.value) === value) ? (
+                      <option value={value}>{value}</option>
+                    ) : null}
                     {(field.options ?? []).map((option) => {
                       const o = typeof option === "string" ? { value: option, label: option } : option;
                       return (
@@ -1668,6 +1816,16 @@ export function NodeInspector({
         </InspectorSection>
       ) : null}
 
+      {single && history?.length ? <HistoryList events={history} onShowMoment={onShowMoment} /> : null}
+
+      {styledBy?.length ? (
+        <InspectorSection caption="Style rules">
+          <span className="as-datafield__label" title="The diagram's style rules that style this node (settings.styleRules)">
+            {styledBy.join(" · ")}
+          </span>
+        </InspectorSection>
+      ) : null}
+
       {lock ? (
         <button
           type="button"
@@ -1692,6 +1850,202 @@ export function NodeInspector({
  * its place. Applied on Enter or Apply — a list is only a list once it is
  * finished, and "todo, do" must not be judged a keystroke before "todo, doing".
  */
+/** A moment, short: "Dec 9, 14:05". */
+function whenText(at: string): string {
+  const d = new Date(at);
+  return Number.isNaN(d.getTime())
+    ? at
+    : d.toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+}
+
+/**
+ * A node's other links — a PR, a CI run, logs, the spec — each a label and a
+ * URL, and a box to add one. The card stacks their icons; `url` above stays
+ * the first.
+ */
+function LinksEditor({ links, onChange }: { links: readonly NodeLink[]; onChange: (next: NodeLink[] | undefined) => void }) {
+  const [draft, setDraft] = useState("");
+  const set = (i: number, part: Partial<NodeLink>) => onChange(links.map((l, j) => (j === i ? { ...l, ...part } : l)));
+  return (
+    <InspectorSection caption="More links">
+      {links.map((l, i) => (
+        <div className="as-linkrow" key={`${i}:${l.url}`}>
+          <input
+            className="as-input as-linkrow__label"
+            value={l.label ?? ""}
+            placeholder="Label"
+            aria-label={`Link ${i + 1} label`}
+            onChange={(event) => set(i, { label: event.target.value || undefined })}
+          />
+          <input
+            className="as-input as-linkrow__url"
+            defaultValue={l.url}
+            aria-label={`Link ${i + 1} URL`}
+            onBlur={(event) => {
+              const url = event.target.value.trim();
+              if (url && url !== l.url) set(i, { url });
+            }}
+          />
+          <button
+            type="button"
+            className="as-btn as-btn--icon"
+            aria-label={`Remove link ${i + 1}`}
+            title="Remove this link"
+            onClick={() => {
+              const next = links.filter((_, j) => j !== i);
+              onChange(next.length ? next : undefined);
+            }}
+          >
+            <UiIcon name="close" />
+          </button>
+        </div>
+      ))}
+      <form
+        className="as-linkrow"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (!draft.trim()) return;
+          onChange([...links, { url: draft.trim() }]);
+          setDraft("");
+        }}
+      >
+        <input
+          className="as-input as-linkrow__url"
+          value={draft}
+          placeholder="Add a link: PR, CI run, logs…"
+          aria-label="Add a link"
+          onChange={(event) => setDraft(event.target.value)}
+        />
+        <button type="submit" className="as-btn">
+          Add
+        </button>
+      </form>
+    </InspectorSection>
+  );
+}
+
+/**
+ * What a task or milestone waits on that isn't another task (`gates`): each
+ * ticked here when it is met — one with a condition is met by itself too —
+ * and a box to add one.
+ */
+function GatesEditor({ gates, onChange }: { gates: readonly NodeGate[]; onChange: (next: NodeGate[] | undefined) => void }) {
+  const [draft, setDraft] = useState("");
+  return (
+    <InspectorSection caption="Waits on">
+      {gates.map((g, i) => (
+        <div className="as-gaterow" key={g.id}>
+          <label className="as-check" title={g.until ? "Opens by itself when its condition holds; ticking it overrides that" : "Ticked once it holds"}>
+            <input
+              type="checkbox"
+              checked={!!g.met}
+              onChange={(event) =>
+                onChange(
+                  gates.map((x, j) => {
+                    if (j !== i) return x;
+                    const { met: _met, ...rest } = x;
+                    return event.target.checked ? { ...rest, met: true as const } : rest;
+                  }),
+                )
+              }
+            />
+            {g.label}
+          </label>
+          {g.until ? <span className="as-gaterow__tag" title="Opens by itself when its condition holds">opens by itself</span> : null}
+          {g.setBy === "person" ? (
+            <span className="as-gaterow__tag" title="Only a person approves it, here in the editor; an agent's update can't">
+              a person's sign-off
+            </span>
+          ) : null}
+          <button
+            type="button"
+            className="as-btn as-btn--icon"
+            aria-label={`Remove ${g.label}`}
+            onClick={() => {
+              const next = gates.filter((_, j) => j !== i);
+              onChange(next.length ? next : undefined);
+            }}
+          >
+            <UiIcon name="close" />
+          </button>
+        </div>
+      ))}
+      <form
+        className="as-linkrow"
+        onSubmit={(event) => {
+          event.preventDefault();
+          const label = draft.trim();
+          if (!label) return;
+          onChange([...gates, { id: "", label }]);
+          setDraft("");
+        }}
+      >
+        <input
+          className="as-input as-linkrow__url"
+          value={draft}
+          placeholder="An approval, access, a decision…"
+          aria-label="Add what it waits on"
+          onChange={(event) => setDraft(event.target.value)}
+        />
+        <button type="submit" className="as-btn">
+          Add
+        </button>
+      </form>
+    </InspectorSection>
+  );
+}
+
+/** A state value in a few words. */
+function shortValue(value: unknown): string {
+  if (value === null || value === undefined) return "cleared";
+  if (value === true) return "yes";
+  if (value === false) return "no";
+  if (typeof value === "object") {
+    const by = (value as { by?: unknown }).by;
+    return typeof by === "string" ? `by ${by}` : Array.isArray(value) ? `${value.length}` : "set";
+  }
+  const text = String(value);
+  return text.length > 24 ? `${text.slice(0, 23)}…` : text;
+}
+
+/** What an event changed, in words: "status → passed · stage → review". */
+function changeText(set: Record<string, unknown>): string {
+  return Object.entries(set)
+    .map(([path, value]) => {
+      const gate = /^gates\.(.+)\.met$/.exec(path);
+      if (gate) return `${gate[1]} ${value === true ? "met" : "reopened"}`;
+      if (path === "done") return value === true ? "done" : "reopened";
+      return `${path.replace(/^data\./, "")} → ${shortValue(value)}`;
+    })
+    .join(" · ");
+}
+
+/** A node's run history, newest first: when, who, what changed. */
+function HistoryList({ events, onShowMoment }: { events: readonly StateEvent[]; onShowMoment?: (at: string) => void }) {
+  const shown = [...events].reverse().slice(0, 30);
+  return (
+    <InspectorSection caption={`History (${events.length})`}>
+      <ol className="as-history">
+        {shown.map((e, i) => (
+          <li key={`${e.at}:${i}`} className="as-history__item">
+            <span className="as-history__when">
+              {onShowMoment ? (
+                <button type="button" className="as-history__moment" title="Show the diagram at this moment" onClick={() => onShowMoment(e.at)}>
+                  {whenText(e.at)}
+                </button>
+              ) : (
+                whenText(e.at)
+              )}
+            </span>
+            {e.by ? <span className="as-history__who">{e.by.replace(/^(agent|person):/, "")}</span> : null}
+            <span className="as-history__what">{changeText(e.set)}</span>
+          </li>
+        ))}
+      </ol>
+    </InspectorSection>
+  );
+}
+
 function TaskStatesEditor({
   states,
   inherited,

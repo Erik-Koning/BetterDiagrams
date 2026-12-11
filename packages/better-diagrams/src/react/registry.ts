@@ -130,6 +130,10 @@ export const BUILTIN_NODE_KINDS: Record<string, NodeKindDef> = {
   // A checkpoint in a plan, drawn as a diamond like a decision but in rose:
   // reached when everything feeding it is done (contract/tasks.ts).
   milestone: { label: "Milestone", fill: "#4c0519", accent: "#fb7185", text: "#fecdd3", icon: "none", shape: "diamond" },
+  // One measured value — cost, tokens, coverage — set in large type under its
+  // name. It lives a level down, inside the step it measures, so the level
+  // above stays quiet: the step only shows ⊞ N.
+  metric: { label: "Metric", fill: "#042f2e", accent: "#2dd4bf", text: "#99f6e4", icon: "chart" },
   point: { label: "Point", fill: "transparent", accent: "#64748b", text: "#94a3b8", icon: "none", point: true },
   // One hue at three strengths: a family the eye groups instantly, where the
   // brightness IS the weight class. Fuchsia because every neighbouring hue is
@@ -167,6 +171,7 @@ const BUILTIN_KIND_ORDER = [
   "lane",
   "task",
   "milestone",
+  "metric",
   "point",
   "lm-small",
   "lm-medium",

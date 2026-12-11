@@ -259,6 +259,36 @@ const tests = {
     );
   },
 
+  async "lets agents report progress by element, and repair a damaged file"(folder) {
+    assert.ok(vscode.lm.tools.some((tool) => tool.name === "update_better_diagram_state"), "the state tool is registered");
+    const text = (result) => result.content.map((part) => part.value).join("");
+    const read = async (uri) => new TextDecoder().decode(await vscode.workspace.fs.readFile(uri));
+    const work = vscode.Uri.joinPath(folder, "work.json");
+    const doc = {
+      version: 1,
+      nodes: [
+        { id: "build", label: "Build", kind: "task", x: 0, y: 0, data: { status: "queued" } },
+        { id: "ship", label: "Ship", kind: "milestone", x: 320, y: 0, gates: [{ id: "rm", label: "Release manager", setBy: "person" }] },
+      ],
+      edges: [{ id: "e1", source: "build", target: "ship" }],
+    };
+    await vscode.workspace.fs.writeFile(work, new TextEncoder().encode(JSON.stringify(doc, null, 2) + "\n"));
+    const patch = { by: "agent:coder", nodes: { build: { data: { status: "running" } }, ship: { gates: { rm: true } } } };
+    const answer = text(await vscode.lm.invokeTool("update_better_diagram_state", { input: { file: "work.json", patch }, toolInvocationToken: undefined }));
+    assert.match(answer, /Updated build in work\.json/);
+    assert.match(answer, /ship: .*person/);
+    const saved = JSON.parse(await read(work));
+    assert.equal(saved.nodes[0].data.status, "running");
+    assert.equal(saved.nodes[1].gates[0].met, undefined);
+    assert.equal(saved.events.at(-1).by, "agent:coder");
+
+    const broken = vscode.Uri.joinPath(folder, "broken.json");
+    await vscode.workspace.fs.writeFile(broken, new TextEncoder().encode("```json\n" + JSON.stringify(doc).replace(/\}$/, ",}") + "\n```"));
+    const fixed = text(await vscode.lm.invokeTool("validate_better_diagram", { input: { file: "broken.json", fix: true }, toolInvocationToken: undefined }));
+    assert.match(fixed, /healed first/);
+    assert.equal(JSON.parse(await read(broken)).nodes.length, 2);
+  },
+
   async "writes agent instructions, and points agents' own files at them"(folder) {
     const read = async (uri) => new TextDecoder().decode(await vscode.workspace.fs.readFile(uri));
     const write = (uri, text) => vscode.workspace.fs.writeFile(uri, new TextEncoder().encode(text));

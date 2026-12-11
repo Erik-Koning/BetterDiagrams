@@ -1,0 +1,752 @@
+{
+  "version": 1,
+  "nodes": [
+    {
+      "id": "spec",
+      "label": "Write the spec",
+      "kind": "task",
+      "icon": "none",
+      "description": "Acceptance criteria and open questions",
+      "parentId": null,
+      "zoneId": null,
+      "done": true,
+      "links": [
+        {
+          "url": "https://docs.example.com/checkout/spec",
+          "label": "Checkout spec",
+          "kind": "doc"
+        }
+      ],
+      "data": {
+        "agent": "planner",
+        "status": "passed",
+        "updatedAt": "2026-12-08T09:40:00Z",
+        "agentValidated": true
+      },
+      "x": 0,
+      "y": 120,
+      "w": 220,
+      "h": 96,
+      "fontSize": 13
+    },
+    {
+      "id": "build",
+      "label": "Build the checkout",
+      "kind": "task",
+      "icon": "none",
+      "description": "API, UI and schema, by the coder agent",
+      "parentId": null,
+      "zoneId": null,
+      "links": [
+        {
+          "url": "https://github.com/acme/shop/pull/412",
+          "label": "PR #412",
+          "kind": "pr"
+        },
+        {
+          "url": "https://ci.example.com/runs/9811",
+          "label": "CI run 9811",
+          "kind": "ci"
+        },
+        {
+          "url": "https://logs.example.com/agents/coder/9811",
+          "label": "Coder logs",
+          "kind": "log"
+        }
+      ],
+      "data": {
+        "agent": "coder",
+        "status": "running",
+        "attempts": 2,
+        "updatedAt": "2026-12-08T11:20:00Z"
+      },
+      "x": 320,
+      "y": 120,
+      "w": 220,
+      "h": 96,
+      "fontSize": 13
+    },
+    {
+      "id": "tests",
+      "label": "Integration tests",
+      "kind": "task",
+      "icon": "none",
+      "description": "End-to-end against staging",
+      "parentId": null,
+      "zoneId": null,
+      "gates": [
+        {
+          "id": "staging",
+          "label": "Staging environment ready",
+          "until": {
+            "field": "data.stagingReady",
+            "equals": true
+          }
+        }
+      ],
+      "data": {
+        "agent": "tester",
+        "status": "queued"
+      },
+      "x": 640,
+      "y": 120,
+      "w": 220,
+      "h": 96,
+      "fontSize": 13
+    },
+    {
+      "id": "review",
+      "label": "Security review",
+      "kind": "task",
+      "icon": "none",
+      "description": "Secrets, auth and PCI scope",
+      "parentId": null,
+      "zoneId": null,
+      "gates": [
+        {
+          "id": "creds",
+          "label": "Prod credentials issued"
+        }
+      ],
+      "data": {
+        "agent": "reviewer",
+        "status": "queued"
+      },
+      "x": 960,
+      "y": 120,
+      "w": 220,
+      "h": 96,
+      "fontSize": 13
+    },
+    {
+      "id": "ship",
+      "label": "Ship",
+      "kind": "milestone",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "gates": [
+        {
+          "id": "window",
+          "label": "Release window open"
+        }
+      ],
+      "x": 1290,
+      "y": 116,
+      "w": 110,
+      "h": 104,
+      "fontSize": 13
+    },
+    {
+      "id": "criteria",
+      "label": "Draft acceptance criteria",
+      "kind": "task",
+      "icon": "none",
+      "description": "",
+      "parentId": "spec",
+      "zoneId": null,
+      "done": true,
+      "data": {
+        "agent": "planner"
+      },
+      "x": 0,
+      "y": 0,
+      "w": 254,
+      "h": 96,
+      "fontSize": 13
+    },
+    {
+      "id": "questions",
+      "label": "Resolve open questions",
+      "kind": "task",
+      "icon": "none",
+      "description": "",
+      "parentId": "spec",
+      "zoneId": null,
+      "done": true,
+      "data": {
+        "agent": "planner"
+      },
+      "x": 360,
+      "y": 0,
+      "w": 242,
+      "h": 96,
+      "fontSize": 13
+    },
+    {
+      "id": "spec-tokens",
+      "label": "Tokens",
+      "kind": "metric",
+      "icon": "chart",
+      "description": "",
+      "parentId": "spec",
+      "zoneId": null,
+      "data": {
+        "value": 48200,
+        "unit": "tokens"
+      },
+      "x": 0,
+      "y": 160,
+      "w": 240,
+      "h": 84,
+      "fontSize": 13
+    },
+    {
+      "id": "spec-cost",
+      "label": "Cost",
+      "kind": "metric",
+      "icon": "chart",
+      "description": "",
+      "parentId": "spec",
+      "zoneId": null,
+      "data": {
+        "value": 1.84,
+        "unit": "$",
+        "target": 5
+      },
+      "x": 300,
+      "y": 160,
+      "w": 214,
+      "h": 84,
+      "fontSize": 13
+    },
+    {
+      "id": "api",
+      "label": "Payments API",
+      "kind": "task",
+      "icon": "none",
+      "description": "",
+      "parentId": "build",
+      "zoneId": null,
+      "data": {
+        "agent": "coder",
+        "status": "running",
+        "updatedAt": "2026-12-08T11:15:00Z"
+      },
+      "x": 340,
+      "y": 0,
+      "w": 220,
+      "h": 96,
+      "fontSize": 13
+    },
+    {
+      "id": "ui",
+      "label": "Checkout UI",
+      "kind": "task",
+      "icon": "none",
+      "description": "",
+      "parentId": "build",
+      "zoneId": null,
+      "data": {
+        "agent": "coder",
+        "status": "passed",
+        "agentValidated": true,
+        "updatedAt": "2026-12-08T10:44:00Z"
+      },
+      "x": 712,
+      "y": 0,
+      "w": 220,
+      "h": 96,
+      "fontSize": 13
+    },
+    {
+      "id": "schema",
+      "label": "Schema + migrations",
+      "kind": "task",
+      "icon": "none",
+      "description": "",
+      "parentId": "build",
+      "zoneId": null,
+      "data": {
+        "agent": "coder",
+        "status": "failed",
+        "attempts": 3,
+        "updatedAt": "2026-12-08T11:02:00Z"
+      },
+      "x": 0,
+      "y": 0,
+      "w": 220,
+      "h": 96,
+      "fontSize": 13
+    },
+    {
+      "id": "build-cost",
+      "label": "Cost",
+      "kind": "metric",
+      "icon": "chart",
+      "description": "",
+      "parentId": "build",
+      "zoneId": null,
+      "data": {
+        "value": 12.4,
+        "unit": "$",
+        "target": 20
+      },
+      "x": 0,
+      "y": 170,
+      "w": 220,
+      "h": 84,
+      "fontSize": 13
+    },
+    {
+      "id": "build-duration",
+      "label": "Duration",
+      "kind": "metric",
+      "icon": "chart",
+      "description": "",
+      "parentId": "build",
+      "zoneId": null,
+      "data": {
+        "value": 42,
+        "unit": "min",
+        "target": 60
+      },
+      "x": 280,
+      "y": 170,
+      "w": 252,
+      "h": 84,
+      "fontSize": 13
+    },
+    {
+      "id": "build-coverage",
+      "label": "Test coverage",
+      "kind": "metric",
+      "icon": "chart",
+      "description": "",
+      "parentId": "build",
+      "zoneId": null,
+      "data": {
+        "value": 78,
+        "unit": "%",
+        "target": 85
+      },
+      "x": 592,
+      "y": 170,
+      "w": 212,
+      "h": 84,
+      "fontSize": 13
+    },
+    {
+      "id": "flaky",
+      "label": "Flaky tests",
+      "kind": "metric",
+      "icon": "chart",
+      "description": "",
+      "parentId": "tests",
+      "zoneId": null,
+      "data": {
+        "value": 3,
+        "unit": "tests",
+        "target": 0
+      },
+      "x": 0,
+      "y": 0,
+      "w": 256,
+      "h": 84,
+      "fontSize": 13
+    },
+    {
+      "id": "suite-time",
+      "label": "Suite time",
+      "kind": "metric",
+      "icon": "chart",
+      "description": "",
+      "parentId": "tests",
+      "zoneId": null,
+      "data": {
+        "value": 11,
+        "unit": "min",
+        "target": 15
+      },
+      "x": 316,
+      "y": 0,
+      "w": 242,
+      "h": 84,
+      "fontSize": 13
+    }
+  ],
+  "edges": [
+    {
+      "id": "spec-build",
+      "source": "spec",
+      "target": "build",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate"
+    },
+    {
+      "id": "build-tests",
+      "source": "build",
+      "target": "tests",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate"
+    },
+    {
+      "id": "tests-review",
+      "source": "tests",
+      "target": "review",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate"
+    },
+    {
+      "id": "review-ship",
+      "source": "review",
+      "target": "ship",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate"
+    },
+    {
+      "id": "api-ui",
+      "source": "api",
+      "target": "ui",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate"
+    },
+    {
+      "id": "schema-api",
+      "source": "schema",
+      "target": "api",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate"
+    }
+  ],
+  "meta": {
+    "title": "Agent pipeline: checkout feature"
+  },
+  "settings": {
+    "styleRules": [
+      {
+        "id": "queued",
+        "label": "Queued",
+        "kinds": [
+          "task"
+        ],
+        "when": {
+          "field": "data.status",
+          "equals": "queued"
+        },
+        "style": {
+          "opacity": 0.6
+        }
+      },
+      {
+        "id": "running",
+        "label": "Agent running",
+        "kinds": [
+          "task"
+        ],
+        "when": {
+          "all": [
+            {
+              "field": "data.status",
+              "equals": "running"
+            },
+            {
+              "not": {
+                "field": "$stale",
+                "equals": true
+              }
+            }
+          ]
+        },
+        "style": {
+          "border": "sky",
+          "ring": "sky",
+          "borderWidth": 2,
+          "pulse": true,
+          "badge": "Running"
+        }
+      },
+      {
+        "id": "stalled",
+        "label": "Stalled (no word in 15m)",
+        "kinds": [
+          "task"
+        ],
+        "when": {
+          "field": "$stale",
+          "equals": true
+        },
+        "style": {
+          "border": "slate",
+          "ring": "slate",
+          "badgeColor": "slate",
+          "borderStyle": "dashed",
+          "pulse": false,
+          "badge": "Stalled · {$quietFor}"
+        }
+      },
+      {
+        "id": "failed",
+        "label": "Failed",
+        "kinds": [
+          "task"
+        ],
+        "when": {
+          "field": "data.status",
+          "equals": "failed"
+        },
+        "style": {
+          "fill": "rose",
+          "border": "rose",
+          "badge": "Failed"
+        }
+      },
+      {
+        "id": "retried",
+        "label": "Retried",
+        "kinds": [
+          "task"
+        ],
+        "when": {
+          "field": "data.attempts",
+          "gte": 2
+        },
+        "style": {
+          "badgeColor": "amber",
+          "badge": "Attempt {data.attempts}"
+        }
+      },
+      {
+        "id": "checked",
+        "label": "Checked by agent",
+        "kinds": [
+          "task"
+        ],
+        "when": {
+          "field": "data.agentValidated",
+          "equals": true
+        },
+        "style": {
+          "fill": "green",
+          "ring": "green",
+          "fillOpacity": 0.14,
+          "badge": "✓ Checked"
+        }
+      },
+      {
+        "id": "waiting",
+        "label": "Waiting on a gate",
+        "kinds": [
+          "task",
+          "milestone"
+        ],
+        "when": {
+          "field": "$gated",
+          "equals": true
+        },
+        "style": {
+          "border": "amber",
+          "borderStyle": "dashed"
+        }
+      },
+      {
+        "id": "unchecked-handoff",
+        "label": "Unchecked handoff",
+        "target": "edge",
+        "when": {
+          "all": [
+            {
+              "field": "source.kind",
+              "equals": "task"
+            },
+            {
+              "not": {
+                "field": "source.data.agentValidated",
+                "equals": true
+              }
+            }
+          ]
+        },
+        "style": {
+          "color": "amber",
+          "style": "dashed"
+        }
+      },
+      {
+        "id": "over-target",
+        "label": "Over its target",
+        "kinds": [
+          "metric"
+        ],
+        "when": {
+          "field": "data.over",
+          "equals": true
+        },
+        "style": {
+          "ring": "rose",
+          "badge": "Over target"
+        }
+      }
+    ],
+    "dataFields": [
+      {
+        "key": "agent",
+        "label": "Agent",
+        "type": "select",
+        "options": [
+          "planner",
+          "coder",
+          "tester",
+          "reviewer"
+        ],
+        "kinds": [
+          "task"
+        ]
+      },
+      {
+        "key": "status",
+        "label": "Run status",
+        "type": "select",
+        "options": [
+          "queued",
+          "running",
+          "passed",
+          "failed"
+        ],
+        "kinds": [
+          "task"
+        ]
+      },
+      {
+        "key": "agentValidated",
+        "label": "Checked by agent",
+        "type": "checkbox",
+        "kinds": [
+          "task"
+        ]
+      },
+      {
+        "key": "attempts",
+        "label": "Attempts",
+        "type": "number",
+        "kinds": [
+          "task"
+        ]
+      }
+    ],
+    "heartbeat": {
+      "after": "15m"
+    }
+  },
+  "events": [
+    {
+      "at": "2026-12-08T09:00:00Z",
+      "node": "spec",
+      "by": "agent:planner",
+      "set": {
+        "data.status": "running"
+      },
+      "was": {
+        "data.status": "queued"
+      }
+    },
+    {
+      "at": "2026-12-08T09:40:00Z",
+      "node": "spec",
+      "by": "agent:planner",
+      "set": {
+        "data.status": "passed",
+        "data.agentValidated": true,
+        "done": true
+      },
+      "was": {
+        "data.status": "running"
+      }
+    },
+    {
+      "at": "2026-12-08T10:05:00Z",
+      "node": "build",
+      "by": "agent:coder",
+      "set": {
+        "data.status": "running"
+      },
+      "was": {
+        "data.status": "queued"
+      }
+    },
+    {
+      "at": "2026-12-08T10:06:00Z",
+      "node": "schema",
+      "by": "agent:coder",
+      "set": {
+        "data.status": "running"
+      },
+      "was": {
+        "data.status": "queued"
+      }
+    },
+    {
+      "at": "2026-12-08T10:31:00Z",
+      "node": "schema",
+      "by": "agent:coder",
+      "set": {
+        "data.status": "failed",
+        "data.attempts": 2
+      },
+      "was": {
+        "data.status": "running",
+        "data.attempts": 1
+      }
+    },
+    {
+      "at": "2026-12-08T10:44:00Z",
+      "node": "ui",
+      "by": "agent:coder",
+      "set": {
+        "data.status": "passed",
+        "data.agentValidated": true
+      },
+      "was": {
+        "data.status": "queued"
+      }
+    },
+    {
+      "at": "2026-12-08T11:02:00Z",
+      "node": "schema",
+      "by": "agent:coder",
+      "set": {
+        "data.status": "failed",
+        "data.attempts": 3
+      },
+      "was": {
+        "data.status": "failed",
+        "data.attempts": 2
+      }
+    },
+    {
+      "at": "2026-12-08T11:15:00Z",
+      "node": "api",
+      "by": "agent:coder",
+      "set": {
+        "data.status": "running"
+      },
+      "was": {
+        "data.status": "queued"
+      }
+    },
+    {
+      "at": "2026-12-08T11:20:00Z",
+      "node": "build",
+      "by": "agent:coder",
+      "set": {
+        "data.attempts": 2
+      },
+      "was": {
+        "data.attempts": 1
+      }
+    }
+  ]
+}

@@ -170,6 +170,7 @@ describe("resolveRegistry", () => {
       "lane",
       "task",
       "milestone",
+      "metric",
       "point",
       "lm-small",
       "lm-medium",

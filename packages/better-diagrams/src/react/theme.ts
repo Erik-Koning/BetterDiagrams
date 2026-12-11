@@ -243,6 +243,7 @@ export const LIGHT_THEME: Theme = {
     lane: "#475569",
     task: "#4338ca",
     milestone: "#be123c",
+    metric: "#0f766e",
     point: "#475569",
     "lm-small": "#a21caf",
     "lm-medium": "#86198f",

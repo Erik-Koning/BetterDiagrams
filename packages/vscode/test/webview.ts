@@ -94,8 +94,11 @@ export class Webview {
     await this.page.evaluate((data) => window.dispatchEvent(new MessageEvent("message", { data })), message);
   }
 
-  async init(text: string, { read = { state: "diagram" } as TextRead, readOnly = false, view = {} as Partial<ViewSettings> } = {}) {
-    await this.send({ type: "init", text, read, readOnly, view: { ...VIEW_DEFAULTS, ...view }, filename: "shop" });
+  async init(
+    text: string,
+    { read = { state: "diagram" } as TextRead, readOnly = false, view = {} as Partial<ViewSettings>, user = undefined as string | undefined } = {},
+  ) {
+    await this.send({ type: "init", text, read, readOnly, view: { ...VIEW_DEFAULTS, ...view }, filename: "shop", ...(user ? { user } : {}) });
   }
 
   /** The extension's Settings menu, opened. */

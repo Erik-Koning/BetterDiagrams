@@ -775,3 +775,26 @@ body {
 .app[data-theme="light"] .app__link-error {
   color: #b91c1c;
 }
+
+/* Your name, for approvals: a text box in the View list. */
+.app__dropdown-name input {
+  flex: 1;
+  min-width: 0;
+  padding: 2px 6px;
+  border: 1px solid var(--border, rgb(128 128 128 / 0.35));
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+
+/* A use's own subfolder of the examples: a quiet caption over its diagrams. */
+.app__dropdown-subcaption {
+  display: block;
+  padding: 6px 12px 2px 20px;
+  color: var(--muted, rgb(128 128 128));
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: capitalize;
+}

@@ -396,9 +396,11 @@ describe("fromReactFlow preserves hidden nodes", () => {
   });
 
   it("round-trips zone geometry and provider selection", () => {
-    const { nodes, edges } = toReactFlow(EXAMPLE_ZONED_TEMPLATE);
-    const back = fromReactFlow(nodes, edges, { base: EXAMPLE_ZONED_TEMPLATE });
-    for (const original of EXAMPLE_ZONED_TEMPLATE.zones!) {
+    // What the editor holds: the example as validation leaves it, boxes grown to their names.
+    const doc = validateTemplate(EXAMPLE_ZONED_TEMPLATE);
+    const { nodes, edges } = toReactFlow(doc);
+    const back = fromReactFlow(nodes, edges, { base: doc });
+    for (const original of doc.zones!) {
       expect(back.zones!.find((z) => z.id === original.id)).toMatchObject({
         label: original.label,
         shape: original.shape,
@@ -459,7 +461,7 @@ describe("bounds and prompt", () => {
     expect(templateBounds(EXAMPLE_TEMPLATE)).toEqual({
       minX: 30,
       minY: 40,
-      maxX: 1200,
+      maxX: 1290,
       maxY: 520,
     });
   });

@@ -277,12 +277,21 @@ describe("what a document asks of its layout", () => {
   });
 
   it("grows a box its words don't fit, and only grows", () => {
-    const t = doc([service("a", { label: "Payment reconciliation service", w: 120 }), service("b", { w: 400 })]);
-    const placed = autoPlace(t);
+    // A document that keeps its sizes (validation would otherwise have grown "a" already).
+    const t = doc([service("a", { label: "Payment reconciliation service", w: 120 }), service("b", { w: 400 })], [], {
+      settings: { nodeLabels: "truncate" },
+    });
+    expect(t.nodes.find((n) => n.id === "a")!.w).toBe(120);
+    const placed = autoPlace(t, { fitText: true });
     expect(placed.nodes.find((n) => n.id === "a")!.w).toBeGreaterThan(120);
     expect(placed.nodes.find((n) => n.id === "b")!.w).toBe(400);
     expect(count(placed, "text-clipped")).toBe(0);
+    // Left to itself, Tidy keeps the sizes such a document keeps.
+    expect(autoPlace(t).nodes.find((n) => n.id === "a")!.w).toBe(120);
     expect(autoPlace(t, { fitText: false }).nodes.find((n) => n.id === "a")!.w).toBe(120);
+    // By default the box was grown before Tidy ever saw it.
+    const fitted = doc([service("a", { label: "Payment reconciliation service", w: 120 })]);
+    expect(count(autoPlace(fitted), "text-clipped")).toBe(0);
   });
 
   it("a note grows to fit its words, and is never made smaller than it was drawn", () => {
@@ -422,14 +431,20 @@ describe("what a document asks of its layout", () => {
   });
 
   it.each(["flow", "untangle"] as const)("%s gives a box room for its words, unless told not to", (mode) => {
-    const t = ARRANGE_FIXTURES.gatewayHub!();
+    // Boxes too narrow for their names, in a document that keeps its sizes.
+    const hub = ARRANGE_FIXTURES.gatewayHub!();
+    const t = validateTemplate({ ...hub, nodes: hub.nodes.map((n) => ({ ...n, w: 150 })), settings: { nodeLabels: "truncate" } });
     const narrow = (id: string) => t.nodes.find((o) => o.id === id)!.w;
     const long = t.nodes.reduce((a, b) => (b.label.length > a.label.length ? b : a));
-    const placed = autoLayout(t, { mode });
+    const placed = autoLayout(t, { mode, fitText: true });
     expect(placed.nodes.find((n) => n.id === long.id)!.w).toBeGreaterThan(narrow(long.id));
     expect(count(placed, "text-clipped")).toBe(0);
     const kept = autoLayout(t, { mode, fitText: false });
     expect(kept.nodes.every((n) => n.w === narrow(n.id))).toBe(true);
+    // The document's own say: it keeps its sizes through a Tidy.
+    expect(autoLayout(t, { mode }).nodes.every((n) => n.w === narrow(n.id))).toBe(true);
+    // And by default, nothing was ever cut off to begin with.
+    expect(count(autoLayout(hub, { mode }), "text-clipped")).toBe(0);
   });
 
   // "flow" and "untangle" used to place the boxes and leave the lines as

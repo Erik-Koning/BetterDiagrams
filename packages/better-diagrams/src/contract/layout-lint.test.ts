@@ -255,8 +255,11 @@ describe("what each rule catches", () => {
 
   it("text that doesn't fit, unless it's wrapped", () => {
     const long = "A label far too long for the box it sits in";
-    expect(count(doc([service("a", 0, 0, { label: long })]), "text-clipped")).toBe(1);
-    expect(count(doc([service("a", 0, 0, { label: long, wrap: true })]), "text-clipped")).toBe(0);
+    const fixed = { settings: { nodeLabels: "truncate" } };
+    expect(count(doc([service("a", 0, 0, { label: long })], [], fixed), "text-clipped")).toBe(1);
+    expect(count(doc([service("a", 0, 0, { label: long, wrap: true })], [], fixed), "text-clipped")).toBe(0);
+    // By default the box grows to its name, so there is nothing to catch.
+    expect(count(doc([service("a", 0, 0, { label: long })]), "text-clipped")).toBe(0);
   });
 
   it("near misses read as mistakes; exact alignment doesn't", () => {

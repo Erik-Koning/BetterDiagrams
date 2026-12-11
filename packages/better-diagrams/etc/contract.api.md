@@ -52,6 +52,12 @@ export function analysisId(title: string, existing: readonly Pick<SavedAnalysis,
 // @public
 export const ANNOTATION_KINDS: readonly string[];
 
+// @public
+export function applyStatePatch<D extends PatchableDoc>(doc: D, patchRaw: unknown, opts?: StatePatchOptions): StatePatchResult<D>;
+
+// @public
+export function applyStatePatchToText(text: string, patch: unknown, opts?: StatePatchOptions): StatePatchResult<string>;
+
 // @public (undocumented)
 export function approxTextWidth(text: string, size: number, font: TextFont): number;
 
@@ -103,6 +109,12 @@ export function arrangeSelection(template: DiagramTemplate, ids: readonly string
 export type ArrangeSource = "kept" | "polished" | "placed";
 
 // @public
+export const ASSIGNEE_DISPLAYS: readonly ["show", "hide"];
+
+// @public
+export type AssigneeDisplay = (typeof ASSIGNEE_DISPLAYS)[number];
+
+// @public
 export function assignZonesByGeometry(template: DiagramTemplate, opts?: {
     containerKinds?: readonly string[];
 }): DiagramTemplate;
@@ -115,6 +127,9 @@ export function autoLayout(template: DiagramTemplate, options?: LayoutOptions): 
 
 // @public
 export function autoPlace(template: DiagramTemplate, options?: ArrangeOptions): DiagramTemplate;
+
+// @public
+export function badgeText(template: string, read: (path: string) => unknown): string | null;
 
 // @public
 export function between(doc: GraphDocument, a: FieldEndpoint, b: FieldEndpoint, opts?: BetweenOptions): BetweenResult;
@@ -222,6 +237,14 @@ export interface ChangedEntry {
 export type ChangeImpact = "breaking" | "caution" | "safe";
 
 // @public
+export interface Clock {
+    // (undocumented)
+    now: number;
+    // (undocumented)
+    today: string;
+}
+
+// @public
 export function coerceGeneratorResult(result: DiagramTemplate | string, opts?: ValidateOptions): DiagramTemplate;
 
 // @public
@@ -294,6 +317,9 @@ export function comboLabel(axes: StateAxes, combo: StateCombo): string;
 export function comboSlug(axes: StateAxes, combo: StateCombo): string;
 
 // @public
+export const COMPUTED_NODE_FIELDS: readonly ["$state", "$blocked", "$ready", "$overdue", "$reached", "$children", "$in", "$out", "$degree", "$gated", "$stale", "$sinceUpdate", "$quietFor"];
+
+// @public
 export const CONTAINER_KINDS: readonly string[];
 
 // @public
@@ -347,6 +373,9 @@ export function csvText(header: readonly string[], rows: ReadonlyArray<readonly 
 // @public
 export const CURRENT_VERSION = 1;
 
+// @public
+export const DATA_FIELD_TYPES: readonly ["text", "number", "checkbox", "select", "approval"];
+
 // @public (undocumented)
 export function dataDictionary(doc: FieldDocument, opts?: {
     isTable?: (node: FieldDocument["nodes"][number]) => boolean;
@@ -392,7 +421,16 @@ export interface DataField {
 }
 
 // @public
+export function dataFieldLabel(key: string): string;
+
+// @public
 export function dataFields(node: FieldDocNode): DataField[];
+
+// @public
+export function dataFieldsFor<F extends {
+    key: string;
+    kinds?: readonly string[];
+}>(kind: string, host: readonly F[] | undefined, documentFields: readonly F[] | undefined): F[];
 
 // @public (undocumented)
 export const DATAMODEL_KINDS: {
@@ -485,8 +523,14 @@ export const DEFAULT_DIFF_IGNORE: readonly string[];
 // @public
 export const DEFAULT_FONT_SIZE = 13;
 
+// @public
+export const DEFAULT_HEARTBEAT_AFTER = "15m";
+
 // @public (undocumented)
 export const DEFAULT_REFERENCE_PATTERNS: readonly RegExp[];
+
+// @public
+export const DEFAULT_RULE_FILL_OPACITY = 0.18;
 
 // @public (undocumented)
 export const DEFAULT_SENSITIVE_TAG: RegExp;
@@ -608,7 +652,9 @@ export interface DiagramNode {
     done?: boolean;
     fields?: NodeField[];
     fill?: boolean;
+    fillColor?: string;
     fontSize?: number;
+    gates?: NodeGate[];
     // (undocumented)
     h: number;
     icon: IconName;
@@ -616,6 +662,7 @@ export interface DiagramNode {
     // (undocumented)
     kind: NodeKind;
     label: string;
+    links?: NodeLink[];
     locked?: boolean;
     opacity?: number;
     // (undocumented)
@@ -655,6 +702,8 @@ export type DiagramNodeData = {
     providers?: string[];
     tags?: string[];
     url?: string;
+    links?: NodeLink[];
+    gates?: NodeGate[];
     team?: string;
     assignees?: string[];
     storyPoints?: number;
@@ -675,6 +724,7 @@ export type DiagramNodeData = {
     fill?: boolean;
     outline?: NodeOutline;
     color?: string;
+    fillColor?: string;
     opacity?: number;
     data?: Record<string, unknown>;
     ghost?: boolean;
@@ -707,17 +757,22 @@ export interface DiagramPresentation {
 // @public
 export interface DiagramSettings {
     arrange?: ArrangeMode;
+    assignees?: AssigneeDisplay;
     capacity?: Record<string, number>;
+    dataFields?: DocumentDataField[];
     directed?: DirectedPreferences;
     groupContents?: GroupContents;
+    heartbeat?: HeartbeatSettings;
     htmlLater?: HtmlLater;
     htmlLegend?: HtmlLegend;
     htmlLines?: HtmlLines;
     htmlTimeline?: HtmlTimeline;
     htmlTimelineDate?: HtmlTimelineDate;
     layout?: LayoutPreferences;
+    nodeLabels?: NodeLabelMode;
     notation?: Notation;
     roadmap?: RoadmapAxis;
+    styleRules?: StyleRule[];
     taskStates?: string[];
 }
 
@@ -727,6 +782,7 @@ export interface DiagramTemplate {
     analyses?: SavedAnalysis[];
     // (undocumented)
     edges: DiagramEdge[];
+    events?: StateEvent[];
     lineage?: LineageLink[];
     meta?: {
         title?: string;
@@ -778,7 +834,7 @@ export interface Dialect<TCtx = unknown> {
     baseline?(node: DiagramNode): NodeBaseline | null;
     detect(tree: FolderTree): boolean;
     extraNodes?(ctx: TCtx, opts: FolderImportOptions): FolderNode[];
-    extras?(tree: FolderTree, ctx: TCtx): Pick<DiagramTemplate, "zones" | "paths" | "settings">;
+    extras?(tree: FolderTree, ctx: TCtx): Pick<DiagramTemplate, "zones" | "paths" | "settings" | "events">;
     // (undocumented)
     id: string;
     isNode(entry: FolderEntry, ctx: TCtx): boolean;
@@ -904,6 +960,20 @@ export interface DirectedWeights {
 export function directedWeights(priority: DirectedPriority): DirectedWeights;
 
 // @public
+export interface DocumentDataField {
+    key: string;
+    kinds?: string[];
+    label?: string;
+    options?: Array<string | {
+        value: string;
+        label: string;
+    }>;
+    placeholder?: string;
+    setBy?: "person";
+    type?: "text" | "number" | "checkbox" | "select" | "approval";
+}
+
+// @public
 export function documentFieldRecords(doc: FieldDocument): Map<string, FieldRecord[]>;
 
 // @public (undocumented)
@@ -946,6 +1016,9 @@ export const EDGE_DIRECTIONS: readonly ["forward", "both", "none"];
 
 // @public
 export const EDGE_ROUTINGS: readonly ["curved", "orthogonal", "straight"];
+
+// @public
+export const EDGE_STYLE_KEYS: readonly ["color", "style", "width", "opacity", "animated"];
 
 // @public (undocumented)
 export const EDGE_STYLES: readonly ["solid", "dashed", "dotted"];
@@ -1002,6 +1075,15 @@ export interface EdgeRoute {
 
 // @public (undocumented)
 export type EdgeRouting = (typeof EDGE_ROUTINGS)[number];
+
+// @public
+export interface EdgeRuleStyle {
+    animated?: boolean;
+    color?: string;
+    opacity?: number;
+    style?: StyleLineStyle;
+    width?: number;
+}
 
 // @public (undocumented)
 export type EdgeStyle = (typeof EDGE_STYLES)[number];
@@ -1530,6 +1612,7 @@ export interface FolderManifest {
     dialect?: string;
     // (undocumented)
     edgeOrder?: string[];
+    events?: DiagramTemplate["events"];
     // (undocumented)
     format: typeof FOLDER_FORMAT;
     kinds?: string[];
@@ -1642,6 +1725,7 @@ export function fromReactFlow(nodes: readonly RFNodeLike[], edges: readonly RFEd
     settings?: DiagramSettings;
     analyses?: SavedAnalysis[];
     lineage?: LineageLink[];
+    events?: StateEvent[];
     base?: DiagramTemplate;
     allNodesPresent?: boolean;
     viewHidden?: {
@@ -1655,6 +1739,36 @@ export function fromReactFlow(nodes: readonly RFNodeLike[], edges: readonly RFEd
 export function fromSequenceFlow(nodes: readonly SeqRFNode[], edges: readonly SeqRFEdge[], opts?: {
     meta?: SequenceTemplate["meta"];
 }): SequenceTemplate;
+
+// @public
+export const GATE_BUBBLE_ROOM = 40;
+
+// @public
+export interface GatedNode {
+    // (undocumented)
+    done?: boolean;
+    // (undocumented)
+    gates?: readonly NodeGate[];
+    // (undocumented)
+    id: string;
+    // (undocumented)
+    kind?: string;
+    // (undocumented)
+    parentId?: string | null;
+}
+
+// @public (undocumented)
+export function gatedWork(doc: {
+    nodes: ReadonlyArray<GatedNode>;
+}, clock?: Clock): Map<string, NodeGate[]>;
+
+// @public
+export function gateWatch(gate: Pick<NodeGate, "until">, node: {
+    data?: Record<string, unknown>;
+}): Array<{
+    key: string;
+    value: unknown;
+}>;
 
 // @public (undocumented)
 export interface GenerateRequest {
@@ -1773,6 +1887,41 @@ export const GROUP_CONTENTS: readonly ["show", "hide"];
 export type GroupContents = (typeof GROUP_CONTENTS)[number];
 
 // @public
+export interface GuardedChange {
+    // (undocumented)
+    node: string;
+    path: string;
+}
+
+// @public
+export function guardPersonFields<D extends {
+    nodes: ReadonlyArray<StatefulNode & {
+        gates?: ReadonlyArray<{
+            id: string;
+            met?: true;
+            setBy?: "person";
+        }>;
+    }>;
+    settings?: {
+        dataFields?: ReadonlyArray<{
+            key: string;
+            type?: string;
+            setBy?: "person";
+        }>;
+    };
+}>(next: D, prev: D | null | undefined): {
+    doc: D;
+    reverted: GuardedChange[];
+};
+
+// @public
+export function hangAbove(node: {
+    gates?: ReadonlyArray<{
+        met?: true;
+    }>;
+}): number;
+
+// @public
 export function hangBelow(node: {
     kind: string;
     label: string;
@@ -1792,6 +1941,12 @@ export function hasOverlaps(template: DiagramTemplate, opts?: {
 
 // @public
 export function hasPlacement(template: DiagramTemplate): boolean;
+
+// @public
+export interface HeartbeatSettings {
+    after?: string;
+    when?: StyleCondition;
+}
 
 // @public
 export type HopMultiplicity = "one" | "many" | "unknown";
@@ -2290,6 +2445,12 @@ export interface LineageTrace {
 export function lineEndSlots(edges: ReadonlyArray<Pick<DiagramEdge, "id" | "source" | "target" | "start" | "end" | "startField" | "endField" | "points"> & Partial<Pick<DiagramEdge, "direction" | "startHead" | "endHead" | "startLabel" | "endLabel">>>, nodeOf: (id: string) => UncrossNode | undefined, notation?: Notation): Map<string, EndSlots>;
 
 // @public
+export const LINK_KINDS: readonly ["pr", "ci", "log", "doc", "other"];
+
+// @public
+export type LinkKind = (typeof LINK_KINDS)[number];
+
+// @public
 export const LINT_IGNORE_TAG = "lint-ignore";
 
 // @public (undocumented)
@@ -2377,11 +2538,38 @@ export function materializeSequenceCombo(template: SequenceTemplate, combo: Stat
 // @public (undocumented)
 export const MAX_ANALYSES = 200;
 
+// @public
+export const MAX_CONDITION_DEPTH = 4;
+
+// @public
+export const MAX_CONDITION_TESTS = 24;
+
+// @public
+export const MAX_CONDITION_VALUES = 64;
+
+// @public
+export const MAX_DATA_FIELDS = 32;
+
+// @public
+export const MAX_EVENTS = 500;
+
+// @public
+export const MAX_GATES = 8;
+
 // @public (undocumented)
 export const MAX_LINEAGE = 50000;
 
 // @public
 export const MAX_NODE_FIELDS = 500;
+
+// @public
+export const MAX_NODE_LINKS = 20;
+
+// @public
+export const MAX_RULE_BADGES = 3;
+
+// @public
+export const MAX_STYLE_RULES = 64;
 
 // @public (undocumented)
 export const MAX_TASK_STATE_LENGTH = 40;
@@ -2409,6 +2597,12 @@ export const MESSAGE_STYLES: readonly ["sync", "async", "reply"];
 
 // @public (undocumented)
 export type MessageStyle = (typeof MESSAGE_STYLES)[number];
+
+// @public
+export function metricText(data: Record<string, unknown> | undefined): {
+    value: string;
+    target?: string;
+} | null;
 
 // @public
 export function migrateSequence(raw: unknown): Record<string, unknown>;
@@ -2500,7 +2694,10 @@ export interface NestOptions {
 }
 
 // @public (undocumented)
-export const NODE_KINDS: readonly ["service", "database", "queue", "gateway", "client", "external", "table", "enum", "group", "text", "point", "decision", "terminator", "io", "task", "milestone", "lm-small", "lm-medium", "llm", "process", "subprocess", "document", "state", "start", "end", "event", "exclusive", "parallel", "inclusive", "lane"];
+export const NODE_KINDS: readonly ["service", "database", "queue", "gateway", "client", "external", "table", "enum", "group", "text", "point", "decision", "terminator", "io", "task", "milestone", "metric", "lm-small", "lm-medium", "llm", "process", "subprocess", "document", "state", "start", "end", "event", "exclusive", "parallel", "inclusive", "lane"];
+
+// @public
+export const NODE_LABEL_MODES: readonly ["fit", "truncate"];
 
 // @public
 export const NODE_OUTLINES: readonly ["solid", "dashed", "dotted", "none"];
@@ -2510,6 +2707,9 @@ export const NODE_SHAPES: readonly ["card", "person", "cylinder", "pipe", "diamo
 
 // @public
 export const NODE_STATUSES: readonly ["proposed", "planned", "stubbed", "dark", "active", "deprecated", "retired"];
+
+// @public
+export const NODE_STYLE_KEYS: readonly ["accent", "fill", "fillOpacity", "border", "borderStyle", "borderWidth", "ring", "text", "opacity", "strike", "icon", "badge", "badgeColor", "pulse"];
 
 // @public
 export const NODE_TEXT_ALIGNS: readonly ["left", "center", "right"];
@@ -2541,10 +2741,32 @@ export interface NodeField {
 }
 
 // @public
+export interface NodeGate {
+    id: string;
+    label: string;
+    met?: true;
+    setBy?: "person";
+    until?: StyleCondition;
+}
+
+// @public
 export type NodeInput = Partial<DiagramNode>;
 
 // @public (undocumented)
 export type NodeKind = (typeof NODE_KINDS)[number] | (string & {});
+
+// @public
+export type NodeLabelMode = (typeof NODE_LABEL_MODES)[number];
+
+// @public
+export interface NodeLink {
+    kind?: LinkKind;
+    label?: string;
+    url: string;
+}
+
+// @public
+export function nodeMatches(doc: StyleRuleDocument, nodeId: string, condition: StyleCondition, today?: string, now?: number): boolean;
 
 // @public
 export interface NodeMove {
@@ -2608,7 +2830,41 @@ export interface NodePlacement {
 }
 
 // @public
+export interface NodeRuleStyle {
+    accent?: string;
+    badge?: string;
+    badgeColor?: string;
+    border?: string;
+    borderStyle?: StyleBorderStyle;
+    borderWidth?: number;
+    fill?: string;
+    fillOpacity?: number;
+    icon?: string;
+    opacity?: number;
+    pulse?: boolean;
+    ring?: string;
+    strike?: boolean;
+    text?: string;
+}
+
+// @public
 export type NodeShape = (typeof NODE_SHAPES)[number];
+
+// @public
+export interface NodeStatePatch {
+    data?: Record<string, unknown>;
+    done?: boolean | null;
+    expect?: Record<string, unknown>;
+    gates?: Record<string, {
+        met?: boolean | null;
+    }>;
+    increment?: Record<string, number>;
+    links?: {
+        add?: unknown[];
+        remove?: string[];
+    };
+    stage?: string | null;
+}
 
 // @public (undocumented)
 export type NodeStatus = (typeof NODE_STATUSES)[number];
@@ -2642,6 +2898,12 @@ export const NOTE_SIDES: readonly ["left", "right", "over"];
 
 // @public (undocumented)
 export type NoteSide = (typeof NOTE_SIDES)[number];
+
+// @public
+export const NOW_TOKEN = "$now";
+
+// @public
+export function openGates(node: GatedNode, byId?: ReadonlyMap<string, GatedNode>, clock?: Clock): NodeGate[];
 
 // @public (undocumented)
 export interface OpenLineageImport {
@@ -2682,6 +2944,9 @@ export interface ParsedDdl {
     // (undocumented)
     warnings: SchemaImportWarning[];
 }
+
+// @public
+export function parseDuration(raw: unknown): number | null;
 
 // @public
 export function parseFlatYaml(text: string): Record<string, string> | null;
@@ -2758,6 +3023,9 @@ export interface PathGlow {
     step: number;
     steps: number;
 }
+
+// @public
+export function personOnlyKeys(fields: readonly DocumentDataField[] | undefined): Set<string>;
 
 // @public
 export interface Pin {
@@ -2913,6 +3181,17 @@ export function replyNote(text: string): string;
 
 // @public
 export function rerouteAfterMove(template: DiagramTemplate, moved: Iterable<string>, opts?: SettleOptions): DiagramTemplate;
+
+// @public
+export interface ResolvedEdgeStyle extends EdgeRuleStyle {
+    rules: string[];
+}
+
+// @public
+export interface ResolvedNodeStyle extends Omit<NodeRuleStyle, "badge" | "badgeColor"> {
+    badges: RuleBadge[];
+    rules: string[];
+}
 
 // @public (undocumented)
 export interface ResolvedPath {
@@ -3104,6 +3383,19 @@ export interface RouteSqlWarning {
 
 // @public (undocumented)
 export type RouteSqlWarningKind = "fan-out" | "double-fan-out" | "polymorphic" | "no-key";
+
+// @public
+export interface RuleBadge {
+    color?: string;
+    rule: string;
+    text: string;
+}
+
+// @public
+export function ruleColor(raw: unknown): string | null;
+
+// @public
+export function ruleHex(color: string): string;
 
 // @public (undocumented)
 export function safeUrl(raw: unknown): string;
@@ -3546,6 +3838,12 @@ export type SqlDialect = "ansi" | "postgres" | "snowflake" | "bigquery" | "mysql
 export function sqlTableName(node: SqlNode): string;
 
 // @public
+export function stateAt<D extends {
+    nodes: readonly StatefulNode[];
+    events?: readonly StateEvent[];
+}>(doc: D, at: number | string): D;
+
+// @public
 export interface StateAxes {
     stops: DiagramDate[];
     zones: ZoneAxis[];
@@ -3555,6 +3853,72 @@ export interface StateAxes {
 export interface StateCombo {
     at: DiagramDate | null;
     providers: Record<string, string>;
+}
+
+// @public
+export interface StateEvent {
+    at: string;
+    by?: string;
+    node: string;
+    note?: string;
+    set: Record<string, unknown>;
+    was?: Record<string, unknown>;
+}
+
+// @public
+export function stateEvents(prev: {
+    nodes: readonly StatefulNode[];
+}, next: {
+    nodes: readonly StatefulNode[];
+}, stamp: {
+    at: string;
+    by?: string;
+}): StateEvent[];
+
+// @public
+export interface StatefulNode {
+    // (undocumented)
+    data?: Record<string, unknown>;
+    // (undocumented)
+    done?: boolean;
+    // (undocumented)
+    gates?: ReadonlyArray<{
+        id: string;
+        met?: true;
+    }>;
+    // (undocumented)
+    id: string;
+    // (undocumented)
+    links?: ReadonlyArray<unknown>;
+    // (undocumented)
+    stage?: string;
+}
+
+// @public
+export interface StatePatch {
+    by?: string;
+    heartbeat?: string[];
+    // (undocumented)
+    nodes?: Record<string, NodeStatePatch>;
+    note?: string;
+}
+
+// @public (undocumented)
+export interface StatePatchOptions {
+    actor?: "agent" | "person";
+    now?: number;
+}
+
+// @public
+export interface StatePatchResult<D> {
+    applied: string[];
+    // (undocumented)
+    doc: D;
+    events: StateEvent[];
+    refused: Array<{
+        node: string;
+        reason: string;
+    }>;
 }
 
 // @public
@@ -3618,6 +3982,168 @@ export interface StructureSummary {
     unassigned: string[];
 }
 
+// @public
+export const STYLE_BORDER_STYLES: readonly ["solid", "dashed", "dotted", "none"];
+
+// @public
+export const STYLE_COLOR_NAMES: Readonly<Record<string, string>>;
+
+// @public
+export const STYLE_LINE_STYLES: readonly ["solid", "dashed", "dotted"];
+
+// @public
+export const STYLE_RULE_TARGETS: readonly ["node", "edge"];
+
+// @public
+export type StyleBorderStyle = (typeof STYLE_BORDER_STYLES)[number];
+
+// @public
+export type StyleCondition = StyleTest | {
+    all: StyleCondition[];
+} | {
+    any: StyleCondition[];
+} | {
+    not: StyleCondition;
+};
+
+// @public
+export function styleLegend(matches: StyleRuleMatches): StyleLegendEntry[];
+
+// @public
+export interface StyleLegendEntry {
+    count: number;
+    description?: string;
+    id: string;
+    label: string;
+    swatch: {
+        fill?: string;
+        border?: string;
+        borderStyle?: StyleBorderStyle | StyleLineStyle;
+        ring?: string;
+        badge?: string;
+        badgeColor?: string;
+        opacity?: number;
+        strike?: boolean;
+    };
+    target: StyleRuleTarget;
+}
+
+// @public
+export type StyleLineStyle = (typeof STYLE_LINE_STYLES)[number];
+
+// @public
+export interface StyleRule {
+    description?: string;
+    id: string;
+    kinds?: string[];
+    label?: string;
+    style: NodeRuleStyle | EdgeRuleStyle;
+    target?: StyleRuleTarget;
+    when?: StyleCondition;
+}
+
+// @public
+export interface StyleRuleDocument {
+    // (undocumented)
+    edges: ReadonlyArray<StyleRuleEdge>;
+    // (undocumented)
+    nodes: ReadonlyArray<StyleRuleNode>;
+    // (undocumented)
+    settings?: {
+        styleRules?: readonly StyleRule[];
+        taskStates?: readonly string[];
+        capacity?: Readonly<Record<string, number>>;
+        heartbeat?: {
+            after?: string;
+            when?: StyleCondition;
+        };
+    };
+}
+
+// @public
+export interface StyleRuleEdge {
+    // (undocumented)
+    data?: Record<string, unknown>;
+    // (undocumented)
+    id: string;
+    // (undocumented)
+    source: string;
+    // (undocumented)
+    target: string;
+}
+
+// @public
+export type StyleRuleInput = Omit<StyleRule, "id"> & {
+    id?: string;
+};
+
+// @public
+export interface StyleRuleIssue {
+    code: "dropped" | "unknown-key" | "unknown-value";
+    message: string;
+    path: string;
+}
+
+// @public
+export function styleRuleIssues(raw: unknown): StyleRuleIssue[];
+
+// @public
+export interface StyleRuleMatches {
+    counts: Map<string, number>;
+    edges: Map<string, ResolvedEdgeStyle>;
+    members: Map<string, Set<string>>;
+    nodes: Map<string, ResolvedNodeStyle>;
+    rules: StyleRule[];
+}
+
+// @public
+export function styleRuleMatches(doc: StyleRuleDocument, opts?: StyleRuleOptions): StyleRuleMatches;
+
+// @public
+export interface StyleRuleNode {
+    // (undocumented)
+    data?: Record<string, unknown>;
+    // (undocumented)
+    done?: boolean;
+    // (undocumented)
+    id: string;
+    // (undocumented)
+    kind?: string;
+    // (undocumented)
+    parentId?: string | null;
+    // (undocumented)
+    stage?: string;
+}
+
+// @public
+export interface StyleRuleOptions {
+    extraRules?: readonly StyleRule[];
+    now?: number;
+    today?: string;
+}
+
+// @public
+export type StyleRuleTarget = (typeof STYLE_RULE_TARGETS)[number];
+
+// @public
+export interface StyleTest {
+    contains?: StyleValue;
+    equals?: StyleValue;
+    exists?: boolean;
+    field: string;
+    gt?: number | string;
+    gte?: number | string;
+    in?: StyleValue[];
+    lt?: number | string;
+    lte?: number | string;
+    notEquals?: StyleValue;
+    notIn?: StyleValue[];
+    startsWith?: string;
+}
+
+// @public
+export type StyleValue = string | number | boolean | null;
+
 // @public (undocumented)
 export function summarizeStructure(doc: FieldDocument, s: ModelStructure, opts?: {
     hubs?: number;
@@ -3678,7 +4204,7 @@ export interface TableSpec {
     uniques?: string[][];
 }
 
-// @public
+// @public (undocumented)
 export const TASK_KIND = "task";
 
 // @public
@@ -3731,6 +4257,7 @@ export interface TaskDocument {
         date?: string;
         startDate?: string;
         capacity?: number;
+        gates?: readonly NodeGate[];
     }>;
     // (undocumented)
     settings?: {
@@ -3915,6 +4442,12 @@ export interface TimelineView {
 export function timelineView(template: DiagramTemplate, at: DiagramDate | null, mode?: TimelineFutureMode): TimelineView;
 
 // @public
+export function titleWidthBound(text: string, size: number): number;
+
+// @public
+export const TODAY_TOKEN = "$today";
+
+// @public
 export function toReactFlow(t: DiagramTemplate, opts?: {
     annotationKinds?: readonly string[];
     containerKinds?: readonly string[];
@@ -4005,6 +4538,9 @@ export function validateAnalyses(raw: unknown, ctx?: {
 }): SavedAnalysis[];
 
 // @public
+export function validateDataFields(raw: unknown): DocumentDataField[] | undefined;
+
+// @public
 export function validateLineage(raw: unknown, ctx?: {
     nodeIds?: ReadonlySet<string>;
 }): LineageLink[];
@@ -4024,6 +4560,9 @@ export function validatePresentation(raw: unknown): DiagramPresentation;
 
 // @public
 export function validateSequence(raw: unknown): SequenceTemplate;
+
+// @public
+export function validateStyleRules(raw: unknown): StyleRule[] | undefined;
 
 // @public
 export function validateTemplate(raw: unknown, opts?: ValidateOptions): DiagramTemplate;

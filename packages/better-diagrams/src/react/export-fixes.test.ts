@@ -333,7 +333,7 @@ describe("a line's stroke stops where its end glyph takes over", () => {
     const dir = join(__dirname, "../../../../templates/examples");
     const nums = (d: string) => (d.match(/-?\d+(?:\.\d+)?(?:e[-+]?\d+)?/g) ?? []).map(Number);
     let arrows = 0;
-    for (const name of readdirSync(dir).filter((file) => file.endsWith(".json"))) {
+    for (const name of (readdirSync(dir, { recursive: true }) as string[]).filter((file) => file.endsWith(".json"))) {
       const json = JSON.parse(readFileSync(join(dir, name), "utf8"));
       if (!Array.isArray(json.nodes)) continue;
       const cmds = paths(emitTemplate(validateTemplate(json) as DiagramTemplate, registry, undefined, { mode: "marketing" }).cmds);

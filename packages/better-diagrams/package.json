@@ -1,6 +1,6 @@
 {
   "name": "@mosphere/better-diagrams",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "Embeddable React architecture and sequence diagram editors with an LLM-authorable JSON schema.",
   "keywords": [
     "diagram",
@@ -181,6 +181,7 @@
   "bin": {
     "bd-folder": "bin/bd-folder.mjs",
     "bd-layout": "bin/bd-layout.mjs",
+    "bd-state": "bin/bd-state.mjs",
     "better-diagrams": "bin/better-diagrams.mjs"
   }
 }

@@ -21,6 +21,7 @@
  *
  * DOM-free string building, like html-export.ts.
  */
+import { gatedWork } from "../contract/gates";
 import type { DiagramTemplate } from "../contract/schema";
 import { CONTAINER_KINDS, isBoundaryNodeId, isGhostNodeId } from "../contract/schema";
 import { MILESTONE_KIND, TASK_KIND, isTaskLink, isWorkItem, planProgress, taskRollups } from "../contract/tasks";
@@ -48,7 +49,7 @@ export interface HtmlTaskData {
   /** Every task and milestone: what the page recomputes Ready, Blocked, Reached and late from. */
   tasks: Record<
     string,
-    { label: string; kind?: "milestone"; assignees: string[]; prereqs: string[]; points?: number; date?: string; stage?: string }
+    { label: string; kind?: "milestone"; assignees: string[]; prereqs: string[]; points?: number; date?: string; stage?: string; gated?: true }
   >;
   /** Containers holding tasks: which tasks, and any capacity — their roll-ups. */
   rollups: Record<string, { tasks: string[]; capacity?: number }>;
@@ -91,6 +92,7 @@ export function htmlTaskData(
   const folded = template.settings?.groupContents === "hide";
 
   const tasks: HtmlTaskData["tasks"] = {};
+  const gated = gatedWork(template);
   const byPerson = new Map<string, Set<string>>();
   for (const n of template.nodes) {
     if (!isWorkItem(n)) continue;
@@ -102,6 +104,8 @@ export function htmlTaskData(
       ...(n.storyPoints !== undefined ? { points: n.storyPoints } : {}),
       ...(n.date ? { date: n.date } : {}),
       ...(n.stage ? { stage: n.stage } : {}),
+      // Open gates at export: the page can't tick them, so they hold.
+      ...(gated.has(n.id) ? { gated: true as const } : {}),
     };
     if (n.kind !== TASK_KIND) continue;
     for (const name of n.assignees ?? []) {
@@ -300,13 +304,14 @@ const TASK_JS = `
     if (t.kind !== "milestone") return !!done[id];
     if (id in reachedMemo) return reachedMemo[id];
     reachedMemo[id] = false; // a loop is never reached
-    var p = t.prereqs, all = p.length > 0;
+    var p = t.prereqs, all = p.length > 0 && !t.gated;
     for (var i = 0; i < p.length; i++) if (!finished(p[i])) { all = false; break; }
     reachedMemo[id] = all;
     return all;
   }
   function blocked(id) {
     if (finished(id)) return false;
+    if (TASKS[id].gated) return true;
     var p = TASKS[id].prereqs;
     for (var i = 0; i < p.length; i++) if (!finished(p[i])) return true;
     return false;

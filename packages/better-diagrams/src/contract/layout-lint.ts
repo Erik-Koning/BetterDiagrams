@@ -33,6 +33,8 @@ import {
   DESC_FONT_SIZE,
   DEFAULT_FONT_SIZE,
   fieldAnchors,
+  GATE_BUBBLE_ROOM,
+  hangAbove,
   KIND_SHAPES,
   LANE_KINDS,
   isGlyphKind,
@@ -870,6 +872,26 @@ function lintScene(scene: Scene, emit: Emit): void {
           emit("box-overlap", { message: `${name(a)} and ${name(b)} overlap`, nodeIds: [a.id, b.id] });
         } else if (rectsOverlap(a, b, 8) && !point(a) && !point(b)) {
           emit("box-too-close", { message: `${name(a)} and ${name(b)} nearly touch`, nodeIds: [a.id, b.id] });
+        }
+      }
+    }
+  }
+
+  // An open gate's bubble ("Needs: …") rises over its box's right end: a box
+  // on it covers what the box waits on, as surely as a box on the box does.
+  if (solids.length <= PAIRWISE_LIMIT * 3) {
+    for (const g of solids) {
+      if (!hangAbove(g.node)) continue;
+      const open = (g.node.gates ?? []).filter((gate) => gate.met !== true);
+      const words = `Needs: ${open[0]?.label ?? ""}${open.length > 1 ? ` +${open.length - 1}` : ""}`;
+      const w = Math.min(240, approxTextWidth(words, 11, "sans") * 1.1 + 20);
+      // Over a task's check, at its right; centred over a milestone.
+      const x = g.node.kind === "milestone" ? g.x + g.w / 2 - w / 2 : g.x + g.w - w;
+      const bubble = { x, y: g.y - GATE_BUBBLE_ROOM, w, h: GATE_BUBBLE_ROOM - 14 };
+      for (const b of solids) {
+        if (b === g || g.ancestors.includes(b.id) || b.ancestors.includes(g.id)) continue;
+        if (rectsOverlap(bubble, b)) {
+          emit("box-overlap", { message: `${name(b)} covers what ${name(g)} waits on`, nodeIds: [b.id, g.id] });
         }
       }
     }

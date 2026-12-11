@@ -8,7 +8,7 @@ describe("nodeMoves", () => {
   it("lists a node whose x or y changed, with where it was and is", () => {
     const after = updateNode(EXAMPLE_TEMPLATE, "db", { x: 1100, y: 90 });
     expect(nodeMoves(EXAMPLE_TEMPLATE, after)).toEqual([
-      { nodeId: "db", from: { x: 1030, y: 110, parentId: null }, to: { x: 1100, y: 90, parentId: null } },
+      { nodeId: "db", from: { x: 1120, y: 110, parentId: null }, to: { x: 1100, y: 90, parentId: null } },
     ]);
     expect(nodeMoves(EXAMPLE_TEMPLATE, EXAMPLE_TEMPLATE)).toEqual([]);
   });

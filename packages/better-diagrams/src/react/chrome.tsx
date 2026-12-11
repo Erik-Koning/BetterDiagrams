@@ -6,10 +6,11 @@
  * bar of captioned sections, and the corner version-tag chip. These live here
  * so the two stay pixel-identical without either importing the other.
  */
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { EDGE_DASH, VERSION_TAG_POSITIONS, type VersionTagPosition } from "../contract/schema";
 import { edgeHeadPath, endGlyphInset } from "../contract/geometry";
 import type { RelationKindDef } from "../contract/relations";
+import type { StyleLegendEntry } from "../contract/style-rules";
 import { SvgIcon } from "./icons";
 import { UiIcon, type UiIconName } from "./ui-icons";
 import { isMac } from "./keys";
@@ -1374,6 +1375,50 @@ export function FileMenu({
  * behind one tiny uppercase caption and a hairline divider, so the bar reads
  * as labelled sections instead of an unbroken run of inputs.
  */
+/**
+ * A style rule's sample in the Styles legend: for a node rule, a small card
+ * in the rule's wash, outline and ring; for a line rule, its stroke.
+ */
+export function RuleSwatch({ entry }: { entry: StyleLegendEntry }) {
+  const s = entry.swatch;
+  if (entry.target === "edge") {
+    const dash = s.borderStyle === "dashed" || s.borderStyle === "dotted" ? EDGE_DASH[s.borderStyle].join(" ") : undefined;
+    return (
+      <svg className="as-legend__line" width="32" height="12" viewBox="0 0 32 12" aria-hidden="true">
+        <path
+          d="M 1 6 H 31"
+          fill="none"
+          stroke={s.border ?? "var(--as-edge-slate)"}
+          strokeWidth="1.8"
+          strokeDasharray={dash}
+          opacity={s.opacity}
+        />
+      </svg>
+    );
+  }
+  // A rule that only hangs a badge shows as one: a pill in the badge's colour.
+  if (!s.fill && !s.border && !s.ring && s.badgeColor) {
+    return (
+      <span
+        className="as-legend__swatch as-legend__swatch--badge"
+        style={{ "--as-legend-border": s.badgeColor } as CSSProperties}
+        aria-hidden="true"
+      />
+    );
+  }
+  const vars: Record<string, string | number> = {};
+  if (s.fill) vars["--as-legend-fill"] = s.fill;
+  if (s.border) vars["--as-legend-border"] = s.border;
+  if (s.borderStyle && s.borderStyle !== "none") vars["--as-legend-border-style"] = s.borderStyle;
+  if (s.borderStyle === "none") vars["--as-legend-border-width"] = "0";
+  if (s.ring) {
+    vars["--as-legend-ring"] = s.ring;
+    vars["--as-legend-ring-width"] = "1.5px";
+  }
+  if (s.opacity !== undefined) vars["--as-legend-opacity"] = Math.max(0.35, s.opacity);
+  return <span className="as-legend__swatch as-legend__swatch--rule" style={vars as CSSProperties} aria-hidden="true" />;
+}
+
 /**
  * A legend row's sample of a relationship kind's line: its dash, its colour
  * and its end glyphs, drawn through the same head-path maths the canvas

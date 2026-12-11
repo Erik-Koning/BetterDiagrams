@@ -18,10 +18,14 @@ import {
   schemaAnswer,
   withPointer,
   type DiagramKind,
+  updateDiagramState,
+  fixDiagram,
 } from "./agent";
+import { diagramText } from "./files";
 
 export const SCHEMA_TOOL = "get_better_diagrams_schema";
 export const VALIDATE_TOOL = "validate_better_diagram";
+export const STATE_TOOL = "update_better_diagram_state";
 
 /** The files agents read on their own, where the command can leave a pointer. */
 const AGENT_FILES = ["AGENTS.md", "CLAUDE.md", ".github/copilot-instructions.md"];
@@ -38,6 +42,27 @@ interface SchemaInput {
 interface ValidateInput {
   file?: string;
   json?: string;
+  /** Write the repaired file back, in the editor's formatting. */
+  fix?: boolean;
+}
+
+interface StateInput {
+  file?: string;
+  /** The state patch (see state-patch.ts), as an object or its JSON text. */
+  patch?: unknown;
+}
+
+/**
+ * Replace a file's text as one edit — one step of VS Code's undo — and save
+ * it if it had no unsaved changes of its own, so other tools read what was written.
+ */
+async function writeText(uri: vscode.Uri, text: string): Promise<void> {
+  const document = await vscode.workspace.openTextDocument(uri);
+  const wasDirty = document.isDirty;
+  const edit = new vscode.WorkspaceEdit();
+  edit.replace(uri, document.validateRange(new vscode.Range(0, 0, document.lineCount, 0)), text);
+  if (!(await vscode.workspace.applyEdit(edit))) throw new Error(`VS Code wouldn't write ${vscode.workspace.asRelativePath(uri)}.`);
+  if (!wasDirty) await document.save();
 }
 
 const answer = (text: string) => new vscode.LanguageModelToolResult([new vscode.LanguageModelTextPart(text)]);
@@ -115,11 +140,61 @@ class ValidateTool implements vscode.LanguageModelTool<ValidateInput> {
   }
 
   async invoke(options: vscode.LanguageModelToolInvocationOptions<ValidateInput>) {
-    const { file, json } = options.input;
+    const { file, json, fix } = options.input;
     if (json !== undefined) return answer(checkDiagram("The JSON", json));
     if (!file) throw new Error("Give the diagram's path as file, or its JSON text as json.");
     const uri = await resolveFile(file);
-    return answer(checkDiagram(vscode.workspace.asRelativePath(uri), await textOf(uri)));
+    const name = vscode.workspace.asRelativePath(uri);
+    const text = await textOf(uri);
+    if (!fix) return answer(checkDiagram(name, text));
+    // Repair it, as the editor would read it, and say what changed.
+    const repaired = await fixDiagram(name, text, (doc) => diagramText(uri, doc));
+    if (repaired.text !== undefined) await writeText(uri, repaired.text);
+    return answer(`${repaired.report}\n\n${checkDiagram(name, repaired.text ?? text)}`);
+  }
+}
+
+/**
+ * Report progress on a diagram's elements without rewriting the file: a
+ * state patch (see the schema tool's FACTORY section) changes only the nodes
+ * it names — values in data, a task's stage or check, a gate's tick, links —
+ * and adds what it changed to the diagram's history. What an agent may not
+ * set (a person's approval, a person-only gate) is refused, with why.
+ */
+class StateTool implements vscode.LanguageModelTool<StateInput> {
+  prepareInvocation(options: vscode.LanguageModelToolInvocationPrepareOptions<StateInput>) {
+    const path = options.input.file;
+    const name = path ? vscode.workspace.asRelativePath(path) : "the diagram";
+    const uri = path ? fixedUri(path) : undefined;
+    return {
+      invocationMessage: `Updating the state of ${name}`,
+      ...(uri && !vscode.workspace.getWorkspaceFolder(uri)
+        ? {
+            confirmationMessages: {
+              title: "Change a file outside the workspace?",
+              message: new vscode.MarkdownString(`Better Diagrams will update \`${path}\` for the agent.`),
+            },
+          }
+        : {}),
+    };
+  }
+
+  async invoke(options: vscode.LanguageModelToolInvocationOptions<StateInput>) {
+    const { file, patch } = options.input;
+    if (!file) throw new Error("Give the diagram's path as file.");
+    if (patch === undefined) throw new Error('Give the change as patch: { "nodes": { "<id>": { "data": { … } } } }.');
+    let parsed = patch;
+    if (typeof patch === "string") {
+      try {
+        parsed = JSON.parse(patch);
+      } catch (error) {
+        throw new Error(`patch isn't valid JSON: ${(error as Error).message}`);
+      }
+    }
+    const uri = await resolveFile(file);
+    const result = updateDiagramState(vscode.workspace.asRelativePath(uri), await textOf(uri), parsed);
+    if (result.text !== undefined) await writeText(uri, result.text);
+    return answer(result.report);
   }
 }
 
@@ -240,6 +315,7 @@ export function registerAgentTools(): vscode.Disposable {
   return vscode.Disposable.from(
     vscode.lm.registerTool(SCHEMA_TOOL, new SchemaTool()),
     vscode.lm.registerTool(VALIDATE_TOOL, new ValidateTool()),
+    vscode.lm.registerTool(STATE_TOOL, new StateTool()),
     vscode.commands.registerCommand("betterDiagrams.addAgentInstructions", addAgentInstructions),
   );
 }

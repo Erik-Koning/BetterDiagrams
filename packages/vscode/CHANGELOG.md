@@ -1,5 +1,50 @@
 # Changelog
 
+## 0.6.0 — 2026-12-10
+
+The library's 0.6.0 in the editor.
+
+- **Background colours, in hex.** A box has a **Background** and a group a **Fill**, set the
+  same way: the colour in hex and an opacity in percent, with a button that switches the colour
+  to RGB or HSL. Every colour in the inspector now takes a typed hex (`#rrggbb`, `#rgb`, or
+  `#rrggbbaa` with its opacity) as well as the picker.
+- **Whole names.** A box grows until its name shows in full, in the marketing look and the
+  technical one, and what is beside and below it moves along to make room. A file opened with
+  names cut off shows them whole and isn't changed until you edit it. **View → Fit boxes to
+  names** turns it off for a diagram that keeps its sizes.
+- **View → Show assignees** takes the names of the people on each task off its card, on screen
+  and in picture exports.
+- **Style rules** and document fields: a diagram can say how its elements look by what they
+  hold (`settings.styleRules`), and name fields for the inspector (`settings.dataFields`) — for
+  state that changes, such as an agent's run or work waiting to be validated.
+- A group's label bar shows a grab cursor: an open group is moved by its name, and the space
+  inside it is for drag-selecting what it holds.
+- **Software-factory diagrams.** Gates (what a task waits on that isn't a task, in a speech
+  bubble over its check that opens into a panel: **Confirm**, **Approve** for a person's
+  sign-off, and for a gate that opens by itself what it's watching now, with **Override** and
+  **Undo**), several links per element (stacked icons, a chooser), metric cards one
+  level down, stalled-run badges from heartbeats, and the run history: **History** on the toolbar
+  steps the diagram back through every recorded change, and the inspector lists an element's.
+- **Approvals only a person gives.** An `approval` field's **Approve** records your
+  `git config user.name`; an agent's edit to one in the file is put back, with a note.
+- A new language-model tool, **`update_better_diagram_state`**, lets an agent report progress
+  on elements by id (status, attempts, gates, links, heartbeats) without rewriting the file:
+  one edit to the touched elements and the history, with each refusal explained.
+  **`validate_better_diagram`** takes `fix: true` to repair a file — damaged JSON healed, the rest
+  as the editor reads it — and say what changed.
+- **Settings → Examples** offers the use-case examples (software factory, delivery,
+  architecture, operations), a caption for each use.
+- **Insert on a line.** Right-click a line for **Insert on this line**: a box like the ones it
+  joins, a decision on a process, a group, or a junction dot, set in between its two ends near
+  where you clicked. Where there is no room, what is past it moves along (groups grow, zones
+  stretch, every lane of a swimlane opens at once). It reaches the file as one edit, so ⌘Z
+  takes it back in one step.
+- **Sides that are easier to take.** A selected box resizes its width or height from a 10px band
+  across each side, where it was the 1px line; the connect dot and the corners still win where
+  they sit.
+- After a paste, a duplicate or an insert, the inspector shows what was just added, not what was
+  selected before.
+
 ## 0.5.0 — 2026-12-06
 
 The library's 0.5.0 in the editor.

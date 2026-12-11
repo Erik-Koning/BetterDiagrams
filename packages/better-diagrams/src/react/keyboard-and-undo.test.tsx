@@ -280,6 +280,18 @@ describe("a slider or a colour picker", () => {
     }
     expect(undoAll(ref.current!)).toBe(1);
   });
+
+  it("undoes one sweep of a background picker in one step, from no background at all", async () => {
+    const ref = createRef<StudioHandle>();
+    const { container } = mount(<ArchitectureStudio ref={ref} defaultValue={BASE} welcome={false} />);
+    fireEvent.click(await nodeOf(container, "gw"));
+    const picker = await screen.findByLabelText("Background colour picker");
+    for (const value of ["#ff0000", "#ee1100", "#dd2200"]) {
+      fireEvent.change(picker, { target: { value } });
+      await tick();
+    }
+    expect(undoAll(ref.current!)).toBe(1);
+  });
 });
 
 // ── The sequence editor ─────────────────────────────────────────────────────

@@ -97,6 +97,9 @@ import {
   type LayoutPreferences,
   type Notation,
   type GroupContents,
+  type DiagramSettings,
+  type AssigneeDisplay,
+  type NodeLabelMode,
   type NodeField,
   type VersionTagPosition,
   type ZoneBox,
@@ -118,6 +121,25 @@ import {
 import { lintTemplate, type LintFinding } from "../contract/lint";
 import { diffTemplates, nodeMoves, type NodeMove, type TemplateDiff } from "../contract/diff";
 import { setTaskState, setTaskStates, taskState, taskStateChanges, taskStatesOf } from "../contract/task-states";
+import { gatedWork, type NodeGate } from "../contract/gates";
+import { guardPersonFields, MAX_EVENTS, stateAt, stateEvents, type StateEvent } from "../contract/events";
+import {
+  dataFieldLabel,
+  styleLegend,
+  styleRuleMatches,
+  validateStyleRules,
+  type DocumentDataField,
+  type StyleRuleInput,
+  type StyleRuleMatches,
+} from "../contract/style-rules";
+import { styleMatchesKey } from "./rule-style";
+import { applyHistoryView, HistoryBar } from "./history-view";
+import { titleFitWidth } from "../contract/fit-labels";
+import { isProcessKind, LANE_KINDS } from "../contract/schema";
+import { insertOnLine } from "../contract/insert-on-line";
+import { layoutGaps } from "../contract/arrange";
+import { lineInsertChoices } from "./line-insert";
+import { LinkChooser } from "./link-chooser";
 import {
   openingCursor,
   templateTimeline,
@@ -142,6 +164,7 @@ import {
   InspectorBar,
   InspectorSection,
   RelationSwatch,
+  RuleSwatch,
   TimelineScrubber,
   levelLabel,
   ToolbarMenu,
@@ -657,6 +680,18 @@ export interface ArchitectureStudioProps {
    * writes one key of the node's `data` bag, as one undo step.
    */
   dataFields?: readonly StudioDataField[];
+  /**
+   * Style rules of the host's own, applied after the document's
+   * `settings.styleRules`, so they win where both say something. The same
+   * vocabulary and the same checks as the document's (see `StyleRule`);
+   * never saved. Keep the array's identity stable while nothing changed.
+   */
+  styleRules?: readonly StyleRuleInput[];
+  /**
+   * Who is editing, by name — what an approval records (`{ by, at }`) and the
+   * run history attributes a person's changes to. Absent: "Someone".
+   */
+  currentUser?: string;
   /** A node was clicked. Fires with its document id; zones and canvas-only stand-ins don't report. */
   onNodeClick?: (nodeId: string, event: ReactMouseEvent) => void;
   /** A node was double-clicked — beside what the editor does with it (drill in, or rename). */
@@ -1153,6 +1188,8 @@ function StudioInner({
   contextMenuItems,
   nodeDecorations,
   dataFields,
+  styleRules: hostStyleRules,
+  currentUser,
   onNodeClick: onHostNodeClick,
   onNodeDoubleClick: onHostNodeDoubleClick,
   onEdgeClick: onHostEdgeClick,
@@ -1302,11 +1339,13 @@ function StudioInner({
     [endHistoryRun],
   );
 
+  /** Whether the document fits names (`settings.nodeLabels`), for the resize fan-out — set where it is read off the document. */
+  const fitNamesRef = useRef(true);
   const onNodesChange = useCallback(
     (changes: NodeChange<Node>[]) => {
       // A resize of one selected node is repeated for the rest of the
       // selection, so they follow the handle together (see resize.ts).
-      flowNodesChange(fanOutResize(changes, flow.getNodes(), registry) as NodeChange<Node>[]);
+      flowNodesChange(fanOutResize(changes, flow.getNodes(), registry, fitNamesRef.current) as NodeChange<Node>[]);
       if (!changes.some((change) => change.type === "select")) return;
       // The selection this click (or key) just made, taken NOW — see
       // `setSelection` for why the canvas's own report is too late.
@@ -1376,6 +1415,8 @@ function StudioInner({
   const [panelOpen, setPanelOpen] = useState(false);
   /** The `?` shortcuts sheet. */
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  /** The node whose links the chooser is open for (more than one link). */
+  const [linksFor, setLinksFor] = useState<string | null>(null);
   const [dropActive, setDropActive] = useState(false);
   const [toast, setToast] = useState<{ message: string; color?: string } | null>(null);
   const [error, setError] = useState("");
@@ -1414,6 +1455,15 @@ function StudioInner({
   }, [readOnly]);
   /** What the canvas is rendered under — the override while it stands, else nothing. */
   const viewFold: GroupContents | null = readOnly ? foldOverride : null;
+  /**
+   * A read-only viewer's own say on the assignees' name tabs (see
+   * `settings.assignees`), the way `foldOverride` is on the fold: a view,
+   * never written, dropped once editing is allowed again.
+   */
+  const [assigneesOverride, setAssigneesOverride] = useState<AssigneeDisplay | null>(null);
+  useEffect(() => {
+    if (!readOnly) setAssigneesOverride(null);
+  }, [readOnly]);
   const [tagFilter, setTagFilter] = useState<string[]>([]);
   /**
    * Which of the document's paths are lit. View state like the tag filter —
@@ -1527,7 +1577,14 @@ function StudioInner({
   /** Narrow picture exports to the selection. See `runDirectExport`. */
   const [exportSelectionOnly, setExportSelectionOnly] = useState(false);
   const [contextMenu, setContextMenu] = useState<
-    | { x: number; y: number; kind: "node" | "edge" | "zone" | "pane" }
+    | {
+        x: number;
+        y: number;
+        kind: "node" | "edge" | "zone" | "pane";
+        /** A line's menu: which line, and where on the canvas it was picked — where a box set into it goes. */
+        edgeId?: string;
+        at?: { x: number; y: number };
+      }
     | { x: number; y: number; kind: "field"; ref: FieldRef }
     | null
   >(null);
@@ -1546,6 +1603,12 @@ function StudioInner({
    * a separate read-only React Flow instance, so nothing here can edit.
    */
   const [timelineCursor, setTimelineCursor] = useState<DiagramDate | null>(null);
+  /**
+   * The moment of its run history the canvas is showing (`events`), in ms —
+   * null for now. A view, never written: each element shows its state as it
+   * stood then, rebuilt from the events after it (`stateAt`).
+   */
+  const [historyAt, setHistoryAt] = useState<number | null>(null);
   const [timelineFuture, setTimelineFuture] = useState<TimelineFutureMode>("dim");
   /** A PNG/SVG/PDF export waiting on the states modal. Null = no modal open. */
   const [pendingExport, setPendingExport] = useState<StateExportFormat | null>(null);
@@ -1848,7 +1911,11 @@ function StudioInner({
       // exists. `toReactFlow` produces a fresh, unselected canvas, so without
       // this every undo closes the inspector — and "edit a label, press ⌘Z"
       // becomes "edit a label, press ⌘Z, find the node again".
-      if (select) selectionRef.current = { nodes: [...select.nodes], edges: [...(select.edges ?? [])] };
+      // A selection asked for goes through `setSelection`, not just the ref:
+      // the canvas's own report of it comes next and, finding the ref already
+      // equal, changes nothing, so the inspector went on showing whatever was
+      // selected before (after an insert on a line, that line).
+      if (select) setSelection([...select.nodes], [...(select.edges ?? [])]);
       const keepNodes = new Set(selectionRef.current.nodes);
       const keepEdges = new Set(selectionRef.current.edges);
       const selected = keepNodes.size || keepEdges.size;
@@ -1863,7 +1930,7 @@ function StudioInner({
       setEdges(outEdges);
       return { nodes: outNodes, edges: outEdges };
     },
-    [registry, showHidden, viewFold, flow, setNodes, setEdges],
+    [registry, showHidden, viewFold, flow, setNodes, setEdges, setSelection],
   );
 
   // ── What the host hears beside onChange ───────────────────────────────────
@@ -1922,10 +1989,43 @@ function StudioInner({
    * document to commit — the edit, or the host's correction of it — or null
    * when the host refused, after saying so.
    */
+  /**
+   * `next` with what a person's edit changed in any element's state appended
+   * to its run history. A run of typing in one field is one event, not one
+   * per keystroke: a change to the same paths of the same node by the same
+   * person within a minute folds into the event before it.
+   */
+  const currentUserRef = useRef(currentUser);
+  currentUserRef.current = currentUser;
+  const withPersonEvents = useCallback((previous: DiagramTemplate | null, next: DiagramTemplate): DiagramTemplate => {
+    if (!previous || previous === next) return next;
+    const now = Date.now();
+    const by = `person:${currentUserRef.current || "Someone"}`;
+    const fresh = stateEvents(previous, next, { at: new Date(now).toISOString(), by });
+    if (!fresh.length) return next;
+    const history = [...(next.events ?? [])];
+    for (const e of fresh) {
+      const last = history.at(-1);
+      const samePaths = last && Object.keys(last.set).sort().join() === Object.keys(e.set).sort().join();
+      if (last && last.node === e.node && last.by === e.by && samePaths && now - Date.parse(last.at) < 60_000) {
+        const merged = { ...last, at: e.at, set: e.set };
+        // Changed and changed back (a gate confirmed, then Undo): nothing happened.
+        const undone = Object.entries(merged.set).every(
+          ([path, v]) => JSON.stringify(v ?? null) === JSON.stringify(merged.was?.[path] ?? null),
+        );
+        if (undone) history.pop();
+        else history[history.length - 1] = merged;
+      } else history.push(e);
+    }
+    return { ...next, events: history.slice(-MAX_EVENTS) };
+  }, []);
+
   const askHost = useCallback(
-    (next: DiagramTemplate): DiagramTemplate | null => {
+    (incoming: DiagramTemplate): DiagramTemplate | null => {
       const ask = hostEvents.current.onBeforeChange;
       const previous = notifiedRef.current;
+      // A person's change to an element's STATE joins the run history (events.ts).
+      const next = withPersonEvents(previous, incoming);
       // Not every commit changes the document (a selection settling, a
       // re-materialized view): the host is asked about edits, not those.
       if (!ask || next === previous || JSON.stringify(next) === JSON.stringify(previous)) return next;
@@ -1943,7 +2043,7 @@ function StudioInner({
         containerKinds: registry.containerKinds,
       });
     },
-    [registry, showToast],
+    [registry, showToast, withPersonEvents],
   );
 
   // ── Commit: snapshot for undo, then notify the host ───────────────────────
@@ -2090,7 +2190,23 @@ function StudioInner({
       ),
       { containerKinds: registry.containerKinds },
     );
-    const json = JSON.stringify(validated);
+    // Only a person in the editor approves: an approval (or a person's gate)
+    // changed outside it — an agent editing the file — is put back, and the
+    // corrected document written back so the file says so too (events.ts).
+    const guarded = fileChanged ? null : guardPersonFields(validated, templateRef.current);
+    const incoming = guarded?.reverted.length ? guarded.doc : validated;
+    const json = JSON.stringify(incoming);
+    // Say what was put back, and hand the host the corrected document so the
+    // file stops holding the outside approval — even when, put back, nothing
+    // on the canvas changes (the approval was all the edit did).
+    const reportGuarded = () => {
+      if (!guarded?.reverted.length) return;
+      const names = [...new Set(guarded.reverted.map((r) => incoming.nodes.find((n) => n.id === r.node)?.label ?? r.node))];
+      showToast(
+        `Only a person approves, here in the editor: the change to ${names.slice(0, 2).join(" and ")}${names.length > 2 ? ` and ${names.length - 2} more` : ""} made outside it was undone`,
+      );
+      onChange?.(incoming);
+    };
     if (json === lastEmitted.current) {
       // The echo of our own onChange — or a new file with the same content,
       // whose history must not reach back into the last file's.
@@ -2098,22 +2214,24 @@ function StudioInner({
         resetHistory(current());
         notifiedRef.current = templateRef.current;
       }
+      reportGuarded();
       return;
     }
 
     lastEmitted.current = json;
-    const next = materializeTemplate(validated);
-    const snapshot: Snapshot = { nodes: next.nodes, edges: next.edges, meta: meta.current, template: validated };
+    const next = materializeTemplate(incoming);
+    const snapshot: Snapshot = { nodes: next.nodes, edges: next.edges, meta: meta.current, template: incoming };
     if (fileChanged) {
       resetHistory(snapshot);
-      notifiedRef.current = validated;
+      notifiedRef.current = incoming;
     } else {
       commitHistory(snapshot);
       // The host's own edit: it knows what it changed, but whoever listens
       // for a task changing state hears of it wherever the change came from.
-      notifyHost(validated, false);
+      notifyHost(incoming, false);
     }
-  }, [value, activeFileId, registry, materializeTemplate, resetHistory, commitHistory, flow, notifyHost]);
+    reportGuarded();
+  }, [value, activeFileId, registry, materializeTemplate, resetHistory, commitHistory, flow, notifyHost, showToast, onChange]);
 
   /**
    * Re-render the canvas when a zone's provider changes.
@@ -2240,7 +2358,7 @@ function StudioInner({
       const fields = def.record
         ? [{ id: "id", name: "id", type: "uuid", key: "pk" as const, required: true }]
         : undefined;
-      const size = def.container
+      let size = def.container
         ? // A swimlane arrives as the row it is, not as a group's box.
           (KIND_DEFAULT_SIZE[kind] ?? { w: 320, h: 240 })
         : def.annotation
@@ -2250,6 +2368,16 @@ function StudioInner({
             : // The kind's own default (a decision diamond is squarer than a
               // card), falling back to the ordinary box.
               KIND_DEFAULT_SIZE[kind] ?? { w: 170, h: 76 };
+      // Born wide enough for its own name while names fit (fit-labels.ts), so
+      // dropping one in never makes the boxes beside it move to make room.
+      if (!def.container && !def.annotation && !def.record && fitNamesRef.current) {
+        const need = titleFitWidth(
+          { label: `New ${def.label}`, kind, icon: def.icon, h: size.h },
+          def.shape ?? "card",
+          isProcessKind(kind),
+        );
+        if (need && need > size.w) size = { ...size, w: need };
+      }
       return {
         id: nextId(kind),
         type,
@@ -3008,7 +3136,19 @@ function StudioInner({
     if (!work.length) return "";
     const ids = new Set(work.map((n) => n.id));
     return JSON.stringify([
-      work.map((n) => [n.id, n.kind, n.done ? 1 : 0, n.stage ?? "", n.date ?? "", n.assignees ?? [], n.storyPoints ?? null, n.parentId ?? null]),
+      // A gate's own tick, and — when it is met by a condition — the data it reads.
+      work.map((n) => [
+        n.id,
+        n.kind,
+        n.done ? 1 : 0,
+        n.stage ?? "",
+        n.date ?? "",
+        n.assignees ?? [],
+        n.storyPoints ?? null,
+        n.parentId ?? null,
+        n.gates ?? null,
+        n.gates?.some((g) => g.until) ? (n.data ?? null) : null,
+      ]),
       // The containment chain above the work (roll-ups climb it) and any
       // container's capacity.
       template.nodes
@@ -3023,14 +3163,14 @@ function StudioInner({
   const taskGraph = useMemo(() => {
     if (!taskSig) return null;
     const [rawWork, rawFrames, rawLinks, capacity] = JSON.parse(taskSig) as [
-      Array<[string, string, number, string, string, string[], number | null, string | null]>,
+      Array<[string, string, number, string, string, string[], number | null, string | null, NodeGate[] | null, Record<string, unknown> | null]>,
       Array<[string, string | null, number | null]>,
       Array<[string, string, string, string, string]>,
       Record<string, number> | null,
     ];
     const doc: TaskDocument = {
       nodes: [
-        ...rawWork.map(([id, kind, done, stage, date, assignees, points, parentId]) => ({
+        ...rawWork.map(([id, kind, done, stage, date, assignees, points, parentId, gates, data]) => ({
           id,
           kind,
           done: !!done,
@@ -3039,6 +3179,8 @@ function StudioInner({
           assignees,
           ...(points !== null ? { storyPoints: points } : {}),
           parentId,
+          ...(gates ? { gates } : {}),
+          ...(data ? { data } : {}),
         })),
         ...rawFrames.map(([id, parentId, cap]) => ({ id, parentId, ...(cap !== null ? { capacity: cap } : {}) })),
       ],
@@ -3064,6 +3206,7 @@ function StudioInner({
     return {
       doc,
       blocked,
+      gated: gatedWork(doc),
       ready: readyTasks(doc),
       overdue: overdueWork(doc, today),
       reached: new Set(rawWork.filter(([id, kind]) => kind === MILESTONE_KIND && done.get(id)).map(([id]) => id)),
@@ -3075,6 +3218,92 @@ function StudioInner({
     };
   }, [taskSig, today]);
   const blockedIds = taskGraph?.blocked;
+
+  // ── Run history: the canvas as it stood at a moment (events.ts) ───────────
+  const historyMoments = useMemo(
+    () => [...new Set((template.events ?? []).map((e) => Date.parse(e.at)))].sort((a, b) => a - b),
+    [template.events],
+  );
+  // Gone from the document (an undo past them): back to now.
+  useEffect(() => {
+    if (historyAt !== null && !historyMoments.length) setHistoryAt(null);
+  }, [historyAt, historyMoments]);
+  const historyDoc = useMemo(
+    () => (historyAt !== null && historyMoments.length ? stateAt(template, historyAt) : null),
+    [template, historyAt, historyMoments],
+  );
+  /** The run history of one node, oldest first. */
+  const nodeHistory = useCallback(
+    (id: string): StateEvent[] => (template.events ?? []).filter((e) => e.node === id),
+    [template.events],
+  );
+  /** Show the diagram as it stood at a moment of its history. */
+  const showMoment = useCallback((at: string) => {
+    const t = Date.parse(at);
+    if (Number.isFinite(t)) {
+      setHistoryAt(t);
+      setTimelineCursor(null);
+    }
+  }, []);
+
+  // ── Style rules: the document's look, as data ─────────────────────────────
+  // The document's `settings.styleRules`, then the host's. Judged against
+  // every derive (a rule may read anything but geometry, and is cheap), but
+  // HELD by what they decide: a drag re-derives the document every frame,
+  // and a new map each frame would redraw every card.
+  const hostRules = useMemo(() => validateStyleRules(hostStyleRules) ?? [], [hostStyleRules]);
+  // Time passes without an edit: a rule that reads it ($stale, $sinceUpdate,
+  // $now) is judged again each minute — and only then.
+  const readsTime = useMemo(
+    () => /\$(stale|sinceUpdate|quietFor|now)/.test(JSON.stringify([template.settings?.styleRules ?? [], hostRules])),
+    [template.settings?.styleRules, hostRules],
+  );
+  const [clockNow, setClockNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!readsTime) return;
+    setClockNow(Date.now());
+    const timer = window.setInterval(() => setClockNow(Date.now()), 60_000);
+    return () => window.clearInterval(timer);
+  }, [readsTime]);
+  const ruleMatchesNow = useMemo(
+    () =>
+      styleRuleMatches(historyDoc ?? template, {
+        extraRules: hostRules,
+        today,
+        now: historyAt ?? (readsTime ? clockNow : Date.now()),
+      }),
+    [template, historyDoc, historyAt, hostRules, today, readsTime, clockNow],
+  );
+  const ruleMatchesKey = useMemo(() => styleMatchesKey(ruleMatchesNow), [ruleMatchesNow]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- held by content: see above
+  const ruleMatches = useMemo<StyleRuleMatches>(() => ruleMatchesNow, [ruleMatchesKey]);
+  const ruleLegend = useMemo(() => styleLegend(ruleMatches), [ruleMatches]);
+  // The inspector's custom fields: the host's, then the document's own
+  // (`settings.dataFields`) under any key the host doesn't define. Held by
+  // content — the settings object is rebuilt with every derive.
+  const docDataFieldsKey = JSON.stringify(template.settings?.dataFields ?? []);
+  /**
+   * A data field's name in words — what a gate's panel calls what it watches.
+   * Held by content, as the fields are: it reaches every card through the
+   * context, and a host's new array of the same fields must not redraw them all.
+   */
+  const hostFieldLabelsKey = JSON.stringify((dataFields ?? []).map((f) => [f.key, f.label ?? null]));
+  const fieldLabelOf = useMemo(() => {
+    const labels = new Map(
+      (JSON.parse(docDataFieldsKey) as DocumentDataField[]).map((f) => [f.key, f.label ?? dataFieldLabel(f.key)] as const),
+    );
+    for (const [key, label] of JSON.parse(hostFieldLabelsKey) as Array<[string, string | null]>) if (label) labels.set(key, label);
+    return (key: string) => labels.get(key) ?? dataFieldLabel(key);
+  }, [hostFieldLabelsKey, docDataFieldsKey]);
+  const inspectorDataFields = useMemo<readonly StudioDataField[] | undefined>(() => {
+    const own = (JSON.parse(docDataFieldsKey) as DocumentDataField[]).map(
+      (f): StudioDataField => ({ ...f, label: f.label ?? dataFieldLabel(f.key) }),
+    );
+    const hostKeys = new Set((dataFields ?? []).map((f) => f.key));
+    const merged = [...(dataFields ?? []), ...own.filter((f) => !hostKeys.has(f.key))];
+    return merged.length ? merged : undefined;
+  }, [dataFields, docDataFieldsKey]);
+
   // The document's own task states, held by content: the list is rebuilt with
   // every derive, and a new array each frame of a drag would redraw every card.
   const taskStatesKey = (template.settings?.taskStates ?? []).join("\u0000");
@@ -3188,19 +3417,58 @@ function StudioInner({
     return { keep: focusKeep, keepEdges: new Set(focusEdgeSig ? focusEdgeSig.split("\u0000") : []) };
   }, [focusKeep, focusEdgeSig, previewPerson]);
 
+  /**
+   * The Styles legend's focus: one style rule's elements stay as they are and
+   * everything else steps back — a node rule keeps its nodes and the lines
+   * between them, a line rule its lines and their ends. A view, like the
+   * person focus; off while Compare is up. Signed by content, so a drag
+   * doesn't rebuild the mask every frame.
+   */
+  const [ruleFocus, setRuleFocus] = useState<string | null>(null);
+  useEffect(() => {
+    if (ruleFocus && !ruleMatches.members.has(ruleFocus)) setRuleFocus(null);
+  }, [ruleFocus, ruleMatches]);
+  const ruleFocusSig = useMemo(() => {
+    if (!ruleFocus || comparing) return "";
+    const members = ruleMatches.members.get(ruleFocus);
+    const rule = ruleMatches.rules.find((r) => r.id === ruleFocus);
+    if (!members || !rule) return "";
+    const keep = new Set<string>();
+    const keepEdges: string[] = [];
+    if (rule.target === "edge") {
+      for (const e of template.edges) {
+        if (!members.has(e.id)) continue;
+        keepEdges.push(e.id);
+        keep.add(e.source);
+        keep.add(e.target);
+      }
+    } else {
+      for (const id of members) keep.add(id);
+      for (const e of template.edges) if (members.has(e.source) && members.has(e.target)) keepEdges.push(e.id);
+    }
+    return JSON.stringify([[...keep], keepEdges]);
+  }, [ruleFocus, comparing, ruleMatches, template]);
+  const ruleMask = useMemo<AnalysisMask | null>(() => {
+    if (!ruleFocusSig) return null;
+    const [keep, keepEdges] = JSON.parse(ruleFocusSig) as [string[], string[]];
+    return { keep: new Set(keep), keepEdges: new Set(keepEdges) };
+  }, [ruleFocusSig]);
+
   /** Whether the person focus is what the dim chain is showing — it is the last fallback. */
-  const personFocus = !!assigneeMask && !coverageMask && !analysisMask && !routeView;
+  const personFocus = !!assigneeMask && !coverageMask && !analysisMask && !routeView && !ruleMask;
   const dimmedIds = useMemo(() => {
-    const keep = coverageMask ?? analysisMask?.keep ?? routeView?.keep ?? assigneeMask?.keep ?? null;
+    const keep = coverageMask ?? analysisMask?.keep ?? routeView?.keep ?? ruleMask?.keep ?? assigneeMask?.keep ?? null;
     return keep ? keptOnCanvas(keep, canvasReps) : null;
-  }, [coverageMask, analysisMask, routeView, assigneeMask, canvasReps]);
+  }, [coverageMask, analysisMask, routeView, ruleMask, assigneeMask, canvasReps]);
   const routeKeepEdges = coverageMask
     ? coverageKeepEdges
     : analysisMask
       ? analysisMask.keepEdges
       : routeView
         ? routeView.keepEdges
-        : (assigneeMask?.keepEdges ?? null);
+        : ruleMask
+          ? ruleMask.keepEdges
+          : (assigneeMask?.keepEdges ?? null);
 
   const allTags = useMemo(() => {
     const out: string[] = [];
@@ -3396,11 +3664,13 @@ function StudioInner({
     [template, timelineAt],
   );
   const timelineFutureIds = timelineViewState?.future ?? null;
+
   // The view already counted — re-summing the sets here was a second copy of
   // the same formula that had to stay in agreement by luck.
   const timelineFutureCount = timelineViewState?.futureCount ?? 0;
 
   const enterTimeline = useCallback(() => {
+    setHistoryAt(null);
     // Open on today, held inside the plan's own span — "what changes from
     // here" is the question, not "what did we start with".
     setTimelineCursor(openingCursor(timeline));
@@ -3444,7 +3714,8 @@ function StudioInner({
     const standIns = pathGlowIndex || routeKeepEdges ? canvasStandIns(template, scrubbed.nodes, scrubbed.edges) : null;
     // Lit paths glow. After the timeline pass (a hidden node stays hidden),
     // before the lifts below, which append their classes rather than replace.
-    const lit = applyPathView(scrubbed.nodes, scrubbed.edges, pathGlowIndex, standIns);
+    const replayed = historyDoc ? applyHistoryView(scrubbed.nodes, historyDoc, template) : scrubbed.nodes;
+    const lit = applyPathView(replayed, scrubbed.edges, pathGlowIndex, standIns);
     // Everything outside the pins' reach recedes (nodes take the same
     // treatment through the studio context, where the renderer dims).
     const view = { nodes: lit.nodes, edges: applyOutsideView(lit.edges, routeKeepEdges, standIns) };
@@ -3479,7 +3750,7 @@ function StudioInner({
         e.selected ? { ...e, zIndex: (e.zIndex ?? 0) + SELECTED_EDGE_ELEVATION } : e,
       ),
     };
-  }, [nodes, edges, timelineFutureIds, timelineFuture, dropTargetId, pathGlowIndex, routeKeepEdges, template]);
+  }, [nodes, edges, timelineFutureIds, timelineFuture, dropTargetId, pathGlowIndex, routeKeepEdges, template, historyDoc]);
 
   /**
    * Whether any line is a task DEPENDENCY — the one kind that stays hidden
@@ -3725,6 +3996,51 @@ function StudioInner({
       showToast(next === "hide" ? "Group contents folded away" : "Group contents shown");
     },
     [readOnly, applyTemplate, showToast],
+  );
+
+  // ── Names: whole on every box, and the people on each task ────────────────
+
+  /** Whether the canvas hangs the assignees' name tabs: the viewer's override, else the document. */
+  const assigneesShown = ((readOnly ? assigneesOverride : null) ?? template.settings?.assignees ?? "show") !== "hide";
+  const anyAssignees = useMemo(() => template.nodes.some(hasAssigneeStrip), [template]);
+
+  /** Write a document-wide setting, or take it back to its default, as one undoable edit. */
+  const setDocumentSetting = useCallback(
+    <K extends "assignees" | "nodeLabels">(key: K, value: NonNullable<DiagramSettings[K]> | undefined) => {
+      const { [key]: _old, ...rest } = templateRef.current.settings ?? {};
+      applyTemplate(
+        { ...templateRef.current, settings: { ...rest, ...(value === undefined ? {} : { [key]: value }) } },
+        { fit: false },
+      );
+    },
+    [applyTemplate],
+  );
+
+  const setAssigneeDisplay = useCallback(
+    (next: AssigneeDisplay) => {
+      // A viewer's toggle is a view override, never a document edit.
+      if (readOnly) setAssigneesOverride(next);
+      else setDocumentSetting("assignees", next === "hide" ? "hide" : undefined);
+      showToast(next === "hide" ? "Assignees' names hidden on the cards" : "Assignees' names shown on the cards");
+    },
+    [readOnly, setDocumentSetting, showToast],
+  );
+
+  /**
+   * Whether boxes grow to show their whole names (`settings.nodeLabels`).
+   * Back on, validation grows every box that cuts its name off and opens the
+   * layout out round it — one edit, so ⌘Z takes it back. Off, boxes keep the
+   * sizes they have now.
+   */
+  const fitNames = template.settings?.nodeLabels !== "truncate";
+  fitNamesRef.current = fitNames;
+  const setNodeLabels = useCallback(
+    (next: NodeLabelMode) => {
+      if (readOnly) return;
+      setDocumentSetting("nodeLabels", next === "truncate" ? "truncate" : undefined);
+      showToast(next === "truncate" ? "Boxes keep their sizes; a long name ends in …" : "Boxes grow to show their whole names");
+    },
+    [readOnly, setDocumentSetting, showToast],
   );
 
   /**
@@ -4288,6 +4604,61 @@ function StudioInner({
     [readOnly, flow, freshNode, setNodes, onConnect],
   );
 
+  /**
+   * Set a new box into a line, from the line's right-click menu: A → B
+   * becomes A → new → B, the box placed near where the line was picked and
+   * the layout opened out round it where there is no room, at the gaps this
+   * document is arranged with (insert-on-line.ts). One document edit, so one
+   * ⌘Z takes it all back. The new box is selected and open for its name, as
+   * a quick-add's is; a junction has no name to type.
+   */
+  const insertIntoLine = useCallback(
+    (edgeId: string, kind: string, at?: { x: number; y: number }) => {
+      if (readOnly) return;
+      const current = templateRef.current;
+      const dot = registry.pointKinds.includes(kind);
+      const fresh = freshNode(kind);
+      const data = fresh.data as DiagramNodeData;
+      // A frame set into a row is a smaller one than Insert's: it starts empty.
+      const size = dot
+        ? (KIND_DEFAULT_SIZE[kind] ?? KIND_DEFAULT_SIZE.point!)
+        : kindDef(registry, kind).container && !LANE_KINDS.includes(kind)
+          ? { w: 240, h: 140 }
+          : { w: fresh.width!, h: fresh.height! };
+      const result = insertOnLine(current, edgeId, {
+        node: {
+          id: fresh.id,
+          kind,
+          label: dot ? "" : data.label,
+          icon: dot ? "none" : data.icon,
+          description: "",
+          ...(data.fields ? { fields: data.fields } : {}),
+          ...(data.date ? { date: data.date } : {}),
+          w: size.w,
+          h: size.h,
+        },
+        ...(at ? { at } : {}),
+        level: rfFocusRef.current,
+        containerKinds: registry.containerKinds,
+        pointKinds: registry.pointKinds,
+        ...layoutGaps(current, modeLayoutOptions(studioModeRef.current)),
+      });
+      if (!result) {
+        showToast("Nothing can be set into that line from here");
+        return;
+      }
+      if (!applyTemplate(result.template, { fit: false, select: { nodes: [result.nodeId] } })) return;
+      if (!dot) setRenamingId(result.nodeId);
+      const mod = isMac() ? "⌘" : "Ctrl+";
+      showToast(
+        result.moved.length
+          ? `Inserted, and moved ${result.moved.length} box${result.moved.length === 1 ? "" : "es"} to make room · ${mod}Z to undo`
+          : `Inserted · ${mod}Z to undo`,
+      );
+    },
+    [readOnly, registry, freshNode, applyTemplate, showToast],
+  );
+
   const deleteSelection = useCallback(() => {
     if (readOnly) return;
 
@@ -4364,6 +4735,7 @@ function StudioInner({
             "fill",
             "outline",
             "color",
+            "fillColor",
             "opacity",
             "fontSize",
             "team",
@@ -5812,6 +6184,18 @@ function StudioInner({
         onClear: () => setShowCritical(false),
       });
     }
+    if (ruleFocus && !comparing) {
+      const row = ruleLegend.find((r) => r.id === ruleFocus);
+      items.push({
+        id: "style",
+        label: `Style: ${row?.label ?? ruleFocus}`,
+        hint: "What this style rule marks stays as it is; everything else steps back",
+        ...(row?.swatch.ring ?? row?.swatch.border ?? row?.swatch.fill
+          ? { color: row?.swatch.ring ?? row?.swatch.border ?? row?.swatch.fill }
+          : {}),
+        onClear: () => setRuleFocus(null),
+      });
+    }
     if (assigneeFilter && !comparing) {
       items.push({
         id: "person",
@@ -5845,7 +6229,7 @@ function StudioInner({
   }, [
     activeDiffBase, coverageOpen, coverageKeys, usageOpen, usageKeys, analysisState, closeAnalysis, refPanel, closeRefPanel,
     highlightFields, pathPanelOpen, routeView, pins, routeMode, activePaths, criticalWalk, assigneeFilter, comparing,
-    assigneeColorOf, taskFilter, taskGraph, tagFilter, fieldLabel, template,
+    assigneeColorOf, taskFilter, taskGraph, tagFilter, fieldLabel, template, ruleFocus, ruleLegend,
   ]);
   /** Back to the plain diagram — the strip's Clear, `Esc`'s last word on the view, and the ref's `clearHighlights`. */
   const clearHighlights = useCallback(() => {
@@ -6167,9 +6551,13 @@ function StudioInner({
         setNodes((current) => current.map((n) => ({ ...n, selected: false })));
       }
       const kind = edgeId ? "edge" : nodeId ? (isZoneNodeId(nodeId) ? "zone" : "node") : "pane";
-      setContextMenu({ ...clampMenu(event.clientX, event.clientY), kind });
+      setContextMenu({
+        ...clampMenu(event.clientX, event.clientY),
+        kind,
+        ...(edgeId ? { edgeId, at: flow.screenToFlowPosition({ x: event.clientX, y: event.clientY }) } : {}),
+      });
     },
-    [readOnly, activeDiffBase, setNodes, setEdges],
+    [readOnly, activeDiffBase, setNodes, setEdges, flow],
   );
 
   /**
@@ -6298,10 +6686,17 @@ function StudioInner({
         // document because that is what it is showing — and so does an
         // exporter that carries its own timeline (`fullDocument`), which needs
         // the elements a hide-mode slice would strip.
+        //
+        // A picture draws what the screen shows, a read-only viewer's own say
+        // on the assignees included; a document export never takes a view.
+        const shown =
+          readOnly && assigneesOverride && !exporter.fullDocument
+            ? { ...template, settings: { ...template.settings, assignees: assigneesOverride } }
+            : template;
         let subject =
           timelineActive && timelineFuture === "hide" && !exporter.fullDocument
-            ? timelineView(template, timelineAt, "hide").template
-            : template;
+            ? timelineView(shown, timelineAt, "hide").template
+            : shown;
         // Same rule for drill focus: a picture exporter renders the level on
         // screen. Document exporters stay untouched — the drill never leaks
         // into a saved file. (A slice can have removed the focus node; fall
@@ -6343,6 +6738,10 @@ function StudioInner({
           palette: exportPalette,
           mode: studioMode,
           gradients,
+          // Style rules are judged on the whole document, as on screen — a
+          // level, slice or selection has lost parents, lines and settings.
+          ...(hostRules.length ? { styleRules: hostRules } : {}),
+          ...(subject !== shown ? { wholeDocument: shown } : {}),
           ...(activeDiffBase ? { diffBase: activeDiffBase } : {}),
         });
         if (result) {
@@ -6354,7 +6753,7 @@ function StudioInner({
         setPanelOpen(true);
       }
     },
-    [registry, template, filename, exportPalette, studioMode, gradients, showToast, timelineActive, timelineAt, timelineFuture, focusId, exportSelectionOnly, selectedDocNodeIds, selectedZoneIds, activeDiffBase],
+    [registry, template, filename, exportPalette, studioMode, gradients, showToast, timelineActive, timelineAt, timelineFuture, focusId, exportSelectionOnly, selectedDocNodeIds, selectedZoneIds, activeDiffBase, hostRules, readOnly, assigneesOverride],
   );
 
   const stateAxes = useMemo(() => templateStateAxes(template), [template]);
@@ -8447,6 +8846,12 @@ function StudioInner({
       mode: studioMode,
       tagFilter,
       showTeams,
+      showAssignees: assigneesShown,
+      fitNames,
+      gated: taskGraph?.gated,
+      openLinks: setLinksFor,
+      currentUser,
+      fieldLabelOf,
       showLinks,
       requestCommit: commitLater,
       beginZoneResize,
@@ -8478,8 +8883,10 @@ function StudioInner({
       taskFilterIds,
       today,
       notation,
+      ruleStyles: ruleMatches.nodes,
+      ruleEdgeStyles: ruleMatches.edges,
     }),
-    [registry, readOnly, studioMode, tagFilter, showTeams, showLinks, commitLater, beginZoneResize, endZoneResize, onNavigateFile, focusContext, drillInto, navigateToNode, childCounts, captionSideOf, renamingId, showToast, openFieldMenu, pinnedFields, shownHighlights, dimmedIds, analysis.tint, blockedIds, sharedTaskStates, nodeDecorations, taskLabelOf, assigneeColorOf, personPreview, personFocus, taskGraph, taskFilterIds, today, notation],
+    [registry, readOnly, studioMode, tagFilter, showTeams, assigneesShown, fitNames, showLinks, commitLater, beginZoneResize, endZoneResize, onNavigateFile, focusContext, drillInto, navigateToNode, childCounts, captionSideOf, renamingId, showToast, openFieldMenu, pinnedFields, shownHighlights, dimmedIds, analysis.tint, blockedIds, sharedTaskStates, nodeDecorations, taskLabelOf, assigneeColorOf, personPreview, personFocus, taskGraph, taskFilterIds, today, notation, ruleMatches, currentUser, fieldLabelOf],
   );
   const rootStyle = { ...themeToStyle(theme), ...style };
   const modeClass = modeClassName(studioMode, gradients);
@@ -9144,6 +9551,38 @@ function StudioInner({
                       onChange={() => setShowLinks((on) => !on)}
                     />
                     Show link buttons
+                  </label>
+                ) : null}
+                {/* The document's own say (settings.assignees) — a viewer's
+                    tick is their view alone. Offered while some task names
+                    its people, and while they are hidden, so there is a way
+                    back. */}
+                {anyAssignees || !assigneesShown ? (
+                  <label
+                    className="as-menu__check"
+                    title="The names of the people assigned to each task, hanging under its card — on screen and in every export"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={assigneesShown}
+                      onChange={() => setAssigneeDisplay(assigneesShown ? "hide" : "show")}
+                    />
+                    Show assignees
+                  </label>
+                ) : null}
+                {/* A document setting (settings.nodeLabels), so an edit:
+                    offered to whoever may make one. */}
+                {!readOnly ? (
+                  <label
+                    className="as-menu__check"
+                    title="Grow each box until its whole name shows, moving what is beside and below it along. Off: boxes keep their sizes and a long name ends in …"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={fitNames}
+                      onChange={() => setNodeLabels(fitNames ? "truncate" : "fit")}
+                    />
+                    Fit boxes to names
                   </label>
                 ) : null}
                 <button
@@ -9818,6 +10257,24 @@ function StudioInner({
               </button>
             ) : null}
 
+            {/* The run history (events): offered once something recorded a change. */}
+            {historyMoments.length && !activeDiffBase ? (
+              <button
+                type="button"
+                className={`as-btn${historyAt !== null ? " as-btn--on" : ""}`}
+                onClick={() => {
+                  if (historyAt !== null) return setHistoryAt(null);
+                  setTimelineCursor(null);
+                  setHistoryAt(historyMoments.at(-1)!);
+                }}
+                aria-pressed={historyAt !== null}
+                title={`Step through the ${historyMoments.length} recorded change${historyMoments.length === 1 ? "" : "s"} to this diagram's state — what each step looked like, and who changed it`}
+              >
+                <UiIcon name="clock" />
+                History
+              </button>
+            ) : null}
+
             {!diffBase ? (
               <>
                 <button
@@ -9916,6 +10373,17 @@ function StudioInner({
             futureCount={timelineFutureCount}
             onExit={() => setTimelineCursor(null)}
             stampNotice={!readOnly}
+          />
+        ) : null}
+
+        {historyAt !== null && historyMoments.length ? (
+          <HistoryBar
+            moments={historyMoments}
+            at={historyAt}
+            events={template.events ?? []}
+            labelOf={(id) => template.nodes.find((n) => n.id === id)?.label ?? id}
+            onAt={setHistoryAt}
+            onExit={() => setHistoryAt(null)}
           />
         ) : null}
 
@@ -10400,7 +10868,7 @@ function StudioInner({
                 both — React Flow stacks nothing, so a second top-right panel
                 would sit on top of the first. Corner-anchored so it reads as
                 a map key. */}
-            {legend && (legendRows.length || relationRows.length || activePaths.length || transientPaths.length || criticalPaths.length || anyTasks) ? (
+            {legend && (legendRows.length || relationRows.length || activePaths.length || transientPaths.length || criticalPaths.length || anyTasks || ruleLegend.length) ? (
               <Panel position="top-right" className="as-legend">
                 {legendRows.length ? (
                   <>
@@ -10594,6 +11062,43 @@ function StudioInner({
                     })}
                   </div>
                 ) : null}
+                {ruleLegend.length ? (
+                  // The document's style rules that name themselves: what each
+                  // looks like and how many it marks now, each a toggle that
+                  // keeps what it marks bright. A view, for readers too.
+                  <div
+                    className={
+                      legendRows.length || relationRows.length || activePaths.length || transientPaths.length || criticalWalk || taskGraph || peopleRows.length
+                        ? "as-legend__section"
+                        : undefined
+                    }
+                    role="group"
+                    aria-label="Styles"
+                  >
+                    <p className="as-legend__title">Styles</p>
+                    {ruleLegend.map((row) => {
+                      const on = ruleFocus === row.id;
+                      return (
+                        <button
+                          key={row.id}
+                          type="button"
+                          className={`as-legend__row as-legend__row--rule${on ? " as-legend__row--on" : ""}`}
+                          aria-pressed={on}
+                          title={
+                            on
+                              ? "Show everything"
+                              : `${row.description ? `${row.description} — ` : ""}keep only what this marks bright`
+                          }
+                          onClick={() => setRuleFocus(on ? null : row.id)}
+                        >
+                          <RuleSwatch entry={row} />
+                          <span className="as-legend__name">{row.label}</span>
+                          <span className="as-legend__count">{row.count}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                ) : null}
               </Panel>
             ) : null}
 
@@ -10646,6 +11151,8 @@ function StudioInner({
                 kindOf={nodeKindOf}
                 assigneeOptions={assigneeNames}
                 taskStates={sharedTaskStates}
+                dataFields={inspectorDataFields}
+                currentUser={currentUser}
               />
               {renderSlot(inspectorExtras)}
             </InspectorBar>
@@ -10705,7 +11212,14 @@ function StudioInner({
                     }
                     applyTemplate(next, { fit: false });
                   }}
-                  dataFields={dataFields}
+                  dataFields={inspectorDataFields}
+                  currentUser={currentUser}
+                  history={nodeHistory(selectedNode.id)}
+                  onShowMoment={showMoment}
+                  styledBy={ruleMatches.nodes.get(selectedNode.id)?.rules.map((id) => {
+                    const rule = ruleMatches.rules.find((r) => r.id === id);
+                    return rule?.label ?? id;
+                  })}
                 />
               ) : null}
               {selectedEdge && isGhostEdgeId(selectedEdge.id) ? (
@@ -11082,6 +11596,35 @@ function StudioInner({
               </>
             ) : (
               <>
+                {(() => {
+                  // A line's menu leads with what can be set into it: a real
+                  // line between two boxes drawn on this canvas as themselves
+                  // (not one lifted onto a folded frame or a ghost, nor a loop).
+                  if (contextMenu.kind !== "edge" || !contextMenu.edgeId || isGhostEdgeId(contextMenu.edgeId)) return null;
+                  const lineId = contextMenu.edgeId;
+                  const line = template.edges.find((e) => e.id === lineId);
+                  const drawn = edges.find((e) => e.id === lineId);
+                  if (!line || !drawn || line.source === line.target) return null;
+                  if (drawn.source !== line.source || drawn.target !== line.target) return null;
+                  const ends = [line.source, line.target].map((id) => template.nodes.find((n) => n.id === id));
+                  if (!ends[0] || !ends[1]) return null;
+                  const at = contextMenu.at;
+                  return (
+                    <>
+                      <div className="as-context__caption">Insert on this line</div>
+                      {lineInsertChoices([ends[0], ends[1]], registry).map((choice) => (
+                        <ContextItem
+                          key={choice.kind}
+                          label={choice.label}
+                          hint={choice.hint}
+                          onPick={() => insertIntoLine(lineId, choice.kind, at)}
+                          close={closeContext}
+                        />
+                      ))}
+                      <hr className="as-context__rule" />
+                    </>
+                  );
+                })()}
                 <ContextItem
                   label="Copy"
                   hint={`${modKey}C`}
@@ -11233,6 +11776,13 @@ function StudioInner({
           </div>
         ) : null}
         {shortcutsOpen ? <ShortcutsModal onClose={() => setShortcutsOpen(false)} /> : null}
+        {linksFor ? (
+          <LinkChooser
+            node={template.nodes.find((n) => n.id === linksFor)}
+            onNavigateFile={onNavigateFile}
+            onClose={() => setLinksFor(null)}
+          />
+        ) : null}
         {capacityOpen ? (
           <CapacityModal
             people={taskGraph ? taskWorkload(taskGraph.doc) : []}

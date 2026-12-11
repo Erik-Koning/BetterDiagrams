@@ -1,0 +1,595 @@
+{
+  "version": 1,
+  "nodes": [
+    {
+      "id": "web",
+      "label": "Web storefront",
+      "kind": "client",
+      "icon": "globe",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "links": [
+        {
+          "url": "https://github.com/acme/storefront",
+          "label": "Repo",
+          "kind": "other"
+        }
+      ],
+      "data": {
+        "migration": "done"
+      },
+      "x": 0,
+      "y": 116,
+      "w": 206,
+      "h": 84,
+      "fontSize": 13
+    },
+    {
+      "id": "gateway",
+      "label": "API gateway",
+      "kind": "gateway",
+      "icon": "shield",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "data": {
+        "migration": "done"
+      },
+      "x": 306,
+      "y": 116,
+      "w": 200,
+      "h": 84,
+      "fontSize": 13
+    },
+    {
+      "id": "orders",
+      "label": "Orders service",
+      "kind": "service",
+      "icon": "box",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "links": [
+        {
+          "url": "https://docs.example.com/adr/017-orders",
+          "label": "ADR-017",
+          "kind": "doc"
+        },
+        {
+          "url": "https://github.com/acme/orders",
+          "label": "Repo",
+          "kind": "other"
+        },
+        {
+          "url": "https://runbooks.example.com/orders",
+          "label": "Runbook",
+          "kind": "doc"
+        }
+      ],
+      "data": {
+        "migration": "in-flight"
+      },
+      "x": 612,
+      "y": 0,
+      "w": 202,
+      "h": 84,
+      "fontSize": 13
+    },
+    {
+      "id": "payments",
+      "label": "Payments service",
+      "kind": "service",
+      "icon": "lock",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "data": {
+        "migration": "not-started"
+      },
+      "x": 600,
+      "y": 240,
+      "w": 226,
+      "h": 84,
+      "fontSize": 13
+    },
+    {
+      "id": "monolith",
+      "label": "Legacy monolith",
+      "kind": "service",
+      "icon": "layers",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "status": "deprecated",
+      "data": {
+        "migration": "legacy"
+      },
+      "x": 933,
+      "y": 116,
+      "w": 216,
+      "h": 84,
+      "fontSize": 13
+    },
+    {
+      "id": "ordersdb",
+      "label": "Orders DB",
+      "kind": "database",
+      "icon": "database",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "data": {
+        "migration": "in-flight"
+      },
+      "x": 941,
+      "y": 0,
+      "w": 200,
+      "h": 84,
+      "fontSize": 13
+    },
+    {
+      "id": "cutover",
+      "label": "Orders cutover",
+      "kind": "milestone",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "wrap": true,
+      "gates": [
+        {
+          "id": "shadow",
+          "label": "Shadow traffic clean 7 days",
+          "until": {
+            "field": "data.shadowDays",
+            "gte": 7
+          }
+        },
+        {
+          "id": "dba",
+          "label": "DBA sign-off",
+          "setBy": "person"
+        }
+      ],
+      "data": {
+        "shadowDays": 4,
+        "updatedAt": "2026-12-08T09:00:00Z"
+      },
+      "x": 1268,
+      "y": -3,
+      "w": 150,
+      "h": 130,
+      "fontSize": 13
+    },
+    {
+      "id": "orders-api",
+      "label": "Orders API",
+      "kind": "service",
+      "icon": "box",
+      "description": "",
+      "parentId": "orders",
+      "zoneId": null,
+      "x": 0,
+      "y": 0,
+      "w": 200,
+      "h": 84,
+      "fontSize": 13
+    },
+    {
+      "id": "orders-worker",
+      "label": "Fulfilment worker",
+      "kind": "service",
+      "icon": "gear",
+      "description": "",
+      "parentId": "orders",
+      "zoneId": null,
+      "x": 380,
+      "y": 0,
+      "w": 226,
+      "h": 84,
+      "fontSize": 13
+    },
+    {
+      "id": "orders-queue",
+      "label": "Order events",
+      "kind": "queue",
+      "icon": "layers",
+      "description": "",
+      "parentId": "orders",
+      "zoneId": null,
+      "x": 150,
+      "y": 160,
+      "w": 232,
+      "h": 84,
+      "fontSize": 13
+    },
+    {
+      "id": "orders-p95",
+      "label": "p95 latency",
+      "kind": "metric",
+      "icon": "chart",
+      "description": "",
+      "parentId": "orders",
+      "zoneId": null,
+      "data": {
+        "value": 180,
+        "unit": "ms",
+        "target": 200
+      },
+      "x": 0,
+      "y": 300,
+      "w": 260,
+      "h": 84,
+      "fontSize": 13
+    },
+    {
+      "id": "orders-errors",
+      "label": "Error rate",
+      "kind": "metric",
+      "icon": "chart",
+      "description": "",
+      "parentId": "orders",
+      "zoneId": null,
+      "data": {
+        "value": 0.4,
+        "unit": "%",
+        "target": 1
+      },
+      "x": 320,
+      "y": 300,
+      "w": 212,
+      "h": 84,
+      "fontSize": 13
+    },
+    {
+      "id": "pay-api",
+      "label": "Payments API",
+      "kind": "service",
+      "icon": "lock",
+      "description": "",
+      "parentId": "payments",
+      "zoneId": null,
+      "x": 0,
+      "y": 0,
+      "w": 200,
+      "h": 84,
+      "fontSize": 13
+    },
+    {
+      "id": "pay-vault",
+      "label": "Card vault",
+      "kind": "external",
+      "icon": "lock",
+      "description": "",
+      "parentId": "payments",
+      "zoneId": null,
+      "x": 384,
+      "y": 0,
+      "w": 200,
+      "h": 84,
+      "fontSize": 13
+    },
+    {
+      "id": "pay-p95",
+      "label": "p95 latency",
+      "kind": "metric",
+      "icon": "chart",
+      "description": "",
+      "parentId": "payments",
+      "zoneId": null,
+      "data": {
+        "value": 340,
+        "unit": "ms",
+        "target": 250
+      },
+      "x": 0,
+      "y": 160,
+      "w": 264,
+      "h": 84,
+      "fontSize": 13
+    }
+  ],
+  "edges": [
+    {
+      "id": "web-gateway",
+      "source": "web",
+      "target": "gateway",
+      "label": "HTTPS",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate"
+    },
+    {
+      "id": "gateway-orders",
+      "source": "gateway",
+      "target": "orders",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "start": {
+        "side": "right",
+        "t": 0.262,
+        "auto": true
+      }
+    },
+    {
+      "id": "gateway-payments",
+      "source": "gateway",
+      "target": "payments",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "start": {
+        "side": "right",
+        "t": 0.738,
+        "auto": true
+      }
+    },
+    {
+      "id": "gateway-monolith",
+      "source": "gateway",
+      "target": "monolith",
+      "label": "legacy routes",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "start": {
+        "side": "right",
+        "auto": true
+      },
+      "end": {
+        "side": "left",
+        "auto": true
+      },
+      "data": {
+        "legacy": true
+      }
+    },
+    {
+      "id": "orders-ordersdb",
+      "source": "orders",
+      "target": "ordersdb",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "start": {
+        "side": "right",
+        "auto": true
+      }
+    },
+    {
+      "id": "payments-monolith",
+      "source": "payments",
+      "target": "monolith",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "end": {
+        "side": "left",
+        "t": 0.738,
+        "auto": true
+      },
+      "data": {
+        "legacy": true
+      }
+    },
+    {
+      "id": "orders-cutover",
+      "source": "orders",
+      "target": "cutover",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "start": {
+        "side": "right",
+        "t": 0.262,
+        "auto": true
+      },
+      "end": {
+        "side": "left",
+        "auto": true
+      },
+      "points": [
+        [
+          1047,
+          -91
+        ]
+      ]
+    },
+    {
+      "id": "orders-api-orders-queue",
+      "source": "orders-api",
+      "target": "orders-queue",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate"
+    },
+    {
+      "id": "orders-queue-orders-worker",
+      "source": "orders-queue",
+      "target": "orders-worker",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate"
+    },
+    {
+      "id": "pay-api-pay-vault",
+      "source": "pay-api",
+      "target": "pay-vault",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate"
+    }
+  ],
+  "meta": {
+    "title": "Platform migration: monolith to services"
+  },
+  "settings": {
+    "styleRules": [
+      {
+        "id": "done",
+        "label": "Migrated",
+        "when": {
+          "field": "data.migration",
+          "equals": "done"
+        },
+        "style": {
+          "ring": "green",
+          "badge": "Migrated"
+        }
+      },
+      {
+        "id": "in-flight",
+        "label": "Migrating",
+        "when": {
+          "field": "data.migration",
+          "equals": "in-flight"
+        },
+        "style": {
+          "border": "sky",
+          "borderWidth": 2,
+          "badge": "Migrating"
+        }
+      },
+      {
+        "id": "not-started",
+        "label": "Not started",
+        "when": {
+          "field": "data.migration",
+          "equals": "not-started"
+        },
+        "style": {
+          "borderStyle": "dashed"
+        }
+      },
+      {
+        "id": "legacy",
+        "label": "Legacy",
+        "when": {
+          "field": "data.migration",
+          "equals": "legacy"
+        },
+        "style": {
+          "fill": "slate",
+          "strike": true
+        }
+      },
+      {
+        "id": "gated",
+        "label": "Waiting on a gate",
+        "kinds": [
+          "milestone"
+        ],
+        "when": {
+          "field": "$gated",
+          "equals": true
+        },
+        "style": {
+          "border": "amber",
+          "borderStyle": "dashed"
+        }
+      },
+      {
+        "id": "slow",
+        "label": "Over latency target",
+        "kinds": [
+          "metric"
+        ],
+        "when": {
+          "all": [
+            {
+              "field": "label",
+              "startsWith": "p95"
+            },
+            {
+              "field": "data.value",
+              "gt": 250
+            }
+          ]
+        },
+        "style": {
+          "ring": "rose",
+          "badge": "Over target"
+        }
+      },
+      {
+        "id": "legacy-call",
+        "label": "Call into the monolith",
+        "target": "edge",
+        "when": {
+          "field": "data.legacy",
+          "equals": true
+        },
+        "style": {
+          "color": "rose",
+          "style": "dashed"
+        }
+      }
+    ],
+    "dataFields": [
+      {
+        "key": "migration",
+        "label": "Migration",
+        "type": "select",
+        "options": [
+          "not-started",
+          "in-flight",
+          "done",
+          "legacy"
+        ]
+      },
+      {
+        "key": "shadowDays",
+        "label": "Days of clean shadow traffic",
+        "type": "number",
+        "kinds": [
+          "milestone"
+        ]
+      }
+    ]
+  },
+  "events": [
+    {
+      "at": "2026-12-01T09:00:00Z",
+      "node": "web",
+      "by": "person:Priya",
+      "set": {
+        "data.migration": "done"
+      },
+      "was": {
+        "data.migration": "in-flight"
+      }
+    },
+    {
+      "at": "2026-12-03T09:00:00Z",
+      "node": "orders",
+      "by": "person:Ravi",
+      "set": {
+        "data.migration": "in-flight"
+      },
+      "was": {
+        "data.migration": "not-started"
+      }
+    },
+    {
+      "at": "2026-12-08T09:00:00Z",
+      "node": "cutover",
+      "by": "agent:shadow-monitor",
+      "set": {
+        "data.shadowDays": 4
+      },
+      "was": {
+        "data.shadowDays": 3
+      }
+    }
+  ]
+}

@@ -249,6 +249,8 @@ function seedWorkspace() {
 const generate = createProxyGenerator({ endpoint: "/api/diagram" });
 /** Where the AI panel's choice of model is kept between visits. */
 const AI_MODEL_KEY = "better-diagrams:ai-model";
+/** Who is editing, by name: what an approval in the diagram records. Kept for the next visit. */
+const USER_NAME_KEY = "better-diagrams:user-name";
 
 /**
  * The live template, rendered as the exact text of
@@ -366,6 +368,22 @@ export default function App() {
       localStorage.setItem(AI_MODEL_KEY, id);
     } catch {
       // Private window: the pick lasts until the page closes.
+    }
+  }, []);
+  const [userName, setUserNameState] = useState(() => {
+    try {
+      return localStorage.getItem(USER_NAME_KEY) ?? "";
+    } catch {
+      return "";
+    }
+  });
+  const setUserName = useCallback((name) => {
+    setUserNameState(name);
+    try {
+      if (name.trim()) localStorage.setItem(USER_NAME_KEY, name.trim());
+      else localStorage.removeItem(USER_NAME_KEY);
+    } catch {
+      // Private window: the name lasts until the page closes.
     }
   }, []);
   const aiModels = aiStatus?.models;
@@ -2350,6 +2368,17 @@ export default function App() {
                     {label}
                   </label>
                 ))}
+                {/* Who approves: an approval field records this name. */}
+                <label className="app__dropdown-check app__dropdown-name" title="What an approval in the diagram records as who approved it">
+                  Your name
+                  <input
+                    type="text"
+                    value={userName}
+                    placeholder="For approvals"
+                    aria-label="Your name, for approvals"
+                    onChange={(e) => setUserName(e.target.value)}
+                  />
+                </label>
                 {templatesDir ? (
                   <>
                     {/* One section per folder, in the order a reader ranks them:
@@ -2358,13 +2387,22 @@ export default function App() {
                         repo. An empty folder still gets its caption, so every
                         place a template can live is always visible. */}
                     {templateSections.map(([folder, caption, note, title = templatesDir[folder], link]) => {
-                      const entries = savedTemplates.filter((entry) => entry.folder === folder);
+                      // The examples keep a subfolder per use: grouped under it, a caption each.
+                      const dirOf = (file) => (file.includes("/") ? file.slice(0, file.lastIndexOf("/")) : "");
+                      const entries = savedTemplates
+                        .filter((entry) => entry.folder === folder)
+                        .sort((a, b) => (folder === "examples" ? dirOf(a.file).localeCompare(dirOf(b.file)) : 0));
                       return (
                         <Fragment key={folder}>
                           <span className="app__dropdown-caption" title={title}>
                             {caption}
                           </span>
-                          {entries.map((entry) => {
+                          {entries.map((entry, i) => {
+                            const dir = folder === "examples" ? dirOf(entry.file) : "";
+                            const subcaption =
+                              dir && dir !== dirOf(entries[i - 1]?.file ?? "") ? (
+                                <span className="app__dropdown-subcaption">{dir.replace(/-/g, " ")}</span>
+                              ) : null;
                             const opener = (
                             <button
                               key={`${entry.folder}/${entry.file}`}
@@ -2424,7 +2462,10 @@ export default function App() {
                                 </button>
                               </div>
                             ) : (
-                              opener
+                              <Fragment key={`${entry.folder}/${entry.file}`}>
+                                {subcaption}
+                                {opener}
+                              </Fragment>
                             );
                           })}
                           {link?.missing ? (
@@ -2581,6 +2622,7 @@ export default function App() {
               readOnly={readOnly}
               minimap={minimap}
               edgesOnHover={linesOnHover}
+              currentUser={userName.trim() || undefined}
               registry={registry}
               theme={theme}
               mode={studioMode}
@@ -2623,6 +2665,7 @@ export default function App() {
               readOnly={readOnly}
               minimap={minimap}
               edgesOnHover={linesOnHover}
+              currentUser={userName.trim() || undefined}
               registry={registry}
               theme={theme}
               mode={studioMode}

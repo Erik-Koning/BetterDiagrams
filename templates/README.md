@@ -20,7 +20,11 @@ edits back here, so they show in `git diff` like any other change. Add one by
 dropping a file in (or copying it up from `scratch/`); it appears the next time
 the menu opens. The app never deletes a file here.
 
-Twelve ship:
+A folder per use is welcome (`software-factory/`, `delivery/`, `architecture/`,
+`operations/`): the menu lists the examples at any depth, under a caption for
+each folder, and VS Code's **Settings → Examples** offers the ones in folders.
+
+Twelve sit at the top:
 
 - `multi-cloud-deployment`: zones and provider toggles.
 - `order-flow`: a sequence.
@@ -55,6 +59,53 @@ Five are processes, each a well-known diagram redrawn, and each arranged by
 - `automation-job-poller`: an automation that goes round until its job is done
   (the job poller from the AWS Step Functions documentation). A timer event,
   a choice, and a labelled line back over two steps to the wait.
+
+Nine sit in folders by use. All dress themselves by what their elements hold,
+through `settings.styleRules`, and declare the fields they style by in
+`settings.dataFields`, so each field is a control in the inspector. Three are
+nested: a card with ⊞ opens onto the level inside it.
+
+`software-factory/`
+
+- `agent-factory`: work done by agents. Each task's `data` says which agent
+  ran it, how it went and how sure it was; ticking **Checked by agent** in the
+  inspector turns the card green, and the lines leaving an unchecked task stay
+  amber and dashed until it is.
+- `agent-pipeline` (nested): a feature built by agents. Each stage opens onto
+  its agents' steps and the metrics that measure them (cost, duration,
+  coverage); a failed step reads "Attempt 3", a silent one "Stalled · 2h";
+  gates wait on staging, credentials and a release window; the build carries
+  its PR, CI run and logs. Its run history replays in **History**.
+- `human-sign-off`: agents' changes that a person approves before they merge.
+  `humanValidated` is an `approval` field — only a person in the editor sets
+  it — and the merge waits on a release manager's person-only gate.
+
+`delivery/`
+
+- `delivery-plan-states`: a plan dressed by what the editor works out rather
+  than what is stored — blocked, ready, in review, building, overdue — and by
+  priority and a custom risk score.
+- `release-train` (nested): epics that open onto their team's tasks and
+  velocity, a code freeze, and a release gated on legal and an app-store
+  review that opens by itself.
+- `incident-response`: a runbook in flight, with a five-minute heartbeat, a
+  retried rollback, a gate that opens when the error rate drops under 1%, and
+  the history of the night.
+
+`architecture/`
+
+- `architecture-change`: a change review. What the change adds, changes and
+  removes, what holds PII, what is risky and what is a hub, and the flows
+  added, removed and carrying PII.
+- `platform-migration` (nested): a monolith moving to services. Services open
+  onto their internals and their latency; calls into the monolith are red and
+  dashed; the cutover waits on seven days of clean shadow traffic and a DBA.
+
+`operations/`
+
+- `nightly-data-pipeline`: jobs that run overnight, with a 30-minute
+  heartbeat, a quality check failed three times, and a load waiting on
+  warehouse maintenance.
 
 Every architecture here is also a round-trip case in
 `folder/generic.test.ts` — it must survive export → import unchanged, so a file

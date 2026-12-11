@@ -7,6 +7,7 @@
  * Derive sequence, examples and Settings › View — is in the extension's own
  * toolbar menu (host-tools.tsx); its AI and new files go through VS Code.
  */
+import { USE_EXAMPLES } from "./examples";
 import { StrictMode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -238,6 +239,8 @@ function Editor() {
   const [fileReadOnly, setFileReadOnly] = useState(false);
   const [ownReadOnly, setOwnReadOnly] = useState(false);
   const [filename, setFilename] = useState("diagram");
+  /** Who is editing, as the extension found them: what an approval records. */
+  const [user, setUser] = useState<string | undefined>(undefined);
   const [view, setView] = useState<ViewSettings>(VIEW_DEFAULTS);
   const [aiLabel, setAiLabel] = useState<string | null>(null);
   const [aiModels, setAiModels] = useState<AiChoice[]>([]);
@@ -266,6 +269,7 @@ function Editor() {
           dropHeld();
           setFileReadOnly(message.readOnly);
           setFilename(message.filename);
+          setUser(message.user);
           setView(message.view);
           show(message.text, message.read);
           return;
@@ -403,11 +407,22 @@ function Editor() {
       onCopySchema={copySchema}
       onEditJson={() => setEditOpen(true)}
       onDeriveSequence={deriveSequence}
-      onExample={(which) => replace({ kind: "architecture", doc: which === "zoned" ? EXAMPLE_ZONED_TEMPLATE : EXAMPLE_TEMPLATE })}
+      onExample={(which) =>
+        replace({
+          kind: "architecture",
+          doc:
+            which === "zoned"
+              ? EXAMPLE_ZONED_TEMPLATE
+              : which === "plain"
+                ? EXAMPLE_TEMPLATE
+                : (USE_EXAMPLES.find((example) => example.key === which)?.doc ?? EXAMPLE_TEMPLATE),
+        })
+      }
     />
   ) : null;
   const ai = shownAiLabel && view.ai ? { generate, aiLabel: shownAiLabel, aiModels, aiModel, onAiModelChange } : {};
   const shared = {
+    currentUser: user,
     readOnly,
     theme,
     mode: view.presentation,

@@ -1,0 +1,399 @@
+{
+  "version": 1,
+  "nodes": [
+    {
+      "id": "page",
+      "label": "Page on-call",
+      "kind": "task",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "data": {
+        "status": "passed",
+        "updatedAt": "2026-12-09T08:02:00Z"
+      },
+      "x": 0,
+      "y": -5,
+      "w": 220,
+      "h": 96,
+      "fontSize": 13
+    },
+    {
+      "id": "impact",
+      "label": "Confirm customer impact",
+      "kind": "task",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "links": [
+        {
+          "url": "https://grafana.example.com/d/checkout",
+          "label": "Checkout dashboard",
+          "kind": "other"
+        }
+      ],
+      "data": {
+        "status": "passed",
+        "updatedAt": "2026-12-09T08:11:00Z"
+      },
+      "x": 300,
+      "y": -5,
+      "w": 258,
+      "h": 96,
+      "fontSize": 13
+    },
+    {
+      "id": "rollback",
+      "label": "Roll back 4.0.3",
+      "kind": "task",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "links": [
+        {
+          "url": "https://deploy.example.com/releases/4.0.3",
+          "label": "Release 4.0.3",
+          "kind": "ci"
+        },
+        {
+          "url": "https://logs.example.com/deploy/rollback-2291",
+          "label": "Rollback logs",
+          "kind": "log"
+        }
+      ],
+      "data": {
+        "status": "running",
+        "attempts": 2,
+        "updatedAt": "2026-12-09T08:19:00Z"
+      },
+      "x": 638,
+      "y": -5,
+      "w": 220,
+      "h": 96,
+      "fontSize": 13
+    },
+    {
+      "id": "verify",
+      "label": "Verify error rate",
+      "kind": "task",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "gates": [
+        {
+          "id": "errors",
+          "label": "Errors under 1%",
+          "until": {
+            "field": "data.errorRate",
+            "lt": 1
+          }
+        }
+      ],
+      "data": {
+        "status": "queued",
+        "errorRate": 3.4,
+        "updatedAt": "2026-12-09T08:21:00Z"
+      },
+      "x": 995,
+      "y": 15,
+      "w": 220,
+      "h": 96,
+      "fontSize": 13
+    },
+    {
+      "id": "status",
+      "label": "Post status update",
+      "kind": "task",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "links": [
+        {
+          "url": "https://status.example.com",
+          "label": "Status page",
+          "kind": "other"
+        }
+      ],
+      "gates": [
+        {
+          "id": "comms",
+          "label": "Comms lead approval",
+          "setBy": "person"
+        }
+      ],
+      "data": {
+        "status": "queued"
+      },
+      "x": 746,
+      "y": 220,
+      "w": 220,
+      "h": 96,
+      "fontSize": 13
+    },
+    {
+      "id": "postmortem",
+      "label": "Write the postmortem",
+      "kind": "task",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "data": {
+        "status": "queued"
+      },
+      "x": 990,
+      "y": 200,
+      "w": 230,
+      "h": 96,
+      "fontSize": 13
+    }
+  ],
+  "edges": [
+    {
+      "id": "page-impact",
+      "source": "page",
+      "target": "impact",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate"
+    },
+    {
+      "id": "impact-rollback",
+      "source": "impact",
+      "target": "rollback",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "start": {
+        "side": "right",
+        "auto": true
+      }
+    },
+    {
+      "id": "rollback-verify",
+      "source": "rollback",
+      "target": "verify",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate"
+    },
+    {
+      "id": "impact-status",
+      "source": "impact",
+      "target": "status",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "start": {
+        "side": "right",
+        "t": 0.708,
+        "auto": true
+      }
+    },
+    {
+      "id": "verify-postmortem",
+      "source": "verify",
+      "target": "postmortem",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate"
+    }
+  ],
+  "meta": {
+    "title": "Incident 2291: checkout errors"
+  },
+  "settings": {
+    "styleRules": [
+      {
+        "id": "running",
+        "label": "In progress",
+        "kinds": [
+          "task"
+        ],
+        "when": {
+          "all": [
+            {
+              "field": "data.status",
+              "equals": "running"
+            },
+            {
+              "not": {
+                "field": "$stale",
+                "equals": true
+              }
+            }
+          ]
+        },
+        "style": {
+          "border": "sky",
+          "ring": "sky",
+          "pulse": true
+        }
+      },
+      {
+        "id": "stalled",
+        "label": "No word in 5m",
+        "kinds": [
+          "task"
+        ],
+        "when": {
+          "field": "$stale",
+          "equals": true
+        },
+        "style": {
+          "border": "rose",
+          "badgeColor": "rose",
+          "borderStyle": "dashed",
+          "pulse": false,
+          "badge": "Silent {$quietFor}"
+        }
+      },
+      {
+        "id": "passed",
+        "label": "Done",
+        "kinds": [
+          "task"
+        ],
+        "when": {
+          "field": "data.status",
+          "equals": "passed"
+        },
+        "style": {
+          "fill": "green",
+          "fillOpacity": 0.14,
+          "badge": "Done"
+        }
+      },
+      {
+        "id": "retried",
+        "label": "Retried",
+        "kinds": [
+          "task"
+        ],
+        "when": {
+          "field": "data.attempts",
+          "gte": 2
+        },
+        "style": {
+          "badgeColor": "amber",
+          "badge": "Try {data.attempts}"
+        }
+      }
+    ],
+    "dataFields": [
+      {
+        "key": "status",
+        "label": "Status",
+        "type": "select",
+        "options": [
+          "queued",
+          "running",
+          "passed",
+          "failed"
+        ],
+        "kinds": [
+          "task"
+        ]
+      },
+      {
+        "key": "errorRate",
+        "label": "Error rate (%)",
+        "type": "number",
+        "kinds": [
+          "task"
+        ]
+      },
+      {
+        "key": "attempts",
+        "label": "Attempts",
+        "type": "number",
+        "kinds": [
+          "task"
+        ]
+      }
+    ],
+    "heartbeat": {
+      "after": "5m"
+    }
+  },
+  "events": [
+    {
+      "at": "2026-12-09T08:02:00Z",
+      "node": "page",
+      "by": "agent:pager",
+      "set": {
+        "data.status": "passed"
+      },
+      "was": {
+        "data.status": "queued"
+      }
+    },
+    {
+      "at": "2026-12-09T08:04:00Z",
+      "node": "impact",
+      "by": "agent:triage",
+      "set": {
+        "data.status": "running"
+      },
+      "was": {
+        "data.status": "queued"
+      }
+    },
+    {
+      "at": "2026-12-09T08:11:00Z",
+      "node": "impact",
+      "by": "agent:triage",
+      "set": {
+        "data.status": "passed"
+      },
+      "was": {
+        "data.status": "running"
+      }
+    },
+    {
+      "at": "2026-12-09T08:12:00Z",
+      "node": "rollback",
+      "by": "agent:deployer",
+      "set": {
+        "data.status": "running",
+        "data.attempts": 1
+      },
+      "was": {
+        "data.status": "queued",
+        "data.attempts": 0
+      }
+    },
+    {
+      "at": "2026-12-09T08:19:00Z",
+      "node": "rollback",
+      "by": "agent:deployer",
+      "set": {
+        "data.attempts": 2
+      },
+      "was": {
+        "data.attempts": 1
+      }
+    },
+    {
+      "at": "2026-12-09T08:21:00Z",
+      "node": "verify",
+      "by": "agent:monitor",
+      "set": {
+        "data.errorRate": 3.4
+      },
+      "was": {
+        "data.errorRate": 6.2
+      }
+    }
+  ]
+}

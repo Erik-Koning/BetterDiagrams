@@ -5,7 +5,7 @@
  *
  *   full     a complete generic tree — one folder per node, `node.json` and
  *            `edges.json` inside, the layout in the sidecar, everything else
- *            (meta, zones, settings, document order) in the manifest. Reads
+ *            (meta, zones, settings, run history, document order) in the manifest. Reads
  *            back through the generic dialect to the same document.
  *
  *   sidecar  ONLY `.better-diagrams/` — the layout and the curator's
@@ -117,6 +117,7 @@ function writeFull(t: DiagramTemplate, opts: FolderExportOptions): Map<string, s
     ...(content.zones?.length ? { zones: content.zones } : {}),
     ...(content.paths?.length ? { paths: content.paths } : {}),
     ...(content.settings ? { settings: content.settings } : {}),
+    ...(content.events?.length ? { events: content.events } : {}),
     order: content.nodes.map((n) => n.id),
     edgeOrder: content.edges.map((e) => e.id),
     kinds: [...new Set(content.nodes.map((n) => n.kind))],

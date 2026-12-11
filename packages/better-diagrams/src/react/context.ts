@@ -5,6 +5,7 @@
  * the registry as a prop. A context keeps the alternative — stuffing a copy of
  * the registry into every node's `data` — out of the serialised document.
  */
+import type { NodeGate } from "../contract/gates";
 import type { Notation } from "../contract/schema";
 import type { CaptionSide } from "../contract/captions";
 import { createContext, useContext, type ReactNode } from "react";
@@ -14,6 +15,7 @@ import type { FieldRef } from "../contract/fields";
 import type { ResolvedRegistry } from "./registry-types";
 import type { StudioMode } from "./theme";
 import type { TaskRollup } from "../contract/tasks";
+import type { ResolvedEdgeStyle, ResolvedNodeStyle } from "../contract/style-rules";
 
 /**
  * A mark a host puts on a node that is its own, not the document's — see
@@ -53,6 +55,25 @@ export interface StudioContextValue {
    * filter — presentational only, so hiding badges can't touch what persists.
    */
   showTeams: boolean;
+  /**
+   * Hang the assignees' name tabs under each task card — the document's
+   * `settings.assignees` (or a read-only viewer's own say on it). Hidden, a
+   * card with a team still shows the team's badge. Absent means shown.
+   */
+  showAssignees?: boolean;
+  /**
+   * Boxes grow to show their whole names (`settings.nodeLabels`), so a card's
+   * resize handle stops where its name would be cut off. Absent means yes.
+   */
+  fitNames?: boolean;
+  /** Each work item's open gates (gates.ts) — what its bubble names. */
+  gated?: ReadonlyMap<string, readonly NodeGate[]>;
+  /** Open the chooser for a node's links (more than one: `url` and `links`). */
+  openLinks?: (nodeId: string) => void;
+  /** Who is editing, for "Confirmed by Ana" on a gate. */
+  currentUser?: string;
+  /** A data field's name in words: the document's label for it, else the key's. */
+  fieldLabelOf?: (key: string) => string;
   /**
    * Render the ↗ link affix on nodes that carry a `url`. The same kind of
    * view preference as the team badges: the links stay in the document, so
@@ -193,6 +214,13 @@ export interface StudioContextValue {
    * `settings.notation`, "both" when it says nothing. See `NOTATIONS`.
    */
   notation: Notation;
+  /**
+   * What the style rules (`settings.styleRules`, then the host's) add up to,
+   * by document node id. Absent or missing an id: the node looks as it would.
+   */
+  ruleStyles?: ReadonlyMap<string, ResolvedNodeStyle>;
+  /** The same for lines, by document edge id. */
+  ruleEdgeStyles?: ReadonlyMap<string, ResolvedEdgeStyle>;
 }
 
 const FALLBACK: StudioContextValue = {
@@ -201,6 +229,7 @@ const FALLBACK: StudioContextValue = {
   mode: "technical",
   tagFilter: [],
   showTeams: true,
+  showAssignees: true,
   showLinks: true,
   requestCommit: () => {},
   beginZoneResize: () => {},

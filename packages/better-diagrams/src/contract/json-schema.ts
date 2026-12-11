@@ -44,6 +44,10 @@ import {
   HTML_TIMELINE_DATES,
   HTML_LATER,
   HTML_LEGENDS,
+  NODE_LABEL_MODES,
+  ASSIGNEE_DISPLAYS,
+  LINK_KINDS,
+  MAX_NODE_LINKS,
   PROVIDER_IDS,
   TASK_PRIORITIES,
   TASK_STAGES,
@@ -51,8 +55,21 @@ import {
   type ValidateOptions,
 } from "./schema";
 import { ZONE_OUTLINES, ZONE_SHAPES } from "./zones";
+import { MAX_GATES, MAX_GATE_LABEL } from "./gates";
+import { MAX_EVENTS } from "./events";
 import { ALL_CLOUD_KIND_IDS } from "./cloud";
 import { ANALYSIS_KINDS } from "./analyses";
+import {
+  COMPUTED_NODE_FIELDS,
+  DATA_FIELD_TYPES,
+  MAX_CONDITION_VALUES,
+  MAX_DATA_FIELDS,
+  MAX_STYLE_RULES,
+  STYLE_BORDER_STYLES,
+  STYLE_COLOR_NAMES,
+  STYLE_LINE_STYLES,
+  STYLE_RULE_TARGETS,
+} from "./style-rules";
 
 /** A JSON Schema object — kept structural so the contract stays dependency-free. */
 export type JsonSchema = Record<string, unknown>;
@@ -108,11 +125,24 @@ export function diagramJsonSchema(options: JsonSchemaOptions = {}): JsonSchema {
       fill: bool("Containers: false draws the frame without its tint."),
       outline: oneOf(NODE_OUTLINES, "Containers: the frame's line. Default dashed."),
       color: ref("color", "Accent colour, `#rrggbb`. Absent means the kind's own."),
-      opacity: num("Containers: tint strength.", { minimum: 0, maximum: 1 }),
+      fillColor: ref("color", "Background colour, a card's or a frame's, drawn at `opacity`. Absent means the kind's own."),
+      opacity: num("Background strength: of `fillColor` (default 1), or on a container without one, of the tint from `color`.", { minimum: 0, maximum: 1 }),
       zoneId: { type: ["string", "null"], description: "The infrastructure zone this node sits on." },
       providers: strings("Provider ids this node exists on. Absent means always visible."),
       tags: strings("Free labels, filterable in the editor."),
       url: str("A deep link: an ADR, a repo, a runbook, a dashboard."),
+      links: {
+        type: "array",
+        maxItems: MAX_NODE_LINKS,
+        items: ref("nodeLink"),
+        description: "More links: a PR, a CI run, logs, the spec. The card stacks their icons; url counts as the first.",
+      },
+      gates: {
+        type: "array",
+        maxItems: MAX_GATES,
+        items: ref("gate"),
+        description: "What a task or milestone waits on that isn't another task. While any is open the task is blocked.",
+      },
       team: str("The owning team, shown as a tag on the card."),
       assignees: strings("People working on it — drawn on tasks."),
       storyPoints: num("A task's estimate.", { minimum: 0 }),
@@ -269,6 +299,12 @@ export function diagramJsonSchema(options: JsonSchemaOptions = {}): JsonSchema {
       paths: { type: "array", items: ref("path") },
       analyses: { type: "array", items: ref("analysis"), maxItems: 200 },
       lineage: { type: "array", items: ref("lineageLink") },
+      events: {
+        type: "array",
+        maxItems: MAX_EVENTS,
+        items: ref("stateEvent"),
+        description: "The run history: each change to an element's state, who made it and when. Written by updates and the editor; oldest first.",
+      },
       settings: object(
         {
           groupContents: oneOf(GROUP_CONTENTS, "Whether groups show their contents. Default show."),
@@ -309,8 +345,30 @@ export function diagramJsonSchema(options: JsonSchemaOptions = {}): JsonSchema {
           htmlTimelineDate: oneOf(HTML_TIMELINE_DATES, "The date the interactive HTML export's timeline opens on: today (held to the document's dates), or its first or last date. Default today."),
           htmlLater: oneOf(HTML_LATER, "What the interactive HTML export does with what is dated after its timeline's date: ghost draws it faint, hide leaves it out. Default ghost."),
           htmlLegend: oneOf(HTML_LEGENDS, "Whether the interactive HTML export opens with its legend shown. Default show."),
+          nodeLabels: oneOf(NODE_LABEL_MODES, "fit grows each box until its whole name shows, moving what is beside and below it along; truncate keeps the sizes given, and a long name ends in an ellipsis. Default fit."),
+          assignees: oneOf(ASSIGNEE_DISPLAYS, "Whether task cards show the names of the people assigned to them. Default show."),
           capacity: { type: "object", additionalProperties: { type: "number", minimum: 0 }, description: "Story points per person, by name." },
           taskStates: { ...strings("The states every task can be in, in order. The first is where a task starts; the last counts as done. Absent means notDone, then done."), minItems: 2 },
+          styleRules: {
+            type: "array",
+            items: ref("styleRule"),
+            maxItems: MAX_STYLE_RULES,
+            description: "How elements look depending on what they hold: each rule a condition and a style. Later rules win, property by property.",
+          },
+          dataFields: {
+            type: "array",
+            items: ref("dataField"),
+            maxItems: MAX_DATA_FIELDS,
+            description: "The custom fields nodes carry in `data`, each offered as an input in the node inspector.",
+          },
+          heartbeat: object(
+            {
+              after: str("How long a running element may go without a word before it is stalled: 90s, 15m, 2h. Default 15m.", { pattern: "^\\s*\\d+(\\.\\d+)?\\s*(s|m|h|d)\\s*$" }),
+              when: ref("styleCondition", "Which elements are running, so can stall. Default: data.status is running."),
+            },
+            [],
+            "When a running element counts as stalled ($stale): it hasn't reported (data.updatedAt) for as long as `after` allows.",
+          ),
         },
         [],
         "How the whole document is shown.",
@@ -335,6 +393,134 @@ export function diagramJsonSchema(options: JsonSchemaOptions = {}): JsonSchema {
         items: { type: "array", prefixItems: [{ type: "number" }, { type: "number" }], minItems: 2, maxItems: 2 },
       },
       data: { type: "object", description: "Anything; kept as-is." },
+      ruleColor: {
+        type: "string",
+        description: `A hex colour (#rgb, #rrggbb, #rrggbbaa) or one of: ${Object.keys(STYLE_COLOR_NAMES).join(", ")}.`,
+        anyOf: [
+          { pattern: "^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$" },
+          { enum: Object.keys(STYLE_COLOR_NAMES) },
+        ],
+      },
+      styleValue: { type: ["string", "number", "boolean", "null"] },
+      styleCondition: {
+        description:
+          "A test of one field ({ field, equals | notEquals | in | notIn | exists | gt | gte | lt | lte | contains | startsWith }), or all / any of several, or not one.",
+        anyOf: [
+          object(
+            {
+              field: str(
+                `What to read: data.<key>, a node or edge field (kind, status, tags, …), on a node parent.<field> or a computed ${COMPUTED_NODE_FIELDS.join(" ")}, on an edge source.<field> or target.<field>.`,
+                { minLength: 1 },
+              ),
+              equals: ref("styleValue"),
+              notEquals: ref("styleValue"),
+              in: { type: "array", items: ref("styleValue"), maxItems: MAX_CONDITION_VALUES },
+              notIn: { type: "array", items: ref("styleValue"), maxItems: MAX_CONDITION_VALUES },
+              exists: bool("Has a value (not missing, null, empty text or an empty list)."),
+              gt: { type: ["number", "string"], description: "Numbers as numbers, YYYY-MM-DD dates as dates; $today is today." },
+              gte: { type: ["number", "string"] },
+              lt: { type: ["number", "string"] },
+              lte: { type: ["number", "string"] },
+              contains: ref("styleValue", "A substring of the text (any case), or one item of a list."),
+              startsWith: str("The text begins with this (any case)."),
+            },
+            ["field"],
+          ),
+          object({ all: { type: "array", items: ref("styleCondition"), minItems: 1 } }, ["all"]),
+          object({ any: { type: "array", items: ref("styleCondition"), minItems: 1 } }, ["any"]),
+          object({ not: ref("styleCondition") }, ["not"]),
+        ],
+      },
+      styleRule: object(
+        {
+          id: str("A slug, unique among the rules. Given one when absent."),
+          label: str("The legend's name for what the rule marks. Absent keeps it out of the legend.", { maxLength: 48 }),
+          description: str("The legend row's tooltip.", { maxLength: 200 }),
+          target: oneOf(STYLE_RULE_TARGETS, "What it styles. Default node."),
+          kinds: strings("Node rules: the kinds it applies to. Absent means every kind."),
+          when: ref("styleCondition", "Absent matches every element the target and kinds allow."),
+          style: {
+            type: "object",
+            description: "A node rule: accent, fill, fillOpacity, border, borderStyle, borderWidth, ring, text, opacity, strike, icon, badge, badgeColor, pulse. An edge rule: color, style, width, opacity, animated.",
+            properties: {
+              accent: ref("ruleColor", "The node's colour: icon, eyebrow and wash."),
+              fill: ref("ruleColor", "The card's background, as a tint."),
+              fillOpacity: num("How strong the fill is. Default 0.18.", { minimum: 0.05, maximum: 1 }),
+              border: ref("ruleColor", "The outline's colour."),
+              borderStyle: oneOf(STYLE_BORDER_STYLES, "The outline's style."),
+              borderWidth: num("The outline's width in px.", { minimum: 1, maximum: 6 }),
+              ring: ref("ruleColor", "A halo just outside the card."),
+              text: ref("ruleColor", "The title's colour."),
+              opacity: num("How far it steps back.", { minimum: 0.15, maximum: 1 }),
+              strike: bool("Strike the title through."),
+              icon: oneOf(icons, "An icon in place of the node's own."),
+              badge: str(
+                'A short chip on the card\'s top edge: up to 24 characters, or up to 80 as a template whose "{data.attempts}"-style fields fill in (the filled text is cut to 24).',
+                { maxLength: 80 },
+              ),
+              badgeColor: ref("ruleColor", "The badge's colour. Default: ring, else border."),
+              pulse: bool("The ring breathes, on the canvas only."),
+              color: ref("ruleColor", "Edge rules: the line's colour."),
+              style: oneOf(STYLE_LINE_STYLES, "Edge rules: the line's stroke."),
+              width: num("Edge rules: the stroke's width in px.", { minimum: 1, maximum: 6 }),
+              animated: bool("Edge rules: the dashes flow along the line, on the canvas only."),
+            },
+            additionalProperties: false,
+          },
+        },
+        ["style"],
+        "One style rule: when its condition holds for an element, the element wears its style.",
+      ),
+      dataField: object(
+        {
+          key: str("The key in the node's data bag.", { minLength: 1, maxLength: 64 }),
+          label: str("What the inspector calls it. Default: the key, in words."),
+          type: oneOf(DATA_FIELD_TYPES, "The input. Default text."),
+          options: {
+            type: "array",
+            maxItems: 32,
+            items: { anyOf: [{ type: "string" }, object({ value: str("The stored value."), label: str("What to call it.") }, ["value"])] },
+            description: "A select's choices.",
+          },
+          kinds: strings("Only on these node kinds. Absent means every kind."),
+          placeholder: str("Shown in an empty input."),
+          setBy: oneOf(["person"], "Only a person in the editor may set it; an agent's update is refused. Implied by approval."),
+        },
+        ["key"],
+        "A custom field the document's nodes carry in data.",
+      ),
+      nodeLink: object(
+        {
+          url: str("Where it goes: http(s), mailto, a relative path, or file:<diagram>.", { minLength: 1 }),
+          label: str("What the chooser calls it.", { maxLength: 60 }),
+          kind: oneOf(LINK_KINDS, "What it is a link to; picks its icon."),
+        },
+        ["url"],
+        "One of a node's links.",
+      ),
+      gate: object(
+        {
+          id: str("A slug, unique among the node's gates. Default: from the label."),
+          label: str("What has to happen, in a few words.", { minLength: 1, maxLength: MAX_GATE_LABEL }),
+          met: { const: true, description: "Ticked: met." },
+          until: ref("styleCondition", "Met by itself whenever this holds of the node (its stored fields)."),
+          setBy: oneOf(["person"], "Only a person in the editor may tick it."),
+        },
+        ["label"],
+        "Something a task waits on that isn't another task: an approval, access, a decision.",
+      ),
+      stateEvent: object(
+        {
+          at: str("When, as an ISO date-time.", { minLength: 16 }),
+          node: str("The node it changed.", { minLength: 1 }),
+          by: str("Who: agent:<name> or person:<name>."),
+          set: { type: "object", description: "What it set, by path: data.<key>, stage, done, gates.<id>.met, links. Null = removed." },
+          was: { type: "object", description: "What each path held before." },
+          note: str("A line about why."),
+        },
+        ["at", "node", "set"],
+        "One change to one element's state.",
+      ),
       fieldRef: object({ nodeId: str("A node id.", { minLength: 1 }), fieldId: str("A field id on it.", { minLength: 1 }) }, ["nodeId", "fieldId"]),
       lineageLink: object(
         {

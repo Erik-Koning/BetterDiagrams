@@ -115,8 +115,14 @@ export const DiffCanvas = memo(function DiffCanvas({
   // already hides the selection affordances, but the edge's shaping gestures
   // (drag-to-bend, double-click) don't require selection — without this they
   // would inherit the EDITOR's readOnly and let a compare overlay be bent.
+  // The document's style rules stand aside too: Compare's added, removed and
+  // changed colours are what this canvas is for, and a rule's outline or
+  // wash would paint over them.
   const studio = useStudio();
-  const readOnlyStudio = useMemo(() => ({ ...studio, readOnly: true }), [studio]);
+  const readOnlyStudio = useMemo(
+    () => ({ ...studio, readOnly: true, ruleStyles: undefined, ruleEdgeStyles: undefined }),
+    [studio],
+  );
 
   const { nodes, edges } = useMemo(() => {
     const overlay = buildOverlay(base, current, diff);

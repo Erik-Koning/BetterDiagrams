@@ -48,6 +48,8 @@ export {
   HTML_TIMELINE_DATES,
   HTML_LATER,
   HTML_LEGENDS,
+  NODE_LABEL_MODES,
+  ASSIGNEE_DISPLAYS,
   EDGE_COLOR_HEX,
   EDGE_DASH,
   KIND_DEFAULT_SIZE,
@@ -106,13 +108,13 @@ export type { NodeShape } from "./shapes";
 // drawn with, and what a host drawing its own nodes has to agree with — a
 // glyph's name hangs outside its box, on a side worked out from its lines, and
 // a swimlane lies the way its own box does, its name in a band along one edge.
-export { LANE_KINDS, PROCESS_KINDS, hangBelow, isGlyphKind, processReads } from "./schema";
+export { LANE_KINDS, PROCESS_KINDS, GATE_BUBBLE_ROOM, hangAbove, hangBelow, isGlyphKind, processReads } from "./schema";
 export { CAPTION_WIDTH, LANE_BAND, captionLines, captionSize, isGlyphShape, isPointedShape, laneBandRect, laneRuns } from "./shapes";
 export { captionSides, type CaptionSide } from "./captions";
 export { hasLanes, laneLayout, lanesRun, type LaneOptions } from "./lanes";
 // The one text measurement validation, the canvas and every exporter share.
 // Public because a host drawing its own node bodies has to agree with it.
-export { approxTextWidth, ellipsise, wrapText, wrappedLineCount } from "./text";
+export { approxTextWidth, ellipsise, titleWidthBound, wrapText, wrappedLineCount } from "./text";
 export type { TextFont } from "./text";
 export type {
   NodeKind,
@@ -152,6 +154,8 @@ export type {
   HtmlTimelineDate,
   HtmlLater,
   HtmlLegend,
+  NodeLabelMode,
+  AssigneeDisplay,
   DiagramNode,
   DiagramEdge,
   DiagramTemplate,
@@ -226,6 +230,70 @@ export {
   taskStateLabel,
 } from "./task-states";
 export type { TaskStateDocument, TaskStateNode, TaskStateChange } from "./task-states";
+// A document's own look (`settings.styleRules`) and custom fields (`settings.dataFields`).
+export {
+  STYLE_RULE_TARGETS,
+  STYLE_BORDER_STYLES,
+  STYLE_LINE_STYLES,
+  STYLE_COLOR_NAMES,
+  COMPUTED_NODE_FIELDS,
+  DATA_FIELD_TYPES,
+  MAX_STYLE_RULES,
+  MAX_CONDITION_DEPTH,
+  MAX_CONDITION_TESTS,
+  MAX_CONDITION_VALUES,
+  MAX_DATA_FIELDS,
+  MAX_RULE_BADGES,
+  DEFAULT_RULE_FILL_OPACITY,
+  TODAY_TOKEN,
+  validateStyleRules,
+  validateDataFields,
+  styleRuleMatches,
+  styleLegend,
+  nodeMatches,
+  dataFieldsFor,
+  dataFieldLabel,
+  ruleColor,
+  ruleHex,
+  styleRuleIssues,
+  NODE_STYLE_KEYS,
+  EDGE_STYLE_KEYS,
+} from "./style-rules";
+export type {
+  StyleRule,
+  StyleRuleInput,
+  StyleRuleTarget,
+  StyleCondition,
+  StyleTest,
+  StyleValue,
+  NodeRuleStyle,
+  EdgeRuleStyle,
+  StyleBorderStyle,
+  StyleLineStyle,
+  DocumentDataField,
+  RuleBadge,
+  ResolvedNodeStyle,
+  ResolvedEdgeStyle,
+  StyleRuleMatches,
+  StyleRuleOptions,
+  StyleLegendEntry,
+  StyleRuleDocument,
+  StyleRuleNode,
+  StyleRuleEdge,
+  StyleRuleIssue,
+  Clock,
+} from "./style-rules";
+export { NOW_TOKEN, parseDuration } from "./conditions";
+export { badgeText, personOnlyKeys } from "./style-rules";
+export { openGates, gatedWork, gateWatch, MAX_GATES } from "./gates";
+export type { NodeGate, GatedNode } from "./gates";
+export { stateEvents, stateAt, guardPersonFields, MAX_EVENTS } from "./events";
+export type { StateEvent, StatefulNode, GuardedChange } from "./events";
+export { applyStatePatch, applyStatePatchToText } from "./state-patch";
+export type { StatePatch, NodeStatePatch, StatePatchResult, StatePatchOptions } from "./state-patch";
+export { metricText } from "./metric";
+export { LINK_KINDS, MAX_NODE_LINKS, DEFAULT_HEARTBEAT_AFTER } from "./schema";
+export type { NodeLink, LinkKind, HeartbeatSettings } from "./schema";
 export { taskLintRules } from "./task-lint";
 export type { TaskLintOptions } from "./task-lint";
 export { taskReportMarkdown, tasksCsv } from "./task-report";

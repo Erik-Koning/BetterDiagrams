@@ -788,8 +788,9 @@ describe("lines that share a side enter it side by side (lineEndSlots)", () => {
   const line = (id: string, source: string, target: string, over: Record<string, unknown> = {}) => ({
     id, source, target, label: "", style: "solid", color: "slate", ...over,
   });
+  // Boxes at exactly the sizes given: what is measured is where lines land on them.
   const model = (nodes: unknown[], edges: unknown[]) =>
-    validateTemplate({ version: 1, nodes, edges } as unknown as DiagramTemplate);
+    validateTemplate({ version: 1, nodes, edges, settings: { nodeLabels: "truncate" } } as unknown as DiagramTemplate);
   const below = box("t", 150, 300, 200, 60);
   const nodeOf = (d: DiagramTemplate) => (id: string) => {
     const n = d.nodes.find((node) => node.id === id);

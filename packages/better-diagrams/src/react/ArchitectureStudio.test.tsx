@@ -1160,10 +1160,11 @@ describe("ArchitectureStudio", () => {
     // The document keeps every node — collapse is presentation, not deletion.
     const collapsed = seen.at(-1)!;
     expect(collapsed.nodes).toHaveLength(EXAMPLE_TEMPLATE.nodes.length);
+    const vpcBox = EXAMPLE_TEMPLATE.nodes.find((n) => n.id === "vpc")!;
     expect(collapsed.nodes.find((n) => n.id === "vpc")).toMatchObject({
       collapsed: true,
-      w: 440,
-      h: 380, // stored size survives the 180×44 chip
+      w: vpcBox.w,
+      h: vpcBox.h, // stored size survives the 180×44 chip
     });
 
     await user.click(screen.getByRole("button", { name: "Expand Application VPC" }));
@@ -1197,7 +1198,8 @@ describe("ArchitectureStudio", () => {
     expect(shown.settings).toEqual({ groupContents: "show" });
     // Unfolding hands back the frame, never a row of 180×44 chips — and the
     // group's own flag was never written.
-    expect(shown.nodes.find((n) => n.id === "vpc")).toMatchObject({ w: 440, h: 380 });
+    const vpcBox = EXAMPLE_TEMPLATE.nodes.find((n) => n.id === "vpc")!;
+    expect(shown.nodes.find((n) => n.id === "vpc")).toMatchObject({ w: vpcBox.w, h: vpcBox.h });
     expect("collapsed" in shown.nodes.find((n) => n.id === "vpc")!).toBe(false);
     expect(shown.nodes).toHaveLength(EXAMPLE_TEMPLATE.nodes.length);
     expect(shown.edges).toHaveLength(EXAMPLE_TEMPLATE.edges.length);
@@ -1774,6 +1776,77 @@ describe("ArchitectureStudio", () => {
     await user.click(screen.getByRole("button", { name: "Auto" }));
     const reset = (onChange.mock.calls.at(-1)![0] as DiagramTemplate).nodes.find((n) => n.id === "db")!;
     expect(reset.color).toBeUndefined();
+  });
+
+  it("sets a box's background in hex by default, with an opacity, and Auto gives back the kind's", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    const { container } = mount(<ArchitectureStudio defaultValue={EXAMPLE_TEMPLATE} onChange={onChange} />);
+    const db = () => (onChange.mock.calls.at(-1)![0] as DiagramTemplate).nodes.find((n) => n.id === "db")!;
+
+    fireEvent.click(screen.getByText("Postgres"));
+    // Hex is what the field shows first.
+    expect(screen.getByRole("button", { name: /^Background colour format: Hex\./ })).toBeInTheDocument();
+    await user.type(screen.getByLabelText("Background colour hex"), "#FDE68A{Enter}");
+    expect(db()).toMatchObject({ fillColor: "#fde68a" });
+    expect(db().opacity).toBeUndefined();
+    const card = container.querySelector('[data-id="db"] .as-node') as HTMLElement;
+    expect(card).toHaveClass("as-node--filled");
+    expect(card.style.getPropertyValue("--as-node-fill")).toBe("#fde68a");
+    expect(card.style.getPropertyValue("--as-node-fill-mix")).toBe("100%");
+
+    const percent = screen.getByLabelText("Background colour opacity");
+    expect(percent).toHaveValue(100);
+    await user.clear(percent);
+    await user.type(percent, "40{Enter}");
+    expect(db()).toMatchObject({ fillColor: "#fde68a", opacity: 0.4 });
+    expect(card.style.getPropertyValue("--as-node-fill-mix")).toBe("40%");
+
+    // The button switches the same colour to RGB, then HSL.
+    await user.click(screen.getByRole("button", { name: /^Background colour format: Hex\./ }));
+    expect(screen.getByLabelText("Background colour red")).toHaveValue(253);
+    await user.click(screen.getByRole("button", { name: /^Background colour format: RGB\./ }));
+    expect(screen.getByLabelText("Background colour hue")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Auto background" }));
+    expect(db().fillColor).toBeUndefined();
+    expect(db().opacity).toBeUndefined();
+    expect(card).not.toHaveClass("as-node--filled");
+  });
+
+  it("gives a box with no background the colour its swatch shows when only an opacity is typed", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    mount(<ArchitectureStudio defaultValue={EXAMPLE_TEMPLATE} onChange={onChange} />);
+    fireEvent.click(screen.getByText("Postgres"));
+    const percent = screen.getByLabelText("Background colour opacity");
+    await user.type(percent, "30{Enter}");
+    const db = (onChange.mock.calls.at(-1)![0] as DiagramTemplate).nodes.find((n) => n.id === "db")!;
+    expect(db.opacity).toBe(0.3);
+    expect(db.fillColor).toBe((screen.getByLabelText("Background colour picker") as HTMLInputElement).value);
+  });
+
+  it("fills a group with a colour of its own the same way, keeping the strength it showed", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    const { container } = mount(<ArchitectureStudio defaultValue={EXAMPLE_TEMPLATE} onChange={onChange} />);
+    const vpc = () => (onChange.mock.calls.at(-1)![0] as DiagramTemplate).nodes.find((n) => n.id === "vpc")!;
+
+    fireEvent.click(screen.getByText("Application VPC"));
+    expect(screen.getByLabelText("Fill colour opacity")).toHaveValue(28);
+    await user.type(screen.getByLabelText("Fill colour hex"), "#bae6fd{Enter}");
+    expect(vpc()).toMatchObject({ fillColor: "#bae6fd", opacity: 0.28 });
+    const frame = container.querySelector('[data-id="vpc"] .as-group') as HTMLElement;
+    expect(frame.style.getPropertyValue("--as-group-fill")).toBe("color-mix(in srgb, #bae6fd 28%, transparent)");
+
+    // An alpha typed with the hex is the opacity.
+    const hex = screen.getByLabelText("Fill colour hex");
+    await user.clear(hex);
+    await user.type(hex, "#bae6fd80{Enter}");
+    expect(vpc().opacity).toBeCloseTo(0.5);
+
+    await user.click(screen.getByRole("button", { name: "Auto fill" }));
+    expect(vpc().fillColor).toBeUndefined();
   });
 
   it("suggests icons from a box's name, one click to use", async () => {
@@ -3574,7 +3647,7 @@ describe("content/presentation split", () => {
     const latest = onChange.mock.calls.at(-1)![0] as DiagramTemplate;
     expect(latest.nodes.find((n) => n.id === "u")?.x).toBe(777);
     // Everything else kept its place — a layout file is not a shuffle.
-    expect(latest.nodes.find((n) => n.id === "db")?.x).toBe(1030);
+    expect(latest.nodes.find((n) => n.id === "db")?.x).toBe(EXAMPLE_TEMPLATE.nodes.find((n) => n.id === "db")!.x);
     expect(screen.getByText(/Applied layout to 9 elements/)).toBeInTheDocument();
   });
 
@@ -3757,12 +3830,16 @@ describe("content/presentation split", () => {
     expect(req.systemPrompt).not.toContain('"labelT":0.5');
 
     // Every surviving element kept its exact place…
+    const was = (id: string) => EXAMPLE_TEMPLATE.nodes.find((n) => n.id === id)!;
     const api = latest.nodes.find((n) => n.id === "api")!;
     expect(api.label).toBe("REST API v2");
-    expect([api.x, api.y]).toEqual([30, 60]);
+    expect([api.x, api.y]).toEqual([was("api").x, was("api").y]);
     const vpc = latest.nodes.find((n) => n.id === "vpc")!;
-    expect([vpc.x, vpc.y, vpc.w, vpc.h]).toEqual([520, 40, 440, 380]);
-    expect(latest.nodes.find((n) => n.id === "db")?.x).toBe(1030);
+    expect([vpc.x, vpc.y, vpc.h]).toEqual([was("vpc").x, was("vpc").y, was("vpc").h]);
+    // …but a longer name grows its box, the frame round it, and moves along
+    // what the frame grew into — by exactly as much (fit-labels.ts).
+    expect(api.w).toBeGreaterThan(was("api").w);
+    expect(latest.nodes.find((n) => n.id === "db")!.x - was("db").x).toBe(vpc.w - was("vpc").w);
     // …and only the newcomer was placed, below the existing canvas.
     const metrics = latest.nodes.find((n) => n.id === "metrics")!;
     expect(metrics.y).toBeGreaterThan(500);
@@ -4400,12 +4477,8 @@ describe("Tidy respects the level you are looking at", () => {
     // The pile was separated, in the card's own local coordinates…
     expect([api.x, api.y]).not.toEqual([guard.x, guard.y]);
     // …the card kept its own footprint on the level above…
-    expect(emitted.nodes.find((n) => n.id === "pay")).toMatchObject({
-      x: 500,
-      y: 100,
-      w: 170,
-      h: 76,
-    });
+    const pay = DOC.nodes.find((n) => n.id === "pay")!;
+    expect(emitted.nodes.find((n) => n.id === "pay")).toMatchObject({ x: pay.x, y: pay.y, w: pay.w, h: pay.h });
     // …and nothing on the visible canvas moved.
     expect(emitted.nodes.find((n) => n.id === "web")).toMatchObject({ x: 100, y: 100 });
   });

@@ -17,6 +17,8 @@
  */
 
 /** The node kind a work item is. */
+import { gatedWork, type NodeGate } from "./gates";
+
 export const TASK_KIND = "task";
 
 /**
@@ -88,6 +90,8 @@ export interface TaskDocument {
     startDate?: string;
     /** A container's capacity in story points. */
     capacity?: number;
+    /** What it waits on that isn't another task (see gates.ts). */
+    gates?: readonly NodeGate[];
   }>;
   edges: ReadonlyArray<{
     id?: string;
@@ -139,6 +143,7 @@ export function prerequisites(doc: TaskDocument): Map<string, string[]> {
  */
 export function workDone(doc: TaskDocument): Map<string, boolean> {
   const byId = new Map(doc.nodes.filter(isWorkItem).map((n) => [n.id, n]));
+  const gated = gatedWork(doc);
   const prereqs = prerequisites(doc);
   const out = new Map<string, boolean>();
   const visiting = new Set<string>();
@@ -154,7 +159,8 @@ export function workDone(doc: TaskDocument): Map<string, boolean> {
     if (visiting.has(id)) return false;
     visiting.add(id);
     const feeding = prereqs.get(id) ?? [];
-    const reached = feeding.length > 0 && feeding.every(doneOf);
+    // An open gate holds a milestone back however done its work is.
+    const reached = feeding.length > 0 && feeding.every(doneOf) && !gated.has(id);
     visiting.delete(id);
     out.set(id, reached);
     return reached;
@@ -168,7 +174,9 @@ export function workDone(doc: TaskDocument): Map<string, boolean> {
  * it waits on (each once, in edge order): an open task, or a milestone not
  * yet reached. A done task is never blocked, and done work blocks nothing; a
  * self-loop is ignored. Two open tasks waiting on each other are both
- * blocked — a deadlock, said plainly.
+ * blocked — a deadlock, said plainly. A task with an open gate (gates.ts) is
+ * blocked too, its list holding only the work it waits on — empty when the
+ * gate is all it waits on; `gatedWork` names the gates.
  */
 export function blockedTasks(doc: TaskDocument): Map<string, string[]> {
   const done = workDone(doc);
@@ -178,6 +186,9 @@ export function blockedTasks(doc: TaskDocument): Map<string, string[]> {
     if (n?.kind !== TASK_KIND || done.get(id)) continue;
     const waits = feeding.filter((p) => !done.get(p));
     if (waits.length) blocked.set(id, waits);
+  }
+  for (const id of gatedWork(doc).keys()) {
+    if (!blocked.has(id) && doc.nodes.find((m) => m.id === id)?.kind === TASK_KIND) blocked.set(id, []);
   }
   return blocked;
 }

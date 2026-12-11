@@ -424,11 +424,14 @@ export function createDiskStore(options: DiskStoreOptions): DiskStore {
    * names on the way to one — and, belt and braces against `..` games, a
    * resolved path still inside that folder.
    */
+  /** Whether a folder's diagrams may sit in subfolders: a linked one, or the examples (one subfolder per use). */
+  const nests = (folder: string) => folder.startsWith(LINKED_PREFIX) || folder === "examples";
+
   const safePath = (folder: string, name: string): string | null => {
     const dir = folderDirs.get(folder);
     if (!dir) return null;
     const segments = name.split("/");
-    if (segments.length > 1 && !folder.startsWith(LINKED_PREFIX)) return null;
+    if (segments.length > 1 && !nests(folder)) return null;
     if (!FILE_NAME.test(segments[segments.length - 1])) return null;
     if (!segments.slice(0, -1).every((s) => SEGMENT.test(s) && s !== "node_modules")) return null;
     const full = resolve(dir, ...segments);
@@ -480,16 +483,23 @@ export function createDiskStore(options: DiskStoreOptions): DiskStore {
     return entry;
   };
 
-  /** A repo folder, listed flat: every .json file in it, unreadable ones included — these folders hold diagrams only. */
+  /**
+   * A repo folder: every .json file in it, unreadable ones included — these
+   * folders hold diagrams only. Flat, except the examples, which keep one
+   * subfolder per use ("software-factory/agent-pipeline.json") and are
+   * listed at any depth.
+   */
   const listFolder = (folder: string): TemplateEntry[] => {
     const dir = folderDirs.get(folder);
     if (!dir) return [];
     let files: string[];
     try {
-      files = readdirSync(dir).filter((f) => f.endsWith(".json"));
+      files = nests(folder) ? scanFolder(dir).files : readdirSync(dir).filter((f) => f.endsWith(".json"));
     } catch {
       return []; // the folder may not exist yet — nothing to list, not an error
     }
+    // A watcher that doesn't recurse is pointed at each subfolder a diagram lives in.
+    if (watcher.recursive === false) for (const file of files) if (file.includes("/")) watch(dirname(join(dir, ...file.split("/"))));
     const listed: TemplateEntry[] = [];
     for (const file of files) {
       // A link made by Link a file… says where it points, so the menu can.
@@ -634,7 +644,7 @@ export function createDiskStore(options: DiskStoreOptions): DiskStore {
       const root = realOrResolved(dir);
       if (!real.startsWith(root + sep)) continue;
       const file = relative(root, real).split(sep).join("/");
-      if (!folder.startsWith(LINKED_PREFIX) && file.includes("/")) continue;
+      if (!nests(folder) && file.includes("/")) continue;
       if (folder.startsWith(LINKED_PREFIX) && isSkippedPath(file)) continue;
       if (!safePath(folder, file)) continue;
       return { folder, file };
@@ -860,7 +870,7 @@ export function createDiskStore(options: DiskStoreOptions): DiskStore {
       if (!dir || !isInside(full, dir)) continue;
       const file = relative(dir, full).split(sep).join("/");
       if (!folder.startsWith(LINKED_PREFIX)) {
-        if (file.includes("/")) continue;
+        if (file.includes("/") && !nests(folder)) continue;
         return { folder, file };
       }
       // A linked repo changes constantly (builds, caches): announce only

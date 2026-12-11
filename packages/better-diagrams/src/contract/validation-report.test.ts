@@ -68,6 +68,22 @@ describe("validateTemplateReport", () => {
     expect(byPath["missing-reference /edges/0"]).toBe('The edge\'s target "paymnts" names no node, so the edge was left out.');
   });
 
+  it("says when a background's opacity has no colour to set, or a fillColor isn't one", () => {
+    const report = validateTemplateReport({
+      nodes: [
+        { id: "a", kind: "service", opacity: 0.4 },
+        { id: "b", kind: "service", fillColor: "#fde68a", opacity: 0.4 },
+        { id: "g", kind: "group", opacity: 0.4 },
+        { id: "c", kind: "service", fillColor: "yellowish" },
+      ],
+      edges: [],
+    });
+    const byPath = Object.fromEntries(report.issues.map((i) => [`${i.code} ${i.path}`, i.message]));
+    expect(Object.keys(byPath)).toEqual(["not-applicable /nodes/0/opacity", "unknown-value /nodes/3/fillColor"]);
+    expect(byPath["not-applicable /nodes/0/opacity"]).toContain('"fillColor"');
+    expect(byPath["unknown-value /nodes/3/fillColor"]).toContain("#rrggbb");
+  });
+
   it("knows a registry's kinds when they are passed, as validation does", () => {
     const doc = { nodes: [{ id: "v", kind: "vault" }], edges: [] };
     expect(codes(doc)).toEqual(["unknown-value /nodes/0/kind"]);

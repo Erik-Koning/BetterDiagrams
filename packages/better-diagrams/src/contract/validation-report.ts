@@ -63,6 +63,7 @@ import { ZONE_KEYS, ZONE_OUTLINES, ZONE_SHAPES } from "./zones";
 import { PATH_KEYS } from "./paths";
 import { TASK_KIND } from "./tasks";
 import { sameTaskStates, taskStatesOf } from "./task-states";
+import { styleRuleIssues } from "./style-rules";
 
 export const VALIDATION_ISSUE_CODES = [
   /** An element that couldn't be read at all — no usable id, or not an object. */
@@ -214,13 +215,19 @@ export function validateTemplateReport(raw: unknown, opts: ValidateOptions = {})
       ["collapsed", node.collapsed === true],
       ["fill", node.fill === false],
       ["outline", given(node.outline)],
-      ["opacity", given(node.opacity)],
       ["capacity", given(node.capacity)],
     ];
     if (!isContainer) {
       for (const [key, set] of frameOnly) {
         if (set) add("not-applicable", `${at}/${key}`, `"${key}" applies to containers only, and kind "${out.kind}" isn't one, so it was dropped.`);
       }
+      // On a card, opacity is how strong its background colour is.
+      if (given(node.opacity) && !out.fillColor) {
+        add("not-applicable", `${at}/opacity`, `"opacity" sets how strong "fillColor" is, and this ${out.kind} has none, so it was dropped.`);
+      }
+    }
+    if (given(node.fillColor) && !out.fillColor) {
+      add("unknown-value", `${at}/fillColor`, `${show(node.fillColor)} isn't a hex colour ("#rrggbb"), so the node keeps its own background.`);
     }
     if (node.plain === true && !annotations.has(out.kind)) {
       add("not-applicable", `${at}/plain`, `"plain" applies to text notes only, so it was dropped.`);
@@ -349,6 +356,17 @@ export function validateTemplateReport(raw: unknown, opts: ValidateOptions = {})
     vocab(doc.settings, "htmlTimelineDate", HTML_TIMELINE_DATES, "/settings", `the HTML page's timeline opens on today`);
     vocab(doc.settings, "htmlLater", HTML_LATER, "/settings", `the HTML page ghosts what is dated later`);
     vocab(doc.settings, "htmlLegend", HTML_LEGENDS, "/settings", `the HTML page opens with its legend`);
+    for (const issue of styleRuleIssues(doc.settings.styleRules)) {
+      add(issue.code, `/settings/styleRules${issue.path}`, issue.message);
+    }
+    const droppedFields = list(doc.settings.dataFields).length - (template.settings?.dataFields?.length ?? 0);
+    if (droppedFields > 0) {
+      add(
+        "dropped",
+        "/settings/dataFields",
+        `${droppedFields} data field${droppedFields === 1 ? "" : "s"} had no usable key or repeated one, so ${droppedFields === 1 ? "it was" : "they were"} left out.`,
+      );
+    }
   }
   if (isObj(doc.meta)) {
     vocab(doc.meta, "versionTagPosition", VERSION_TAG_POSITIONS, "/meta", `the tag sits top-left`);

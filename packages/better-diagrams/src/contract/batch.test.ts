@@ -165,6 +165,8 @@ describe("new node fields", () => {
         node({ id: "wrapped", label: long, wrap: true }),
         node({ id: "clipped", label: long }),
       ],
+      // Boxes kept the sizes they were given (by default they grow to fit: fit-labels.test.ts).
+      settings: { nodeLabels: "truncate" },
     });
     // The unwrapped node is untouched: one ellipsised line never resizes a box.
     expect(t.nodes.find((n) => n.id === "clipped")!.h).toBe(76);
@@ -353,6 +355,8 @@ describe("new node fields", () => {
         node({ id: "unwrapped", kind: "decision", icon: "none", x: 100, y: 400, w: 250, h: 120, ...question }),
         node({ id: "roomy", kind: "decision", icon: "none", wrap: true, label: "Approved?", x: 100, y: 600, w: 250, h: 120 }),
       ],
+      // The unwrapped one keeps its size (by default it grows to fit: fit-labels.test.ts).
+      settings: { nodeLabels: "truncate" },
     };
     const t = validateTemplate(raw);
     const at = (doc: DiagramTemplate, id: string) => doc.nodes.find((n) => n.id === id)!;
@@ -910,8 +914,13 @@ describe("settings.groupContents — the document-wide fold", () => {
       "htmlTimelineDate",
       "htmlLater",
       "htmlLegend",
+      "nodeLabels",
+      "assignees",
       "capacity",
       "taskStates",
+      "styleRules",
+      "dataFields",
+      "heartbeat",
     ]);
   });
 

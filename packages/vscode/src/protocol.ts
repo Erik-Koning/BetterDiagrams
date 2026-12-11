@@ -72,6 +72,8 @@ export type HostMessage =
       view: ViewSettings;
       /** Base name for exported files: the document's file name without `.json`. */
       filename: string;
+      /** Who is editing — what an approval records: git's user.name, else the OS user. */
+      user?: string;
     }
   /** The text changed outside the webview: typed, undone, pulled, or a refused edit put back. */
   | { type: "text"; text: string; read: TextRead }

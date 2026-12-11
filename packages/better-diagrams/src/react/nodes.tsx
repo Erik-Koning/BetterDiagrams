@@ -21,6 +21,13 @@ import type { CSSProperties, KeyboardEvent, SyntheticEvent } from "react";
 import { fieldKey } from "../contract/fields";
 import { SvgIcon } from "./icons";
 import { useStudio, type NodeDecoration } from "./context";
+import { groupRuleClasses, groupRuleVars, nodeRuleClasses, nodeRuleVars } from "./rule-style";
+import { titleFitWidth } from "../contract/fit-labels";
+import type { RuleBadge } from "../contract/style-rules";
+import type { NodeGate } from "../contract/gates";
+import { dataFieldLabel } from "../contract/style-rules";
+import { GatePanel } from "./gate-panel";
+import { metricText } from "../contract/metric";
 import { DateChip } from "./chrome";
 import { isOverdue } from "../contract/timeline";
 import { kindDef, iconPaths } from "./registry-types";
@@ -341,6 +348,21 @@ function nodeAccent(data: { color?: string; kind: string }, fallback: string): s
   return data.color || `var(--as-node-${data.kind}, ${fallback})`;
 }
 
+/**
+ * The custom properties a node's own background draws from: `fillColor` at
+ * `opacity` (solid when absent), as a percentage for a card's colour-mix and
+ * as a number for a silhouette's fill-opacity. Nothing without a colour.
+ */
+function nodeFillVars(data: { fillColor?: string; opacity?: number }): Record<string, string | number> {
+  if (!data.fillColor) return {};
+  const alpha = data.opacity ?? 1;
+  return {
+    "--as-node-fill": data.fillColor,
+    "--as-node-fill-mix": `${Math.round(alpha * 100)}%`,
+    "--as-node-fill-alpha": alpha,
+  };
+}
+
 export const ShapeNode = memo(function ShapeNode({
   id,
   data,
@@ -348,10 +370,15 @@ export const ShapeNode = memo(function ShapeNode({
   width,
   height,
 }: NodeProps<ShapeNodeType>) {
-  const { registry, readOnly, mode, tagFilter, showTeams, showLinks, requestCommit, navigateFile, drillInto, navigateToNode, setRenamingId, childCounts, captionSides, dimmedIds, pinnedFields, highlightFields, domainTint, blockedIds, taskStates, taskLabelOf, personPreview, personFocus, overdueIds, reachedIds, taskFilterIds, today, nodeDecorations } = useStudio();
+  const { registry, readOnly, mode, tagFilter, showTeams, showAssignees, fitNames, showLinks, requestCommit, navigateFile, drillInto, navigateToNode, setRenamingId, childCounts, captionSides, dimmedIds, pinnedFields, highlightFields, domainTint, blockedIds, taskStates, taskLabelOf, personPreview, personFocus, overdueIds, reachedIds, taskFilterIds, today, nodeDecorations, ruleStyles, gated, openLinks, currentUser, fieldLabelOf } = useStudio();
   const { updateNodeData, updateNode } = useReactFlow();
   const def = kindDef(registry, data.kind);
-  const paths = iconPaths(registry, data.icon);
+  // What the document's style rules say about this node — never about a
+  // stand-in, which shows something that lives elsewhere.
+  const rule = isGhostNodeId(id) || data.ghost ? undefined : ruleStyles?.get(id);
+  // A rule's icon, when the registry knows it; else the node's own.
+  const paths = (rule?.icon ? iconPaths(registry, rule.icon) : null) ?? iconPaths(registry, data.icon);
+  const accent = rule?.accent ?? nodeAccent(data, def.accent);
   const shape = def.shape ?? "card";
   // A glyph (an event, a gateway) is its mark: the name hangs under the box
   // and nothing else of a card is drawn.
@@ -405,6 +432,15 @@ export const ShapeNode = memo(function ShapeNode({
   // A wrapped diamond tries every column for its fit, so both are kept
   // until the text or the box changes.
   const minHeight = useMemo(() => shapeMinHeight(data, w, shape), [data, w, shape]);
+  // While the document fits names, the handle stops where this one would be
+  // cut off: dragged narrower, validation would grow it straight back and
+  // move everything beside it along.
+  const minWidth = useMemo(() => {
+    if (glyph) return NODE_MIN_SIZE.glyph.w;
+    if (fitNames === false || data.wrap || data.locked || data.fields?.length) return NODE_MIN_SIZE.shape.w;
+    const need = titleFitWidth({ ...data, h }, shape, isProcessKind(data.kind));
+    return Math.max(NODE_MIN_SIZE.shape.w, need ?? 0);
+  }, [glyph, fitNames, data, h, shape]);
   // Absolute-coordinate silhouette in a 1:1 viewBox — no stretch, so the
   // person's head and the pipe's ends stay circular at any aspect ratio.
   const sil = shape !== "card" ? silhouettePath(shape, 0.75, 0.75, w - 1.5, h - 1.5) : null;
@@ -452,6 +488,12 @@ export const ShapeNode = memo(function ShapeNode({
   const done = isTask && !!data.done;
   const statePill = isTask ? taskStatePill({ id, ...data }, taskStates) : null;
   const blockers = isTask && !done ? blockedIds?.get(docId) : undefined;
+  // What it waits on that isn't a task (gates.ts): named in a bubble from its check.
+  const openGates = (isTask && !done) || data.kind === MILESTONE_KIND ? gated?.get(docId) : undefined;
+  // The bubble's panel: opened from the bubble, or from the blocked check.
+  const [gatePanel, setGatePanel] = useState(false);
+  // Its links: `url` first, then the rest — a stack of up to three past one.
+  const allLinks = [...(data.url ? [{ url: data.url }] : []), ...(data.links ?? [])];
   // The host's mark on this node, if it has one — never on a stand-in.
   const deco = scopeGhost || data.ghost ? undefined : nodeDecorations?.[docId];
   const isMilestone = data.kind === MILESTONE_KIND;
@@ -466,7 +508,7 @@ export const ShapeNode = memo(function ShapeNode({
     // the one thing someone writing `"color": "#ff0000"` on a service could
     // possibly mean, and until now it was accepted by the types, allowed by
     // the key lint, and then silently dropped.
-    "--as-node-accent": nodeAccent(data, def.accent),
+    "--as-node-accent": accent,
     // The title carries the node's own size; the eyebrow, description and
     // rows keep their fixed scale so a resized label doesn't drag the whole
     // card's typography with it.
@@ -475,6 +517,8 @@ export const ShapeNode = memo(function ShapeNode({
       : {}),
     ...(domainTint?.get(docId) ? { "--as-node-domain": domainTint.get(docId) } : {}),
     ...(deco?.ring ? { "--as-deco-ring": deco.ring } : {}),
+    ...nodeFillVars(data),
+    ...nodeRuleVars(rule),
     ...(room && !glyph
       ? {
           paddingTop: 6 + room.top,
@@ -498,6 +542,8 @@ export const ShapeNode = memo(function ShapeNode({
     dimmed ? "as-node--dimmed" : "",
     deco?.ring ? "as-node--ringed" : "",
     deco?.className ?? "",
+    data.fillColor ? "as-node--filled" : "",
+    ...nodeRuleClasses(rule),
     personMuted ? "as-node--person-muted" : "",
     domainTint?.get(docId) ? "as-node--domain" : "",
     pinnedFields.has(fieldKey({ nodeId: docId })) ? "as-node--pinned" : "",
@@ -509,8 +555,9 @@ export const ShapeNode = memo(function ShapeNode({
     marksTables(highlightFields) && !nodeMarked(highlightFields, docId) ? "as-node--unmarked" : "",
     data.status ? `as-node--status-${data.status}` : "",
     isTask ? "as-node--task" : "",
+    isMilestone ? "as-node--milestone" : "",
     done ? "as-node--done" : "",
-    blockers?.length ? "as-node--blocked" : "",
+    blockers ? "as-node--blocked" : "",
     // Text layout. Absent data means the pre-existing look, so no class —
     // except the centring a diamond has by default.
     textAlign !== "left" ? `as-node--align-${textAlign}` : "",
@@ -527,7 +574,7 @@ export const ShapeNode = memo(function ShapeNode({
     <>
       <NodeResizer
         isVisible={handles.visible}
-        minWidth={glyph ? NODE_MIN_SIZE.glyph.w : NODE_MIN_SIZE.shape.w}
+        minWidth={minWidth}
         // Rows and a wrapped title are CONTENT: `validateTemplate` grows the
         // stored height to hold them, so a box dragged shorter than they need
         // spilled its text out of the card AND saved a height the canvas was
@@ -592,7 +639,7 @@ export const ShapeNode = memo(function ShapeNode({
           <>
             {paths ? (
               <span className="as-node__glyphicon" aria-hidden="true">
-                <SvgIcon paths={paths} size={Math.round(Math.min(w, h) * 0.5)} color={nodeAccent(data, def.accent)} />
+                <SvgIcon paths={paths} size={Math.round(Math.min(w, h) * 0.5)} color={accent} />
               </span>
             ) : null}
             {/* The name, under the mark — or on the first side no line uses
@@ -618,7 +665,7 @@ export const ShapeNode = memo(function ShapeNode({
         ) : null}
         {paths && !glyph ? (
           <span className="as-node__iconbox" aria-hidden="true">
-            <SvgIcon paths={paths} size={iconSize} color={nodeAccent(data, def.accent)} />
+            <SvgIcon paths={paths} size={iconSize} color={accent} />
           </span>
         ) : null}
         {glyph ? null : (
@@ -712,6 +759,7 @@ export const ShapeNode = memo(function ShapeNode({
               requestCommit();
             }}
           />
+          {data.kind === "metric" ? <MetricValue data={data.data} /> : null}
           {data.description && !textBelow ? <div className="as-node__desc">{data.description}</div> : null}
           {data.fields?.length ? <FieldList nodeId={docId} fields={data.fields} rowsFiltered={rowsFiltered} /> : null}
           {textBelow ? null : dateChip}
@@ -725,42 +773,62 @@ export const ShapeNode = memo(function ShapeNode({
             {dateChip}
           </div>
         ) : null}
-        {!showLinks ? null : data.url?.startsWith("file:") ? (
+        {!showLinks || !allLinks.length ? null : allLinks.length > 1 ? (
+          <button
+            type="button"
+            className="as-node__link as-node__links nodrag"
+            title={`${allLinks.length} links — choose one`}
+            aria-label={`${allLinks.length} links — choose one to open`}
+            onPointerDown={(event) => event.stopPropagation()}
+            onClick={(event) => {
+              event.stopPropagation();
+              openLinks?.(docId);
+            }}
+          >
+            {allLinks.slice(0, 3).map((_, i) => (
+              <span key={i} className="as-node__linkstack" style={{ "--as-link-i": i } as CSSProperties} aria-hidden="true">
+                ↗
+              </span>
+            ))}
+          </button>
+        ) : allLinks[0]!.url.startsWith("file:") ? (
           navigateFile ? (
             <button
               type="button"
               className="as-node__link nodrag"
-              title={`Open linked file: ${data.url.slice(5)}`}
-              aria-label={`Open linked file ${data.url.slice(5)}`}
+              title={`Open linked file: ${allLinks[0]!.url.slice(5)}`}
+              aria-label={`Open linked file ${allLinks[0]!.url.slice(5)}`}
               onPointerDown={(event) => event.stopPropagation()}
               onClick={(event) => {
                 event.stopPropagation();
-                navigateFile(data.url!.slice(5));
+                navigateFile(allLinks[0]!.url.slice(5));
               }}
             >
               ↗
             </button>
           ) : null
-        ) : data.url ? (
+        ) : (
           <a
             className="as-node__link nodrag"
-            href={data.url}
+            href={allLinks[0]!.url}
             target="_blank"
             rel="noopener noreferrer"
-            title={data.url}
-            aria-label={`Open ${data.url}`}
+            title={allLinks[0]!.url}
+            aria-label={`Open ${allLinks[0]!.url}`}
             onPointerDown={(event) => event.stopPropagation()}
             onClick={(event) => event.stopPropagation()}
           >
             ↗
           </a>
-        ) : null}
+        )}
         {isTask ? (
           <TaskCheck
             done={done}
             label={data.label}
             blockers={blockers}
+            gates={openGates}
             labelOf={taskLabelOf}
+            onBlocked={scopeGhost ? undefined : () => setGatePanel((on) => !on)}
             // A ghost stands in for a task on another level, and Compare and
             // a viewer can't edit — they show the state without offering it.
             onToggle={
@@ -774,14 +842,42 @@ export const ShapeNode = memo(function ShapeNode({
             }
           />
         ) : null}
+        {!scopeGhost && ((isTask && !done) || data.kind === MILESTONE_KIND) && (data.gates?.length || blockers?.length) ? (
+          <GatePanel
+            gates={openGates ?? []}
+            blockers={(blockers ?? []).map((b) => ({ id: b, label: taskLabelOf?.(b) ?? b }))}
+            data={data.data}
+            fieldLabel={fieldLabelOf ?? dataFieldLabel}
+            currentUser={currentUser}
+            open={gatePanel}
+            onOpenChange={setGatePanel}
+            onGoTo={navigateToNode}
+            onSet={
+              readOnly
+                ? undefined
+                : (gateId, met) => {
+                    // A person acting here — a person-only gate too; the run history says who.
+                    updateNodeData(id, {
+                      gates: (data.gates ?? []).map((g) => {
+                        if (g.id !== gateId) return g;
+                        const { met: _met, ...rest } = g;
+                        return met ? { ...rest, met: true as const } : rest;
+                      }),
+                    });
+                    requestCommit();
+                  }
+            }
+          />
+        ) : null}
         {data.locked ? (
           <span className="as-node__lock" title="Locked" aria-label="Locked">
             🔒
           </span>
         ) : null}
+        <RuleBadges badges={rule?.badges} />
         <DecorationBadge deco={deco} />
         {data.ghost ? <span className="as-ghost__badge">{data.providers?.join(" · ")}</span> : null}
-        {hasAssigneeStrip(data) ? (
+        {showAssignees !== false && hasAssigneeStrip(data) ? (
           <AssigneeStrip
             assignees={data.assignees!}
             team={showTeams ? data.team : undefined}
@@ -800,6 +896,28 @@ export const ShapeNode = memo(function ShapeNode({
     </>
   );
 });
+
+/**
+ * The badges a node's style rules hang on it, along its top edge from the
+ * left: the text is the rule's, drawn as text, in the rule's colour.
+ */
+export function RuleBadges({ badges }: { badges: readonly RuleBadge[] | undefined }) {
+  if (!badges?.length) return null;
+  return (
+    <span className="as-node__rulebadges">
+      {badges.map((b) => (
+        <span
+          key={`${b.rule}:${b.text}`}
+          className="as-node__rulebadge"
+          style={b.color ? ({ "--as-badge-ink": b.color } as CSSProperties) : undefined}
+          title={b.text}
+        >
+          {b.text}
+        </span>
+      ))}
+    </span>
+  );
+}
 
 /** The badge of a host's mark on a node — see `NodeDecoration`. */
 function DecorationBadge({ deco }: { deco: NodeDecoration | undefined }) {
@@ -836,9 +954,22 @@ function RollupBadge({ rollup }: { rollup: TaskRollup }) {
   );
 }
 
-/** "Blocked — waiting on Design, Infra": the blocked check's tooltip. */
-function blockedTitle(blockers: readonly string[], labelOf?: (id: string) => string): string {
-  return `Blocked — waiting on ${blockers.map((id) => labelOf?.(id) ?? id).join(", ")}`;
+/** A metric's value in large type, under its name, and the target it is held to. */
+function MetricValue({ data }: { data?: Record<string, unknown> }) {
+  const shown = metricText(data);
+  return (
+    <div className={`as-node__metric${shown ? "" : " as-node__metric--empty"}`}>
+      <span className="as-node__metricvalue">{shown?.value ?? "—"}</span>
+      {shown?.target ? <span className="as-node__metrictarget">target {shown.target}</span> : null}
+    </div>
+  );
+}
+
+/** "Blocked — waiting on Design, Infra; Security sign-off": the blocked check's tooltip. */
+function blockedTitle(blockers: readonly string[], labelOf?: (id: string) => string, gates?: readonly NodeGate[]): string {
+  const work = blockers.map((id) => labelOf?.(id) ?? id).join(", ");
+  const outside = (gates ?? []).map((g) => g.label).join(", ");
+  return `Blocked — waiting on ${[work, outside].filter(Boolean).join("; ")}`;
 }
 
 /**
@@ -849,27 +980,34 @@ function blockedTitle(blockers: readonly string[], labelOf?: (id: string) => str
  * selected, dragged, or drilled into (a quick double-click would otherwise
  * reach the card's drill handler).
  *
- * A blocked check refuses the click, and its tooltip names what it waits on
- * (re-read on arrival, so a blocker renamed since the card last rendered is
- * named as it is now). It stays focusable so a screen reader hears why; the
- * inspector's status can still close the task by hand. Without `onToggle`
- * it is a picture of the state, not a control.
+ * A blocked check doesn't toggle: pressing it opens the panel of what it
+ * waits on (`onBlocked`, gate-panel.tsx), the tasks and the gates, where each
+ * can be gone to or acted on. Its tooltip names them too (re-read on arrival,
+ * so a blocker renamed since the card last rendered is named as it is now).
+ * The inspector's status can still close the task by hand. Without
+ * `onToggle` it is a picture of the state, not a control.
  */
 function TaskCheck({
   done,
   label,
   blockers,
+  gates,
   labelOf,
   onToggle,
+  onBlocked,
 }: {
   done: boolean;
   label: string;
+  /** What it waits on, when it is blocked — empty when only a gate holds it. */
   blockers?: readonly string[];
+  gates?: readonly NodeGate[];
   labelOf?: (id: string) => string;
   onToggle?: () => void;
+  /** Pressed while blocked: show what it waits on. */
+  onBlocked?: () => void;
 }) {
-  const blocked = !done && !!blockers?.length;
-  const why = () => blockedTitle(blockers ?? [], labelOf);
+  const blocked = !done && (!!blockers?.length || !!gates?.length);
+  const why = () => blockedTitle(blockers ?? [], labelOf, gates);
   const className = `as-task__check nodrag${done ? " as-task__check--done" : ""}${blocked ? " as-task__check--blocked" : ""}`;
   const mark = (
     <svg viewBox="0 0 22 22" width="22" height="22" aria-hidden="true">
@@ -898,14 +1036,16 @@ function TaskCheck({
       type="button"
       role="checkbox"
       aria-checked={done}
-      aria-disabled={blocked || undefined}
+      aria-disabled={(blocked && !onBlocked) || undefined}
+      aria-haspopup={blocked && onBlocked ? "true" : undefined}
+      data-gate-toggle={blocked && onBlocked ? "" : undefined}
       className={className}
       aria-label={`${label} — ${done ? "done" : blocked ? why() : "not done"}`}
-      title={blocked ? why() : done ? "Done — click to reopen" : "Mark done"}
+      title={blocked ? `${why()} — click to see` : done ? "Done — click to reopen" : "Mark done"}
       onPointerEnter={
         blocked
           ? (event) => {
-              event.currentTarget.title = why();
+              event.currentTarget.title = onBlocked ? `${why()} — click to see` : why();
             }
           : undefined
       }
@@ -915,6 +1055,7 @@ function TaskCheck({
       onClick={(event) => {
         event.stopPropagation();
         if (!blocked) onToggle();
+        else onBlocked?.();
       }}
     >
       {mark}
@@ -1011,8 +1152,8 @@ function AssigneeStrip({ assignees, team, width }: { assignees: readonly string[
 
 // ─── Group ───────────────────────────────────────────────────────────────────
 
-export const GroupNode = memo(function GroupNode({ id, data, selected, width, height }: NodeProps<GroupNodeType>) {
-  const { registry, readOnly, showTeams, requestCommit, focus, drillInto, navigateToNode, childCounts, dimmedIds, rollups, today, nodeDecorations } = useStudio();
+export const GroupNode = memo(function GroupNode({ id, data, selected, draggable, width, height }: NodeProps<GroupNodeType>) {
+  const { registry, readOnly, showTeams, requestCommit, focus, drillInto, navigateToNode, childCounts, dimmedIds, rollups, today, nodeDecorations, ruleStyles } = useStudio();
   const { updateNodeData, getNodes, setNodes } = useReactFlow();
   // A phase's or sprint's progress, when it holds tasks: "8/21 pts" and a
   // bar, warn-coloured past the capacity set on it.
@@ -1092,28 +1233,34 @@ export const GroupNode = memo(function GroupNode({ id, data, selected, width, he
   // INK (what a human reads as the boundary), and the fill is derived from it
   // as a tint at `opacity`, so light and dark mode each get a sensible wash
   // from one stored value. `fill: false` + `outline: "none"` is the fully
-  // transparent grouping frame.
+  // transparent grouping frame. A `fillColor` is the fill itself, at
+  // `opacity` (solid when absent), the way a card takes its background.
   const ink = data.color || def.accent;
   // Untinted groups keep the neutral surface wash they have always had — the
   // ink-derived tint kicks in only once a colour or an opacity is actually
   // stored, so every pre-existing diagram renders pixel-identical.
-  const tinted = !!data.color || data.opacity !== undefined;
+  const tinted = !!data.fillColor || !!data.color || data.opacity !== undefined;
   const fill =
     data.fill === false
       ? "transparent"
-      : tinted
-        ? `color-mix(in srgb, ${ink} ${Math.round((data.opacity ?? DEFAULT_CONTAINER_OPACITY) * 100)}%, transparent)`
-        : "color-mix(in srgb, var(--as-surface-2) 28%, transparent)";
+      : data.fillColor
+        ? `color-mix(in srgb, ${data.fillColor} ${Math.round((data.opacity ?? 1) * 100)}%, transparent)`
+        : tinted
+          ? `color-mix(in srgb, ${ink} ${Math.round((data.opacity ?? DEFAULT_CONTAINER_OPACITY) * 100)}%, transparent)`
+          : "color-mix(in srgb, var(--as-surface-2) 28%, transparent)";
+  // What the document's style rules say about this frame — never a stand-in's.
+  const rule = scopeGhost ? undefined : ruleStyles?.get(id);
   const style = {
     "--as-node-accent": nodeAccent(data, def.accent),
     "--as-group-ink": ink,
     "--as-group-fill": fill,
     "--as-group-outline": data.outline ?? "dashed",
     "--as-group-border-width": data.outline === "none" ? "0" : "1px",
+    ...groupRuleVars(rule),
   } as CSSProperties;
   // The host's mark on this frame, if it has one — never on a stand-in.
   const deco = scopeGhost ? undefined : nodeDecorations?.[id];
-  const decoClass = `${deco?.ring ? " as-node--ringed" : ""}${deco?.className ? ` ${deco.className}` : ""}`;
+  const decoClass = `${deco?.ring ? " as-node--ringed" : ""}${deco?.className ? ` ${deco.className}` : ""}${groupRuleClasses(rule)}`;
   const decoStyle = deco?.ring ? ({ ...style, "--as-deco-ring": deco.ring } as CSSProperties) : style;
   const teamBadge =
     data.team && showTeams ? (
@@ -1189,6 +1336,7 @@ export const GroupNode = memo(function GroupNode({ id, data, selected, width, he
           <DateChip date={data.date} inline prefix="Lands" overdue={isOverdue(data.date, data.status, today)} />
           {rollupBadge}
           {teamBadge}
+          <RuleBadges badges={rule?.badges} />
           <DecorationBadge deco={deco} />
         </div>
       </>
@@ -1227,6 +1375,7 @@ export const GroupNode = memo(function GroupNode({ id, data, selected, width, he
       ...decoStyle,
       "--as-group-fill":
         data.fill === false ? "transparent" : tinted ? fill : "color-mix(in srgb, var(--as-surface) 45%, transparent)",
+      ...groupRuleVars(rule),
     } as CSSProperties;
     return (
       <>
@@ -1237,6 +1386,7 @@ export const GroupNode = memo(function GroupNode({ id, data, selected, width, he
           className={`as-group as-lane as-lane--${runs}${selected ? " as-group--selected" : ""}${data.status ? ` as-node--status-${data.status}` : ""}${decoClass}`}
           style={laneStyle}
         >
+          <RuleBadges badges={rule?.badges} />
           <DecorationBadge deco={deco} />
           <div className="as-lane__band" title={data.label} onDoubleClick={onDoubleClick}>
             <InlineName
@@ -1264,8 +1414,16 @@ export const GroupNode = memo(function GroupNode({ id, data, selected, width, he
         className={`as-group${selected ? " as-group--selected" : ""}${data.status ? ` as-node--status-${data.status}` : ""}${decoClass}`}
         style={decoStyle}
       >
+        <RuleBadges badges={rule?.badges} />
         <DecorationBadge deco={deco} />
-        <div className="as-group__label" title={data.label} onDoubleClick={onDoubleClick}>
+        {/* An open frame moves by this bar alone — the space inside it is for
+            drag-selecting what it holds — so the bar says so: a grab cursor
+            (styles.css) and this. */}
+        <div
+          className="as-group__label"
+          title={draggable && !readOnly ? `${data.label} — drag here to move the group` : data.label}
+          onDoubleClick={onDoubleClick}
+        >
           {!readOnly && !inScopedView ? toggle : null}
           {/* The name owns the truncation so the chips after it stay whole. */}
           <InlineName
@@ -1359,6 +1517,7 @@ export const AnnotationNode = memo(function AnnotationNode({
   const style = {
     fontSize: data.fontSize ?? 13,
     lineHeight: 1.35,
+    ...nodeFillVars(data),
   } as CSSProperties;
 
   // A note reached by an edge from inside a focused level is derived as a
@@ -1402,7 +1561,7 @@ export const AnnotationNode = memo(function AnnotationNode({
       <ConnectHandles hidden={readOnly} />
       <div
         ref={handles.hostRef}
-        className={`as-annotation${data.plain ? "" : " as-annotation--boxed"}${selected ? " as-annotation--selected" : ""}${editing ? " as-annotation--editing" : ""}`}
+        className={`as-annotation${data.plain ? "" : " as-annotation--boxed"}${data.fillColor ? " as-annotation--filled" : ""}${selected ? " as-annotation--selected" : ""}${editing ? " as-annotation--editing" : ""}`}
         style={style}
         onDoubleClick={
           readOnly || editing

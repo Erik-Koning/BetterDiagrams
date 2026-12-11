@@ -366,6 +366,9 @@ export function scopedView(
       y: 0,
       w: size.w,
       h: size.h,
+      // Its name set as the real one is: wrapped where that wraps, at its own size.
+      ...(repNode.wrap ? { wrap: true } : {}),
+      ...(repNode.fontSize !== undefined ? { fontSize: repNode.fontSize } : {}),
       ...(repNode.team !== undefined ? { team: repNode.team } : {}),
       // A ghost task is the real one seen from another level: its check,
       // its estimate and its people come with it.

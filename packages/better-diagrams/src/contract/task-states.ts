@@ -111,7 +111,12 @@ function stateIn(node: TaskStateNode, states: readonly string[]): string {
  */
 export function taskState(doc: TaskStateDocument, nodeId: string): string | undefined {
   const node = doc.nodes.find((n) => n.id === nodeId);
-  if (!node || node.kind !== TASK_KIND) return undefined;
+  return node ? taskStateOfNode(doc, node) : undefined;
+}
+
+/** `taskState` for a node already in hand — a caller asking of every node needn't look each one up. */
+export function taskStateOfNode(doc: TaskStateDocument, node: TaskStateNode): string | undefined {
+  if (node.kind !== TASK_KIND) return undefined;
   return stateIn(node, taskStatesOf(doc, node));
 }
 

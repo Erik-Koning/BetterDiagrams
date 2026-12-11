@@ -1,0 +1,320 @@
+{
+  "version": 1,
+  "nodes": [
+    {
+      "id": "migration",
+      "label": "Generate DB migration",
+      "kind": "task",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "links": [
+        {
+          "url": "https://github.com/acme/shop/pull/418",
+          "label": "PR #418",
+          "kind": "pr"
+        }
+      ],
+      "data": {
+        "agent": "coder",
+        "status": "passed",
+        "agentValidated": true,
+        "updatedAt": "2026-12-08T14:20:00Z",
+        "humanValidated": {
+          "by": "Ana",
+          "at": "2026-12-08T15:10:00Z"
+        }
+      },
+      "x": 0,
+      "y": 0,
+      "w": 234,
+      "h": 96,
+      "fontSize": 13
+    },
+    {
+      "id": "client",
+      "label": "Regenerate API client",
+      "kind": "task",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "links": [
+        {
+          "url": "https://github.com/acme/shop/pull/419",
+          "label": "PR #419",
+          "kind": "pr"
+        }
+      ],
+      "data": {
+        "agent": "coder",
+        "status": "passed",
+        "agentValidated": true
+      },
+      "x": 0,
+      "y": 150,
+      "w": 226,
+      "h": 96,
+      "fontSize": 13
+    },
+    {
+      "id": "billing",
+      "label": "Refactor billing module",
+      "kind": "task",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "data": {
+        "agent": "coder",
+        "status": "running",
+        "attempts": 2
+      },
+      "x": 0,
+      "y": 300,
+      "w": 238,
+      "h": 96,
+      "fontSize": 13
+    },
+    {
+      "id": "notes",
+      "label": "Draft release notes",
+      "kind": "task",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "data": {
+        "agent": "planner",
+        "status": "passed",
+        "agentValidated": true
+      },
+      "x": 0,
+      "y": 450,
+      "w": 220,
+      "h": 96,
+      "fontSize": 13
+    },
+    {
+      "id": "merge",
+      "label": "Merge to main",
+      "kind": "milestone",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "wrap": true,
+      "gates": [
+        {
+          "id": "rm",
+          "label": "Release manager sign-off",
+          "setBy": "person"
+        }
+      ],
+      "x": 498,
+      "y": 230,
+      "w": 140,
+      "h": 120,
+      "fontSize": 13
+    }
+  ],
+  "edges": [
+    {
+      "id": "migration-merge",
+      "source": "migration",
+      "target": "merge",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate"
+    },
+    {
+      "id": "client-merge",
+      "source": "client",
+      "target": "merge",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate"
+    },
+    {
+      "id": "billing-merge",
+      "source": "billing",
+      "target": "merge",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate"
+    },
+    {
+      "id": "notes-merge",
+      "source": "notes",
+      "target": "merge",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate"
+    }
+  ],
+  "meta": {
+    "title": "Agent changes with human sign-off"
+  },
+  "settings": {
+    "styleRules": [
+      {
+        "id": "running",
+        "label": "Agent running",
+        "kinds": [
+          "task"
+        ],
+        "when": {
+          "field": "data.status",
+          "equals": "running"
+        },
+        "style": {
+          "border": "sky",
+          "ring": "sky",
+          "pulse": true,
+          "badge": "Running"
+        }
+      },
+      {
+        "id": "retried",
+        "label": "Retried",
+        "kinds": [
+          "task"
+        ],
+        "when": {
+          "field": "data.attempts",
+          "gte": 2
+        },
+        "style": {
+          "badgeColor": "amber",
+          "badge": "Attempt {data.attempts}"
+        }
+      },
+      {
+        "id": "checked",
+        "label": "Checked by agent",
+        "kinds": [
+          "task"
+        ],
+        "when": {
+          "field": "data.agentValidated",
+          "equals": true
+        },
+        "style": {
+          "ring": "teal"
+        }
+      },
+      {
+        "id": "awaiting-review",
+        "label": "Agent done, awaiting review",
+        "kinds": [
+          "task"
+        ],
+        "when": {
+          "all": [
+            {
+              "field": "data.agentValidated",
+              "equals": true
+            },
+            {
+              "field": "data.humanValidated",
+              "exists": false
+            }
+          ]
+        },
+        "style": {
+          "border": "amber",
+          "borderStyle": "dashed",
+          "badge": "Awaiting review"
+        }
+      },
+      {
+        "id": "approved",
+        "label": "Approved",
+        "kinds": [
+          "task"
+        ],
+        "when": {
+          "field": "data.humanValidated",
+          "exists": true
+        },
+        "style": {
+          "fill": "green",
+          "ring": "green",
+          "fillOpacity": 0.16,
+          "badge": "Approved · {data.humanValidated.by}"
+        }
+      },
+      {
+        "id": "unapproved-into-main",
+        "label": "Not yet approved",
+        "target": "edge",
+        "when": {
+          "field": "source.data.humanValidated",
+          "exists": false
+        },
+        "style": {
+          "color": "amber",
+          "style": "dashed"
+        }
+      }
+    ],
+    "dataFields": [
+      {
+        "key": "agentValidated",
+        "label": "Checked by agent",
+        "type": "checkbox",
+        "kinds": [
+          "task"
+        ]
+      },
+      {
+        "key": "humanValidated",
+        "label": "Approved",
+        "type": "approval",
+        "kinds": [
+          "task"
+        ]
+      },
+      {
+        "key": "status",
+        "label": "Run status",
+        "type": "select",
+        "options": [
+          "queued",
+          "running",
+          "passed",
+          "failed"
+        ],
+        "kinds": [
+          "task"
+        ]
+      }
+    ]
+  },
+  "events": [
+    {
+      "at": "2026-12-08T14:20:00Z",
+      "node": "migration",
+      "by": "agent:coder",
+      "set": {
+        "data.agentValidated": true
+      }
+    },
+    {
+      "at": "2026-12-08T15:10:00Z",
+      "node": "migration",
+      "by": "person:Ana",
+      "set": {
+        "data.humanValidated": {
+          "by": "Ana",
+          "at": "2026-12-08T15:10:00Z"
+        }
+      }
+    }
+  ]
+}

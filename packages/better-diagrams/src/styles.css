@@ -1589,6 +1589,298 @@ input.as-node__captiontext {
   cursor: default;
 }
 
+/* ── A node's own background (`fillColor` at `opacity`) ─────────────────────
+   Laid over the card's surface, as a rule's wash is, so a faint one tints the
+   card rather than opening a window onto the lines beneath it. Scoped under
+   `.as-root` to outrank marketing's gradient card; a style rule's fill,
+   declared below at the same weight, still wins, because a rule is the
+   state the card is in. It fades with `--as-dim` like every other wash. */
+.as-root .as-node.as-node--filled {
+  --as-node-fill-bg: color-mix(
+    in srgb,
+    var(--as-node-fill) calc(var(--as-node-fill-mix) * var(--as-dim, 1)),
+    var(--as-surface)
+  );
+  /* The theme's own inks, for the parts that keep them (below). */
+  --as-theme-text: var(--as-text);
+  --as-theme-text-dim: var(--as-text-dim);
+
+  background: var(--as-node-fill-bg);
+}
+
+/* Words that read on the colour, whatever it is: judged on the colour as it
+   lands, an OKLab lightness under 0.6 takes the light ink and anything above
+   it the dark one — the same choice, at the same line, as draw.ts's
+   `fillInk` makes for the export. (A browser without relative colours keeps
+   the theme's ink.) */
+.as-root :is(.as-node.as-node--filled, .as-annotation.as-annotation--filled) {
+  --as-node-fill-ink: oklch(from var(--as-node-fill-bg) calc(0.208 + 0.76 * clamp(0, (0.6 - l) * 1000, 1)) 0.02 260);
+}
+
+/* A card's words — title, description, eyebrow, rows, and a wrapped card's
+   description underneath — write in it, and so does the rename box, which
+   inherits. A rule's wash drawn over the colour is a different background,
+   so a ruled card keeps the theme's ink; the drill badge and the date chip
+   are chips with their own surface, so they do too. */
+.as-node--filled:not(.as-node--rule-fill) :is(.as-node__body, .as-node__below) {
+  --as-text: var(--as-node-fill-ink);
+  --as-text-dim: color-mix(in srgb, var(--as-node-fill-ink) 72%, transparent);
+  --as-text-faint: color-mix(in srgb, var(--as-node-fill-ink) 55%, transparent);
+  --as-node-ink: color-mix(in srgb, var(--as-node-accent) 45%, var(--as-node-fill-ink));
+  /* Marketing's description ink, worked out once on the root. */
+  --as-mk-text: color-mix(in srgb, var(--as-node-fill-ink) 85%, transparent);
+
+  color: var(--as-text);
+}
+
+.as-node--filled :is(.as-node__drill, .as-date) {
+  --as-text: var(--as-theme-text);
+  --as-text-dim: var(--as-theme-text-dim);
+}
+
+/* Hazard tape keeps its black ring round a coloured card. */
+.as-root .as-node.as-node--filled.as-node--status-dark:not(.as-node--shaped) {
+  background:
+    linear-gradient(var(--as-node-fill-bg), var(--as-node-fill-bg)) padding-box,
+    var(--as-hazard-ink) border-box;
+}
+
+.as-node--filled .as-node__silhouette-tint {
+  fill: var(--as-node-fill);
+  fill-opacity: calc(var(--as-node-fill-alpha) * var(--as-dim, 1));
+}
+
+.as-root .as-node.as-node--shaped.as-node--filled {
+  background: none;
+}
+
+/* A note takes a background the same way, boxed or plain, and its words the ink. */
+.as-root .as-annotation.as-annotation--filled {
+  --as-node-fill-bg: color-mix(in srgb, var(--as-node-fill) var(--as-node-fill-mix), var(--as-surface));
+
+  background: var(--as-node-fill-bg);
+  color: var(--as-node-fill-ink);
+}
+
+.as-annotation--filled :is(.as-annotation__desc, .as-annotation__input--desc) {
+  color: color-mix(in srgb, var(--as-node-fill-ink) 72%, transparent);
+}
+
+/* ── Style rules (`settings.styleRules`) ─────────────────────────────────────
+   (Fill and outline are scoped under `.as-root` to outrank marketing's
+   gradient card, which is declared further down.)
+   A document's own look, as data. Each property arrives as a custom property
+   on the card it styles (see rule-style.ts) and only ever holds a checked
+   value — a hex, a clamped number, a word from a list — so the rules can't
+   reach past the card. They sit above the host's marks below: a host's ring
+   is live state, and wins. Every colour fades with `--as-dim`, so a card a
+   tag filter or a person's focus steps back keeps its rule look, quieter. */
+.as-root .as-node.as-node--rule-fill {
+  background: color-mix(
+    in srgb,
+    var(--as-rule-fill) calc(var(--as-rule-fill-mix) * var(--as-dim, 1)),
+    var(--as-surface)
+  );
+}
+
+.as-node--rule-fill .as-node__silhouette-tint {
+  fill: var(--as-rule-fill);
+  fill-opacity: calc(var(--as-rule-fill-alpha) * var(--as-dim, 1));
+}
+
+.as-root .as-node.as-node--rule-border {
+  border-color: color-mix(
+    in srgb,
+    var(--as-rule-border, color-mix(in srgb, var(--as-node-accent) 55%, var(--as-border)))
+      calc(var(--as-dim, 1) * 100%),
+    transparent
+  );
+  border-style: var(--as-rule-border-style, solid);
+  border-width: var(--as-rule-border-width, 1px);
+}
+
+.as-root .as-node.as-node--rule-borderless {
+  border-color: transparent;
+}
+
+.as-node--rule-border .as-node__silhouette-tint {
+  stroke: var(--as-rule-border, color-mix(in srgb, var(--as-node-accent) 55%, var(--as-border)));
+  stroke-width: var(--as-rule-border-width, 1.5px);
+}
+
+.as-node--rule-dashed .as-node__silhouette-tint {
+  stroke-dasharray: 6 5;
+}
+
+.as-node--rule-dotted .as-node__silhouette-tint {
+  stroke-dasharray: 2 3;
+}
+
+.as-node--rule-borderless .as-node__silhouette-tint {
+  stroke: transparent;
+}
+
+/* A shaped node (a diamond, a cylinder, a person) draws its outline and wash
+   in its silhouette: a rule's border and fill go there, never round its box. */
+.as-root .as-node.as-node--shaped.as-node--rule-border {
+  border-width: 0;
+  border-color: transparent;
+}
+
+.as-root .as-node.as-node--shaped.as-node--rule-fill {
+  background: none;
+}
+
+/* Selection still says so on a card whose rule set its outline. */
+.as-root .as-node.as-node--rule-border.as-node--selected {
+  border-color: var(--as-accent);
+}
+
+.as-node--rule-ring {
+  outline: 2px solid color-mix(in srgb, var(--as-rule-ring) calc(var(--as-dim, 1) * 100%), transparent);
+  outline-offset: 3px;
+}
+
+/* Work in flight: the ring breathes. Never under reduced motion. */
+@keyframes as-rule-pulse {
+  0%,
+  100% {
+    outline-color: var(--as-rule-ring);
+    outline-offset: 3px;
+  }
+  50% {
+    outline-color: color-mix(in srgb, var(--as-rule-ring) 30%, transparent);
+    outline-offset: 6px;
+  }
+}
+
+.as-node--rule-pulse {
+  animation: as-rule-pulse 1.8s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .as-node--rule-pulse {
+    animation: none;
+  }
+}
+
+.as-node--rule-text .as-node__title,
+.as-node--rule-text .as-group__name,
+.as-node--rule-text .as-lane__name,
+.as-node--rule-text .as-group-chip__label {
+  color: var(--as-rule-text);
+}
+
+.as-node--rule-strike .as-node__title,
+.as-node--rule-strike .as-group__name,
+.as-node--rule-strike .as-lane__name,
+.as-node--rule-strike .as-group-chip__label {
+  text-decoration: line-through;
+}
+
+/* A rule's `opacity` is the author asking for a fade, so it is one: the whole
+   card, unlike the readable "step back" of a deprecated card below. Under
+   the cursor or once selected it is fully back. A frame fades alone — its
+   children are nodes of their own. */
+.as-node--rule-faded,
+.as-group--rule-faded {
+  opacity: var(--as-rule-dim);
+  transition: opacity 120ms;
+}
+
+.as-node--rule-faded:hover,
+.as-node--rule-faded.as-node--selected,
+.as-group--rule-faded:hover,
+.as-group--rule-faded.as-group--selected {
+  opacity: 1;
+}
+
+/* The badges a card's rules hang on it: along the top edge from the left,
+   clear of the corner check and the host's badge on the right. */
+.as-node__rulebadges {
+  position: absolute;
+  top: -10px;
+  left: 10px;
+  z-index: 2;
+  display: flex;
+  gap: 3px;
+  /* Clear of a task's corner check (8px in, 22px wide); a card without one
+     lends its badges the whole top edge. */
+  max-width: calc(100% - 42px);
+  pointer-events: none;
+}
+
+.as-node:not(.as-node--task) > .as-node__rulebadges {
+  max-width: calc(100% - 20px);
+}
+
+/* A card with a link keeps clear of it too: on a task the link rides the
+   edge left of the check (right 36px, 22px wide); elsewhere it holds the
+   corner, overhanging it in marketing. */
+.as-node--task:has(> .as-node__link) > .as-node__rulebadges {
+  max-width: calc(100% - 72px);
+}
+
+.as-node:not(.as-node--task):has(> .as-node__link) > .as-node__rulebadges {
+  max-width: calc(100% - 40px);
+}
+
+.as-group .as-node__rulebadges,
+.as-group-chip .as-node__rulebadges {
+  right: 10px;
+  left: auto;
+  justify-content: flex-end;
+}
+
+.as-node__rulebadge {
+  flex: 0 1 auto;
+  min-width: 0;
+  padding: 0 6px;
+  overflow: hidden;
+  border: 1.5px solid var(--as-badge-ink, var(--as-accent));
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--as-badge-ink, var(--as-accent)) 16%, var(--as-surface));
+  color: color-mix(in srgb, var(--as-badge-ink, var(--as-accent)) 62%, var(--as-text));
+  font-size: 0.625rem;
+  font-weight: 600;
+  line-height: 1.6;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  pointer-events: auto;
+  cursor: default;
+}
+
+/* A line's rule may set its width: over the mode's own width, and still
+   thickened under the cursor and when selected. */
+.as-root .as-edge__stroke.as-edge__stroke--rule-width {
+  stroke-width: var(--as-rule-width);
+}
+
+.as-root .as-edge__hit:hover ~ .as-edge__stroke.as-edge__stroke--rule-width {
+  stroke-width: calc(var(--as-rule-width) + 1.4px);
+}
+
+.as-root .as-edge__stroke.as-edge__stroke--rule-width.as-edge__stroke--selected {
+  stroke-width: calc(var(--as-rule-width) + 0.8px);
+}
+
+/* A line's rule may make its dashes flow, the way a lit path's do. */
+@keyframes as-rule-flow {
+  to {
+    stroke-dashoffset: -26;
+  }
+}
+
+.as-edge__stroke--rule-flow {
+  animation: as-rule-flow 1.2s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .as-edge__stroke--rule-flow {
+    animation: none;
+  }
+}
+
 /* A host's mark on a node (`nodeDecorations`): a ring round it and a badge
    riding its top edge, clear of everything the card itself draws. */
 .as-node--ringed {
@@ -2475,8 +2767,10 @@ input.as-node__captiontext {
   color: var(--as-text-dim);
 }
 
-/* A People row is a toggle: the whole row is the button, styled as a row. */
-.as-legend__row--person {
+/* A People row is a toggle: the whole row is the button, styled as a row.
+   So is a Styles row. */
+.as-legend__row--person,
+.as-legend__row--rule {
   width: 100%;
   margin: 0 -4px;
   padding: 2px 4px;
@@ -2490,11 +2784,13 @@ input.as-node__captiontext {
   box-sizing: content-box;
 }
 
-.as-legend__row--person:hover {
+.as-legend__row--person:hover,
+.as-legend__row--rule:hover {
   background: var(--as-surface-2);
 }
 
-.as-legend__row--person:focus-visible {
+.as-legend__row--person:focus-visible,
+.as-legend__row--rule:focus-visible {
   outline: 2px solid var(--as-accent);
   outline-offset: -2px;
 }
@@ -2505,6 +2801,27 @@ input.as-node__captiontext {
 
 .as-legend__swatch--person {
   border-radius: 999px;
+}
+
+/* A style rule's sample: the card it draws, in small — its wash, its outline
+   and its ring. All three arrive as checked hex values. */
+.as-legend__swatch--badge {
+  width: 14px;
+  height: 8px;
+  border: 1.5px solid var(--as-legend-border);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--as-legend-border) 18%, var(--as-surface));
+}
+
+.as-legend__swatch--rule {
+  width: 14px;
+  height: 10px;
+  border: var(--as-legend-border-width, 1px) var(--as-legend-border-style, solid)
+    var(--as-legend-border, color-mix(in srgb, var(--as-text-dim) 60%, transparent));
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--as-legend-fill, transparent) 35%, var(--as-surface));
+  box-shadow: 0 0 0 var(--as-legend-ring-width, 0) var(--as-legend-ring, transparent);
+  opacity: var(--as-legend-opacity, 1);
 }
 
 /* The Plan section: progress as a bar and a count, then the tasks worth a
@@ -2971,13 +3288,19 @@ button.as-task__check--done:hover {
 }
 
 /* Blocked: the circle struck through in the warn ink — the task waits on
-   unfinished work and can't be checked yet (the tooltip names it). */
+   unfinished work and can't be checked yet. Pressed, it shows what it waits on
+   (gate-panel.tsx); one with nothing to show it with (a stand-in, a picture)
+   refuses. */
 .as-task__check--blocked {
   border-color: color-mix(in srgb, var(--as-warn) 65%, var(--as-border));
   color: var(--as-warn);
 }
 
 button.as-task__check--blocked {
+  cursor: pointer;
+}
+
+button.as-task__check--blocked[aria-disabled="true"] {
   cursor: not-allowed;
 }
 
@@ -3380,6 +3703,16 @@ input.as-lane__name {
 /* A flex row rather than a line of text, so the truncation applies to the
    NAME alone: the date chip and team pill after it are flex-shrink: 0 and stay
    whole however long the group is called. */
+/* The bar is what an open frame moves by (its inside is room to drag-select
+   what it holds): it shows the grab hand wherever the frame can move. */
+.react-flow__node.draggable .as-group__label {
+  cursor: grab;
+}
+
+.react-flow__node.dragging .as-group__label {
+  cursor: grabbing;
+}
+
 .as-group__label {
   position: absolute;
   top: -1px;
@@ -4468,6 +4801,83 @@ input.as-lane__name {
 .as-swatch--custom::-moz-color-swatch {
   border: 0;
   border-radius: 50%;
+}
+
+/* The colour field (color-field.tsx): the swatch, a button naming the format,
+   the colour in that format, and an opacity — one row, every box sized to
+   what it holds. Hex is what it shows first. */
+.as-colorfield {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.as-colorfield--off {
+  opacity: 0.5;
+}
+
+/* 24px tall, like a chip: the WCAG 2.2 target, in the chip's quiet face. */
+.as-colorfield__format {
+  min-width: 34px;
+  height: 24px;
+  padding: 0 5px;
+  border: 1px solid var(--as-line);
+  border-radius: var(--as-radius-sm);
+  background: none;
+  color: var(--as-text-dim);
+  font: inherit;
+  font-size: 0.625rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+}
+
+.as-colorfield__format:hover:not(:disabled) {
+  border-color: var(--as-border);
+  color: var(--as-text);
+}
+
+.as-inspector .as-colorfield__hex,
+.as-inspector .as-colorfield__channel,
+.as-inspector .as-colorfield__percent {
+  padding-inline: 6px;
+  font-family: var(--as-mono);
+  font-size: 0.75rem;
+}
+
+.as-inspector .as-colorfield__hex {
+  width: 86px;
+}
+
+.as-inspector .as-colorfield__channel {
+  width: 46px;
+}
+
+.as-inspector .as-colorfield__percent {
+  width: 46px;
+  text-align: right;
+}
+
+/* The arrow keys still step a number; the spinners only cost width. */
+.as-colorfield input[type="number"] {
+  appearance: textfield;
+}
+
+.as-colorfield input[type="number"]::-webkit-inner-spin-button,
+.as-colorfield input[type="number"]::-webkit-outer-spin-button {
+  margin: 0;
+  appearance: none;
+}
+
+.as-colorfield__alpha {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.as-colorfield__unit {
+  color: var(--as-text-dim);
+  font-size: 0.6875rem;
 }
 
 /* The zone fill-opacity slider in the inspector. */
@@ -6783,6 +7193,32 @@ input.as-lane__name {
   border-color: var(--as-accent);
 }
 
+/* The sides a selected box is resized by — the width or the height alone.
+   React Flow draws each as a 1px line and hit-tests exactly that, so taking a
+   side meant finding a 2px strip. Each is a 10px band centred on the border
+   instead: transparent, with the 1px line drawn down its middle, so it looks
+   as it did. Unlike the corner squares this is not a halo (see above): the
+   band IS the control, so a press on it is the resizer's own and starts the
+   drag. The connect dot on each side's midpoint and the corner squares come
+   after the sides in the node, and stay on top of the band.
+
+   Not on the sequence editor's activation bar (12px wide: two bands would
+   leave nothing of it to drag) nor on a glyph — a 36px start or end ring is
+   resized by its corners, keeping its shape. */
+.as-root .react-flow__node:not(.react-flow__node-activation):not(:has(> .as-node--glyph))
+  .react-flow__resize-control.line:is(.left, .right) {
+  width: 10px;
+  border-width: 0;
+  background: linear-gradient(var(--as-accent), var(--as-accent)) center / 1px 100% no-repeat;
+}
+
+.as-root .react-flow__node:not(.react-flow__node-activation):not(:has(> .as-node--glyph))
+  .react-flow__resize-control.line:is(.top, .bottom) {
+  height: 10px;
+  border-width: 0;
+  background: linear-gradient(var(--as-accent), var(--as-accent)) center / 100% 1px no-repeat;
+}
+
 /* Hovered but not selected: an OFFER, not a selection outline. The four
    corners show hollow and the edge lines stay away — a card you merely pass
    over must not light up like the one you clicked, and the two states have to
@@ -8765,4 +9201,474 @@ details.as-paths__section > .as-paths__caption {
   font-family: var(--as-mono);
   font-size: 0.5625rem;
   color: var(--as-text-dim);
+}
+
+/* ── Software factory: gates, link stacks, the link chooser, run history ── */
+
+/* What a task waits on that isn't a task (gates.ts): a speech bubble above its
+   corner check, the tail pointing down at the struck-through circle. A
+   milestone, which has no check, wears it over the same corner. */
+.as-node__gates {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 16px);
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  max-width: 240px;
+}
+
+.as-node__gatebubble {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 240px;
+  padding: 3px 9px;
+  border: 1px solid color-mix(in srgb, var(--as-warn) 55%, var(--as-border));
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--as-warn) 12%, var(--as-surface));
+  color: var(--as-text);
+  font: 600 0.6875rem/1.3 var(--as-font);
+  white-space: nowrap;
+  box-shadow: 0 2px 6px -2px var(--as-shadow-ink, rgb(0 0 0 / 0.3));
+  cursor: pointer;
+}
+
+.as-node__gatebubble::after {
+  position: absolute;
+  top: 100%;
+  right: 13px;
+  border: 6px solid transparent;
+  border-top-color: color-mix(in srgb, var(--as-warn) 55%, var(--as-border));
+  content: "";
+}
+
+.as-node__gatetext {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.as-node__gatemore {
+  color: var(--as-text-dim);
+}
+
+/* Pressed, the bubble grows into a panel in its place, tail and all: what
+   the task waits on, each with the verb that fits it (gate-panel.tsx). It
+   rises from the corner, so it never covers the card it speaks for, and the
+   card it belongs to comes to the front while it is open. */
+.as-node__gates--open {
+  max-width: none;
+}
+
+.react-flow__node:has(.as-node__gates--open) {
+  z-index: 1000 !important;
+}
+
+.as-node__gatepanel {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: min(300px, 80vw);
+  padding: 6px 10px 4px;
+  border: 1px solid color-mix(in srgb, var(--as-warn) 55%, var(--as-border));
+  border-radius: 10px;
+  background: var(--as-surface);
+  color: var(--as-text);
+  font: 400 0.75rem/1.35 var(--as-font);
+  text-align: left;
+  white-space: normal;
+  box-shadow: 0 8px 22px -8px var(--as-shadow-ink, rgb(0 0 0 / 0.35));
+  cursor: default;
+}
+
+.as-node__gatepanel::after {
+  position: absolute;
+  top: 100%;
+  right: 13px;
+  border: 6px solid transparent;
+  border-top-color: color-mix(in srgb, var(--as-warn) 55%, var(--as-border));
+  content: "";
+}
+
+/* A milestone has no check: its bubble, and the panel it grows into, stand
+   over its top point. */
+.as-node--milestone .as-node__gates {
+  right: 50%;
+  align-items: center;
+  transform: translateX(50%);
+}
+
+.as-node--milestone .as-node__gatebubble::after,
+.as-node--milestone .as-node__gatepanel::after {
+  right: calc(50% - 6px);
+}
+
+/* It takes the focus when it opens, as a whole: no ring round the panel itself. */
+.as-node__gatepanel:focus {
+  outline: none;
+}
+
+.as-gatepanel__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-bottom: 2px;
+}
+
+.as-gatepanel__title {
+  color: var(--as-text-dim);
+  font-size: 0.625rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.as-gatepanel__close {
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--as-text-dim);
+  font-size: 1rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.as-gatepanel__close:hover {
+  background: color-mix(in srgb, var(--as-text) 8%, transparent);
+  color: var(--as-text);
+}
+
+/* One thing it waits on: its name, what it says now beneath, and its verb. */
+.as-gatepanel__row {
+  display: grid;
+  grid-template-areas:
+    "label action"
+    "status action";
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  column-gap: 10px;
+  padding: 7px 0;
+  border-top: 1px solid var(--as-border);
+}
+
+.as-gatepanel__label {
+  grid-area: label;
+  font-weight: 600;
+}
+
+.as-gatepanel__status,
+.as-gatepanel__tasks {
+  grid-area: status;
+  color: var(--as-text-dim);
+  font-size: 0.6875rem;
+}
+
+.as-gatepanel__act,
+.as-gatepanel__override,
+.as-gatepanel__undo {
+  grid-area: action;
+}
+
+/* A small primary button: the panel's one strong act per row. */
+.as-node__gatepanel .as-gatepanel__act {
+  height: 24px;
+  min-height: 0;
+  padding: 0 12px;
+  font-size: 0.6875rem;
+}
+
+/* Override and Undo: quiet, a word rather than a button. */
+.as-gatepanel__override,
+.as-gatepanel__undo {
+  padding: 2px 4px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--as-accent);
+  font: 600 0.6875rem/1.3 var(--as-font);
+  cursor: pointer;
+}
+
+.as-gatepanel__override {
+  color: var(--as-text-dim);
+}
+
+.as-gatepanel__override:hover,
+.as-gatepanel__undo:hover {
+  background: color-mix(in srgb, var(--as-accent) 10%, transparent);
+  color: var(--as-accent);
+}
+
+.as-gatepanel__row--done .as-gatepanel__status {
+  color: color-mix(in srgb, #16a34a 80%, var(--as-text));
+  font-weight: 600;
+}
+
+.as-gatepanel__tasks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding-top: 2px;
+}
+
+.as-gatepanel__task {
+  padding: 1px 7px;
+  border: 1px solid var(--as-border);
+  border-radius: 999px;
+  background: var(--as-surface);
+  color: var(--as-text);
+  font: 500 0.6875rem/1.4 var(--as-font);
+}
+
+button.as-gatepanel__task {
+  cursor: pointer;
+}
+
+button.as-gatepanel__task:hover {
+  border-color: var(--as-accent);
+  color: var(--as-accent);
+}
+
+.as-gaterow__tag {
+  padding: 0 5px;
+  border: 1px solid var(--as-border);
+  border-radius: 999px;
+  color: var(--as-text-dim);
+  font-size: 0.625rem;
+}
+
+/* Several links: up to three ↗ stacked with a slight offset, one button. */
+.as-node__links {
+  display: inline-grid;
+  place-items: center;
+  padding: 0;
+}
+
+.as-node__linkstack {
+  display: inline-grid;
+  grid-area: 1 / 1;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border: 1px solid color-mix(in srgb, var(--as-node-accent) 45%, var(--as-border));
+  border-radius: 4px;
+  background: var(--as-surface);
+  font-size: 0.625rem;
+  line-height: 1;
+  transform: translate(calc(var(--as-link-i, 0) * 3px), calc(var(--as-link-i, 0) * -3px));
+}
+
+.as-linkchooser {
+  width: min(440px, 92vw);
+}
+
+.as-linkchooser__list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.as-linkchooser__item {
+  display: grid;
+  grid-template-columns: 44px 1fr;
+  column-gap: 10px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--as-border);
+  border-radius: 8px;
+  background: var(--as-surface);
+  color: var(--as-text);
+  font: inherit;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.as-linkchooser__item:hover,
+.as-linkchooser__item:focus-visible {
+  border-color: var(--as-accent);
+  background: var(--as-surface-2);
+}
+
+.as-linkchooser__kind {
+  grid-row: 1 / 3;
+  align-self: center;
+  color: var(--as-text-dim);
+  font: 600 0.625rem var(--as-mono);
+  text-transform: uppercase;
+}
+
+.as-linkchooser__label {
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.as-linkchooser__where {
+  overflow: hidden;
+  color: var(--as-text-dim);
+  font-size: 0.6875rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The run history: a bar like the timeline's, stepping from moment to moment. */
+.as-historybar {
+  position: relative;
+  z-index: 41;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--as-border);
+  background: var(--as-surface);
+  font-size: 0.75rem;
+}
+
+.as-historybar__title {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--as-text-dim);
+  font: 600 0.625rem var(--as-mono);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.as-historybar__range {
+  flex: 0 1 220px;
+}
+
+.as-historybar__when {
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.as-historybar__what {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--as-text-dim);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.as-historybar__count {
+  color: var(--as-text-dim);
+  white-space: nowrap;
+}
+
+/* The inspector's links, gates, history and approvals. */
+.as-linkrow {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 4px;
+}
+
+.as-linkrow__label {
+  flex: 0 0 34%;
+  min-width: 0;
+}
+
+.as-linkrow__url {
+  flex: 1;
+  min-width: 0;
+}
+
+.as-gaterow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.as-gaterow .as-check {
+  flex: 1;
+  min-width: 0;
+}
+
+.as-history {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 220px;
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  font-size: 0.6875rem;
+  list-style: none;
+}
+
+.as-history__item {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  column-gap: 6px;
+}
+
+.as-history__when {
+  color: var(--as-text-dim);
+  white-space: nowrap;
+}
+
+.as-history__who {
+  font-weight: 600;
+}
+
+.as-history__what {
+  grid-column: 1 / -1;
+  color: var(--as-text);
+}
+
+.as-history__moment {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--as-accent);
+  font: inherit;
+  text-decoration: underline dotted;
+  cursor: pointer;
+}
+
+.as-approval {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.as-approval__by {
+  color: var(--as-text-dim);
+  font-size: 0.6875rem;
+}
+
+/* A metric: its value in large type under its name, its target quiet beside it. */
+.as-node__metric {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+.as-node__metricvalue {
+  color: var(--as-text);
+  font: 700 1.375rem/1.1 var(--as-font);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.as-node__metric--empty .as-node__metricvalue {
+  color: var(--as-text-dim);
+}
+
+.as-node__metrictarget {
+  color: var(--as-text-dim);
+  font-size: 0.6875rem;
+  white-space: nowrap;
 }

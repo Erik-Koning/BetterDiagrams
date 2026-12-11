@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import type { Node, NodeChange } from "@xyflow/react";
 import { createRegistry } from "./create-registry";
 import { fanOutResize, nodeSizeFloor } from "./resize";
+import { titleFitWidth } from "../contract/fit-labels";
 import { NODE_MIN_SIZE, fieldsBoxHeight, toZoneNodeId, wrappedNodeHeight } from "../contract/schema";
 
 const registry = createRegistry();
@@ -147,6 +148,19 @@ describe("fanOutResize", () => {
       h: Math.max(NODE_MIN_SIZE.group.h, 100 + 76 + 12),
     });
     expect(nodeSizeFloor(nodes[4]!, registry, nodes, 80)).toEqual({ ...NODE_MIN_SIZE.annotation });
+  });
+
+  it("while names fit, stops a follower where its name would be cut off — never under a lock, a wrap or truncate", () => {
+    const named = node("named", { data: { label: "Payment reconciliation" } });
+    const nodes = [node("a"), named];
+    const out = fanOutResize([resize("a", NODE_MIN_SIZE.shape.w, NODE_MIN_SIZE.shape.h)], nodes, registry, true);
+    const width = dims(out).find(([id]) => id === "named")![1] as number;
+    expect(width).toBe(titleFitWidth({ ...named.data, h: 76 } as never, "card", false));
+    expect(width).toBeGreaterThan(NODE_MIN_SIZE.shape.w);
+    // A document that keeps its sizes lets the box go to the renderer's own floor.
+    expect(nodeSizeFloor(named, registry, nodes, 80).w).toBe(NODE_MIN_SIZE.shape.w);
+    expect(nodeSizeFloor(node("w", { data: { label: "Payment reconciliation", wrap: true } }), registry, [], 80, true).w).toBe(NODE_MIN_SIZE.shape.w);
+    expect(nodeSizeFloor(node("l", { data: { label: "Payment reconciliation", locked: true } }), registry, [], 80, true).w).toBe(NODE_MIN_SIZE.shape.w);
   });
 
   it("holds a wrapped card to every line of its description, at the width it is given", () => {

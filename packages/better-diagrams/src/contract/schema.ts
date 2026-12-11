@@ -33,8 +33,23 @@ import { captionSize, isGlyphShape, shapeInsets, type NodeShape, type ShapeInset
 import { normalizeDate, type DiagramDate } from "./timeline";
 import { parseLlmJsonReport } from "./json-repair";
 import { approxTextWidth, wrappedLineCount } from "./text";
+import { fitNodeLabels } from "./fit-labels";
+import { validateGates, type NodeGate } from "./gates";
+import { validateEvents, type StateEvent } from "./events";
+import { parseDuration, readCondition, type StyleCondition } from "./conditions";
 import { ASSIGNEE_STRIP_HEIGHT, hasAssigneeStrip, MILESTONE_KIND, TASK_KIND } from "./tasks";
 import { normalizeTaskStates, sameTaskStates } from "./task-states";
+import {
+  COMPUTED_NODE_FIELDS,
+  DATA_FIELD_TYPES,
+  STYLE_BORDER_STYLES,
+  STYLE_COLOR_NAMES,
+  STYLE_LINE_STYLES,
+  validateDataFields,
+  validateStyleRules,
+  type DocumentDataField,
+  type StyleRule,
+} from "./style-rules";
 import { validatePaths, type DiagramPath, type PathGlow } from "./paths";
 import { validateAnalyses, type SavedAnalysis } from "./analyses";
 import { validateLineage, type LineageLink } from "./lineage-links";
@@ -71,6 +86,7 @@ export const NODE_KINDS = [
   "io", // flow-chart input/output — renders as a parallelogram
   "task", // a unit of work — summary, story points, assignees, a done check
   "milestone", // a checkpoint in a plan — reached when everything feeding it is done
+  "metric", // one measured value — cost, tokens, coverage — on a step's drill-in level, not its card
   // Language models, by weight class. Three kinds rather than one with a
   // size field: what a reader needs at a glance is whether this box is a
   // 1B router or a frontier model, and a kind is what the eye reads.
@@ -196,6 +212,19 @@ export function captionRoom(node: { kind: string; label: string }): { w: number;
  */
 export function hangBelow(node: { kind: string; label: string; assignees?: readonly string[] }): number {
   return hasAssigneeStrip(node) ? ASSIGNEE_STRIP_HEIGHT : captionRoom(node).h;
+}
+
+/** How far an open gate's speech bubble ("Needs: …") rises above its box: 16px clear of it, and its own height. */
+export const GATE_BUBBLE_ROOM = 40;
+
+/**
+ * How far a node's drawing rises above its box: an open gate's bubble. Spaced
+ * with the box as what hangs below is, so a box above never sits on the bubble.
+ * A gate met by its condition alone still counts: the room is kept for when it
+ * opens again.
+ */
+export function hangAbove(node: { gates?: ReadonlyArray<{ met?: true }> }): number {
+  return node.gates?.some((g) => g.met !== true) ? GATE_BUBBLE_ROOM : 0;
 }
 
 export const ICON_NAMES = [
@@ -951,6 +980,28 @@ export type HtmlLater = (typeof HTML_LATER)[number];
 export const HTML_LEGENDS = ["show", "hide"] as const;
 export type HtmlLegend = (typeof HTML_LEGENDS)[number];
 
+/**
+ * What a node's box does with a name too long for it. "fit" is the default
+ * and never stored: validation grows the box until its whole name shows on
+ * one line (in both presentation modes), wrapping it past a widest width,
+ * and moves what is right of it and below it along so nothing it grows into
+ * is covered (see fit-labels.ts). "truncate" keeps every box the size it was
+ * given, and a long name ends in "…". See `DiagramSettings`.
+ */
+export const NODE_LABEL_MODES = ["fit", "truncate"] as const;
+/** One of `NODE_LABEL_MODES`: whether boxes grow to show their whole name. */
+export type NodeLabelMode = (typeof NODE_LABEL_MODES)[number];
+
+/**
+ * Whether a task's cards wear the names of the people assigned to it, as
+ * tabs hanging from the bottom edge. "show" is the default and never stored;
+ * "hide" leaves them off the canvas and every export (the People legend
+ * still lists them). See `DiagramSettings`.
+ */
+export const ASSIGNEE_DISPLAYS = ["show", "hide"] as const;
+/** One of `ASSIGNEE_DISPLAYS`: whether task cards show their assignees' names. */
+export type AssigneeDisplay = (typeof ASSIGNEE_DISPLAYS)[number];
+
 /** Horizontal placement of a node's text. The default (`defaultTextAlign`) is never stored. */
 export const NODE_TEXT_ALIGNS = ["left", "center", "right"] as const;
 export type NodeTextAlign = (typeof NODE_TEXT_ALIGNS)[number];
@@ -1046,6 +1097,7 @@ export const KIND_DEFAULT_SIZE: Record<string, { w: number; h: number }> = {
   task: { w: 200, h: 84 },
   // A diamond, like a decision: squarer, so the label still fits inside.
   milestone: { w: 170, h: 96 },
+  metric: { w: 170, h: 84 },
   // A step holds a line or two, centred: a little lower than a service card,
   // which has an icon and a description to fit.
   process: { w: 170, h: 64 },
@@ -1130,6 +1182,18 @@ export interface DiagramNode {
   tags?: string[];
   /** Deep link to the thing this box represents: ADR, repo, runbook, dashboard. */
   url?: string;
+  /**
+   * More links than one — a PR, a CI run, logs, the spec. The card stacks up
+   * to three link icons and opens a chooser; `url`, when set, counts as the
+   * first. Each is checked as `url` is. See `NodeLink`.
+   */
+  links?: NodeLink[];
+  /**
+   * What a task or milestone waits on that isn't another task — an approval,
+   * access, a decision. While any is open the task is blocked (a milestone
+   * not reached), and the canvas says what it waits on. See gates.ts.
+   */
+  gates?: NodeGate[];
   /**
    * Owning / contact team ("Payments", "Platform"). Rendered as a small tag
    * riding the node's top edge, coloured stably per team name.
@@ -1220,7 +1284,20 @@ export interface DiagramNode {
   outline?: NodeOutline;
   /** Canonical `#rrggbb`. Absent = the kind's registry accent. */
   color?: string;
-  /** Tint strength 0..1. Absent = DEFAULT_CONTAINER_OPACITY. */
+  /**
+   * The background: a card's, or a container's frame fill. Canonical
+   * `#rrggbb`, drawn at `opacity`, and the same on every kind, so a box and
+   * a group take a colour the same way. Absent = the kind's own look (a card
+   * washed with its accent; a frame tinted from `color`).
+   */
+  fillColor?: string;
+  /**
+   * How strong the background is, 0..1. With `fillColor` it is that
+   * colour's strength on any node, and absent means 1 (a colour without an
+   * alpha is drawn solid). On a container without one it is the strength of
+   * the tint derived from `color`, absent = DEFAULT_CONTAINER_OPACITY. A
+   * card without a `fillColor` has nothing for it to set.
+   */
   opacity?: number;
 
   /**
@@ -1389,6 +1466,10 @@ export interface DiagramSettings {
   htmlLater?: HtmlLater;
   /** Whether the interactive HTML export opens with its legend — see `HTML_LEGENDS`. Absent means "show". */
   htmlLegend?: HtmlLegend;
+  /** Whether boxes grow to show their whole name — see `NODE_LABEL_MODES`. Absent means "fit". */
+  nodeLabels?: NodeLabelMode;
+  /** Whether task cards show their assignees' names — see `ASSIGNEE_DISPLAYS`. Absent means "show". */
+  assignees?: AssigneeDisplay;
   /**
    * Story points each person can take on, by name — what the People legend
    * and the plan checks weigh their open work against. A person without an
@@ -1402,6 +1483,23 @@ export interface DiagramSettings {
    * `states`. See task-states.ts.
    */
   taskStates?: string[];
+  /**
+   * How elements look depending on what they hold — see `style-rules.ts`.
+   * Each rule is a condition and a style from a fixed vocabulary (colours,
+   * an outline, a ring, a badge, an icon…), never CSS. Later rules win.
+   */
+  styleRules?: StyleRule[];
+  /**
+   * The custom fields this document's nodes carry in `data`, each offered as
+   * an input in the node inspector — see `DocumentDataField`.
+   */
+  dataFields?: DocumentDataField[];
+  /**
+   * When a running step counts as stalled: it is in an active state (`when`,
+   * default `data.status` is "running") and hasn't reported (`data.updatedAt`)
+   * for `after` (default "15m"). Read by `$stale` and `$sinceUpdate`.
+   */
+  heartbeat?: HeartbeatSettings;
 }
 
 export interface DiagramTemplate {
@@ -1460,6 +1558,12 @@ export interface DiagramTemplate {
    */
   lineage?: LineageLink[];
   /**
+   * The run history: every change to an element's state — who, when, what
+   * it was — newest last, at most `MAX_EVENTS`. Written by agents' updates
+   * and by the editor; replayed by the timeline's History mode. See events.ts.
+   */
+  events?: StateEvent[];
+  /**
    * Rendering preferences for the whole document — see `DiagramSettings`.
    * Optional and omitted when empty, so a document that never set one
    * round-trips byte-identical.
@@ -1488,6 +1592,7 @@ const TEMPLATE_KEY_MAP: Record<keyof DiagramTemplate, true> = {
   paths: true,
   analyses: true,
   lineage: true,
+  events: true,
   settings: true,
 };
 export const TEMPLATE_KEYS: readonly string[] = Object.keys(TEMPLATE_KEY_MAP);
@@ -1504,8 +1609,13 @@ const SETTINGS_KEY_MAP: Record<keyof DiagramSettings, true> = {
   htmlTimelineDate: true,
   htmlLater: true,
   htmlLegend: true,
+  nodeLabels: true,
+  assignees: true,
   capacity: true,
   taskStates: true,
+  styleRules: true,
+  dataFields: true,
+  heartbeat: true,
 };
 export const SETTINGS_KEYS: readonly string[] = Object.keys(SETTINGS_KEY_MAP);
 
@@ -1528,11 +1638,14 @@ const NODE_KEY_MAP: Record<keyof DiagramNode, true> = {
   fill: true,
   outline: true,
   color: true,
+  fillColor: true,
   opacity: true,
   zoneId: true,
   providers: true,
   tags: true,
   url: true,
+  links: true,
+  gates: true,
   team: true,
   assignees: true,
   storyPoints: true,
@@ -1730,10 +1843,13 @@ Rules:
 - Edge "tech" = protocol/format, C4 style ("JSON/HTTPS", "gRPC", "SQL"); omit when obvious. "direction":"both" for genuinely bidirectional links, "none" for plain association; omit for normal flow. When the user asks for a request flow or sequence, number the participating edges with "seq":1,2,3… in traversal order; omit seq otherwise.
 - PATHS: "paths" names end-to-end flows the reader can light up on the canvas. "steps" is the ORDERED list of node ids the flow visits, start to end; put an edge id between two nodes only when several edges join them (otherwise the connecting edge is inferred). Emit 1-4 paths of 3-8 steps when the user describes a request flow, a user journey, or asks to trace/highlight a sequence; omit the key otherwise. "color" is optional — unset paths each take their own colour.
 - meta.routing "orthogonal" gives right-angle connectors (formal/dense diagrams), "straight" direct point-to-point lines (classic flow charts); omit for curved. meta.title names the diagram. meta.versionTag labels the revision ("v2.1", "2026-Q3 draft") when the user gives one; omit otherwise.
-- "settings" holds document-wide rendering preferences. settings.groupContents "hide" folds every group with contents into a chip (a high-level overview the reader expands from the toolbar); set it ONLY when the user asks for collapsed/folded groups or a summary view, and omit the "settings" key otherwise.
+- "settings" holds document-wide rendering preferences. settings.groupContents "hide" folds every group with contents into a chip (a high-level overview the reader expands from the toolbar); set it ONLY when the user asks for collapsed/folded groups or a summary view, and omit the "settings" key otherwise. Boxes grow to show their whole name by themselves, so size a box for its content and never shorten a name to fit one; settings.nodeLabels "truncate" keeps every box the size you give it instead (only when the user asks for fixed sizes). settings.assignees "hide" leaves people's names off task cards (only when the user asks).
+- ${STYLE_RULES_RULE}
+- ${FACTORY_RULE}
 - Node "tags" = short lowercase labels for cross-cutting concerns the user mentions ("pci","gdpr","deprecated","planned"); omit when none. Node "url" = deep link to docs/repo if the user supplies one; omit otherwise. Node "team" = the owning or contact team when the user names one ("Payments", "Platform"); omit otherwise. Node "status" = lifecycle stage when stated: "planned" for future work, "stubbed" for scaffolding that exists but does nothing yet, "dark" for built-and-shipped but not yet enabled, "deprecated" for being sunset; omit for normal active components. Text notes draw a subtle box by default; set "plain":true only when the user wants bare text with no outline.
 - Node text layout, all optional and all rarely needed — omit unless the user asks: "textAlign":"left"/"center"/"right" (default left, centred on a "decision" or "milestone"), "textVAlign":"top"/"bottom" (default middle), "wrap":true to show a long label and description in full instead of truncating them (the editor grows the node's height to fit; a "decision" or "milestone" diamond grows in both directions, so keep its description short). "fontSize" sets the label size in px (default 13).
 - A "group" may also be styled as a purely visual grouping frame: "fill":false drops its background, "outline":"none" drops its border, "outline":"dotted"/"solid" changes it (default dashed), and "color" is an "#rrggbb" ink the background tint derives from. Use "fill":false with "outline":"none" only when the user explicitly wants an invisible/abstract grouping box.
+- A background colour works the same on every node, a box or a group: "fillColor" is an "#rrggbb" hex, drawn solid unless "opacity" (0-1) or the hex's own alpha ("#fde68a/40") makes it fainter; on a group without one, "opacity" is the strength of the tint its "color" gives. Set "fillColor" only when the user asks for a background or fill colour.
 - Node/edge/zone "date" = when that piece lands or landed, as "YYYY-MM-DD". Set it ONLY when the user gives a roadmap, phases, quarters, or a migration order; omit it everywhere else. Undated elements are treated as always present, so a phased plan dates the new pieces and leaves today's system undated. A node inside a group is never shown before the group, so date the group with its earliest phase.
 - parentId may reference ANY existing node. A child of a "group" or a "lane" renders inside its frame. A child of any other node is that component's INTERNAL decomposition (the next C4 level) — shown only when the user drills into that component, never on the parent's own diagram. Do NOT decompose a component into children unless the user explicitly asks for its internal detail. Never create a parent cycle.
 - DATA MODELS: an entity/table is a node of kind "table" whose columns are "fields" — {id, name, type, key:"pk"/"fk"/"pfk", required, unique, derived, description, tags}; "unique" marks a unique column, "derived" a computed/formula one; omit both when false. "description" is one short sentence saying what the column means (not drawn on the row); omit it when there is nothing to add to the name. "tags" is an optional list of short labels on the row ("ro" = read-only, "hidden" = not readable by the reader, or anything the user asks for such as "pii"); omit when none. An enumeration or picklist is a node of kind "enum" whose "fields" are its values (name only). Field ids are unique within their node.${geo ? " Give a table w 200-260; the editor grows its height to fit the rows, so h is only a hint." : ""} A relationship is an ordinary edge between the two tables: name the columns it joins with "startField"/"endField" (field ids on the source and target), and put cardinality in "startLabel"/"endLabel" ("1", "0..1", "0..*", "1..*") — these render as crow's-foot symbols, so write real cardinalities there rather than prose. Say what KIND of relationship it is with "relation": "composition" when the child cannot exist without the parent (owned, cascade delete), "reference" for an ordinary foreign key, "hierarchy" when a table points at itself, "polymorphic" when the target varies per row — "aggregation" for shared ownership (the part outlives the whole), "generalization" from a subtype to the type it extends (record types, table inheritance) — and dress the line to match (composition: solid rose with "startHead":"diamond-filled", "*" → "1"; aggregation: solid sky with "startHead":"diamond", "*" → "0..1"; reference: dashed slate, "*" → "0..1", or "*" → "1" when the foreign key is required; hierarchy: dashed violet; polymorphic: dotted amber; generalization: solid emerald with "endHead":"triangle" and no cardinality). Omit "relation" on an architecture edge. Use "fields" ONLY for data modelling — an ordinary architecture node omits the key entirely. Subject areas are "group" parents, exactly as elsewhere.
@@ -1752,6 +1868,15 @@ Rules:
     opts.extraRules ? `\n${opts.extraRules}` : ""
   }`;
 }
+
+/**
+ * The prompt's rule for custom fields and style rules — built from the same
+ * vocabularies `validateStyleRules` checks, so it can't offer a word the
+ * validator would drop.
+ */
+const FACTORY_RULE = `AGENT WORK, ITS GATES, LINKS AND METRICS — only when the diagram tracks work agents do: a task's "gates" are what it waits on that isn't another task (an approval, access, a decision): [{"id":"signoff","label":"Security sign-off"}], met by a tick ("met":true) or by itself when "until" (a CONDITION on the node's data) holds; anything that is real work is a task with a line, never a gate. "links" holds a node's artifacts beyond its url: [{"url":"https://…","label":"PR #412","kind":"pr|ci|log|doc|other"}]. Metrics — cost, tokens, duration, coverage — are "metric" nodes INSIDE the step they measure (parentId = the step, label = the metric's name, "data":{"value":12.4,"unit":"$","target":20}), never badges or text on the step's card, so the level above stays quiet. A counter such as retries is data.attempts, shown by a badge template. A running step's reports stamp data.updatedAt (an ISO date-time); settings.heartbeat {"after":"15m"} says when silence means stalled, which $stale and $sinceUpdate style. data.agentValidated (true once an agent's own checks pass) is the default check mark. Add a person's sign-off — settings.dataFields [{"key":"humanValidated","label":"Approved","type":"approval"}] — ONLY when the user asks for human review or approval, with a rule that badges "Awaiting review" each task whose agent checked it (data.agentValidated) that no person has approved yet, and never write its value: only a person in the editor sets it. Never write "events" (the run history): agents' updates and the editor append it.`;
+
+const STYLE_RULES_RULE = `CUSTOM FIELDS AND STYLE RULES — for STATE THAT CHANGES, and only then: use them when the diagram tracks live or in-between states that people or agents update as work moves (an agent's run: queued, running, passed, failed; whether its output is validated; awaiting review; a confidence or risk score that moves; what a proposed change adds or removes) and that state should SHOW on the diagram. Never to decorate a diagram whose look doesn't change: a fixed look is a node's own color, status, tags and kind, and a task's progress already has built-in fields (done, stage, priority, assignees, settings.taskStates) — use those first, and add a custom field only for state they can't hold. Set the fields and rules up ONCE; to report progress afterwards an agent changes only the values in "data" (or the built-in fields) and leaves the rules alone, so the look follows the state. Keep it small: a field or two, and one rule per state worth seeing. To set them up: put the values in each element's "data" object ("data":{"agentValidated":false,"agent":"coder"}); declare each field once in settings.dataFields so people can edit it — [{"key":"agentValidated","label":"Checked by agent","type":"${DATA_FIELD_TYPES.join("|")}","options":["…"] (select only),"kinds":["task"]}]; and say how values look in settings.styleRules, an ordered list of {"id":"slug","label":"legend name","target":"node|edge","kinds":["task"],"when":CONDITION,"style":STYLE}. A CONDITION is {"field":"data.agentValidated","equals":true} with one or more of equals|notEquals|in|notIn|exists|gt|gte|lt|lte|contains|startsWith, or {"all":[…]}, {"any":[…]}, {"not":CONDITION}; "field" is data.<key>, a built-in field (kind, status, tags, priority, done, team, assignees, date…), a computed one (${COMPUTED_NODE_FIELDS.join(" ")}), parent.<field> on a node, source.<field> or target.<field> on an edge; "$today" is today's date for gt/lt. A node STYLE takes accent, fill, fillOpacity (0.05-1), border, borderStyle (${STYLE_BORDER_STYLES.join("|")}), borderWidth (1-6), ring, text, opacity (0.15-1), strike, icon, badge (a word or two; "{data.attempts}" or "{$sinceUpdate}" fills in a value, as in "Attempt {data.attempts}"), badgeColor, pulse (for work in flight); an edge STYLE takes color, style (${STYLE_LINE_STYLES.join("|")}), width (1-6), opacity, animated. Colours are hex or one of ${Object.keys(STYLE_COLOR_NAMES).join(" ")}. Later rules win; give each rule worth a key a "label" and it shows in the legend. These are the only style properties: never write CSS. A flag nobody has confirmed is left out of "data" (absent counts as false). Omit data, dataFields and styleRules entirely when the user asks for none of this.`;
 
 /** What `focus: "tasks"` appends: the brief for a task graph. */
 const TASK_FOCUS_RULES = `TASK FLOW: this diagram is a work plan, not an architecture. Make every work item a "task" node (no zones, no services) and connect prerequisites with ordinary edges pointing at the task they unblock, so chains read left to right. Use "relation":"dependency" only for a link to a task far away in the plan that would clutter the picture as a line. Group tasks with a "group" node for a phase, sprint or epic when the user describes one (give a sprint a "capacity"), and mark checkpoints — a release, a sign-off — with a "milestone" node fed by the tasks it needs. When the user gives dates, a task's "date" is its due date and "startDate" when work begins (both YYYY-MM-DD); for a roadmap or timeline, set settings {"arrange":"roadmap"} and the plan is laid out by date. Example node: {"id":"login","label":"Build login page","kind":"task","description":"OAuth + magic link","storyPoints":3,"assignees":["Ana"]}.`;
@@ -1840,6 +1965,8 @@ export function validateTemplate(raw: unknown, opts: ValidateOptions = {}): Diag
   const documentTaskStates = documentTaskStatesOf(r.settings);
 
   const seen = new Set<string>();
+  /** Each box as the document gave it, before rows or wrapped lines grew it: what the fit makes room from. */
+  const givenBoxes = new Map<string, { x: number; y: number; w: number; h: number }>();
   const nodes: DiagramNode[] = rawNodes
     .map((n) => {
       const rawId = idOf(n.id) as string;
@@ -1886,15 +2013,27 @@ export function validateTemplate(raw: unknown, opts: ValidateOptions = {}): Diag
       //
       // `color` alone is NOT container-only: on a leaf it overrides the kind's
       // registry accent, which is what someone writing `"color": "#ff0000"` on
-      // a service means. `fill`/`outline`/`opacity` stay frame concepts — a
-      // leaf draws its own silhouette — and the JSON editor's lint says so
-      // rather than letting them vanish on save.
+      // a service means. `fill`/`outline` stay frame concepts — a leaf draws
+      // its own silhouette — and the JSON editor's lint says so rather than
+      // letting them vanish on save.
+      //
+      // `fillColor` is any node's background, and `opacity` is its strength:
+      // the given number, else the alpha the colour carries, else solid (the
+      // default, so never stored). A container without one keeps the tint
+      // derived from `color`, at the given opacity, else that colour's alpha,
+      // else the default. A card without one has nothing for opacity to set.
       const isContainer = containerSet.has(kind);
       const color = normalizeHexColor(n.color);
+      const fillColor = normalizeHexColor(n.fillColor);
+      const fillStrength = fillColor
+        ? clamp(num(n.opacity, fillColor.alpha ?? 1), 0, 1)
+        : undefined;
       const outline = NODE_OUTLINES.includes(n.outline as NodeOutline)
         ? (n.outline as NodeOutline)
         : "dashed";
       const data = validateDataBag(n.data);
+      const links = validateLinks((n as { links?: unknown }).links);
+      const gates = validateGates((n as { gates?: unknown }).gates);
 
       // The box. x/y may legitimately be 0; w/h/fontSize may not, so they
       // fall back to the kind default rather than collapsing the node to a
@@ -1914,6 +2053,7 @@ export function validateTemplate(raw: unknown, opts: ValidateOptions = {}): Diag
       // would disagree with the screen.
       const hasIcon = iconSet.has(n.icon as string) && n.icon !== "none";
       const given = { x: num(n.x, 0), y: num(n.y, 0), w: positive(n.w, size.w), h: positive(n.h, size.h) };
+      givenBoxes.set(id, given);
       const box = fields
         ? { ...given, h: Math.max(given.h, fieldsBoxHeight(fields.length, !!description)) }
         : !wrap
@@ -1976,15 +2116,22 @@ export function validateTemplate(raw: unknown, opts: ValidateOptions = {}): Diag
         ...(isContainer && n.fill === false ? { fill: false } : {}),
         ...(isContainer && outline !== "dashed" ? { outline } : {}),
         ...(color ? { color: color.hex } : {}),
-        ...(isContainer && (n.opacity !== undefined || color?.alpha !== undefined)
-          ? {
-              opacity: clamp(
-                num(n.opacity, color?.alpha ?? DEFAULT_CONTAINER_OPACITY),
-                0,
-                1,
-              ),
-            }
-          : {}),
+        ...(fillColor ? { fillColor: fillColor.hex } : {}),
+        ...(fillColor
+          ? fillStrength !== undefined && fillStrength < 1
+            ? { opacity: fillStrength }
+            : {}
+          : isContainer && (n.opacity !== undefined || color?.alpha !== undefined)
+            ? {
+                opacity: clamp(
+                  num(n.opacity, color?.alpha ?? DEFAULT_CONTAINER_OPACITY),
+                  0,
+                  1,
+                ),
+              }
+            : {}),
+        ...(links ? { links } : {}),
+        ...(gates ? { gates } : {}),
         ...(data ? { data } : {}),
         x: box.x,
         y: box.y,
@@ -2122,6 +2269,48 @@ export function validateTemplate(raw: unknown, opts: ValidateOptions = {}): Diag
   if (analyses.length) out.analyses = analyses;
   const lineage = validateLineage(r.lineage, { nodeIds: finalIds });
   if (lineage.length) out.lineage = lineage;
+  const events = validateEvents((r as { events?: unknown }).events, finalIds);
+  if (events) out.events = events;
+  // Last, once every box and setting is settled: boxes grow to show their
+  // whole names, and the layout opens out round them (fit-labels.ts). Not
+  // on a roadmap, whose boxes are dates: a bar's width is how long it takes.
+  if (settings?.nodeLabels !== "truncate" && settings?.arrange !== "roadmap") {
+    const fit = fitNodeLabels(out, {
+      shapeOf: (kind) => kindShapes[kind] ?? "card",
+      skips: (n) =>
+        containerSet.has(n.kind as string) ||
+        annotationSet.has(n.kind as string) ||
+        POINT_KINDS.includes(n.kind as string) ||
+        isGlyphKind(n.kind as string, kindShapes) ||
+        !!n.fields?.length,
+      isContainer: (kind) => containerSet.has(kind),
+      isProcess: isProcessKind,
+      wrapped: (n, box, hasIcon, shape) => {
+        const fit = wrappedBoxSize(
+          {
+            label: n.label,
+            description: n.description ?? "",
+            fontSize: n.fontSize ?? DEFAULT_FONT_SIZE,
+            kind: n.kind as string,
+            ...(n.date ? { date: n.date } : {}),
+          },
+          box,
+          hasIcon,
+          shape,
+        );
+        return { x: box.x + fit.dx, y: box.y + fit.dy, w: fit.w, h: fit.h };
+      },
+      diamondColumn: (n, box, hasIcon) => {
+        const text = { label: n.label, description: n.description ?? "", fontSize: n.fontSize ?? DEFAULT_FONT_SIZE, kind: n.kind as string, ...(n.date ? { date: n.date } : {}) };
+        return box.w - 2 * CARD_PAD_X - 2 * wrappedTextBox(text, box.w, box.h, hasIcon, "diamond").inline;
+      },
+      foldAll: settings?.groupContents === "hide",
+    }, givenBoxes);
+    // Once more over what grew: a box set to wrap takes its key's own place
+    // and its wrapped size, as it will on every load from now on — and the
+    // fit, finding everything fits, leaves it as it is.
+    if (fit) return validateTemplate({ ...out, nodes: fit.nodes, edges: fit.edges, ...(fit.zones ? { zones: fit.zones } : {}) }, opts);
+  }
   return out;
 }
 
@@ -2241,6 +2430,10 @@ function validateSettings(raw: unknown): DiagramSettings | undefined {
   if (HTML_LEGENDS.includes(r.htmlLegend as HtmlLegend)) {
     out.htmlLegend = r.htmlLegend as HtmlLegend;
   }
+  // Each kept only when it isn't the default, so a document that never said
+  // round-trips without the key.
+  if (r.nodeLabels === "truncate") out.nodeLabels = "truncate";
+  if (r.assignees === "hide") out.assignees = "hide";
   if (r.capacity && typeof r.capacity === "object" && !Array.isArray(r.capacity)) {
     const capacity: Record<string, number> = {};
     for (const [name, value] of Object.entries(r.capacity as Record<string, unknown>)) {
@@ -2251,6 +2444,12 @@ function validateSettings(raw: unknown): DiagramSettings | undefined {
   }
   const taskStates = documentTaskStatesOf(r);
   if (taskStates) out.taskStates = taskStates;
+  const styleRules = validateStyleRules(r.styleRules);
+  if (styleRules) out.styleRules = styleRules;
+  const dataFields = validateDataFields(r.dataFields);
+  if (dataFields) out.dataFields = dataFields;
+  const heartbeat = validateHeartbeat(r.heartbeat);
+  if (heartbeat) out.heartbeat = heartbeat;
   return Object.keys(out).length ? out : undefined;
 }
 
@@ -3470,6 +3669,62 @@ export function safeUrl(raw: unknown): string {
   return SAFE_URL_SCHEMES.includes(flat.slice(0, colon + 1).toLowerCase()) ? url : "";
 }
 
+/** What a link is to, which picks its icon. */
+export const LINK_KINDS = ["pr", "ci", "log", "doc", "other"] as const;
+/** One of `LINK_KINDS`. */
+export type LinkKind = (typeof LINK_KINDS)[number];
+
+/** One of a node's links (`DiagramNode.links`). */
+export interface NodeLink {
+  /** Checked as `url` is: a navigation, never a script. */
+  url: string;
+  /** What the chooser calls it; absent, the URL's host and path. */
+  label?: string;
+  /** What it is a link to — picks its icon. */
+  kind?: LinkKind;
+}
+
+/** How many links a node keeps. */
+export const MAX_NODE_LINKS = 20;
+
+/** Coerce `links`: a URL each (a bare string is one), safe, at most `MAX_NODE_LINKS`, each once. */
+export function validateLinks(raw: unknown): NodeLink[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const out: NodeLink[] = [];
+  const seen = new Set<string>();
+  for (const entry of raw) {
+    if (out.length >= MAX_NODE_LINKS) break;
+    const r = typeof entry === "string" ? { url: entry } : entry && typeof entry === "object" ? (entry as Record<string, unknown>) : null;
+    const url = r ? safeUrl(r.url) : "";
+    if (!url || seen.has(url)) continue;
+    seen.add(url);
+    const label = typeof r!.label === "string" ? [...r!.label.replace(/\s+/g, " ").trim()].slice(0, 60).join("") : "";
+    const kind = LINK_KINDS.includes(r!.kind as LinkKind) ? (r!.kind as LinkKind) : undefined;
+    out.push({ url, ...(label ? { label } : {}), ...(kind ? { kind } : {}) });
+  }
+  return out.length ? out : undefined;
+}
+
+/** When a running step counts as stalled (`settings.heartbeat`). */
+export interface HeartbeatSettings {
+  /** How long without a word before it is stale: `90s`, `15m`, `2h`. Default `15m`. */
+  after?: string;
+  /** Which elements are running, so can stall. Default: `data.status` is "running". */
+  when?: StyleCondition;
+}
+
+/** The default window before a running step counts as stalled. */
+export const DEFAULT_HEARTBEAT_AFTER = "15m";
+
+function validateHeartbeat(raw: unknown): HeartbeatSettings | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const r = raw as Record<string, unknown>;
+  const after = typeof r.after === "string" && parseDuration(r.after) !== null ? r.after.trim() : undefined;
+  const when = r.when !== undefined ? readCondition(r.when) : null;
+  const out: HeartbeatSettings = { ...(after ? { after } : {}), ...(when ? { when } : {}) };
+  return Object.keys(out).length ? out : undefined;
+}
+
 /**
  * Coerce to a finite number.
  *
@@ -3687,6 +3942,8 @@ export type DiagramNodeData = {
   providers?: string[];
   tags?: string[];
   url?: string;
+  links?: NodeLink[];
+  gates?: NodeGate[];
   team?: string;
   assignees?: string[];
   storyPoints?: number;
@@ -3707,6 +3964,7 @@ export type DiagramNodeData = {
   fill?: boolean;
   outline?: NodeOutline;
   color?: string;
+  fillColor?: string;
   opacity?: number;
   /** The host's free-form bag — see `DiagramNode.data`. Carried, never read. */
   data?: Record<string, unknown>;
@@ -4161,9 +4419,12 @@ export function toReactFlow(
           ...(n.textVAlign ? { textVAlign: n.textVAlign } : {}),
           ...(n.wrap ? { wrap: true } : {}),
           ...(n.data ? { data: n.data } : {}),
+          ...(n.links ? { links: n.links } : {}),
+          ...(n.gates ? { gates: n.gates } : {}),
           ...(n.fill === false ? { fill: false } : {}),
           ...(n.outline ? { outline: n.outline } : {}),
           ...(n.color ? { color: n.color } : {}),
+          ...(n.fillColor ? { fillColor: n.fillColor } : {}),
           ...(n.opacity !== undefined ? { opacity: n.opacity } : {}),
           ...(ghost ? { ghost: true } : {}),
         },
@@ -4319,6 +4580,8 @@ export function fromReactFlow(
     analyses?: SavedAnalysis[];
     /** The document's column lineage — rides through like `paths`; absent, `base.lineage` serves. */
     lineage?: LineageLink[];
+    /** The document's run history — rides through like `paths`; absent, `base.events` serves. */
+    events?: StateEvent[];
     /**
      * The document the React Flow state was derived from.
      *
@@ -4415,8 +4678,11 @@ export function fromReactFlow(
       fill: n.data?.fill,
       outline: n.data?.outline,
       color: n.data?.color,
+      fillColor: n.data?.fillColor,
       opacity: n.data?.opacity,
       data: n.data?.data,
+      links: n.data?.links,
+      gates: n.data?.gates,
       x: n.position.x,
       y: n.position.y,
       // Size can live in any of three places: `width`/`height` after a
@@ -4521,6 +4787,7 @@ export function fromReactFlow(
   const carriedSettings = opts.settings ?? opts.base?.settings;
   const carriedAnalyses = opts.analyses ?? opts.base?.analyses;
   const carriedLineage = opts.lineage ?? opts.base?.lineage;
+  const carriedEvents = opts.events ?? opts.base?.events;
   return validateTemplate(
     {
       version: 1,
@@ -4532,6 +4799,7 @@ export function fromReactFlow(
       ...(carriedSettings ? { settings: carriedSettings } : {}),
       ...(carriedAnalyses?.length ? { analyses: carriedAnalyses } : {}),
       ...(carriedLineage?.length ? { lineage: carriedLineage } : {}),
+      ...(carriedEvents?.length ? { events: carriedEvents } : {}),
     },
     opts,
   );
@@ -4544,14 +4812,14 @@ export const EXAMPLE_TEMPLATE: DiagramTemplate = {
   meta: { title: "Clinic platform" },
   nodes: [
     { id: "u", label: "Clinic Staff", kind: "client", icon: "users", description: "Dentists & admins on desktop", parentId: null, x: 30, y: 190, w: 180, h: 76 },
-    { id: "gw", label: "API Gateway", kind: "gateway", icon: "shield", description: "Auth, rate limiting", parentId: null, x: 280, y: 190, w: 170, h: 76 },
-    { id: "vpc", label: "Application VPC", kind: "group", icon: "none", description: "", parentId: null, x: 520, y: 40, w: 440, h: 380 },
+    { id: "gw", label: "API Gateway", kind: "gateway", icon: "shield", description: "Auth, rate limiting", parentId: null, x: 280, y: 190, w: 184, h: 76 },
+    { id: "vpc", label: "Application VPC", kind: "group", icon: "none", description: "", parentId: null, x: 534, y: 40, w: 516, h: 380 },
     { id: "api", label: "REST API", kind: "service", icon: "box", description: "Node / TypeScript", parentId: "vpc", x: 30, y: 60, w: 170, h: 76 },
-    { id: "wrk", label: "Worker Service", kind: "service", icon: "gear", description: "Billing & claim jobs", parentId: "vpc", x: 30, y: 260, w: 170, h: 76 },
-    { id: "q", label: "Job Queue", kind: "queue", icon: "layers", description: "", parentId: "vpc", x: 250, y: 165, w: 160, h: 64 },
-    { id: "db", label: "Postgres", kind: "database", icon: "database", description: "Per-tenant schemas", parentId: null, x: 1030, y: 110, w: 170, h: 76 },
-    { id: "cache", label: "Redis", kind: "database", icon: "bolt", description: "Sessions & cache", parentId: null, x: 1030, y: 270, w: 170, h: 76 },
-    { id: "note", label: "All traffic is TLS. Tenant isolation enforced at the schema layer.", kind: "text", icon: "none", description: "", parentId: null, x: 520, y: 460, w: 340, h: 60, fontSize: 13 },
+    { id: "wrk", label: "Worker Service", kind: "service", icon: "gear", description: "Billing & claim jobs", parentId: "vpc", x: 30, y: 260, w: 208, h: 76 },
+    { id: "q", label: "Job Queue", kind: "queue", icon: "layers", description: "", parentId: "vpc", x: 288, y: 165, w: 204, h: 64 },
+    { id: "db", label: "Postgres", kind: "database", icon: "database", description: "Per-tenant schemas", parentId: null, x: 1120, y: 110, w: 170, h: 76 },
+    { id: "cache", label: "Redis", kind: "database", icon: "bolt", description: "Sessions & cache", parentId: null, x: 1120, y: 270, w: 170, h: 76 },
+    { id: "note", label: "All traffic is TLS. Tenant isolation enforced at the schema layer.", kind: "text", icon: "none", description: "", parentId: null, x: 534, y: 460, w: 340, h: 60, fontSize: 13 },
   ],
   edges: [
     { id: "e1", source: "u", target: "gw", label: "HTTPS", style: "solid", color: "slate" },
@@ -4587,7 +4855,7 @@ export const EXAMPLE_ZONED_TEMPLATE: DiagramTemplate = {
       shape: "rounded",
       x: 40,
       y: 40,
-      w: 940,
+      w: 946,
       h: 520,
       providers: ["azure", "aws", "gcp"],
       provider: "azure",
@@ -4599,7 +4867,7 @@ export const EXAMPLE_ZONED_TEMPLATE: DiagramTemplate = {
       shape: "hexagon",
       x: 660,
       y: 340,
-      w: 280,
+      w: 286,
       h: 190,
       providers: ["saas"],
       provider: "saas",
@@ -4621,15 +4889,15 @@ export const EXAMPLE_ZONED_TEMPLATE: DiagramTemplate = {
     { id: "wrk", label: "Worker", kind: "service", icon: "gear", description: "Background jobs", parentId: null, zoneId: "region", date: "2026-06-15", x: 330, y: 430, w: 170, h: 76 },
 
     // Exactly one of these three renders at a time.
-    { id: "sql-az", label: "Azure SQL", kind: "database", icon: "database", description: "Managed, geo-replicated", parentId: null, zoneId: "region", providers: ["azure"], date: "2026-03-02", x: 590, y: 120, w: 180, h: 76 },
-    { id: "sql-aws", label: "Amazon RDS", kind: "database", icon: "database", description: "Multi-AZ Postgres", parentId: null, zoneId: "region", providers: ["aws"], date: "2026-03-02", x: 590, y: 120, w: 180, h: 76 },
-    { id: "sql-gcp", label: "Cloud SQL", kind: "database", icon: "database", description: "Regional Postgres", parentId: null, zoneId: "region", providers: ["gcp"], date: "2026-03-02", x: 590, y: 120, w: 180, h: 76 },
+    { id: "sql-az", label: "Azure SQL", kind: "database", icon: "database", description: "Managed, geo-replicated", parentId: null, zoneId: "region", providers: ["azure"], date: "2026-03-02", x: 590, y: 120, w: 186, h: 76 },
+    { id: "sql-aws", label: "Amazon RDS", kind: "database", icon: "database", description: "Multi-AZ Postgres", parentId: null, zoneId: "region", providers: ["aws"], date: "2026-03-02", x: 590, y: 120, w: 186, h: 76 },
+    { id: "sql-gcp", label: "Cloud SQL", kind: "database", icon: "database", description: "Regional Postgres", parentId: null, zoneId: "region", providers: ["gcp"], date: "2026-03-02", x: 590, y: 120, w: 186, h: 76 },
 
     // Azure and AWS have a first-party cache here; the GCP build does without.
     { id: "cache", label: "Redis", kind: "database", icon: "bolt", description: "Sessions", parentId: null, zoneId: "region", providers: ["azure", "aws"], status: "deprecated", x: 590, y: 240, w: 180, h: 76 },
 
     // On the island — unaffected by the region's toggle.
-    { id: "pay", label: "Payments", kind: "external", icon: "lock", description: "PCI scope", parentId: null, zoneId: "vendor", tags: ["pci"], team: "Fintech", date: "2026-09-30", x: 725, y: 405, w: 160, h: 72 },
+    { id: "pay", label: "Payments", kind: "external", icon: "lock", description: "PCI scope", parentId: null, zoneId: "vendor", tags: ["pci"], team: "Fintech", date: "2026-09-30", x: 725, y: 405, w: 162, h: 72 },
   ],
   edges: [
     { id: "z1", source: "cdn", target: "api", label: "HTTPS", style: "solid", color: "sky" },

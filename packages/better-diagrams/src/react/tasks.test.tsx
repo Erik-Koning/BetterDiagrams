@@ -78,7 +78,7 @@ describe("task cards", () => {
     expect(within(node(container, "design")).getByRole("img", { name: "Not done" })).toBeTruthy();
   });
 
-  it("strike a blocked task's check through and refuse it, until what it waits on is done", async () => {
+  it("strike a blocked task's check through; pressed, it shows what it waits on instead of closing, until that is done", async () => {
     const seen: DiagramTemplate[] = [];
     const { container } = mount(<ArchitectureStudio defaultValue={PLAN} onChange={(d) => seen.push(d)} />);
     await waitFor(() => expect(node(container, "build")).toBeTruthy());
@@ -87,8 +87,10 @@ describe("task cards", () => {
     expect(within(container).queryByText("Ready")).toBeNull();
     const check = within(node(container, "build")).getByRole("checkbox");
     expect(check.classList.contains("as-task__check--blocked")).toBe(true);
-    expect(check).toHaveAttribute("aria-disabled", "true");
-    expect(check.title).toBe("Blocked — waiting on Design, Infra");
+    // Not a dead control: it opens what it waits on.
+    expect(check.hasAttribute("aria-disabled")).toBe(false);
+    expect(check).toHaveAttribute("aria-haspopup", "true");
+    expect(check.title).toBe("Blocked — waiting on Design, Infra — click to see");
     expect(check.getAttribute("aria-label")).toBe("Build — Blocked — waiting on Design, Infra");
     expect(check.querySelector(".as-task__slash")).toBeTruthy();
     const open = within(node(container, "design")).getByRole("checkbox");
@@ -99,6 +101,12 @@ describe("task cards", () => {
     expect(check).toHaveAttribute("aria-checked", "false");
     expect(seen.some((d) => d.nodes.find((n) => n.id === "build")?.done)).toBe(false);
     expect(node(container, "build").classList.contains("selected")).toBe(false);
+    const panel = within(node(container, "build")).getByRole("group", { name: "What it waits on" });
+    expect(within(panel).getByText("2 tasks first")).toBeTruthy();
+    expect(within(panel).getByRole("button", { name: "Design" })).toBeTruthy();
+    expect(within(panel).getByRole("button", { name: "Infra" })).toBeTruthy();
+    fireEvent.keyDown(document, { key: "Escape" });
+    await waitFor(() => expect(within(node(container, "build")).queryByRole("group", { name: "What it waits on" })).toBeNull());
 
     fireEvent.click(open);
     fireEvent.click(within(node(container, "infra")).getByRole("checkbox"));
@@ -121,9 +129,11 @@ describe("task cards", () => {
     fireEvent.click(node(container, "design"));
     fireEvent.change(await screen.findByRole("textbox", { name: "Node label" }), { target: { value: "Design v2" } });
     const blocked = within(node(container, "build")).getByRole("checkbox");
+    // Read on arrival, so hovered on each try. (The title must match in the
+    // end: setting it is itself a change the wait answers.)
     await waitFor(() => {
       fireEvent.pointerEnter(blocked);
-      expect(blocked.title).toBe("Blocked — waiting on Design v2, Infra");
+      expect(blocked.title).toBe("Blocked — waiting on Design v2, Infra — click to see");
     });
   });
 

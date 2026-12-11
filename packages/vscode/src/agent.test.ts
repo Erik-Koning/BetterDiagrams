@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { EMPTY_TEMPLATE, buildSequencePrompt, templatePromptContext } from "@mosphere/better-diagrams";
 import { registry } from "@app/documents.js";
-import { INSTRUCTIONS_MARK, checkDiagram, instructionsMarkdown, schemaAnswer, schemaPrompt, withPointer } from "./agent";
+import { INSTRUCTIONS_MARK, checkDiagram, fixDiagram, instructionsMarkdown, schemaAnswer, schemaPrompt, updateDiagramState, withPointer } from "./agent";
 
 const json = (doc: unknown) => `${JSON.stringify(doc, null, 2)}\n`;
 const shop = {
@@ -108,5 +108,71 @@ describe("withPointer", () => {
 
   it("starts an empty file with just the pointer", () => {
     expect(withPointer("", "docs/better-diagrams.md")).toMatch(/^<!-- better-diagrams -->\n[\s\S]*<!-- \/better-diagrams -->\n$/);
+  });
+});
+
+describe("updateDiagramState", () => {
+  const work = {
+    version: 1,
+    nodes: [
+      { id: "build", label: "Build", kind: "task", x: 0, y: 0, data: { status: "queued" } },
+      { id: "ship", label: "Ship", kind: "milestone", x: 320, y: 0, gates: [{ id: "rm", label: "Release manager", setBy: "person" }] },
+    ],
+    edges: [{ id: "e1", source: "build", target: "ship" }],
+    settings: { dataFields: [{ key: "humanValidated", label: "Approved", type: "approval" }] },
+  };
+  const at = Date.parse("2026-12-09T10:00:00Z");
+
+  it("changes only the named node and records the change in the history", () => {
+    const text = json(work);
+    const { text: next, report } = updateDiagramState("work.json", text, { by: "agent:coder", nodes: { build: { data: { status: "running" } } } }, at);
+    expect(report).toContain("Updated build in work.json");
+    const doc = JSON.parse(next!);
+    expect(doc.nodes[0].data).toEqual({ status: "running", updatedAt: "2026-12-09T10:00:00.000Z" });
+    expect(doc.nodes[1]).toEqual(work.nodes[1]);
+    expect(doc.events).toEqual([
+      { at: "2026-12-09T10:00:00.000Z", node: "build", by: "agent:coder", set: { "data.status": "running" }, was: { "data.status": "queued" } },
+    ]);
+    // The untouched node's text is byte for byte what it was.
+    const shipText = JSON.stringify(work.nodes[1], null, 2).split("\n").map((l, i) => (i ? `    ${l}` : l)).join("\n");
+    expect(next).toContain(shipText);
+  });
+
+  it("refuses what only a person sets, and leaves the file alone", () => {
+    const text = json(work);
+    const approval = updateDiagramState("work.json", text, { nodes: { build: { data: { humanValidated: { by: "bot", at: "2026-12-09T10:00:00Z" } } } } }, at);
+    expect(approval.text).toBeUndefined();
+    expect(approval.report).toContain("build:");
+    expect(approval.report).toContain("set by a person");
+    const gate = updateDiagramState("work.json", text, { nodes: { ship: { gates: { rm: true } } } }, at);
+    expect(gate.text).toBeUndefined();
+    expect(gate.report).toMatch(/ship: .*person/);
+  });
+
+  it("says why a patch that isn't one was not applied", () => {
+    expect(updateDiagramState("work.json", json(work), "not a patch", at).report).toMatch(/^work\.json wasn't changed: /);
+    expect(updateDiagramState("work.json", "{ nope", { nodes: {} }, at).report).toMatch(/^work\.json wasn't changed: /);
+  });
+});
+
+describe("fixDiagram", () => {
+  it("heals damaged JSON and writes it as the editor saves it", async () => {
+    const damaged = "```json\n" + json(shop).replace('"version": 1,', '"version": 1,,').replace(/\}\s*$/, ",}") + "\n```";
+    const { text, report } = await fixDiagram("shop.json", damaged);
+    expect(report).toContain("its JSON was damaged and was healed first");
+    const doc = JSON.parse(text!);
+    expect(doc.nodes.map((n: { id: string }) => n.id)).toEqual(["web", "api"]);
+  });
+
+  it("leaves a sound file alone", async () => {
+    const sound = (await fixDiagram("shop.json", json(shop))).text!;
+    expect(await fixDiagram("shop.json", sound)).toEqual({ report: "shop.json needed no repair: the editor reads it exactly as written." });
+  });
+
+  it("says what it dropped", async () => {
+    const withBadEdge = { ...shop, edges: [...shop.edges, { id: "e2", source: "web", target: "nowhere" }] };
+    const { text, report } = await fixDiagram("shop.json", json(withBadEdge));
+    expect(JSON.parse(text!).edges).toHaveLength(1);
+    expect(report).toContain("What was repaired or dropped:");
   });
 });

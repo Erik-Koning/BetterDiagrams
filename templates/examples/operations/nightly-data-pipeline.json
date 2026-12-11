@@ -1,0 +1,428 @@
+{
+  "version": 1,
+  "nodes": [
+    {
+      "id": "extract-orders",
+      "label": "Extract orders",
+      "kind": "task",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "data": {
+        "status": "passed",
+        "updatedAt": "2026-12-09T01:14:00Z"
+      },
+      "x": 0,
+      "y": 0,
+      "w": 220,
+      "h": 96,
+      "fontSize": 13
+    },
+    {
+      "id": "extract-payments",
+      "label": "Extract payments",
+      "kind": "task",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "data": {
+        "status": "passed",
+        "updatedAt": "2026-12-09T01:19:00Z"
+      },
+      "x": 0,
+      "y": 180,
+      "w": 220,
+      "h": 96,
+      "fontSize": 13
+    },
+    {
+      "id": "transform",
+      "label": "Transform and join",
+      "kind": "task",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "links": [
+        {
+          "url": "https://airflow.example.com/dags/nightly/transform",
+          "label": "DAG run",
+          "kind": "ci"
+        },
+        {
+          "url": "https://logs.example.com/nightly/transform",
+          "label": "Logs",
+          "kind": "log"
+        }
+      ],
+      "data": {
+        "status": "running",
+        "updatedAt": "2026-12-09T01:20:00Z"
+      },
+      "x": 320,
+      "y": 90,
+      "w": 220,
+      "h": 96,
+      "fontSize": 13
+    },
+    {
+      "id": "quality",
+      "label": "Data quality checks",
+      "kind": "task",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "links": [
+        {
+          "url": "https://logs.example.com/nightly/quality",
+          "label": "Check report",
+          "kind": "log"
+        }
+      ],
+      "data": {
+        "status": "failed",
+        "attempts": 3,
+        "updatedAt": "2026-12-09T02:10:00Z"
+      },
+      "x": 640,
+      "y": 0,
+      "w": 220,
+      "h": 96,
+      "fontSize": 13
+    },
+    {
+      "id": "load",
+      "label": "Load warehouse",
+      "kind": "task",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "gates": [
+        {
+          "id": "maintenance",
+          "label": "Warehouse maintenance over",
+          "until": {
+            "field": "data.warehouseUp",
+            "equals": true
+          }
+        }
+      ],
+      "data": {
+        "status": "queued"
+      },
+      "x": 640,
+      "y": 180,
+      "w": 220,
+      "h": 96,
+      "fontSize": 13
+    },
+    {
+      "id": "dashboards",
+      "label": "Refresh dashboards",
+      "kind": "task",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "data": {
+        "status": "queued"
+      },
+      "x": 960,
+      "y": 90,
+      "w": 220,
+      "h": 96,
+      "fontSize": 13
+    }
+  ],
+  "edges": [
+    {
+      "id": "extract-orders-transform",
+      "source": "extract-orders",
+      "target": "transform",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate"
+    },
+    {
+      "id": "extract-payments-transform",
+      "source": "extract-payments",
+      "target": "transform",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate"
+    },
+    {
+      "id": "transform-quality",
+      "source": "transform",
+      "target": "quality",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate"
+    },
+    {
+      "id": "transform-load",
+      "source": "transform",
+      "target": "load",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate"
+    },
+    {
+      "id": "quality-dashboards",
+      "source": "quality",
+      "target": "dashboards",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate"
+    },
+    {
+      "id": "load-dashboards",
+      "source": "load",
+      "target": "dashboards",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate"
+    }
+  ],
+  "meta": {
+    "title": "Nightly data pipeline"
+  },
+  "settings": {
+    "styleRules": [
+      {
+        "id": "queued",
+        "label": "Queued",
+        "kinds": [
+          "task"
+        ],
+        "when": {
+          "field": "data.status",
+          "equals": "queued"
+        },
+        "style": {
+          "opacity": 0.6
+        }
+      },
+      {
+        "id": "running",
+        "label": "Running",
+        "kinds": [
+          "task"
+        ],
+        "when": {
+          "all": [
+            {
+              "field": "data.status",
+              "equals": "running"
+            },
+            {
+              "not": {
+                "field": "$stale",
+                "equals": true
+              }
+            }
+          ]
+        },
+        "style": {
+          "border": "sky",
+          "ring": "sky",
+          "pulse": true,
+          "badge": "Running"
+        }
+      },
+      {
+        "id": "stalled",
+        "label": "Stalled (30m)",
+        "kinds": [
+          "task"
+        ],
+        "when": {
+          "field": "$stale",
+          "equals": true
+        },
+        "style": {
+          "border": "slate",
+          "badgeColor": "slate",
+          "borderStyle": "dashed",
+          "pulse": false,
+          "badge": "Stalled · {$quietFor}"
+        }
+      },
+      {
+        "id": "passed",
+        "label": "Passed",
+        "kinds": [
+          "task"
+        ],
+        "when": {
+          "field": "data.status",
+          "equals": "passed"
+        },
+        "style": {
+          "fill": "green",
+          "ring": "green",
+          "fillOpacity": 0.14
+        }
+      },
+      {
+        "id": "failed",
+        "label": "Failed",
+        "kinds": [
+          "task"
+        ],
+        "when": {
+          "field": "data.status",
+          "equals": "failed"
+        },
+        "style": {
+          "fill": "rose",
+          "border": "rose",
+          "badge": "Failed"
+        }
+      },
+      {
+        "id": "retried",
+        "label": "Retried",
+        "kinds": [
+          "task"
+        ],
+        "when": {
+          "field": "data.attempts",
+          "gte": 2
+        },
+        "style": {
+          "badgeColor": "amber",
+          "badge": "Attempt {data.attempts}"
+        }
+      }
+    ],
+    "dataFields": [
+      {
+        "key": "status",
+        "label": "Status",
+        "type": "select",
+        "options": [
+          "queued",
+          "running",
+          "passed",
+          "failed"
+        ],
+        "kinds": [
+          "task"
+        ]
+      },
+      {
+        "key": "attempts",
+        "label": "Attempts",
+        "type": "number",
+        "kinds": [
+          "task"
+        ]
+      },
+      {
+        "key": "warehouseUp",
+        "label": "Warehouse up",
+        "type": "checkbox",
+        "kinds": [
+          "task"
+        ]
+      }
+    ],
+    "heartbeat": {
+      "after": "30m"
+    }
+  },
+  "events": [
+    {
+      "at": "2026-12-09T01:00:00Z",
+      "node": "extract-orders",
+      "by": "agent:scheduler",
+      "set": {
+        "data.status": "running"
+      },
+      "was": {
+        "data.status": "queued"
+      }
+    },
+    {
+      "at": "2026-12-09T01:00:00Z",
+      "node": "extract-payments",
+      "by": "agent:scheduler",
+      "set": {
+        "data.status": "running"
+      },
+      "was": {
+        "data.status": "queued"
+      }
+    },
+    {
+      "at": "2026-12-09T01:14:00Z",
+      "node": "extract-orders",
+      "by": "agent:scheduler",
+      "set": {
+        "data.status": "passed"
+      },
+      "was": {
+        "data.status": "running"
+      }
+    },
+    {
+      "at": "2026-12-09T01:19:00Z",
+      "node": "extract-payments",
+      "by": "agent:scheduler",
+      "set": {
+        "data.status": "passed"
+      },
+      "was": {
+        "data.status": "running"
+      }
+    },
+    {
+      "at": "2026-12-09T01:20:00Z",
+      "node": "transform",
+      "by": "agent:scheduler",
+      "set": {
+        "data.status": "running"
+      },
+      "was": {
+        "data.status": "queued"
+      }
+    },
+    {
+      "at": "2026-12-09T01:52:00Z",
+      "node": "quality",
+      "by": "agent:scheduler",
+      "set": {
+        "data.status": "failed",
+        "data.attempts": 1
+      },
+      "was": {
+        "data.status": "queued",
+        "data.attempts": 0
+      }
+    },
+    {
+      "at": "2026-12-09T02:10:00Z",
+      "node": "quality",
+      "by": "agent:scheduler",
+      "set": {
+        "data.status": "failed",
+        "data.attempts": 3
+      },
+      "was": {
+        "data.status": "failed",
+        "data.attempts": 1
+      }
+    }
+  ]
+}

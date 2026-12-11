@@ -97,14 +97,18 @@ test.describe("task graphs", () => {
   });
 
   test("the corner check marks a task done without selecting it, and unblocks what waits on it", async ({ studio, page }) => {
-    // Build waits on Design and Infra: its check is struck through and refuses a click.
+    // Build waits on Design and Infra: its check is struck through, and pressed
+    // it shows what it waits on instead of closing the task.
     const build = studio.node("build").getByRole("checkbox");
     await expect(build).toHaveClass(/as-task__check--blocked/);
-    await expect(build).toHaveAttribute("aria-disabled", "true");
-    await expect(build).toHaveCSS("cursor", "not-allowed");
-    // Forced: Playwright, rightly, won't press an aria-disabled control on its own.
-    await build.click({ force: true });
+    await expect(build).toHaveAttribute("aria-haspopup", "true");
+    await expect(build).toHaveCSS("cursor", "pointer");
+    await build.click();
     await expect(build).toHaveAttribute("aria-checked", "false");
+    const waits = studio.node("build").getByRole("group", { name: "What it waits on" });
+    await expect(waits).toContainText("2 tasks first");
+    await page.keyboard.press("Escape");
+    await expect(waits).toHaveCount(0);
     await expect(page.getByText("Blocked", { exact: true })).toHaveCount(0);
     const check = studio.node("design").getByRole("checkbox");
     await check.click();

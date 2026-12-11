@@ -27,10 +27,12 @@ import {
   isBoundaryNodeId,
   isGhostNodeId,
   isZoneNodeId,
+  isProcessKind,
   type DiagramNodeData,
   type WrappedTextBox,
 } from "../contract/schema";
-import type { NodeShape } from "../contract/shapes";
+import { isGlyphShape, type NodeShape } from "../contract/shapes";
+import { titleFitWidth } from "../contract/fit-labels";
 import { kindDef } from "./registry-types";
 import type { ResolvedRegistry } from "./registry-types";
 
@@ -105,12 +107,17 @@ export function sizeClassOf(kind: string, registry: ResolvedRegistry): SizeClass
   return def.container ? "frame" : def.annotation ? "note" : def.point ? "point" : "card";
 }
 
-/** The smallest box a node may be resized to — its renderer's own floor. */
+/**
+ * The smallest box a node may be resized to — its renderer's own floor, and
+ * with `fitNames` (`settings.nodeLabels` not "truncate") never narrower than
+ * its whole name on one line, as the card's own handle stops.
+ */
 export function nodeSizeFloor(
   node: Node,
   registry: ResolvedRegistry,
   nodes: readonly Node[],
   width: number,
+  fitNames = false,
 ): { w: number; h: number } {
   const data = node.data as DiagramNodeData;
   const cls = sizeClassOf(data.kind, registry);
@@ -124,8 +131,14 @@ export function nodeSizeFloor(
   if (cls === "note") return { ...NODE_MIN_SIZE.annotation };
   // A wrapped title's height depends on the width it wraps at — the width
   // the box will actually get, never one below the floor.
-  const w = Math.max(NODE_MIN_SIZE.shape.w, width);
-  return { w: NODE_MIN_SIZE.shape.w, h: shapeMinHeight(data, w, kindDef(registry, data.kind).shape) };
+  const shape = kindDef(registry, data.kind).shape ?? "card";
+  const nameWidth =
+    fitNames && !data.wrap && !data.locked && !data.fields?.length && !isGlyphShape(shape)
+      ? (titleFitWidth({ ...data, h: node.height ?? node.measured?.height ?? 76 }, shape, isProcessKind(data.kind)) ?? 0)
+      : 0;
+  const floorW = Math.max(NODE_MIN_SIZE.shape.w, nameWidth);
+  const w = Math.max(floorW, width);
+  return { w: floorW, h: shapeMinHeight(data, w, shape) };
 }
 
 /** The node's ancestors and descendants — what a resize must not drag along. */
@@ -170,6 +183,7 @@ export function fanOutResize(
   changes: readonly NodeChange[],
   nodes: readonly Node[],
   registry: ResolvedRegistry,
+  fitNames = false,
 ): NodeChange[] {
   const resizes = changes.filter(
     (change) =>
@@ -192,7 +206,7 @@ export function fanOutResize(
       if (isZoneNodeId(follower.id) || isGhostNodeId(follower.id) || isBoundaryNodeId(follower.id)) continue;
       const data = follower.data as DiagramNodeData;
       if (data.locked || cls === "point" || sizeClassOf(data.kind, registry) !== cls) continue;
-      const floor = nodeSizeFloor(follower, registry, nodes, change.dimensions.width);
+      const floor = nodeSizeFloor(follower, registry, nodes, change.dimensions.width, fitNames);
       extra.push({
         id: follower.id,
         type: "dimensions",

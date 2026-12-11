@@ -181,14 +181,16 @@ describe("parseLlmTemplate", () => {
 
 describe("React Flow round-trip", () => {
   it("preserves the document through toReactFlow → fromReactFlow", () => {
-    const { nodes, edges } = toReactFlow(EXAMPLE_TEMPLATE);
-    const back = fromReactFlow(nodes, edges, { meta: EXAMPLE_TEMPLATE.meta });
+    // What the editor holds: the example as validation leaves it, boxes grown to their names.
+    const doc = validateTemplate(EXAMPLE_TEMPLATE);
+    const { nodes, edges } = toReactFlow(doc);
+    const back = fromReactFlow(nodes, edges, { meta: doc.meta });
 
-    expect(back.nodes).toHaveLength(EXAMPLE_TEMPLATE.nodes.length);
-    expect(back.edges).toHaveLength(EXAMPLE_TEMPLATE.edges.length);
-    expect(back.meta).toEqual(EXAMPLE_TEMPLATE.meta);
+    expect(back.nodes).toHaveLength(doc.nodes.length);
+    expect(back.edges).toHaveLength(doc.edges.length);
+    expect(back.meta).toEqual(doc.meta);
 
-    for (const original of EXAMPLE_TEMPLATE.nodes) {
+    for (const original of doc.nodes) {
       const result = back.nodes.find((n) => n.id === original.id)!;
       expect(result).toMatchObject({
         label: original.label,
@@ -683,5 +685,54 @@ describe("task fields", () => {
     expect(buildSystemPrompt({ focus: "tasks" })).toContain("TASK FLOW:");
     expect(buildSystemPrompt({ focus: "tasks" })).toContain('"startDate"');
     expect(buildSystemPrompt({ focus: "tasks" })).toContain('"arrange":"roadmap"');
+  });
+});
+
+describe("a node's background (fillColor + opacity)", () => {
+  const one = (over: Record<string, unknown>) =>
+    validateTemplate({ nodes: [node(over)], edges: [] }).nodes[0]!;
+  const frame = (over: Record<string, unknown>) => one({ kind: "group", w: 400, h: 300, ...over });
+
+  it("reads the same colour forms on a box and on a frame, with any alpha kept apart as opacity", () => {
+    for (const make of [one, frame]) {
+      expect(make({ fillColor: "#FDE68A" })).toMatchObject({ fillColor: "#fde68a" });
+      expect(make({ fillColor: "#fde68a" }).opacity).toBeUndefined();
+      expect(make({ fillColor: "#fd8" })).toMatchObject({ fillColor: "#ffdd88" });
+      expect(make({ fillColor: "#fde68a/40" })).toMatchObject({ fillColor: "#fde68a", opacity: 0.4 });
+      expect(make({ fillColor: "#fde68a80" }).opacity).toBeCloseTo(128 / 255);
+      // An explicit opacity beats an alpha carried on the colour.
+      expect(make({ fillColor: "#fde68a/40", opacity: 0.7 })).toMatchObject({ opacity: 0.7 });
+      // Solid is the default, so never stored.
+      expect(make({ fillColor: "#fde68a", opacity: 1 }).opacity).toBeUndefined();
+      expect(make({ fillColor: "not a colour" }).fillColor).toBeUndefined();
+    }
+  });
+
+  it("drops a card's opacity when it has no background for it to set", () => {
+    expect(one({ opacity: 0.4 }).opacity).toBeUndefined();
+    expect(one({ fillColor: "#fde68a", opacity: 0.4 }).opacity).toBe(0.4);
+  });
+
+  it("keeps a frame's tint from its colour exactly as before when it has no fillColor", () => {
+    expect(frame({ color: "#8b5cf6", opacity: 0.4 })).toMatchObject({ color: "#8b5cf6", opacity: 0.4 });
+    expect(frame({ color: "#8b5cf6/40" })).toMatchObject({ color: "#8b5cf6", opacity: 0.4 });
+    // With a fill of its own, the frame colour's alpha is not the fill's.
+    expect(frame({ color: "#8b5cf6/40", fillColor: "#fde68a" }).opacity).toBeUndefined();
+  });
+
+  it("survives the canvas round-trip", () => {
+    const doc = validateTemplate({
+      nodes: [node({ fillColor: "#fde68a", opacity: 0.5 }), node({ id: "g", kind: "group", w: 400, h: 300, fillColor: "#bae6fd" })],
+      edges: [],
+    });
+    const { nodes, edges } = toReactFlow(doc);
+    const back = validateTemplate(fromReactFlow(nodes, edges));
+    expect(back.nodes.find((n) => n.id === "n")).toMatchObject({ fillColor: "#fde68a", opacity: 0.5 });
+    expect(back.nodes.find((n) => n.id === "g")).toMatchObject({ fillColor: "#bae6fd" });
+  });
+
+  it("is a known node key, and the prompt teaches it", () => {
+    expect(NODE_KEYS).toContain("fillColor");
+    expect(buildSystemPrompt()).toContain('"fillColor"');
   });
 });

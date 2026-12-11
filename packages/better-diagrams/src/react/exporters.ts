@@ -518,20 +518,20 @@ export const BUILTIN_EXPORTERS: Record<string, ExporterDef> = {
   png: {
     label: "PNG image",
     hint: "Raster snapshot at 2x",
-    async run({ template, registry, filename, palette, mode, gradients }: ExportContext) {
-      const { canvas } = renderTemplateToCanvas(template, registry, 2, palette, { mode, gradients });
+    async run({ template, registry, filename, palette, mode, gradients, styleRules, wholeDocument }: ExportContext) {
+      const { canvas } = renderTemplateToCanvas(template, registry, 2, palette, { mode, gradients, styleRules, wholeDocument });
       return { blob: await canvasToBlob(canvas, "image/png"), filename: `${filename}.png` };
     },
   },
   pdf: {
     label: "PDF document",
     hint: "Single page, sized to fit",
-    async run({ template, registry, filename, palette, mode, gradients }: ExportContext) {
+    async run({ template, registry, filename, palette, mode, gradients, styleRules, wholeDocument }: ExportContext) {
       // The PAGE is sized in CSS pixels, not backing-store pixels: the canvas
       // is rendered at 2x for sharpness, and handing those dimensions to the
       // PDF writer prints the diagram at twice its physical size (a 1036px
       // document came out as a 21-inch page).
-      const { canvas, width, height } = renderTemplateToCanvas(template, registry, 2, palette, { mode, gradients });
+      const { canvas, width, height } = renderTemplateToCanvas(template, registry, 2, palette, { mode, gradients, styleRules, wholeDocument });
       const jpegBlob = await canvasToBlob(canvas, "image/jpeg", 0.92);
       const jpeg = await blobToUint8(jpegBlob);
       return {
@@ -543,9 +543,9 @@ export const BUILTIN_EXPORTERS: Record<string, ExporterDef> = {
   svg: {
     label: "SVG vector",
     hint: "Editable in Figma or Illustrator",
-    run({ template, registry, filename, palette, mode, gradients }: ExportContext) {
+    run({ template, registry, filename, palette, mode, gradients, styleRules, wholeDocument }: ExportContext) {
       return {
-        blob: new Blob([renderTemplateToSvg(template, registry, palette, { mode, gradients })], { type: "image/svg+xml" }),
+        blob: new Blob([renderTemplateToSvg(template, registry, palette, { mode, gradients, styleRules, wholeDocument })], { type: "image/svg+xml" }),
         filename: `${filename}.svg`,
       };
     },

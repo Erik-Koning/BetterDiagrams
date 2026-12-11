@@ -60,6 +60,16 @@ describe("nestContents", () => {
     expect(node(inlineContents(nestContents(styled, "vpc"), "vpc"), "vpc").color).toBe("#8b5cf6");
   });
 
+  it("keeps a background colour and its opacity: they mean the same on a card", () => {
+    const styled = doc();
+    Object.assign(node(styled, "vpc"), { fillColor: "#fde68a", opacity: 0.4 });
+    const after = node(nestContents(styled, "vpc"), "vpc");
+    expect(after.fillColor).toBe("#fde68a");
+    expect(after.opacity).toBe(0.4);
+    const back = node(inlineContents(nestContents(styled, "vpc"), "vpc"), "vpc");
+    expect([back.fillColor, back.opacity]).toEqual(["#fde68a", 0.4]);
+  });
+
   it("defaults to a service — C4's 'container' — and adopts a given icon", () => {
     expect(node(nestContents(doc(), "vpc"), "vpc").kind).toBe("service");
     expect(node(nestContents(doc(), "vpc", { icon: "server" }), "vpc").icon).toBe("server");

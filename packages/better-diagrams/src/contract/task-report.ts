@@ -7,6 +7,7 @@
  * another tracker. Both read the same queries the editor draws from
  * (tasks.ts), so the report and the canvas never disagree.
  */
+import { gatedWork } from "./gates";
 import type { DiagramTemplate } from "./schema";
 import { csvText } from "./csv";
 import {
@@ -62,6 +63,7 @@ export function taskReportMarkdown(t: DiagramTemplate, opts: TaskReportOptions =
   const tasks = t.nodes.filter((n) => n.kind === TASK_KIND);
   const label = new Map(t.nodes.map((n) => [n.id, n.label]));
   const blocked = blockedTasks(t);
+  const gated = gatedWork(t);
   const ready = readyTasks(t);
   const late = overdueWork(t, today);
   const plan = planProgress(t);
@@ -92,7 +94,8 @@ export function taskReportMarkdown(t: DiagramTemplate, opts: TaskReportOptions =
     out.push("## Needs attention", "");
     for (const n of lateTasks) out.push(`- **Overdue:** ${md(n.label)} — was due ${n.date}`);
     for (const n of blockedList) {
-      out.push(`- **Blocked:** ${md(n.label)} — waiting on ${blocked.get(n.id)!.map((id) => md(label.get(id) ?? id)).join(", ")}`);
+      const on = [...blocked.get(n.id)!.map((id) => md(label.get(id) ?? id)), ...(gated.get(n.id) ?? []).map((g) => md(g.label))];
+      out.push(`- **Blocked:** ${md(n.label)} — waiting on ${on.join(", ")}`);
     }
     for (const w of overloaded) out.push(`- **Over capacity:** ${md(w.name)} holds ${w.openPoints} open pts against ${w.capacity}`);
     for (const [id, r] of overPhases) out.push(`- **Over capacity:** ${md(label.get(id) ?? id)} holds ${r.points} pts against ${r.capacity}`);
@@ -147,6 +150,7 @@ export function tasksCsv(t: DiagramTemplate, opts: { today?: string } = {}): str
   const today = opts.today ?? todayIso();
   const label = new Map(t.nodes.map((n) => [n.id, n.label]));
   const blocked = blockedTasks(t);
+  const gated = gatedWork(t);
   const ready = readyTasks(t);
   const late = overdueWork(t, today);
   const header = ["id", "title", "status", "priority", "points", "assignees", "start", "due", "phase", "blocked by", "ready", "overdue", "description"];
@@ -162,7 +166,7 @@ export function tasksCsv(t: DiagramTemplate, opts: { today?: string } = {}): str
       n.startDate ?? "",
       n.date ?? "",
       phaseOf(t, n.id),
-      (blocked.get(n.id) ?? []).map((id) => label.get(id) ?? id).join("; "),
+      [...(blocked.get(n.id) ?? []).map((id) => label.get(id) ?? id), ...(gated.get(n.id) ?? []).map((g) => g.label)].join("; "),
       ready.has(n.id) ? "yes" : "",
       late.has(n.id) ? "yes" : "",
       n.description ?? "",

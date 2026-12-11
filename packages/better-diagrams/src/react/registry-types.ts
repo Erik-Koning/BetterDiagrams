@@ -8,6 +8,7 @@
 import type { IconPaths } from "./icons";
 import type { DiagramTemplate, IconName, NodeKind, ValidateOptions } from "../contract/schema";
 import type { NodeShape } from "../contract/shapes";
+import type { StyleRule } from "../contract/style-rules";
 import { DEFAULT_ZONE_OPACITY } from "../contract/schema";
 import type { DiagramZone } from "../contract/zones";
 import type { LintRuleDef } from "../contract/lint";
@@ -134,6 +135,21 @@ export interface ExportContext<TDoc = DiagramTemplate> {
    * exporter ignores it for the same reason it ignores `mode`.
    */
   gradients?: boolean;
+  /**
+   * The host's own style rules (`ArchitectureStudio`'s `styleRules`),
+   * validated — applied after the document's `settings.styleRules`, so a
+   * picture exporter draws the look the canvas shows. Absent when the host
+   * has none; a document exporter ignores it.
+   */
+  styleRules?: readonly StyleRule[];
+  /**
+   * The whole document, when `template` is a part of it — the drilled level,
+   * timeline slice or selection on screen. A picture exporter reads the
+   * document-wide settings a part doesn't carry from it, and judges style
+   * rules against it as the canvas does (a node's parent, children and lines
+   * are its real ones). Absent when `template` is the whole document.
+   */
+  wholeDocument?: TDoc;
   /**
    * The compare baseline while Compare is open — what a change report is
    * against. Absent otherwise.

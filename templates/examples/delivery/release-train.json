@@ -1,0 +1,524 @@
+{
+  "version": 1,
+  "nodes": [
+    {
+      "id": "payments",
+      "label": "Payments revamp",
+      "kind": "task",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "assignees": [
+        "Ravi"
+      ],
+      "date": "2026-12-18",
+      "links": [
+        {
+          "url": "https://jira.example.com/browse/PAY-120",
+          "label": "Epic PAY-120",
+          "kind": "other"
+        },
+        {
+          "url": "https://docs.example.com/payments/design",
+          "label": "Design doc",
+          "kind": "doc"
+        }
+      ],
+      "data": {
+        "risk": 6
+      },
+      "x": -27,
+      "y": -1,
+      "w": 220,
+      "h": 96,
+      "fontSize": 13
+    },
+    {
+      "id": "onboarding",
+      "label": "Mobile onboarding",
+      "kind": "task",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "assignees": [
+        "Mo"
+      ],
+      "date": "2026-12-16",
+      "links": [
+        {
+          "url": "https://jira.example.com/browse/MOB-88",
+          "label": "Epic MOB-88",
+          "kind": "other"
+        }
+      ],
+      "data": {
+        "risk": 8
+      },
+      "x": -27,
+      "y": 170,
+      "w": 220,
+      "h": 96,
+      "fontSize": 13
+    },
+    {
+      "id": "platform",
+      "label": "Data platform upgrade",
+      "kind": "task",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "assignees": [
+        "Priya"
+      ],
+      "date": "2026-12-12",
+      "data": {
+        "risk": 3
+      },
+      "x": -27,
+      "y": 341,
+      "w": 234,
+      "h": 96,
+      "fontSize": 13
+    },
+    {
+      "id": "freeze",
+      "label": "Code freeze",
+      "kind": "milestone",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "date": "2026-12-19",
+      "wrap": true,
+      "x": 367,
+      "y": 149,
+      "w": 142,
+      "h": 122,
+      "fontSize": 13
+    },
+    {
+      "id": "release",
+      "label": "Release 4.0",
+      "kind": "milestone",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "date": "2026-12-22",
+      "gates": [
+        {
+          "id": "legal",
+          "label": "Legal sign-off",
+          "setBy": "person"
+        },
+        {
+          "id": "store",
+          "label": "App store review passed",
+          "until": {
+            "field": "data.storeApproved",
+            "equals": true
+          }
+        }
+      ],
+      "x": 629,
+      "y": 150,
+      "w": 202,
+      "h": 130,
+      "fontSize": 13
+    },
+    {
+      "id": "pay-api",
+      "label": "Card vault API",
+      "kind": "task",
+      "icon": "none",
+      "description": "",
+      "parentId": "payments",
+      "zoneId": null,
+      "assignees": [
+        "Ravi"
+      ],
+      "storyPoints": 5,
+      "stage": "review",
+      "x": 0,
+      "y": 0,
+      "w": 220,
+      "h": 96,
+      "fontSize": 13
+    },
+    {
+      "id": "pay-ui",
+      "label": "New checkout form",
+      "kind": "task",
+      "icon": "none",
+      "description": "",
+      "parentId": "payments",
+      "zoneId": null,
+      "assignees": [
+        "Ana"
+      ],
+      "storyPoints": 3,
+      "stage": "build",
+      "x": 358,
+      "y": 0,
+      "w": 220,
+      "h": 96,
+      "fontSize": 13
+    },
+    {
+      "id": "pay-3ds",
+      "label": "3-D Secure flow",
+      "kind": "task",
+      "icon": "none",
+      "description": "",
+      "parentId": "payments",
+      "zoneId": null,
+      "assignees": [
+        "Ravi"
+      ],
+      "storyPoints": 5,
+      "x": 658,
+      "y": 0,
+      "w": 220,
+      "h": 96,
+      "fontSize": 13
+    },
+    {
+      "id": "pay-velocity",
+      "label": "Velocity",
+      "kind": "metric",
+      "icon": "chart",
+      "description": "",
+      "parentId": "payments",
+      "zoneId": null,
+      "data": {
+        "value": 21,
+        "unit": "pts",
+        "target": 25
+      },
+      "x": 0,
+      "y": 160,
+      "w": 238,
+      "h": 84,
+      "fontSize": 13
+    },
+    {
+      "id": "ob-screens",
+      "label": "Welcome screens",
+      "kind": "task",
+      "icon": "none",
+      "description": "",
+      "parentId": "onboarding",
+      "zoneId": null,
+      "assignees": [
+        "Mo"
+      ],
+      "storyPoints": 3,
+      "done": true,
+      "x": 0,
+      "y": 0,
+      "w": 220,
+      "h": 96,
+      "fontSize": 13
+    },
+    {
+      "id": "ob-push",
+      "label": "Push permission prompt",
+      "kind": "task",
+      "icon": "none",
+      "description": "",
+      "parentId": "onboarding",
+      "zoneId": null,
+      "assignees": [
+        "Sam"
+      ],
+      "storyPoints": 2,
+      "stage": "build",
+      "x": 368,
+      "y": 0,
+      "w": 248,
+      "h": 96,
+      "fontSize": 13
+    },
+    {
+      "id": "ob-ab",
+      "label": "A/B test setup",
+      "kind": "task",
+      "icon": "none",
+      "description": "",
+      "parentId": "onboarding",
+      "zoneId": null,
+      "assignees": [
+        "Mo"
+      ],
+      "storyPoints": 3,
+      "gates": [
+        {
+          "id": "privacy",
+          "label": "Privacy review",
+          "setBy": "person"
+        }
+      ],
+      "x": 696,
+      "y": 0,
+      "w": 220,
+      "h": 96,
+      "fontSize": 13
+    },
+    {
+      "id": "ob-crash",
+      "label": "Crash-free sessions",
+      "kind": "metric",
+      "icon": "chart",
+      "description": "",
+      "parentId": "onboarding",
+      "zoneId": null,
+      "data": {
+        "value": 99.2,
+        "unit": "%",
+        "target": 99.5
+      },
+      "x": 0,
+      "y": 160,
+      "w": 248,
+      "h": 84,
+      "fontSize": 13
+    },
+    {
+      "id": "dp-schema",
+      "label": "Warehouse schema v2",
+      "kind": "task",
+      "icon": "none",
+      "description": "",
+      "parentId": "platform",
+      "zoneId": null,
+      "assignees": [
+        "Priya"
+      ],
+      "storyPoints": 5,
+      "done": true,
+      "x": 0,
+      "y": 0,
+      "w": 234,
+      "h": 96,
+      "fontSize": 13
+    },
+    {
+      "id": "dp-backfill",
+      "label": "Backfill 2025 data",
+      "kind": "task",
+      "icon": "none",
+      "description": "",
+      "parentId": "platform",
+      "zoneId": null,
+      "assignees": [
+        "Priya"
+      ],
+      "storyPoints": 3,
+      "done": true,
+      "x": 314,
+      "y": 0,
+      "w": 220,
+      "h": 96,
+      "fontSize": 13
+    }
+  ],
+  "edges": [
+    {
+      "id": "payments-freeze",
+      "source": "payments",
+      "target": "freeze",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate"
+    },
+    {
+      "id": "onboarding-freeze",
+      "source": "onboarding",
+      "target": "freeze",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate"
+    },
+    {
+      "id": "platform-freeze",
+      "source": "platform",
+      "target": "freeze",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate"
+    },
+    {
+      "id": "freeze-release",
+      "source": "freeze",
+      "target": "release",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate"
+    },
+    {
+      "id": "pay-api-pay-ui",
+      "source": "pay-api",
+      "target": "pay-ui",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate"
+    },
+    {
+      "id": "pay-ui-pay-3ds",
+      "source": "pay-ui",
+      "target": "pay-3ds",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate"
+    },
+    {
+      "id": "ob-screens-ob-push",
+      "source": "ob-screens",
+      "target": "ob-push",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate"
+    },
+    {
+      "id": "ob-push-ob-ab",
+      "source": "ob-push",
+      "target": "ob-ab",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate"
+    },
+    {
+      "id": "dp-schema-dp-backfill",
+      "source": "dp-schema",
+      "target": "dp-backfill",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate"
+    }
+  ],
+  "meta": {
+    "title": "Release 4.0 train"
+  },
+  "settings": {
+    "taskStates": [
+      "todo",
+      "build",
+      "review",
+      "shipped"
+    ],
+    "styleRules": [
+      {
+        "id": "risky",
+        "label": "Risk 7+",
+        "kinds": [
+          "task"
+        ],
+        "when": {
+          "field": "data.risk",
+          "gte": 7
+        },
+        "style": {
+          "border": "rose",
+          "borderWidth": 2,
+          "badge": "Risk {data.risk}"
+        }
+      },
+      {
+        "id": "in-review",
+        "label": "In review",
+        "kinds": [
+          "task"
+        ],
+        "when": {
+          "field": "$state",
+          "equals": "review"
+        },
+        "style": {
+          "ring": "violet"
+        }
+      },
+      {
+        "id": "blocked",
+        "label": "Blocked",
+        "kinds": [
+          "task"
+        ],
+        "when": {
+          "field": "$blocked",
+          "equals": true
+        },
+        "style": {
+          "borderStyle": "dashed",
+          "opacity": 0.75
+        }
+      },
+      {
+        "id": "gated",
+        "label": "Waiting on a gate",
+        "kinds": [
+          "task",
+          "milestone"
+        ],
+        "when": {
+          "field": "$gated",
+          "equals": true
+        },
+        "style": {
+          "border": "amber",
+          "borderStyle": "dashed"
+        }
+      }
+    ],
+    "dataFields": [
+      {
+        "key": "risk",
+        "label": "Risk (1–10)",
+        "type": "number",
+        "kinds": [
+          "task"
+        ]
+      }
+    ]
+  },
+  "events": [
+    {
+      "at": "2026-12-02T10:00:00Z",
+      "node": "ob-screens",
+      "by": "person:Mo",
+      "set": {
+        "done": true
+      }
+    },
+    {
+      "at": "2026-12-04T16:30:00Z",
+      "node": "pay-api",
+      "by": "person:Ravi",
+      "set": {
+        "stage": "review"
+      },
+      "was": {
+        "stage": "build"
+      }
+    },
+    {
+      "at": "2026-12-05T11:00:00Z",
+      "node": "dp-backfill",
+      "by": "person:Priya",
+      "set": {
+        "done": true
+      }
+    }
+  ]
+}

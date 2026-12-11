@@ -5,6 +5,8 @@
  * are VS Code settings (`betterDiagrams.*`), so a change here holds for every
  * diagram and window, as one in the Settings UI does.
  */
+import { Fragment } from "react";
+import { USE_EXAMPLES } from "./examples";
 import { useEffect, useRef, useState } from "react";
 import { ToolbarMenu } from "@mosphere/better-diagrams";
 import type { ViewMode } from "@app/documents.js";
@@ -28,7 +30,8 @@ export interface HostToolsProps {
   onCopySchema: () => void;
   onEditJson: () => void;
   onDeriveSequence: () => void;
-  onExample: (which: "zoned" | "plain") => void;
+  /** "zoned", "plain", or a use-case example's key ("software-factory/agent-pipeline"). */
+  onExample: (which: string) => void;
 }
 
 export function HostTools(props: HostToolsProps) {
@@ -166,6 +169,13 @@ export function HostTools(props: HostToolsProps) {
             <div className="as-menu__caption">Examples</div>
             {action("Multi-cloud", "Replace this diagram with the zoned multi-cloud example (⌘Z undoes it)", () => props.onExample("zoned"), !editable)}
             {action("Plain", "Replace this diagram with the plain example, without zones", () => props.onExample("plain"), !editable)}
+            {/* The use-case examples, a caption per use, as the web app's Templates lists them. */}
+            {USE_EXAMPLES.map((example, i) => (
+              <Fragment key={example.key}>
+                {example.use !== USE_EXAMPLES[i - 1]?.use ? <div className="as-menu__caption">Examples · {example.use}</div> : null}
+                {action(example.title, "Replace this diagram with this example (⌘Z undoes it)", () => props.onExample(example.key), !editable)}
+              </Fragment>
+            ))}
           </>
         ) : null}
       </ToolbarMenu>

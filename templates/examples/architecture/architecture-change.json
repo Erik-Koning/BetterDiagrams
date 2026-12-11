@@ -1,0 +1,506 @@
+{
+  "version": 1,
+  "nodes": [
+    {
+      "id": "web",
+      "label": "Web checkout",
+      "kind": "client",
+      "icon": "window",
+      "description": "React SPA",
+      "parentId": null,
+      "zoneId": null,
+      "x": 0,
+      "y": 200,
+      "w": 198,
+      "h": 76,
+      "fontSize": 13
+    },
+    {
+      "id": "gateway",
+      "label": "API gateway",
+      "kind": "gateway",
+      "icon": "shield",
+      "description": "Kong",
+      "parentId": null,
+      "zoneId": null,
+      "data": {
+        "change": "modified",
+        "owner": "Platform"
+      },
+      "x": 288,
+      "y": 200,
+      "w": 190,
+      "h": 76,
+      "fontSize": 13
+    },
+    {
+      "id": "domain",
+      "label": "Payments domain",
+      "kind": "group",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "data": {
+        "migration": "in-progress"
+      },
+      "x": 568,
+      "y": 20,
+      "w": 590,
+      "h": 450,
+      "fontSize": 13
+    },
+    {
+      "id": "orders",
+      "label": "Orders service",
+      "kind": "service",
+      "icon": "cart",
+      "description": "Node.js",
+      "parentId": "domain",
+      "zoneId": null,
+      "data": {
+        "owner": "Checkout"
+      },
+      "x": 40,
+      "y": 60,
+      "w": 202,
+      "h": 76,
+      "fontSize": 13
+    },
+    {
+      "id": "payments",
+      "label": "Payments service",
+      "kind": "service",
+      "icon": "card",
+      "description": "Go",
+      "parentId": "domain",
+      "zoneId": null,
+      "tags": [
+        "pii"
+      ],
+      "data": {
+        "change": "modified",
+        "owner": "Payments",
+        "risk": 6
+      },
+      "x": 324,
+      "y": 60,
+      "w": 226,
+      "h": 76,
+      "fontSize": 13
+    },
+    {
+      "id": "fraud",
+      "label": "Fraud scoring",
+      "kind": "lm-medium",
+      "icon": "robot",
+      "description": "Self-hosted model",
+      "parentId": "domain",
+      "zoneId": null,
+      "data": {
+        "change": "added",
+        "owner": "Risk",
+        "risk": 8
+      },
+      "x": 324,
+      "y": 200,
+      "w": 200,
+      "h": 76,
+      "fontSize": 13
+    },
+    {
+      "id": "bus",
+      "label": "Event bus",
+      "kind": "queue",
+      "icon": "share",
+      "description": "Kafka",
+      "parentId": "domain",
+      "zoneId": null,
+      "data": {
+        "change": "added",
+        "owner": "Platform"
+      },
+      "x": 40,
+      "y": 200,
+      "w": 204,
+      "h": 76,
+      "fontSize": 13
+    },
+    {
+      "id": "paydb",
+      "label": "Payments DB",
+      "kind": "database",
+      "icon": "database",
+      "description": "Postgres 16",
+      "parentId": "domain",
+      "zoneId": null,
+      "tags": [
+        "pii"
+      ],
+      "data": {
+        "owner": "Payments"
+      },
+      "x": 324,
+      "y": 340,
+      "w": 200,
+      "h": 76,
+      "fontSize": 13
+    },
+    {
+      "id": "ordersdb",
+      "label": "Orders DB",
+      "kind": "database",
+      "icon": "database",
+      "description": "Postgres 16",
+      "parentId": "domain",
+      "zoneId": null,
+      "data": {
+        "owner": "Checkout"
+      },
+      "x": 40,
+      "y": 340,
+      "w": 200,
+      "h": 76,
+      "fontSize": 13
+    },
+    {
+      "id": "legacy",
+      "label": "Legacy billing",
+      "kind": "service",
+      "icon": "server",
+      "description": "Java monolith",
+      "parentId": null,
+      "zoneId": null,
+      "status": "deprecated",
+      "data": {
+        "change": "removed",
+        "owner": "Payments"
+      },
+      "x": 1258,
+      "y": 80,
+      "w": 200,
+      "h": 76,
+      "fontSize": 13
+    },
+    {
+      "id": "psp",
+      "label": "Card processor",
+      "kind": "external",
+      "icon": "globe",
+      "description": "Stripe",
+      "parentId": null,
+      "zoneId": null,
+      "tags": [
+        "pii"
+      ],
+      "data": {
+        "change": "added"
+      },
+      "x": 1258,
+      "y": 260,
+      "w": 208,
+      "h": 76,
+      "fontSize": 13
+    }
+  ],
+  "edges": [
+    {
+      "id": "web-gw",
+      "source": "web",
+      "target": "gateway",
+      "label": "checkout",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "tech": "HTTPS"
+    },
+    {
+      "id": "gw-orders",
+      "source": "gateway",
+      "target": "orders",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate"
+    },
+    {
+      "id": "gw-payments",
+      "source": "gateway",
+      "target": "payments",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate"
+    },
+    {
+      "id": "orders-db",
+      "source": "orders",
+      "target": "ordersdb",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate"
+    },
+    {
+      "id": "orders-bus",
+      "source": "orders",
+      "target": "bus",
+      "label": "order.placed",
+      "labelT": 0.5,
+      "style": "dashed",
+      "color": "violet",
+      "data": {
+        "change": "added"
+      }
+    },
+    {
+      "id": "bus-fraud",
+      "source": "bus",
+      "target": "fraud",
+      "label": "",
+      "labelT": 0.5,
+      "style": "dashed",
+      "color": "violet",
+      "data": {
+        "change": "added"
+      }
+    },
+    {
+      "id": "fraud-payments",
+      "source": "fraud",
+      "target": "payments",
+      "label": "score",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "data": {
+        "change": "added"
+      }
+    },
+    {
+      "id": "payments-db",
+      "source": "payments",
+      "target": "paydb",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate"
+    },
+    {
+      "id": "payments-legacy",
+      "source": "payments",
+      "target": "legacy",
+      "label": "invoice",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "data": {
+        "change": "removed"
+      }
+    },
+    {
+      "id": "payments-psp",
+      "source": "payments",
+      "target": "psp",
+      "label": "charge",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "tech": "HTTPS",
+      "data": {
+        "change": "added"
+      }
+    }
+  ],
+  "meta": {
+    "title": "Payments re-platform: change review",
+    "routing": "orthogonal",
+    "versionTag": "RFC-118"
+  },
+  "settings": {
+    "styleRules": [
+      {
+        "id": "added",
+        "label": "Added",
+        "description": "New in this change",
+        "when": {
+          "field": "data.change",
+          "equals": "added"
+        },
+        "style": {
+          "fill": "emerald",
+          "border": "emerald",
+          "badge": "New"
+        }
+      },
+      {
+        "id": "modified",
+        "label": "Modified",
+        "when": {
+          "field": "data.change",
+          "equals": "modified"
+        },
+        "style": {
+          "border": "amber",
+          "borderStyle": "dashed",
+          "borderWidth": 2,
+          "badge": "Changed"
+        }
+      },
+      {
+        "id": "removed",
+        "label": "Removed",
+        "when": {
+          "field": "data.change",
+          "equals": "removed"
+        },
+        "style": {
+          "border": "red",
+          "text": "red",
+          "borderStyle": "dotted",
+          "opacity": 0.55,
+          "strike": true,
+          "badge": "Removing"
+        }
+      },
+      {
+        "id": "pii",
+        "label": "Holds PII",
+        "when": {
+          "field": "tags",
+          "contains": "pii"
+        },
+        "style": {
+          "badgeColor": "violet",
+          "badge": "PII"
+        }
+      },
+      {
+        "id": "high-risk",
+        "label": "Risk 7+",
+        "when": {
+          "field": "data.risk",
+          "gte": 7
+        },
+        "style": {
+          "ring": "rose",
+          "badge": "High risk"
+        }
+      },
+      {
+        "id": "hub",
+        "label": "Hub (4+ links)",
+        "kinds": [
+          "service",
+          "gateway"
+        ],
+        "when": {
+          "field": "$degree",
+          "gte": 4
+        },
+        "style": {
+          "borderWidth": 3
+        }
+      },
+      {
+        "id": "migrating",
+        "kinds": [
+          "group"
+        ],
+        "when": {
+          "field": "data.migration",
+          "equals": "in-progress"
+        },
+        "style": {
+          "fill": "amber",
+          "border": "amber",
+          "fillOpacity": 0.05,
+          "badge": "Migrating"
+        }
+      },
+      {
+        "id": "new-flow",
+        "label": "New flow",
+        "target": "edge",
+        "when": {
+          "field": "data.change",
+          "equals": "added"
+        },
+        "style": {
+          "color": "emerald",
+          "width": 2.5
+        }
+      },
+      {
+        "id": "removed-flow",
+        "label": "Removed flow",
+        "target": "edge",
+        "when": {
+          "field": "data.change",
+          "equals": "removed"
+        },
+        "style": {
+          "color": "red",
+          "style": "dotted",
+          "opacity": 0.6
+        }
+      },
+      {
+        "id": "pii-flow",
+        "label": "PII in flight",
+        "target": "edge",
+        "when": {
+          "all": [
+            {
+              "field": "target.tags",
+              "contains": "pii"
+            },
+            {
+              "field": "data.change",
+              "notEquals": "removed"
+            }
+          ]
+        },
+        "style": {
+          "color": "violet",
+          "animated": true
+        }
+      }
+    ],
+    "dataFields": [
+      {
+        "key": "change",
+        "label": "Change",
+        "type": "select",
+        "options": [
+          "added",
+          "modified",
+          "removed"
+        ]
+      },
+      {
+        "key": "owner",
+        "label": "Owner",
+        "placeholder": "Team"
+      },
+      {
+        "key": "risk",
+        "label": "Risk (1-10)",
+        "type": "number"
+      },
+      {
+        "key": "migration",
+        "label": "Migration",
+        "type": "select",
+        "options": [
+          "planned",
+          "in-progress",
+          "done"
+        ],
+        "kinds": [
+          "group"
+        ]
+      }
+    ]
+  }
+}

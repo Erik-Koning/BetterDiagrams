@@ -212,6 +212,7 @@ export function importFolder(files: FileMap, opts: FolderImportOptions = {}): Fo
     edges: orderedEdges,
     ...(extras.paths?.length ? { paths: extras.paths } : {}),
     ...(extras.settings ? { settings: extras.settings } : {}),
+    ...(extras.events?.length ? { events: extras.events } : {}),
   };
   // A generic manifest remembers the kinds its document used — a tree
   // written from a dialect's document reads back with those kinds intact.

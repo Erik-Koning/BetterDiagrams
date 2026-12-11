@@ -193,7 +193,8 @@ test.describe("wrapped cards", () => {
       const node = (await studio.liveDoc()).nodes.find((n) => n.id === "inflight")!;
       expect(node.w / node.h).toBeCloseTo(250 / 120, 1);
       expect(node.x + node.w / 2).toBeCloseTo(1000 + 125, 0);
-      expect(at.lines).toBeGreaterThan(3);
+      // Several lines — as many as a column that keeps every word whole takes.
+      expect(at.lines).toBeGreaterThanOrEqual(3);
       expect(at.worst).toBeLessThanOrEqual(0);
 
       // A longer description grows it again, and still nothing crosses.

@@ -4,7 +4,10 @@
  * document's text in VS Code as its only state. DocumentSync keeps the two in
  * step; this file adapts it to VS Code and answers the webview's requests.
  */
+import { execFileSync } from "node:child_process";
 import { realpathSync } from "node:fs";
+import { dirname } from "node:path";
+import { userInfo } from "node:os";
 import * as vscode from "vscode";
 import { formatDiagram, plainJson } from "@mosphere/better-diagrams/disk";
 import { templateFile } from "@app/documents.js";
@@ -24,6 +27,32 @@ const SELECTED = vscode.window.createTextEditorDecorationType({
   isWholeLine: true,
 });
 
+
+/**
+ * Who is editing, by name — what an approval records: the repo's git
+ * `user.name` where the file lives, else the account's user name. Read once
+ * per folder.
+ */
+const users = new Map<string, string | undefined>();
+function currentUser(uri: vscode.Uri): string | undefined {
+  const dir = uri.scheme === "file" ? dirname(uri.fsPath) : "";
+  if (users.has(dir)) return users.get(dir);
+  let name: string | undefined;
+  try {
+    name = execFileSync("git", ["config", "user.name"], { cwd: dir || undefined, encoding: "utf8", timeout: 2000, stdio: ["ignore", "pipe", "ignore"] }).trim() || undefined;
+  } catch {
+    // No git, or no name set: the account's name serves.
+  }
+  if (!name) {
+    try {
+      name = userInfo().username || undefined;
+    } catch {
+      name = undefined;
+    }
+  }
+  users.set(dir, name);
+  return name;
+}
 export { VIEW_TYPE };
 
 /** How long typing in the JSON pauses before the picture follows it. */
@@ -198,7 +227,7 @@ export class DiagramEditorProvider implements vscode.CustomTextEditorProvider {
           // Again whenever the webview reloads: it starts over from the text.
           const { text, read } = sync.start();
           const filename = name.replace(/\.json$/i, "") || "diagram";
-          post({ type: "init", text, read, readOnly, view: readView(), filename });
+          post({ type: "init", text, read, readOnly, view: readView(), filename, user: currentUser(document.uri) });
           postAi();
           return;
         }

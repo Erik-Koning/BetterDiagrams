@@ -23,6 +23,7 @@ import {
   KIND_SHAPES,
   LANE_KINDS,
   captionRoom,
+  hangAbove,
   hangBelow,
   type DiagramEdge,
   type DiagramNode,
@@ -232,15 +233,17 @@ function arrangePool(
     const lane = n.parentId ? laneIndex.get(n.parentId) : undefined;
     if (lane === undefined) continue;
     const hang = hangBelow(n);
+    // An open gate's bubble rises over the box: kept clear like what hangs under it.
+    const rise = hangAbove(n);
     const name = captionRoom(n).w;
     members.set(n.id, {
       node: n,
       lane,
       rank: 0,
       row: 0,
-      along: across ? { before: n.w / 2, after: n.w / 2 } : { before: n.h / 2, after: n.h / 2 + hang },
+      along: across ? { before: n.w / 2, after: n.w / 2 } : { before: n.h / 2 + rise, after: n.h / 2 + hang },
       across: across
-        ? { before: n.h / 2, after: n.h / 2 + hang }
+        ? { before: n.h / 2 + rise, after: n.h / 2 + hang }
         : { before: Math.max(n.w, name) / 2, after: Math.max(n.w, name) / 2 },
       caption: across ? name / 2 : 0,
     });

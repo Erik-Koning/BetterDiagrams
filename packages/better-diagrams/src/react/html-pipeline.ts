@@ -183,7 +183,14 @@ function buildDrillViews(
       crumb: crumbFor(focusId),
       levelLabel: levelLabel(focusPath(template, focusId).length + 1),
       parent: homeViewOf(focusId),
-      svg: renderTemplateToSvg(view, registry, palette, { ...dress, gridId: `as-grid-v${i + 1}` }),
+      svg: renderTemplateToSvg(view, registry, palette, {
+        ...dress,
+        // A level's view has lost its settings, its children's parent and
+        // its lines out: style rules are judged on the whole document, as
+        // the canvas judges them.
+        wholeDocument: template,
+        gridId: `as-grid-v${i + 1}`,
+      }),
       drills,
     });
   });
@@ -191,7 +198,7 @@ function buildDrillViews(
 }
 
 /** The interactive HTML page for a document — what the "Interactive HTML" exporter downloads. */
-export function exportHtmlPage({ template, registry, filename, palette, mode, gradients }: ExportContext): ExportResult {
+export function exportHtmlPage({ template, registry, filename, palette, mode, gradients, styleRules }: ExportContext): ExportResult {
   const title = String(template.meta?.title ?? filename);
   const stops = templateTimeline(template).stops;
   const paths = htmlPathEntries(template, palette);
@@ -221,6 +228,7 @@ export function exportHtmlPage({ template, registry, filename, palette, mode, gr
   const dress = {
     mode,
     gradients,
+    ...(styleRules?.length ? { styleRules } : {}),
     fieldHits: true,
     viewerHooks: true,
     links: true,

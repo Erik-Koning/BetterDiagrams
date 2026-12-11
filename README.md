@@ -437,7 +437,9 @@ a foreign key's delete rule, the metadata a custom inspector shows. It is the on
 on an otherwise strict element: any plain object is kept as-is (a shallow copy) and round-trips
 untouched through validation, the canvas, the clipboard and every exporter, the way `meta` does
 for the document; an array, a string or an empty object is dropped so the key is present exactly
-when it carries something. Nothing in the editor reads it. `DiagramNodeData.data` /
+when it carries something. Nothing in the editor reads it unless the document asks it to: its
+[style rules](#style-rules-a-documents-own-look) style by it, and its `settings.dataFields` put
+inputs for it in the inspector. `DiagramNodeData.data` /
 `DiagramEdgeData.data` carry it on the React Flow side, so a custom node component can show it.
 
 ### Paths: named flows the reader can light up
@@ -604,11 +606,22 @@ are done. Edits that arrive as whole documents — import, paste, an AI reply �
 The setting is opt-in for the model too: the system prompt teaches it, but only for a request
 that asks for folded groups or a summary view.
 
+Two more settings are about names, and both sit in the **View** menu of every host (the web
+app, the npm component, the VS Code extension), each a document edit like the fold:
+
+- **`nodeLabels`** — `"fit"`, the default and never stored, grows every box to show its whole
+  name and opens the layout out round it (see [Names that fit](#names-that-fit)). `"truncate"`
+  (**View → Fit boxes to names**, off) keeps every box the size it was given, and a long name
+  ends in "…".
+- **`assignees`** — `"show"`, the default and never stored, hangs a task's people under its
+  card. `"hide"` (**View → Show assignees**, off) leaves them off the canvas and every picture
+  export. A read-only reader's tick is their own view, never written, like the fold's.
+
 ## Node text: alignment and wrapping
 
-A node's label is one ellipsised line, left-aligned and vertically centred, unless you say
-otherwise. Four optional fields change that, in the **Text** section of the inspector or
-directly in the document:
+A node's label is one line, left-aligned and vertically centred, in a box grown to hold it
+(below), unless you say otherwise. Four optional fields change that, in the **Text** section of
+the inspector or directly in the document:
 
 ```jsonc
 { "id": "api", "label": "Payment Reconciliation Worker",
@@ -640,8 +653,9 @@ that. Made taller than it needs, a diamond widens the column rather than leaving
 diamond too small for its text grows **in proportion, about its middle** — `validateTemplate`
 scales its `w` and `h` together and moves `x`/`y` so its centre stays put, which keeps it a
 decision's shape and the lines into its points straight; an edit fits it both ways, the same way.
-A document laid out for smaller diamonds can end up with neighbours touching them: **Arrange →
-Tidy** makes the room. A host's own shaped kinds are measured in their shape when validation is
+Under `nodeLabels: "fit"` (the default) the layout makes room for that growth itself (see [Names
+that fit](#names-that-fit)); a document that keeps its sizes can end up with neighbours touching a
+grown diamond, and **Arrange → Tidy** makes the room. A host's own shaped kinds are measured in their shape when validation is
 given the registry's shapes (`registryValidateOptions`, or `kindShapes`).
 
 A wrapped card reads from the top, like a document, so vertical alignment is set aside while it
@@ -653,6 +667,42 @@ above its rows, wrapped or not.
 Every value above is stored **only when it differs from the default**, so a document written
 before these existed round-trips byte-identical.
 
+### Names that fit
+
+"Payment reconcili…" tells a reader nothing. Unless a document says `settings.nodeLabels:
+"truncate"`, `validateTemplate` makes every box big enough for its whole name, as its last step
+(`contract/fit-labels.ts`), so the canvas, every export, the AI's output and a file opened in
+VS Code all agree:
+
+- **A box widens until its name shows on one line** — measured for the bigger of the two looks
+  (marketing sets titles at 16px with a 36px icon chip, technical at 13px), so the size holds
+  whichever a reader picks, and by `titleWidthBound`, a per-character measure of the type as
+  drawn: capitals and wide letters ("WAF", "AWS Lambda") draw up to two-thirds wider than the
+  mean character width that spacing uses. A task keeps room for its corner check; a diamond
+  widens about its middle.
+- **Past a widest width it wraps** (`wrap` is set): a card at 320px (a flowchart step at 240)
+  grows down, a diamond past 1.6× its height grows in proportion, about its middle, until the
+  column its name is set in holds every word whole — a name its author wrapped is held to that
+  too, so no word is ever broken in two.
+- **The layout opens out round what grew.** Everything wholly right of a grown box moves right
+  by as much as the boxes to its left grew, and everything wholly below it moves down the same
+  way: every gap the author left stays, and rows and columns stay lined up. Growth in one column
+  counts once, in two columns twice. It runs from the innermost level out: a group grows to keep
+  holding what it holds (keeping its padding to the pixel, or letting a child grow into empty
+  room first), then makes room among its siblings. At the top level, zones stretch over what
+  they held and line waypoints move with the boxes. Boxes stacked on one spot — a provider's
+  alternates — grow together, so a switch never changes the size. Rows and wrapped lines that
+  validation grows a box for make room the same way.
+- **Only ever grows, and only what is too small.** A document that fits comes back unchanged —
+  validation stays idempotent — and a drag, which changes no size, never moves anything. A
+  locked box keeps its size, and a roadmap is left alone: there a bar's width is its dates.
+
+In the editor a card's resize handle stops where its name would be cut off (dragged narrower,
+the box would grow straight back and push its neighbours), and renaming a box longer grows it
+as you type. Turning **Fit boxes to names** off keeps the sizes boxes have then; turning it back
+on is one undoable edit that grows whatever cuts its name off. Tidy follows the setting too:
+`fitText` defaults to the document's choice.
+
 ## Transparent containers: boxes in boxes
 
 Nesting is `parentId`, and any node can parent any other, to any depth — a `group` renders its
@@ -662,19 +712,42 @@ zone has:
 
 ```jsonc
 { "id": "ctx", "label": "Bounded context", "kind": "group",
-  "fill": false,        // drop the background tint     (default true)
-  "outline": "none",    // solid · dashed (default) · dotted · none
-  "color": "#8b5cf6",   // frame ink; the tint derives from it
-  "opacity": 0.28 }     // tint strength
+  "fill": false,          // drop the background         (default true)
+  "outline": "none",      // solid · dashed (default) · dotted · none
+  "color": "#8b5cf6",     // frame ink; the tint derives from it
+  "fillColor": "#bae6fd", // optional: a fill of its own instead of the tint
+  "opacity": 0.28 }       // fill strength
 ```
 
 `color` is **not** container-only: on any other kind it overrides that kind's registry accent,
 which is what `"color": "#ff0000"` on a service can only mean. The inspector's **Colour** row
 sets it on any box — the six colours a line can take, so a cluster's boxes and lines can match,
-or any colour from the picker, and *Auto* gives back the kind's own. It colours a whole
-selection at once, which is the quick way to group boxes by hue. `fill`, `outline` and `opacity`
-stay frame concepts — a leaf draws its own silhouette — and the JSON editor's lint says so
-rather than letting them vanish on save.
+or any colour in hex, and *Auto* gives back the kind's own. It colours a whole selection at
+once, which is the quick way to group boxes by hue. `fill` and `outline` stay frame concepts —
+a leaf draws its own silhouette — and the JSON editor's lint says so rather than letting them
+vanish on save.
+
+**Backgrounds work the same on a box and a group.** `fillColor` is any node's background — a
+card's, a note's, or a frame's fill — and `opacity` (0–1) is how strong it is. It is stored as
+`#rrggbb` and read from the same forms a zone colour is (`#rgb`, `#rrggbbaa`, `#rrggbb/NN`), any
+alpha going to `opacity`. A `fillColor` without an `opacity` is drawn solid. A group without a
+`fillColor` keeps the tint derived from `color`, at `opacity` (default 0.28), exactly as before;
+a card without one keeps its kind's faint wash, and an `opacity` on it is dropped with a lint.
+On a card the colour is laid over the card's surface, so a faint one tints the card rather than
+showing the lines behind it. A style rule's `fill` still wins over it.
+
+```jsonc
+{ "id": "api", "label": "API", "kind": "service", "fillColor": "#fde68a", "opacity": 0.4 }
+```
+
+In the inspector a box's **Background** and a group's **Fill** are the same field: a swatch
+(the platform's own picker), the colour in hex, and an opacity in percent. Hex is what it shows
+first — in the studio, the example app and the VS Code extension alike — and the button beside
+the swatch switches it to RGB, then HSL. The hex box takes `#rgb`, `#rrggbb` and `#rrggbbaa`
+(the last two digits set the opacity), or a pasted `rgb(…)` or `hsl(…)`. Typing only an opacity
+on a box that has no background gives it the colour its swatch shows; *Auto* clears it. A box's
+**Colour**, a frame's **Colour** and a zone's colour use the same hex field, without the
+opacity.
 
 `fill: false` + `outline: "none"` is a **fully invisible grouping frame** — nothing renders on
 screen or in exports except its name chip, but it still nests, still accepts drops, still
@@ -1552,6 +1625,261 @@ dataFields={[
 ]}
 ```
 
+## Style rules: a document's own look
+
+A document can say how its elements look by what they hold. `settings.styleRules` is an ordered
+list of rules, each a condition and a style; `settings.dataFields` names the custom fields its
+nodes carry in `data`, and the node inspector offers an input for each. Together they let a model
+invent a field ("has a person validated this agent's work?"), decide what each value looks like,
+and hand a person a checkbox to change it, with no host code at all.
+
+They are for **state that changes** — an agent's run moving from queued to running to passed,
+work waiting on a person to validate it, a confidence score that moves, what a proposed change
+adds or removes — not for a diagram whose look never changes, which a node's own `color`,
+`status`, `tags` and kind already dress, and not for task progress the built-in fields (`done`,
+`stage`, `settings.taskStates`) already carry. The rules are set up once; from then on an agent
+reporting progress writes only the values in `data`, and the look follows. The system prompt
+tells a model exactly that, and to leave all three out otherwise:
+
+```jsonc
+{
+  "nodes": [
+    { "id": "api", "label": "Payments API", "kind": "task", "data": { "agent": "coder", "status": "passed" } },
+    { "id": "spec", "label": "Write the spec", "kind": "task", "data": { "status": "passed", "agentValidated": true } }
+  ],
+  "settings": {
+    "dataFields": [
+      { "key": "agentValidated", "label": "Checked by agent", "type": "checkbox", "kinds": ["task"] },
+      { "key": "status", "type": "select", "options": ["queued", "running", "passed", "failed"] }
+    ],
+    "styleRules": [
+      {
+        "id": "awaiting-review", "label": "Awaiting review", "kinds": ["task"],
+        "when": { "all": [{ "field": "data.status", "equals": "passed" }, { "field": "data.agentValidated", "notEquals": true }] },
+        "style": { "border": "amber", "borderStyle": "dashed", "borderWidth": 2, "badge": "Awaiting review" }
+      },
+      {
+        "id": "validated", "label": "Validated", "kinds": ["task"],
+        "when": { "field": "data.agentValidated", "equals": true },
+        "style": { "fill": "green", "border": "green", "badge": "✓ Validated" }
+      },
+      {
+        "id": "unverified-handoff", "label": "Unverified handoff", "target": "edge",
+        "when": { "not": { "field": "source.data.agentValidated", "equals": true } },
+        "style": { "color": "amber", "style": "dashed" }
+      }
+    ]
+  }
+}
+```
+
+Tick **Checked by agent** on *Payments API* and its card turns green, its outgoing lines go back
+to plain, and the legend's counts change. A flag nobody has set is simply absent from `data`, and
+absent reads as "not true". The examples in `templates/examples/software-factory/`,
+`architecture/`, `delivery/` and `operations/` all dress themselves this way.
+
+**What a rule says.** `target` is `"node"` (the default) or `"edge"`; `kinds` limits a node rule to
+those kinds; `label` puts it in the legend, and `description` is that row's tooltip. A rule
+without `when` styles everything its target and kinds allow. Rules apply in order and later ones
+win property by property, the way stylesheet rules do. Badges add up, three to a card.
+
+| Node style | | Edge style | |
+|---|---|---|---|
+| `accent` | the node's colour: icon, eyebrow, wash | `color` | the line and its heads |
+| `fill`, `fillOpacity` | a tint of the card, 0.05–1 (default 0.18) | `style` | `solid`, `dashed`, `dotted` |
+| `border`, `borderStyle`, `borderWidth` | the outline; style `solid`, `dashed`, `dotted` or `none`; width 1–6 | `width` | 1–6 px |
+| `ring` | a halo just outside the card | `opacity` | 0.15–1 |
+| `text`, `strike` | the title's colour; struck through | `animated` | dashes flow along it (canvas only) |
+| `opacity` | 0.15–1; hover and selection bring it back | | |
+| `icon` | an icon in place of the node's own | | |
+| `badge`, `badgeColor` | a short chip on the top edge | | |
+| `pulse` | the ring breathes (canvas only) | | |
+
+A colour is a hex (`#rgb`, `#rrggbb`, `#rrggbbaa`) or a name from `STYLE_COLOR_NAMES` (`green`,
+`amber`, `rose`, `sky`, …). Frames take the same node style: the ink, the wash, the outline and the
+badges, which sit on the right.
+
+**What a condition asks.** A test reads one `field` and checks it with any of `equals`,
+`notEquals`, `in`, `notIn`, `exists`, `gt`, `gte`, `lt`, `lte`, `contains` and `startsWith`; every
+operator given must hold, so `{ "field": "data.score", "gte": 0.4, "lt": 0.7 }` is a range.
+`{ "all": [...] }`, `{ "any": [...] }` and `{ "not": ... }` combine tests.
+
+- **Fields.** `data.<key>` (dots go deeper), any of the element's own fields but its geometry
+  (`kind`, `status`, `tags`, `priority`, `done`, `team`, `assignees`, `date`, `relation`…),
+  `parent.<field>` on a node, and `source.<field>` / `target.<field>` on an edge.
+- **Computed fields**, which the editor works out: `$state` (a task's state, in the document's own
+  words), `$blocked`, `$ready`, `$overdue`, `$reached` (a milestone), `$children`, `$in`, `$out`,
+  `$degree`, `$gated` (waits on an open gate), `$stale` (running, and silent past
+  `settings.heartbeat`), `$sinceUpdate` (minutes since `data.updatedAt`) and `$quietFor` (the same,
+  in words: `45m`, `3h`, `2d`).
+- **Comparisons.** A field holding a list passes when any one item does. Equality is loose between
+  kinds: `3` equals `"3"`, `true` equals `"true"`, and `null` equals a missing value. `contains`
+  and `startsWith` ignore case. `gt`/`lt` compare numbers as numbers, date-times by time, and other
+  text as text, so `YYYY-MM-DD` dates order by date. `"$today"` is today, and `"$now-30m"` (or
+  `+2h`, `-7d`) a moment from now.
+- **Badges that read a value.** A badge may name fields in braces, `"Attempt {data.attempts}"`
+  or `"Stalled · {$quietFor}"`, filled in per card and cut to 24 characters; the legend shows
+  `…` in their place.
+
+Two shorthands a model reaches for are written out on load: `{ "data.agentValidated": true }` means
+`{ "field": "data.agentValidated", "equals": true }`, and a list of conditions means `all` of them.
+
+**Style is data, never CSS.** A document is something people open from anywhere, and something a
+model writes from whatever it read. So a rule cannot carry a selector, a `url()`, a stylesheet or
+a script: a colour is a hex or a name from a fixed list, a number is clamped, a word comes from a
+short list, and a badge or label is capped and drawn as text. A rule styles the elements it
+matches and nothing else, so a hostile file can't restyle the editor around the diagram or cover a
+warning. Conditions have no regular expressions and are bounded in depth (`MAX_CONDITION_DEPTH`)
+and size (`MAX_CONDITION_TESTS`). A condition is read in full or not at all: a rule with any part
+it can't read (a misspelt operator, a path through `__proto__`, one test too many) is dropped,
+because leaving that part out would mark more than its author meant. `validateTemplateReport` says
+what it dropped and why, with a JSON Pointer:
+
+```
+/settings/styleRules/0/style/background  "background" isn't a node style property, so it was dropped. A node rule takes accent, fill, …
+/settings/styleRules/1/style/fill        "url(https://…)" isn't a colour a rule can use (a hex, or a name such as green or amber), so it was dropped.
+```
+
+**On the canvas and in every export.** The legend has a **Styles** section: each labelled rule, a
+swatch of its look, and how many elements it marks now. A row is a toggle that keeps what the
+rule marks bright (cleared from the highlight strip). The inspector names the rules that style the
+selected node. The PNG, PDF and SVG exports and the interactive HTML page draw the same look and
+the same key; `pulse` and `animated` move on the canvas only, never under reduced motion. A
+picture of a drilled level, a timeline slice or a selection judges the rules on the whole
+document, as the canvas does, so a node's parent, children and lines are its real ones; its key
+counts what the picture draws. The interactive page draws each element as the rules styled it at
+export, and doesn't restyle when a check is ticked there.
+
+**A host's own rules.** `styleRules` on `ArchitectureStudio` takes rules in the same vocabulary,
+applied after the document's so they win, and reaching the exports too (one that shares a
+document rule's id gets a suffix, so each keeps its own legend row). They are never saved:
+a host can dress every document its own way while the model only writes `data`.
+
+```jsx
+<ArchitectureStudio styleRules={[{ kinds: ["task"], when: { field: "data.agentValidated", equals: true }, style: { ring: "#16a34a" } }]} />
+```
+
+The same machinery is pure and dependency-free in the `contract` entry, for a server, a CI check
+or a file watcher:
+
+| Function | What it does |
+|---|---|
+| `styleRuleMatches(doc, { extraRules, today })` | Every matched node's and line's resolved look, the counts, and who each rule matched |
+| `styleLegend(matches)` | The legend rows: label, swatch, count |
+| `nodeMatches(doc, id, condition)` | Whether one condition holds for one node |
+| `validateStyleRules(raw)` / `validateDataFields(raw)` | What validation keeps |
+| `styleRuleIssues(raw)` | What it dropped, and why |
+| `dataFieldsFor(kind, host, document)` | The inspector's fields for a kind: the host's, then the document's |
+
+The model learns all of it from the system prompt, which is built from the same lists the
+validator checks, and the JSON Schema describes it for editors and structured output.
+
+## Software factories: agents' work, gates, links and history
+
+A diagram can be the live board of work that agents do. Four more primitives cover what a
+software factory needs beyond style rules, each optional, each validated as data, and each taught
+to a model by the system prompt only for diagrams that track agents' work.
+
+**Gates: what a task waits on that isn't a task.** An approval, access, a decision, an environment.
+A gate is not a node; it is a speech bubble rising from the task's blocked check ("Needs:
+Security sign-off", "+1" when more are open), or over a milestone's top point. Pressing it (or
+the blocked check) grows it into a panel of what the task waits on: the unfinished tasks first,
+each a way to go to it, then each gate with the verb that fits it, never a checkbox:
+
+- a person's sign-off (`"setBy": "person"`) has **Approve**, which only a person in the editor can
+  do;
+- any other gate has **Confirm**: yes, it holds now;
+- a gate with an `until` condition opens by itself when that holds on the node's own data. It
+  says what it is watching and its value now ("Opens by itself · Error rate now 3.4"), with a
+  quiet **Override** for a person who decides to go ahead anyway.
+
+What was just done stays a moment ("✓ Confirmed by Ana · just now") with **Undo**; a change undone
+within the minute leaves nothing in the run history. A met gate is `"met": true`; the inspector's
+**Waits on** section is where gates are added, removed or opened again. A task with an open gate
+is blocked (`$blocked`, `$gated`), and a gated milestone isn't reached. Up to eight per node;
+`gateWatch(gate, node)` says what one that opens by itself is watching.
+
+```json
+{ "id": "ship", "label": "Ship", "kind": "milestone",
+  "gates": [{ "id": "window", "label": "Release window open", "setBy": "person" },
+            { "id": "ci", "label": "CI green on main", "until": { "field": "data.ciGreen", "equals": true } }] }
+```
+
+**More than one link.** `links` holds a node's artifacts beyond its `url`: pull requests, CI runs,
+logs, documents, each `{ "url", "label", "kind": "pr" | "ci" | "log" | "doc" | "other" }`, up to
+twenty. A card with several shows up to three link icons stacked with a slight offset; pressing
+them opens a chooser listing every one. `file:` links open the other diagram, as `url` does.
+
+**Metrics live one level down.** Cost, tokens, duration, coverage are `metric` nodes inside the
+step they measure (`parentId` the step, `data: { "value": 12.4, "unit": "$", "target": 20 }`), so
+the level above stays quiet and a click on the step shows its numbers. A metric's card reads
+"$12.4  target $20" in large type, and grows to fit it.
+
+**Stalled runs.** Every report an agent makes stamps `data.updatedAt`. `settings.heartbeat`
+(`{ "after": "15m" }`, the default, and `"when"`, a condition saying which elements are running,
+default `data.status = "running"`) says when silence means stalled; `$stale` and `$quietFor` style
+it, so a card whose agent died reads "Stalled · 2h" without anyone polling.
+
+**Checked by an agent, approved by a person.** `data.agentValidated` is the default check mark: an
+agent sets it when its own checks pass. When a person's sign-off is wanted too, and only then
+(the system prompt says so), `settings.dataFields` declares a field of type `approval`, such as
+`humanValidated`. The inspector shows it as an **Approve** button that records who and when
+(`{ "by": "Ana", "at": "…" }`); the web app asks for your name in Settings, and VS Code takes
+`git config user.name`. Nothing but a person in the editor sets it: an update that tries is
+refused, and an edit to the file from outside the editor is put back on load, with a note saying
+so and the corrected file written back. That is a guard, not a signature: anyone who can write
+the file can write anything, but no agent sets it by accident.
+
+**Run history.** `events` (the newest 500) records each change to a node's state: when, which
+node, who (`agent:coder`, `person:Ana`), what was set and what it was before. Agents' updates and
+the editor append it; nobody writes it by hand. **History** on the toolbar steps the canvas back
+through it, moment by moment, showing each card as it stood and saying what changed and who
+changed it; the inspector lists one node's history, each line a step back to that moment.
+
+**Updating state without rewriting the file.** An agent reports progress as a patch, addressed
+by node id, instead of writing the whole document:
+
+```json
+{ "by": "agent:coder",
+  "nodes": {
+    "api":    { "expect": { "data.status": "running" }, "data": { "status": "passed", "agentValidated": true } },
+    "schema": { "increment": { "attempts": 1 } },
+    "ship":   { "gates": { "ci": true }, "links": [{ "url": "https://github.com/acme/shop/pull/412", "kind": "pr" }] }
+  },
+  "heartbeat": ["build"] }
+```
+
+`applyStatePatchToText(text, patch)` rewrites only the touched nodes' text and the history, so a
+reviewer's diff shows what moved and nothing else. `expect` refuses a node someone else moved on
+since; a person's approval or a person-only gate is refused; each refusal names the node and why,
+and the other nodes still apply. `applyStatePatch(doc, patch)` does the same on a parsed
+document. From a shell:
+
+```sh
+npx bd-state set plan.json patch.json --by agent:coder   # or - to read the patch from stdin
+npx bd-state heartbeat plan.json build
+npx bd-state fix plan.json        # heal damaged JSON (fences, trailing commas, a cut-off end)
+npx bd-state history plan.json api
+```
+
+In VS Code, agents get the same through the `update_better_diagram_state` language-model tool,
+and `validate_better_diagram` takes `fix: true` to repair a file as the editor would read it.
+
+| Function | What it does |
+|---|---|
+| `applyStatePatch(doc, patch, { now, actor })` / `applyStatePatchToText(text, patch, opts)` | Apply an agent's update; what applied, what was refused and why, the events it added |
+| `stateAt(doc, at)` / `stateEvents(prev, next, { at, by })` | The document as it stood at a moment; the events between two documents |
+| `guardPersonFields(next, prev)` | Put back what only a person sets, changed outside the editor |
+| `openGates(node, byId)` / `gatedWork(doc)` / `gateWatch(gate, node)` | A node's open gates; every gated node; what one that opens by itself is watching, now |
+| `metricText(data)` | A metric's value line |
+| `hangAbove(node)` / `GATE_BUBBLE_ROOM` | The room an open gate's bubble takes over its box; Arrange and Polish keep it clear |
+
+Six examples use all of it, in `templates/examples/` by use: `software-factory/agent-pipeline`
+(nested: each stage opens onto its agents' steps and their metrics), `software-factory/human-sign-off`,
+`delivery/release-train` (nested: epics open onto team work), `delivery/incident-response`,
+`architecture/platform-migration` (nested: services open onto their internals and latency) and
+`operations/nightly-data-pipeline`.
+
 ## Exports
 
 PNG, PDF, SVG, template JSON, Content/Layout JSON (the split — see above), React Flow JSON,
@@ -1838,7 +2166,10 @@ On the canvas a task gets:
   Clicking a check doesn't select the card, and each toggle is one undo step. A reader
   (`readOnly`) and Compare see the state but can't change it.
 - **Assignee tabs.** One tab per person hangs from the card's bottom edge, coloured stably per
-  name. When they don't all fit, the rest fold into a "+N" tab.
+  name. When they don't all fit, the rest fold into a "+N" tab. **View → Show assignees** takes
+  them off every card, on screen and in every picture export (`settings.assignees: "hide"`, see
+  [Settings](#settings-how-the-whole-document-is-shown)); the People legend still lists who has
+  work.
 
 Two kinds of line join tasks, and both mean "finish this first":
 
@@ -2815,7 +3146,8 @@ snap-to-grid is on, and only for a single dragged node). Drag an edge label alon
 slide it, or away from the curve to bend the line itself. Shift- or ⌘-click extends a selection;
 a rubber band takes everything it touches, plus the lines those elements are wired to, and holding
 the same modifier adds that catch to the selection instead of replacing it (see **Canvas tools**). A group
-is dragged by its label bar, so the space between its children is free for a rubber band.
+is dragged by its label bar — its name, where the pointer turns to a grab hand — so the space
+between its children is free for a rubber band.
 **Right-click** anything for the actions that apply to it. Drop a `.json` template file on the
 canvas to load it — as a new file beside a diagram with more than one top-level node, when the host
 manages files; otherwise in place, asking first when that replaces something.

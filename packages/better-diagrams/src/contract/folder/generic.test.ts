@@ -107,7 +107,8 @@ describe("generic dialect", () => {
 
 describe("full round trip", () => {
   const dir = fileURLToPath(new URL("../../../../../templates/examples", import.meta.url));
-  const shipped: Array<[string, DiagramTemplate]> = readdirSync(dir)
+  // Every example, the use-case subfolders included.
+  const shipped: Array<[string, DiagramTemplate]> = (readdirSync(dir, { recursive: true }) as string[])
     .filter((f) => f.endsWith(".json"))
     .map((f) => [f, JSON.parse(readFileSync(join(dir, f), "utf8"))] as [string, DiagramTemplate])
     .filter(([, doc]) => Array.isArray(doc.nodes));

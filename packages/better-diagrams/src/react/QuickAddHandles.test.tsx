@@ -99,7 +99,8 @@ describe("quick-add arrows", () => {
     const t = onChange.mock.calls.at(-1)![0] as DiagramTemplate;
     const added = t.nodes.find((n) => n.id !== "api" && n.id !== "vpc")!;
     expect(added).toMatchObject({ parentId: "vpc", x: 288, y: 52 });
-    expect(t.nodes.find((n) => n.id === "vpc")).toMatchObject({ x: 0, y: 0, w: 288 + 170 + 28 });
+    // The frame holds the new box at the width its name needs, with the frame's padding.
+    expect(t.nodes.find((n) => n.id === "vpc")).toMatchObject({ x: 0, y: 0, w: 288 + added.w + 28 });
   });
 
   it("are not offered on a frame, or on a diagram that cannot be edited", async () => {

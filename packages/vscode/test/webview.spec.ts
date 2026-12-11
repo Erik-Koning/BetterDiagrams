@@ -32,6 +32,71 @@ test.describe("the VS Code webview", () => {
     expect(await webview.posted("edit")).toEqual([]);
   });
 
+  test("a name too long for its box shows whole without opening the file for an edit; the View menu's name settings are edits", async ({ webview, page }) => {
+    await webview.open();
+    const plan = {
+      version: 1,
+      nodes: [
+        { id: "a", label: "Reconcile payments against the ledger", kind: "task", icon: "none", x: 0, y: 0, w: 160, h: 84, assignees: ["Ana"] },
+        { id: "b", label: "Ship", kind: "milestone", icon: "none", x: 300, y: 0, w: 80, h: 80 },
+      ],
+      edges: [{ id: "ab", source: "a", target: "b" }],
+    };
+    await webview.init(json(plan));
+    const title = webview.nodeTitled("Ship");
+    await expect(title).toBeVisible();
+    // Whole on the canvas, and the file untouched until someone edits.
+    expect(await title.evaluate((el) => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    await page.waitForTimeout(500);
+    expect(await webview.posted("edit")).toEqual([]);
+
+    await webview.root.getByRole("button", { name: /^View/ }).click();
+    const menu = webview.root.getByRole("menu");
+    await expect(menu.getByLabel("Fit boxes to names")).toBeChecked();
+    await menu.getByLabel("Show assignees").uncheck();
+    await expect(page.locator(".as-node__assignees")).toHaveCount(0);
+    await expect.poll(async () => ((await webview.posted("edit")).at(-1)?.doc as { settings?: unknown } | undefined)?.settings).toEqual({ assignees: "hide" });
+  });
+
+  test("a group moves by its label bar, which shows it can, and the move reaches VS Code as an edit", async ({ webview, page }) => {
+    await webview.open();
+    const doc = {
+      version: 1,
+      nodes: [
+        { id: "g", label: "Build", kind: "group", x: 100, y: 100, w: 420, h: 260 },
+        { id: "a", label: "Payments API", kind: "service", parentId: "g", x: 30, y: 60, w: 170, h: 76 },
+      ],
+      edges: [],
+    };
+    await webview.init(json(doc));
+    const group = page.locator('.react-flow__node[data-id="g"]');
+    const bar = group.locator(".as-group__label");
+    await expect(bar).toBeVisible();
+    await expect(bar).toHaveCSS("cursor", "grab");
+    await expect(bar).toHaveAttribute("title", /drag here to move the group/);
+
+    // Inside the frame is room to drag-select what it holds: the frame stays.
+    const frame = (await group.boundingBox())!;
+    await page.mouse.move(frame.x + frame.width / 2, frame.y + frame.height - 30);
+    await page.mouse.down();
+    await page.mouse.move(frame.x + frame.width / 2 + 120, frame.y + frame.height + 30, { steps: 8 });
+    await page.mouse.up();
+    expect((await group.boundingBox())!.x).toBeCloseTo(frame.x, 0);
+
+    // By its name, on the bar (the ▾ at its start is a button of its own).
+    const at = (await bar.locator(".as-group__name").boundingBox())!;
+    const from = { x: at.x + at.width / 2, y: at.y + at.height / 2 };
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(from.x + 60, from.y + 30, { steps: 6 });
+    await page.mouse.move(from.x + 120, from.y + 60, { steps: 6 });
+    await page.mouse.up();
+    await expect.poll(async () => (await group.boundingBox())!.x).toBeGreaterThan(frame.x + 60);
+    await expect
+      .poll(async () => ((await webview.posted("edit")).at(-1)?.doc as typeof doc | undefined)?.nodes.find((n) => n.id === "g")?.x ?? 100)
+      .toBeGreaterThan(150);
+  });
+
   test("a person's edit goes to the extension as the whole document", async ({ webview }) => {
     await webview.open();
     await webview.init(json(ARCHITECTURE));
@@ -467,6 +532,38 @@ test.describe("the VS Code webview", () => {
     const menu = await webview.settings();
     await menu.getByRole("menuitem", { name: /Multi-cloud/ }).click();
     await expect.poll(async () => ((await webview.posted("edit")).at(-1)?.doc as { zones?: unknown[] } | undefined)?.zones?.length ?? 0).toBeGreaterThan(0);
+  });
+
+  test("the use-case examples are offered under their use, and replace the diagram as one edit", async ({ webview }) => {
+    await webview.open();
+    await webview.init(json(ARCHITECTURE));
+    const menu = await webview.settings();
+    await expect(menu.getByText("Examples · Software factory")).toBeVisible();
+    await menu.getByRole("menuitem", { name: /Agent pipeline: checkout feature/ }).click();
+    await expect
+      .poll(async () => ((await webview.posted("edit")).at(-1)?.doc as { nodes?: { id: string }[] } | undefined)?.nodes?.some((n) => n.id === "build-cost"))
+      .toBe(true);
+  });
+
+  test("an approval is the person's, by the name VS Code knows them by; the history says so", async ({ webview }) => {
+    await webview.open();
+    const doc = {
+      version: 1,
+      nodes: [{ id: "client", label: "Regenerate API client", kind: "task", icon: "none", x: 0, y: 0, w: 240, h: 84, data: { agentValidated: true } }],
+      edges: [],
+      settings: { dataFields: [{ key: "humanValidated", label: "Approved", type: "approval", kinds: ["task"] }] },
+    };
+    await webview.init(json(doc), { user: "Ana Lima" });
+    await webview.nodeTitled("Regenerate API client").click();
+    await webview.root.getByRole("button", { name: /Approve/ }).click();
+    await expect
+      .poll(async () => {
+        const last = (await webview.posted("edit")).at(-1)?.doc as
+          | { nodes: { data?: { humanValidated?: { by?: string } } }[]; events?: { by?: string }[] }
+          | undefined;
+        return [last?.nodes[0]?.data?.humanValidated?.by, last?.events?.at(-1)?.by];
+      })
+      .toEqual(["Ana Lima", "person:Ana Lima"]);
   });
 
   test("a file VS Code can't write is shown, never edited", async ({ webview }) => {

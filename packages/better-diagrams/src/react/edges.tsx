@@ -67,6 +67,7 @@ import {
 } from "../contract/schema";
 import { topDropTarget } from "./dangling";
 import { formatDiagramDate } from "../contract/timeline";
+import { edgeRuleStroke } from "./rule-style";
 import { useStudio } from "./context";
 import { edgeLabelLayout } from "./shapes";
 import { glowInk } from "./path-view";
@@ -221,7 +222,7 @@ export const LabeledEdge = memo(function LabeledEdge({
   data,
   selected,
 }: EdgeProps<LabeledEdgeType>) {
-  const { readOnly, requestCommit, registry, showToast, notation, mode } = useStudio();
+  const { readOnly, requestCommit, registry, showToast, notation, mode, ruleEdgeStyles } = useStudio();
   const { screenToFlowPosition, setEdges, setNodes, getEdges, getNodes, getInternalNode } =
     useReactFlow();
   const sourceNode = useInternalNode(source);
@@ -595,13 +596,22 @@ export const LabeledEdge = memo(function LabeledEdge({
         : data?.diffState === "changed"
           ? "#f59e0b"
           : undefined;
-  const color = diffStroke ?? (EDGE_COLOR_HEX[data?.color ?? "slate"] ?? EDGE_COLOR_HEX.slate);
+  // The document's style rules for this line — Compare's colours say more,
+  // and win.
+  const ruled = diffStroke ? edgeRuleStroke(undefined) : edgeRuleStroke(ruleEdgeStyles?.get(id));
+  const color = diffStroke ?? ruled.color ?? (EDGE_COLOR_HEX[data?.color ?? "slate"] ?? EDGE_COLOR_HEX.slate);
+  // A rule's colour goes inline: the palette classes outrank an attribute.
+  const ruleStroke: CSSProperties = ruled.color ? { stroke: ruled.color } : {};
+  const ruleFill: CSSProperties = ruled.color ? { fill: ruled.color } : {};
   // Colour arrives twice: the hex as an SVG attribute (jsdom, no-CSS
   // fallback), and a class the stylesheet resolves through --as-edge-* /
   // --as-diff-* variables — which is what lets a light theme darken every
   // edge without this component knowing about themes.
   const colorClass = data?.diffState ? `as-edge--${data.diffState}` : `as-edge--c-${data?.color ?? "slate"}`;
-  const dash = EDGE_DASH[data?.style ?? "solid"]?.join(" ") || undefined;
+  const ownDash = EDGE_DASH[data?.style ?? "solid"]?.join(" ") || undefined;
+  const ruledDash = ruled.dash === "none" ? undefined : (ruled.dash ?? ownDash);
+  // A line whose dashes flow needs dashes to flow.
+  const dash = ruled.animated && !ruledDash ? EDGE_DASH.dashed.join(" ") : ruledDash;
   const direction = data?.direction ?? "forward";
   // Which glyph each end draws. `direction` sets the defaults; an explicit
   // head renders regardless of it — a diamond-at-source aggregation keeps its
@@ -849,7 +859,7 @@ export const LabeledEdge = memo(function LabeledEdge({
     };
 
   return (
-    <g style={glowStyle}>
+    <g style={ruled.opacity !== undefined ? { ...glowStyle, opacity: ruled.opacity } : glowStyle}>
       {/* Wide invisible path so the edge is easy to click — and to grab. */}
       <path
         className="as-edge__hit"
@@ -906,15 +916,25 @@ export const LabeledEdge = memo(function LabeledEdge({
           "as-edge__stroke",
           colorClass,
           selected && !diffStroke ? "as-edge__stroke--selected" : "",
+          ruled.animated ? "as-edge__stroke--rule-flow" : "",
+          ruled.width !== undefined ? "as-edge__stroke--rule-width" : "",
         ]
           .filter(Boolean)
           .join(" ")}
         d={stroked}
         fill="none"
         stroke={color}
-        strokeWidth={selected ? 2.6 : 1.8}
+        strokeWidth={(ruled.width ?? 1.8) + (selected ? 0.8 : 0)}
         strokeDasharray={dash}
-        style={{ pointerEvents: "none" }}
+        // Selected, the line wears the selection ink — a rule's colour would
+        // hide it. A rule's width is a variable the stylesheet reads, so the
+        // hover and selection thickening (and marketing's own width) still
+        // know where to start from.
+        style={{
+          pointerEvents: "none",
+          ...(selected ? {} : ruleStroke),
+          ...(ruled.width !== undefined ? ({ "--as-rule-width": `${ruled.width}px` } as CSSProperties) : {}),
+        }}
       />
       {/* An end that states its cardinality draws the symbol INSTEAD of an
           end glyph: a relationship reads by its crow's foot, and stacking both
@@ -932,7 +952,7 @@ export const LabeledEdge = memo(function LabeledEdge({
                 fill={glyph.filled ? color : "none"}
                 stroke={glyph.filled ? undefined : color}
                 strokeWidth={glyph.filled ? undefined : 1.8}
-                style={{ pointerEvents: "none" }}
+                style={{ pointerEvents: "none", ...(glyph.filled ? ruleFill : ruleStroke) }}
               />
             );
           })()
@@ -947,7 +967,7 @@ export const LabeledEdge = memo(function LabeledEdge({
                 fill={glyph.filled ? color : "none"}
                 stroke={glyph.filled ? undefined : color}
                 strokeWidth={glyph.filled ? undefined : 1.8}
-                style={{ pointerEvents: "none" }}
+                style={{ pointerEvents: "none", ...(glyph.filled ? ruleFill : ruleStroke) }}
               />
             );
           })()
@@ -959,7 +979,7 @@ export const LabeledEdge = memo(function LabeledEdge({
           fill="none"
           stroke={color}
           strokeWidth={1.8}
-          style={{ pointerEvents: "none" }}
+          style={{ pointerEvents: "none", ...ruleStroke }}
         />
       ) : null}
       {startMarker ? (
@@ -969,7 +989,7 @@ export const LabeledEdge = memo(function LabeledEdge({
           fill="none"
           stroke={color}
           strokeWidth={1.8}
-          style={{ pointerEvents: "none" }}
+          style={{ pointerEvents: "none", ...ruleStroke }}
         />
       ) : null}
       {selected && !readOnly && !synthetic

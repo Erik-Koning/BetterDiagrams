@@ -14,10 +14,12 @@ import {
   lintTemplate,
   resolveRegistry,
   templatePromptContext,
+  applyStatePatchToText,
+  parseLlmTemplate,
   type DiagramTemplate,
   type SequenceTemplate,
 } from "@mosphere/better-diagrams";
-import { isDiagram } from "@mosphere/better-diagrams/disk";
+import { isDiagram, plainJson } from "@mosphere/better-diagrams/disk";
 import { kindOf, lossOf, registry, validateDoc } from "@app/documents.js";
 
 export const DIAGRAM_KINDS = ["architecture", "tasks", "sequence"] as const;
@@ -119,6 +121,74 @@ export function checkDiagram(name: string, text: string): string {
     }
   }
   return lines.join("\n");
+}
+
+/**
+ * An agent's progress report applied to a diagram file's text: only the
+ * nodes it changed (and the run history) are rewritten. Answers what was
+ * applied and, for each node left as it was, why — and the new text when
+ * anything changed.
+ */
+export function updateDiagramState(name: string, text: string, patch: unknown, now = Date.now()): { text?: string; report: string } {
+  let result: ReturnType<typeof applyStatePatchToText>;
+  try {
+    result = applyStatePatchToText(text, patch, { now });
+  } catch (error) {
+    return { report: `${name} wasn't changed: ${(error as Error).message}` };
+  }
+  const lines: string[] = [];
+  if (result.applied.length) {
+    lines.push(`Updated ${result.applied.join(", ")} in ${name}; ${count(result.events.length, "change")} joined its history.`);
+  }
+  const stamped = (patch as { heartbeat?: unknown })?.heartbeat;
+  if (Array.isArray(stamped) && stamped.length) lines.push(`Stamped ${stamped.length} as alive (data.updatedAt).`);
+  if (result.refused.length) {
+    lines.push("Left as they were — fix the patch and send it again:");
+    for (const r of result.refused) lines.push(`- ${r.node}: ${r.reason}`);
+  }
+  if (!lines.length) lines.push(`${name}: nothing to change — each value was already as given.`);
+  return { ...(result.doc !== text ? { text: result.doc } : {}), report: lines.join("\n") };
+}
+
+/**
+ * A diagram file repaired as the editor reads it — damaged JSON healed, what
+ * validation repairs repaired — and written in the repo's formatting
+ * (`format`). Answers what changed, and the new text when anything did.
+ */
+export async function fixDiagram(
+  name: string,
+  text: string,
+  format: (doc: unknown) => string | Promise<string> = plainJson,
+): Promise<{ text?: string; report: string }> {
+  let raw: unknown;
+  let healed = false;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    try {
+      raw = parseLlmTemplate(text);
+      healed = true;
+    } catch (error) {
+      return { report: `${name} isn't valid JSON and couldn't be repaired: ${(error as Error).message}` };
+    }
+  }
+  if (!isDiagram(raw)) return { report: checkDiagram(name, text) };
+  const kind = kindOf(raw);
+  let doc: DiagramTemplate | SequenceTemplate;
+  try {
+    doc = validateDoc(kind, raw);
+  } catch (error) {
+    return { report: `${name} couldn't be read as a ${kind} diagram: ${(error as Error).message}` };
+  }
+  const fixed = await format(doc);
+  if (fixed === text) return { report: `${name} needed no repair: the editor reads it exactly as written.` };
+  const loss = healed ? [] : lossOf(kind, raw, doc);
+  const lines = [`Repaired ${name}${healed ? " — its JSON was damaged and was healed first" : ""}, and wrote it as the editor saves it.`];
+  if (loss.length) {
+    lines.push("What was repaired or dropped:");
+    for (const line of loss) lines.push(`- ${line}`);
+  }
+  return { text: fixed, report: lines.join("\n") };
 }
 
 /**

@@ -46,6 +46,7 @@ import {
   fieldRowT,
   KIND_SHAPES,
   STEP_KINDS,
+  hangAbove,
   hangBelow,
   isGlyphKind,
   nodeTextWidth,
@@ -84,7 +85,11 @@ export interface ArrangeOptions {
   nodeGap?: number;
   padding?: number;
   headerGap?: number;
-  /** Grow a box whose words would be cut off, and even up its near-identical neighbours. Default true. */
+  /**
+   * Grow a box whose words would be cut off, and even up its near-identical
+   * neighbours. Default: true, unless the document keeps its sizes
+   * (`settings.nodeLabels: "truncate"`).
+   */
   fitText?: boolean;
   /**
    * This arrangement is one of several being compared: see `SettleOptions.draft`.
@@ -482,8 +487,9 @@ function composeCanvas(
 
   /** A member's box as this level spaces it, before its contents are known. */
   const leafSize = (n: DiagramNode) => {
-    // What hangs under a box is spaced with it: a task's tabs, a glyph's name.
-    const h = n.h + hangBelow(n);
+    // What hangs under a box is spaced with it: a task's tabs, a glyph's name;
+    // and what rises over it, an open gate's bubble.
+    const h = n.h + hangBelow(n) + hangAbove(n);
     return chips.has(n.id) ? { ...COLLAPSED_SIZE } : { w: n.w, h };
   };
 
@@ -567,12 +573,13 @@ function composeCanvas(
         const t = n ? fieldRowT(n, fieldId) : undefined;
         return n && t !== undefined ? { x: 0, y: t * n.h - n.h / 2 } : undefined;
       };
-      // A card spaced with its assignee tabs under it has a middle higher than the
-      // middle of that room, and that's where its lines arrive.
+      // A card spaced with its assignee tabs under it (or a gate's bubble over
+      // it) has a middle away from the middle of that room, and that's where its
+      // lines arrive.
       const tabOffset = (nodeId: string, item: string) => {
         const n = item === nodeId ? nodeById.get(nodeId) : undefined;
-        const hang = n ? hangBelow(n) : 0;
-        return hang && !flowsVertically ? { x: 0, y: -hang / 2 } : undefined;
+        const shift = n ? (hangAbove(n) - hangBelow(n)) / 2 : 0;
+        return shift && !flowsVertically ? { x: 0, y: shift } : undefined;
       };
       // Between two tables, row to row, it is their heads that are levelled. A
       // line from a row low in one table to the first row of the next is level
@@ -863,7 +870,9 @@ function composeCanvas(
         // A group's members are stored relative to it; everything else is on the canvas.
         const relative = cluster.kind === "group";
         const groupAbs = relative ? absolute.get(cluster.node!.id)! : { x: 0, y: 0 };
-        out.positions.set(m.node.id, { x: abs.x - groupAbs.x, y: abs.y - groupAbs.y });
+        // A box with a bubble over it stands that far down its room.
+        const rise = m.cluster ? 0 : hangAbove(m.node);
+        out.positions.set(m.node.id, { x: abs.x - groupAbs.x, y: abs.y - groupAbs.y + rise });
         absolute.set(m.id, abs);
         const child = laid.children.get(m.id);
         if (m.cluster && child) {
@@ -903,7 +912,7 @@ function composeCanvas(
       const lead = model.leadOf(nodeId);
       const p = here.get(lead);
       const n = nodeById.get(lead);
-      return p && n ? { x: p.x + n.w / 2, y: p.y + n.h / 2 } : undefined;
+      return p && n ? { x: p.x + n.w / 2, y: p.y + hangAbove(n) + n.h / 2 } : undefined;
     };
     const sum = new Map<string, { x: number; y: number; n: number }>();
     const add = (key: string, at: { x: number; y: number } | undefined) => {
@@ -1020,7 +1029,7 @@ function hasContainers(template: DiagramTemplate): boolean {
  * false` leaves every size alone.
  */
 export function roomForWords(template: DiagramTemplate, options: ArrangeOptions = {}): DiagramTemplate {
-  if (options.fitText === false) return template;
+  if (!(options.fitText ?? template.settings?.nodeLabels !== "truncate")) return template;
   const containerKinds = options.containerKinds ?? CONTAINER_KINDS;
   const inScope = new Set(canvasesInScope(template, options));
   const frameOf = frameResolver(template, cardParentIdsOf(template, containerKinds));
@@ -1877,7 +1886,7 @@ export function polishLayout(template: DiagramTemplate, options: PolishOptions =
   const lintOptions = { containerKinds: options.containerKinds, frames: options.frames ?? ("root" as const) };
 
   let nodes = template.nodes.map((n) => ({ ...n }));
-  if (options.fitText !== false) {
+  if (options.fitText ?? template.settings?.nodeLabels !== "truncate") {
     const cards = cardParentIdsOf(template, containerKinds);
     const frameOf = frameResolver(template, cards);
     const scoped = new Set(canvases);
@@ -1899,7 +1908,10 @@ export function polishLayout(template: DiagramTemplate, options: PolishOptions =
       for (const m of cluster.members) {
         if (m.node) {
           const n = byId.get(m.node.id)!;
-          boxes.push({ id: m.id, x: n.x, y: n.y, w: n.w, h: n.h });
+          // Spaced with what hangs off it, above and below, as a full arrangement spaces it.
+          const leaf = !m.cluster;
+          const above = leaf ? hangAbove(n) : 0;
+          boxes.push({ id: m.id, x: n.x, y: n.y - above, w: n.w, h: n.h + above + (leaf ? hangBelow(n) : 0) });
         } else if (m.cluster?.zone) {
           const z = zoneById.get(m.cluster.zone.id)!;
           boxes.push({ id: m.id, x: z.x, y: z.y, w: z.w, h: z.h });
@@ -1950,7 +1962,7 @@ export function polishLayout(template: DiagramTemplate, options: PolishOptions =
         if (m.node) {
           const n = byId.get(m.node.id)!;
           n.x = b.x;
-          n.y = b.y;
+          n.y = b.y + (m.cluster ? 0 : hangAbove(n));
           // A zone's members are absolute, so moving one moves only it. A group's
           // members ride along by being relative to it.
         } else if (m.cluster?.zone) {
