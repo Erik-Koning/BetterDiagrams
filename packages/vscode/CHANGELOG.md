@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.6.0 — 2026-12-10
+## 0.6.0 — 2026-12-14
 
 The library's 0.6.0 in the editor.
 
@@ -11,7 +11,8 @@ The library's 0.6.0 in the editor.
 - **Whole names.** A box grows until its name shows in full, in the marketing look and the
   technical one, and what is beside and below it moves along to make room. A file opened with
   names cut off shows them whole and isn't changed until you edit it. **View → Fit boxes to
-  names** turns it off for a diagram that keeps its sizes.
+  names** turns it off for a diagram that keeps its sizes. On Linux, whose system font is wider,
+  a name in the marketing look can still end in "…" by a few pixels.
 - **View → Show assignees** takes the names of the people on each task off its card, on screen
   and in picture exports.
 - **Style rules** and document fields: a diagram can say how its elements look by what they

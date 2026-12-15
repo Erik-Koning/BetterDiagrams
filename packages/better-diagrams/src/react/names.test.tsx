@@ -128,7 +128,8 @@ describe("Fit boxes to names", () => {
     const after = latest(onChange);
     const grew = after.nodes.find((n) => n.id === "a")!.w - 200;
     expect(after.nodes.find((n) => n.id === "b")!.x).toBe(doc.nodes.find((n) => n.id === "b")!.x + grew);
-  });
+    // Forty-six keystrokes into the whole studio: past the default 5s on a busy CI runner.
+  }, 15_000);
 });
 
 describe("in the picture exports", () => {

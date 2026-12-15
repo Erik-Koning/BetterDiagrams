@@ -3,7 +3,7 @@
 All notable changes to `@mosphere/better-diagrams`. The public API is pinned in
 `packages/better-diagrams/etc/*.api.md`; a change there is listed here.
 
-## 0.6.0 — 2026-12-10
+## 0.6.0 — 2026-12-14
 
 ### Changed
 
@@ -28,7 +28,9 @@ All notable changes to `@mosphere/better-diagrams`. The public API is pinned in
   makes room the same way. A document that fits is unchanged, and validation stays idempotent.
   Opening an existing document whose names were cut off shows them whole; the file changes
   only with the next edit. `settings.nodeLabels: "truncate"` keeps the old behaviour. Roadmaps
-  and locked boxes are left as they are.
+  and locked boxes are left as they are. Widths are measured in macOS's system font with a little
+  over for others; on Linux, whose fallback sans is wider, a name in the marketing look can still
+  end in "…" by a few pixels.
 - Tidy's `fitText` defaults to the document's `nodeLabels`, so a document that keeps its sizes
   keeps them through a Tidy.
 - The built-in examples (`EXAMPLE_TEMPLATE`, `EXAMPLE_ZONED_TEMPLATE`) ship with their boxes
