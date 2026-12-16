@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- **The prompt, from the chat.** Ask for `#betterDiagramsPrompt` in VS Code's chat and the
+  prompt Better Diagrams gives its own AI opens in a read-only tab and goes on your clipboard,
+  to paste into another AI. It is what **Copy Schema & System Prompt** copies, and takes the
+  same kind, clouds, positions-or-not and file to tailor it to as `#betterDiagramsSchema`, whose
+  answer the chat never shows you: it goes to the agent only.
+
 ## 0.6.0 — 2026-12-14
 
 The library's 0.6.0 in the editor.

@@ -118,11 +118,16 @@ editor's own: the format is the prompt the editor's **Copy Schema & System Promp
 plus the diagram's **Checks**.
 
 - **Agents in VS Code's chat** (Copilot's agent mode, or any extension that calls
-  `vscode.lm.invokeTool`) get two tools, which they use unasked or when you name them:
+  `vscode.lm.invokeTool`) get these tools, which they use unasked or when you name them:
   - `#betterDiagramsSchema`: the format. It takes `kind` (`architecture`, `tasks` or
     `sequence`), `clouds` (`aws`, `azure`, `gcp`: their component kinds join the vocabulary),
     `geometry: false` (no positions; the editor lays it out) and `file`: an existing diagram,
-    which tailors the format to its kind and the clouds it uses.
+    which tailors the format to its kind and the clouds it uses. Its answer goes to the agent
+    only: the chat shows the call, not the prompt.
+  - `#betterDiagramsPrompt`: the same prompt, for you. Ask for it in the chat ("#betterDiagramsPrompt
+    for a sequence diagram") and it opens in a read-only tab and goes on your clipboard, to paste
+    into another AI. It is the prompt **Copy Schema & System Prompt** copies, and takes the same
+    `kind`, `clouds`, `geometry` and `file`. The agent hears only that you have it.
   - `#betterDiagramsValidate`: a check of a `file` (as VS Code has it, unsaved edits included)
     or of `json` text. It says whether the file opens, what the editor would repair or drop
     (unknown keys, values outside the vocabulary, edges to nothing) and lists the Checks.

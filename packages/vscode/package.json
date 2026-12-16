@@ -41,7 +41,9 @@
   "activationEvents": [
     "onLanguage:json",
     "onLanguageModelTool:get_better_diagrams_schema",
-    "onLanguageModelTool:validate_better_diagram"
+    "onLanguageModelTool:show_better_diagrams_prompt",
+    "onLanguageModelTool:validate_better_diagram",
+    "onLanguageModelTool:update_better_diagram_state"
   ],
   "extensionKind": [
     "workspace"
@@ -81,7 +83,7 @@
           "diagrams"
         ],
         "userDescription": "The format a Better Diagrams diagram is written in: the prompt the editor gives its own AI.",
-        "modelDescription": "Returns the Better Diagrams document format: the system prompt the Better Diagrams editor gives its own AI, naming every key, node kind, icon and rule a diagram's JSON may use. Call it before writing or editing a Better Diagrams diagram: a .json file with a \"nodes\" array (an architecture diagram or a task flow) or a \"participants\" array (a sequence diagram). To edit an existing diagram, pass its path as file: the format is then tailored to its kind and the clouds it already uses.",
+        "modelDescription": "Returns the Better Diagrams document format: the system prompt the Better Diagrams editor gives its own AI, naming every key, node kind, icon and rule a diagram's JSON may use. Call it before writing or editing a Better Diagrams diagram: a .json file with a \"nodes\" array (an architecture diagram or a task flow) or a \"participants\" array (a sequence diagram). To edit an existing diagram, pass its path as file: the format is then tailored to its kind and the clouds it already uses. When the person wants the prompt itself, to copy into another AI, call show_better_diagrams_prompt instead: this tool's answer reaches only you.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -113,6 +115,53 @@
             "file": {
               "type": "string",
               "description": "An existing diagram to tailor the format to: a path in the workspace, or an absolute one."
+            }
+          }
+        }
+      },
+      {
+        "name": "show_better_diagrams_prompt",
+        "displayName": "Better Diagrams Prompt",
+        "toolReferenceName": "betterDiagramsPrompt",
+        "canBeReferencedInPrompt": true,
+        "icon": "$(copy)",
+        "tags": [
+          "better-diagrams",
+          "diagrams"
+        ],
+        "userDescription": "The prompt Better Diagrams gives its own AI, opened in a tab and copied, for you to paste into another AI.",
+        "modelDescription": "Hands the person the Better Diagrams system prompt, the one the editor's copy-schema button copies, for them to paste into another AI or chat: it opens in a read-only editor tab and goes on their clipboard. Call it when the person asks for the prompt (or the schema, or the format) itself: to see it, copy it, or use it somewhere else. You get back only that it was handed over, not the prompt: to write or edit a diagram yourself, call get_better_diagrams_schema instead. Pass kind, clouds and geometry as the person asks, and file to tailor the prompt to an existing diagram.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": [
+                "architecture",
+                "tasks",
+                "sequence"
+              ],
+              "description": "architecture (components and connections), tasks (a plan of tasks and their prerequisites) or sequence (messages between participants over time). Default: the file's kind, else architecture."
+            },
+            "clouds": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "aws",
+                  "azure",
+                  "gcp"
+                ]
+              },
+              "description": "Clouds whose component kinds (aws-lambda, azure-functions…) the prompt teaches. Default: the ones the file already uses, else none."
+            },
+            "geometry": {
+              "type": "boolean",
+              "description": "false for a prompt that asks for no positions or sizes, letting the editor lay the diagram out. Default true."
+            },
+            "file": {
+              "type": "string",
+              "description": "An existing diagram to tailor the prompt to: a path in the workspace, or an absolute one."
             }
           }
         }

@@ -3172,9 +3172,11 @@ never changes it. Exports ask where to save, and a `file:Name` link opens the di
 beside it.
 
 **Agents.** The extension hands an agent the format and a check of what it wrote. For agents in
-VS Code's chat there are two language model tools: `#betterDiagramsSchema` (the prompt the
+VS Code's chat there are language model tools: `#betterDiagramsSchema` (the prompt the
 copy-schema button copies, with the app's registry, tailored to a kind, clouds or an existing
-file) and `#betterDiagramsValidate` (what the editor would repair or drop in a file, and its
+file), `#betterDiagramsPrompt` (the same prompt handed to the person instead, in a read-only tab
+and on the clipboard, since the chat never shows an extension tool's answer) and
+`#betterDiagramsValidate` (what the editor would repair or drop in a file, and its
 Checks). For agents that read files instead, **Better Diagrams: Add Agent Instructions…** writes
 the same format into the repo and points `AGENTS.md`, `CLAUDE.md` or
 `.github/copilot-instructions.md` at it.

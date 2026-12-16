@@ -15,6 +15,7 @@
  *   Better Diagrams: Toggle Light/Dark                          (the editor's theme)
  *   Better Diagrams: Add Agent Instructions…                    (for agents that read files)
  *   #betterDiagramsSchema, #betterDiagramsValidate               (tools for agents in VS Code's chat)
+ *   #betterDiagramsPrompt                                        (the prompt from the chat, in a tab and copied, for a person)
  */
 import { homedir } from "node:os";
 import * as vscode from "vscode";

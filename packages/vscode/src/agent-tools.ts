@@ -1,8 +1,9 @@
 /**
- * agent-tools.ts — agent.ts in VS Code. Two language model tools, which
+ * agent-tools.ts — agent.ts in VS Code. Language model tools, which
  * Copilot's agent mode (and any extension calling vscode.lm.invokeTool) uses
- * when it needs them, or when a person names them with #: the format, and a
- * check of a file. And the Add Agent Instructions command, for agents that
+ * when it needs them, or when a person names them with #: the format, the
+ * same prompt handed to the person to copy, a check of a file, and progress
+ * reported on one. And the Add Agent Instructions command, for agents that
  * read files instead of calling tools (Claude Code, Codex, Cursor): the
  * format written into the repo, with a pointer to it from the files those
  * agents read first.
@@ -15,15 +16,19 @@ import {
   INSTRUCTIONS_MARK,
   checkDiagram,
   instructionsMarkdown,
+  promptKindOf,
   schemaAnswer,
+  schemaPrompt,
   withPointer,
   type DiagramKind,
+  type SchemaRequest,
   updateDiagramState,
   fixDiagram,
 } from "./agent";
 import { diagramText } from "./files";
 
 export const SCHEMA_TOOL = "get_better_diagrams_schema";
+export const PROMPT_TOOL = "show_better_diagrams_prompt";
 export const VALIDATE_TOOL = "validate_better_diagram";
 export const STATE_TOOL = "update_better_diagram_state";
 
@@ -109,27 +114,99 @@ async function textOf(uri: vscode.Uri): Promise<string> {
   return new TextDecoder().decode(await vscode.workspace.fs.readFile(uri));
 }
 
+/** What a kind of prompt is called, for a person. */
+const kindName = (kind: DiagramKind | undefined) => (kind === "sequence" ? "sequence diagram" : kind === "tasks" ? "task flow" : "diagram");
+
+/** The prompt an agent asked for, from the schema tools' input: the file it names read and parsed. */
+async function schemaRequest({ kind, clouds, geometry, file }: SchemaInput): Promise<SchemaRequest> {
+  if (kind !== undefined && !DIAGRAM_KINDS.includes(kind)) {
+    throw new Error(`kind is one of ${DIAGRAM_KINDS.join(", ")}, not ${kind}.`);
+  }
+  let existing: unknown;
+  if (file) {
+    const text = await textOf(await resolveFile(file));
+    try {
+      existing = JSON.parse(text);
+    } catch {
+      // Not JSON (yet): the format, untailored, is still the answer.
+    }
+  }
+  return { kind, clouds, geometry, existing };
+}
+
 class SchemaTool implements vscode.LanguageModelTool<SchemaInput> {
   prepareInvocation(options: vscode.LanguageModelToolInvocationPrepareOptions<SchemaInput>) {
-    const what = options.input.kind === "sequence" ? "sequence diagram" : options.input.kind === "tasks" ? "task flow" : "diagram";
-    return { invocationMessage: `Reading the Better Diagrams ${what} format`, ...askToReadOutside(options.input.file) };
+    return { invocationMessage: `Reading the Better Diagrams ${kindName(options.input.kind)} format`, ...askToReadOutside(options.input.file) };
   }
 
   async invoke(options: vscode.LanguageModelToolInvocationOptions<SchemaInput>) {
-    const { kind, clouds, geometry, file } = options.input;
-    if (kind !== undefined && !DIAGRAM_KINDS.includes(kind)) {
-      throw new Error(`kind is one of ${DIAGRAM_KINDS.join(", ")}, not ${kind}.`);
-    }
-    let existing: unknown;
-    if (file) {
-      const text = await textOf(await resolveFile(file));
-      try {
-        existing = JSON.parse(text);
-      } catch {
-        // Not JSON (yet): the format, untailored, is still the answer.
-      }
-    }
-    return answer(schemaAnswer({ kind, clouds, geometry, existing }));
+    return answer(schemaAnswer(await schemaRequest(options.input)));
+  }
+}
+
+/**
+ * The scheme of the read-only tabs the prompt tool opens. A tab of its own,
+ * not an untitled file: it closes without asking to be saved, and can't be
+ * typed into by mistake.
+ */
+const PROMPT_SCHEME = "better-diagrams-prompt";
+
+/** The prompts the prompt tool has shown, by their tab's URI, while their tab is open. */
+class PromptTabs implements vscode.TextDocumentContentProvider, vscode.Disposable {
+  private readonly texts = new Map<string, string>();
+  private count = 0;
+  private readonly subscriptions = [
+    vscode.workspace.onDidCloseTextDocument((document) => this.texts.delete(document.uri.toString())),
+  ];
+
+  provideTextDocumentContent(uri: vscode.Uri): string {
+    // A tab VS Code restored after a restart: its prompt went with the window.
+    return this.texts.get(uri.toString()) ?? "This prompt was shown before VS Code restarted. Ask for it again with #betterDiagramsPrompt in the chat.\n";
+  }
+
+  /**
+   * `text` in a tab of its own in the editor area, with the focus left
+   * where it was (in the chat). Each prompt gets a new URI, so what the
+   * tab shows is never the one before; as a preview tab it takes that one's
+   * place.
+   */
+  async open(title: string, text: string): Promise<void> {
+    const uri = vscode.Uri.from({ scheme: PROMPT_SCHEME, path: `/${title}`, query: String(++this.count) });
+    this.texts.set(uri.toString(), text);
+    await vscode.window.showTextDocument(uri, { preview: true, preserveFocus: true });
+  }
+
+  dispose() {
+    for (const subscription of this.subscriptions) subscription.dispose();
+  }
+}
+
+/**
+ * The prompt handed to the person instead of the agent, for them to paste
+ * into another AI: in a read-only tab, and on their clipboard. VS Code's chat
+ * shows an extension tool's call as one line and never its answer, so
+ * the schema tool's answer reaches the agent only; asking the agent to repeat
+ * a prompt this long is no way to get it whole. The agent hears only that it
+ * was handed over.
+ */
+class PromptTool implements vscode.LanguageModelTool<SchemaInput> {
+  constructor(private readonly tabs: PromptTabs) {}
+
+  prepareInvocation(options: vscode.LanguageModelToolInvocationPrepareOptions<SchemaInput>) {
+    return { invocationMessage: `Opening the Better Diagrams ${kindName(options.input.kind)} prompt for you to copy`, ...askToReadOutside(options.input.file) };
+  }
+
+  async invoke(options: vscode.LanguageModelToolInvocationOptions<SchemaInput>) {
+    const request = await schemaRequest(options.input);
+    const text = schemaPrompt(request);
+    const what = kindName(promptKindOf(request));
+    // Exactly the copy button's prompt: written for an AI that answers with JSON.
+    await this.tabs.open(`Better Diagrams ${what} prompt.txt`, text);
+    await vscode.env.clipboard.writeText(text);
+    return answer(
+      `The Better Diagrams ${what} prompt is open in an editor tab and on the person's clipboard, ` +
+        "ready to paste into another AI. Tell them so in a sentence; don't repeat the prompt here.",
+    );
   }
 }
 
@@ -312,8 +389,12 @@ async function addAgentInstructions(choices: InstructionsChoices = {}): Promise<
 }
 
 export function registerAgentTools(): vscode.Disposable {
+  const tabs = new PromptTabs();
   return vscode.Disposable.from(
+    tabs,
+    vscode.workspace.registerTextDocumentContentProvider(PROMPT_SCHEME, tabs),
     vscode.lm.registerTool(SCHEMA_TOOL, new SchemaTool()),
+    vscode.lm.registerTool(PROMPT_TOOL, new PromptTool(tabs)),
     vscode.lm.registerTool(VALIDATE_TOOL, new ValidateTool()),
     vscode.lm.registerTool(STATE_TOOL, new StateTool()),
     vscode.commands.registerCommand("betterDiagrams.addAgentInstructions", addAgentInstructions),

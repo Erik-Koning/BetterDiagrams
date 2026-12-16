@@ -46,10 +46,16 @@ export interface SchemaRequest {
   existing?: unknown;
 }
 
+const existingKindOf = (existing: unknown): DiagramKind | undefined =>
+  existing !== undefined && isDiagram(existing) ? kindOf(existing) : undefined;
+
+/** The kind of diagram a request's prompt is for: the one asked for, else the existing diagram's, else architecture. */
+export const promptKindOf = ({ kind, existing }: SchemaRequest = {}): DiagramKind => kind ?? existingKindOf(existing) ?? "architecture";
+
 /** The system prompt for writing a diagram, exactly as the web app's copy button gives it. */
 export function schemaPrompt({ kind, clouds, geometry = true, existing }: SchemaRequest = {}): string {
-  const existingKind = existing !== undefined && isDiagram(existing) ? kindOf(existing) : undefined;
-  const wanted = kind ?? existingKind ?? "architecture";
+  const existingKind = existingKindOf(existing);
+  const wanted = promptKindOf({ kind, existing });
   if (wanted === "sequence") return buildSequencePrompt();
   const doc = existingKind === "architecture" ? validateDoc("architecture", existing) : EMPTY_TEMPLATE;
   const context = templatePromptContext(doc, registry);

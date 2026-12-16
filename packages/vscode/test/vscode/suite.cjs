@@ -259,6 +259,40 @@ const tests = {
     );
   },
 
+  async "hands the person the prompt from the chat: in a read-only tab, and on the clipboard"() {
+    assert.ok(vscode.lm.tools.some((tool) => tool.name === "show_better_diagrams_prompt"), "the prompt tool is registered");
+    const text = (result) => result.content.map((part) => part.value).join("");
+    await vscode.env.clipboard.writeText("before");
+    const told = text(await vscode.lm.invokeTool("show_better_diagrams_prompt", { input: { file: "shop.json" }, toolInvocationToken: undefined }));
+    // The agent hears that it was handed over, and never gets the prompt to repeat.
+    assert.match(told, /^The Better Diagrams diagram prompt is open in an editor tab and on the person's clipboard/);
+    assert.doesNotMatch(told, /You convert software requirements/);
+    const copied = await until("the prompt on the clipboard", async () => {
+      const clip = await vscode.env.clipboard.readText();
+      return clip !== "before" && clip;
+    });
+    // The copy button's prompt, as written for an AI that answers with JSON: not the agent's version.
+    assert.match(copied, /You convert software requirements/);
+    assert.doesNotMatch(copied, /^This is the prompt Better Diagrams gives its own AI/);
+    const shown = await until("the prompt's tab", () => vscode.window.visibleTextEditors.find((e) => e.document.uri.scheme === "better-diagrams-prompt"));
+    assert.equal(shown.document.getText(), copied);
+    assert.equal(path.posix.basename(shown.document.uri.path), "Better Diagrams diagram prompt.txt");
+    // Not an untitled file, so closing it asks nothing; and typing into it changes nothing.
+    assert.equal(shown.document.isUntitled, false);
+    await vscode.window.showTextDocument(shown.document, { preview: true });
+    await vscode.commands.executeCommand("type", { text: "x" }).then(undefined, () => {});
+    await sleep(200);
+    assert.equal(shown.document.getText(), copied);
+    assert.equal(shown.document.isDirty, false);
+    // Asked again for another kind: the tab shows that one, never the last.
+    await vscode.lm.invokeTool("show_better_diagrams_prompt", { input: { kind: "sequence" }, toolInvocationToken: undefined });
+    await until("the sequence prompt on the clipboard", async () => /SEQUENCE DIAGRAM/.test(await vscode.env.clipboard.readText()));
+    const sequence = await until("the sequence prompt's tab", () =>
+      vscode.window.visibleTextEditors.find((e) => e.document.uri.path.endsWith("sequence diagram prompt.txt")),
+    );
+    assert.equal(sequence.document.getText(), await vscode.env.clipboard.readText());
+  },
+
   async "lets agents report progress by element, and repair a damaged file"(folder) {
     assert.ok(vscode.lm.tools.some((tool) => tool.name === "update_better_diagram_state"), "the state tool is registered");
     const text = (result) => result.content.map((part) => part.value).join("");

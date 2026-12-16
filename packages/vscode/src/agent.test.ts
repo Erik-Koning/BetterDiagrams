@@ -1,7 +1,17 @@
 import { describe, expect, it } from "vitest";
 import { EMPTY_TEMPLATE, buildSequencePrompt, templatePromptContext } from "@mosphere/better-diagrams";
 import { registry } from "@app/documents.js";
-import { INSTRUCTIONS_MARK, checkDiagram, fixDiagram, instructionsMarkdown, schemaAnswer, schemaPrompt, updateDiagramState, withPointer } from "./agent";
+import {
+  INSTRUCTIONS_MARK,
+  checkDiagram,
+  fixDiagram,
+  instructionsMarkdown,
+  promptKindOf,
+  schemaAnswer,
+  schemaPrompt,
+  updateDiagramState,
+  withPointer,
+} from "./agent";
 
 const json = (doc: unknown) => `${JSON.stringify(doc, null, 2)}\n`;
 const shop = {
@@ -38,6 +48,18 @@ describe("schemaPrompt", () => {
 
   it("tells an agent to write the JSON to the file", () => {
     expect(schemaAnswer()).toMatch(/^This is the prompt Better Diagrams gives its own AI\. Where it says to respond with JSON, write that JSON to the diagram's \.json file/);
+  });
+});
+
+describe("promptKindOf", () => {
+  it("is the kind asked for, else the existing diagram's, else architecture", () => {
+    const sequence = { version: 1, participants: [], messages: [] };
+    expect(promptKindOf()).toBe("architecture");
+    expect(promptKindOf({ existing: sequence })).toBe("sequence");
+    expect(promptKindOf({ existing: shop })).toBe("architecture");
+    expect(promptKindOf({ kind: "tasks", existing: sequence })).toBe("tasks");
+    // JSON that isn't a diagram tailors nothing.
+    expect(promptKindOf({ existing: { participants: "x" } })).toBe("architecture");
   });
 });
 
