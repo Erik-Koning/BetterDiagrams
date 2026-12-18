@@ -58,7 +58,8 @@ export interface AnalysisSidebarArgs {
   onJumpFinding: (finding: LintFinding) => void;
   onIgnoreFinding: (finding: LintFinding) => void;
   onFixFinding: (finding: LintFinding) => void;
-  download: (blob: Blob, filename: string) => void;
+  /** Hand the reader a file. Absent, no panel offers one: the host switched exporting off. */
+  download?: (blob: Blob, filename: string) => void;
   navigateToField: (ref: FieldRef) => void;
   /** The compare baseline, while Compare is open — what schema changes are against. */
   diffBase: DiagramTemplate | null;
@@ -107,7 +108,10 @@ export function useAnalysisSidebar(args: AnalysisSidebarArgs): AnalysisSidebar {
     (p: Partial<AnalysisState>) => setState((current) => (current ? ({ ...current, ...p } as AnalysisState) : current)),
     [],
   );
-  const csv = (text: string, name: string) => args.download(new Blob([text], { type: "text/csv" }), name);
+  const { download } = args;
+  /** A panel's download, or none when there is nowhere to send files. */
+  const offer = <A extends unknown[]>(fn: (...a: A) => void) => (download ? fn : undefined);
+  const csv = (text: string, name: string) => download?.(new Blob([text], { type: "text/csv" }), name);
 
   const reach = useMemo(() => {
     if (state?.kind !== "neighbourhood") return null;
@@ -257,7 +261,7 @@ export function useAnalysisSidebar(args: AnalysisSidebarArgs): AnalysisSidebar {
         onJump={args.onJumpFinding}
         onIgnore={args.onIgnoreFinding}
         onFix={args.onFixFinding}
-        onDownload={(text) => csv(text, "checks.csv")}
+        onDownload={offer((text: string) => csv(text, "checks.csv"))}
         onClose={close}
       />
     );
@@ -277,11 +281,11 @@ export function useAnalysisSidebar(args: AnalysisSidebarArgs): AnalysisSidebar {
         nodeLabel={nodeLabel}
         onNavigate={navigateToNode}
         onNavigateField={args.navigateToField}
-        onDownload={(format) => {
+        onDownload={offer((format: "md" | "csv") => {
           const tables = dataDictionary(template);
-          if (format === "md") args.download(new Blob([dictionaryMarkdown(tables, `${args.title || "Data"} dictionary`)], { type: "text/markdown" }), `${slug}-dictionary.md`);
+          if (format === "md") download?.(new Blob([dictionaryMarkdown(tables, `${args.title || "Data"} dictionary`)], { type: "text/markdown" }), `${slug}-dictionary.md`);
           else csv(dictionaryCsv(tables), `${slug}-dictionary.csv`);
-        }}
+        })}
         onClose={close}
       />
     );
@@ -292,9 +296,9 @@ export function useAnalysisSidebar(args: AnalysisSidebarArgs): AnalysisSidebar {
         diff={changes}
         nodeLabel={changeLabel}
         onChange={patch}
-        onDownload={() =>
-          args.download(new Blob([schemaDiffMarkdown(changes, changeLabel, `${args.title || "Schema"} changes`)], { type: "text/markdown" }), `${slug}-schema-changes.md`)
-        }
+        onDownload={offer(() =>
+          download?.(new Blob([schemaDiffMarkdown(changes, changeLabel, `${args.title || "Schema"} changes`)], { type: "text/markdown" }), `${slug}-schema-changes.md`),
+        )}
         onClose={close}
       />
     );
@@ -336,7 +340,7 @@ export function useAnalysisSidebar(args: AnalysisSidebarArgs): AnalysisSidebar {
         onChange={patch}
         onNavigate={navigateToNode}
         onHover={setHover}
-        onDownload={(text) => csv(text, "impact.csv")}
+        onDownload={offer((text: string) => csv(text, "impact.csv"))}
         onClose={close}
         {...(args.onSave ? { onSave: args.onSave } : {})}
       />

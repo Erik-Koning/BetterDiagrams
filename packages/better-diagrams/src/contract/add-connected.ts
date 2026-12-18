@@ -30,6 +30,8 @@
  */
 import { layoutGaps } from "./arrange";
 import { addEdge, uniqueId, type NodeInput } from "./edit";
+import { fitNodeLabels } from "./fit-labels";
+import { roomOnly } from "./insert-on-line";
 import { cardParentIdsOf, frameResolver } from "./layout-frames";
 import { rerouteAfterMove } from "./route-lines";
 import {
@@ -389,7 +391,36 @@ export function addConnected(
   };
   if (host) grow(host.id, nodeId);
 
-  let doc: DiagramTemplate = { ...template, nodes };
+  // ── Room round what grew ─────────────────────────────────────────────────
+  // A frame grown to hold the box can reach over what is beside or below it,
+  // outside the frame: that moves along, as what is past a box grown for its
+  // name does (fit-labels' room maker), every gap and line-up kept. Not a
+  // lane: the pool's lanes grew together above, steps placed to their band,
+  // and the room maker would pad those steps as a group's.
+  let edges = template.edges;
+  let zones = template.zones;
+  const grown = new Map<string, Rect>();
+  const nowById = new Map(nodes.map((n) => [n.id, n]));
+  for (const was of template.nodes) {
+    const now = nowById.get(was.id);
+    if (now && containerSet.has(was.kind as string) && !LANE_KINDS.includes(was.kind as string) && (now.x !== was.x || now.y !== was.y || now.w !== was.w || now.h !== was.h)) {
+      grown.set(was.id, { x: was.x, y: was.y, w: was.w, h: was.h });
+    }
+  }
+  if (grown.size) {
+    const roomy = fitNodeLabels(
+      { nodes, edges, ...(zones ? { zones } : {}) },
+      roomOnly((k) => containerSet.has(k), template.settings?.groupContents === "hide"),
+      grown,
+    );
+    if (roomy) {
+      nodes = roomy.nodes;
+      edges = roomy.edges;
+      zones = roomy.zones ?? zones;
+    }
+  }
+
+  let doc: DiagramTemplate = { ...template, nodes, edges, ...(zones ? { zones } : {}) };
 
   // ── Zone ─────────────────────────────────────────────────────────────────
   // As a drop decides it: the zone its centre lands in. Zones are drawn on the

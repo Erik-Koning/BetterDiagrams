@@ -3,7 +3,7 @@
 All notable changes to `@mosphere/better-diagrams`. The public API is pinned in
 `packages/better-diagrams/etc/*.api.md`; a change there is listed here.
 
-## Unreleased
+## 0.7.0 — 2026-12-17
 
 ### Added
 
@@ -39,8 +39,11 @@ All notable changes to `@mosphere/better-diagrams`. The public API is pinned in
   control's action stays on the keyboard and the `ref`, except where hiding it means the
   capability: `export: false` also switches off `⇧⌘E`, `import: false` also refuses a dropped
   file and doesn't open the welcome modal, `ai: false` never opens the AI panel, `search: false`
-  leaves `⌘K` to the page, `contextMenu: false` leaves every right-click to the browser, and
+  leaves `⌘K` to the page, `contextMenu: false` leaves a right-click on a box, a line or a table's
+  row to the browser (on the empty canvas a right-drag still pans), and
   `hints: false` leaves `?` to the page (View ▸ Keyboard shortcuts still opens the sheet).
+  `export: false` is no files at all: the CSV and Markdown downloads of the fields grid and the
+  analysis panels go too (a grid can still be copied).
   Both editors take it. `STUDIO_CONTROLS` and `resolveControls` are exported.
 - **The toolbar's actions on the `ref`**, of both editors: `exportAs(format, { download? })`
   (the file handed back instead of downloaded, when asked), `importFile(file)` and `save()`,
@@ -49,7 +52,7 @@ All notable changes to `@mosphere/better-diagrams`. The public API is pinned in
 - **Actors and icons: what is not a box.** Two kinds, `actor` (someone who uses the system) and
   `icon` (a device, a building, anything else), draw as their icon alone — no card — at the size
   of the node's box, with the name beside it. The inspector has S, M, L and XL for the size and
-  a corner drag scales freely. Both are on the Insert menu, in the system prompt and in every
+  a corner drag scales it, keeping its proportions. Both are on the Insert menu, in the system prompt and in every
   export; an actor is a `Person` in C4-PlantUML and an actor in a derived sequence diagram, and
   an icon a plain `rectangle`. Auto-layout leaves room for a name wider than its icon, or stood
   beside or over it (`captionReach`), a picture export grows to hold a name on an outer side,
@@ -113,8 +116,12 @@ All notable changes to `@mosphere/better-diagrams`. The public API is pinned in
   one), one `⌘Z` takes it back, and it is placed on the canvas as it is added: beside the box
   it is wired to, on the side the flow runs — along the lane, in the same lane, in a swimlane
   chart — at the nearest free spot, its frame grown to hold it and every lane of the pool with
-  it. `HierarchyCanvas` takes `selectedId` / `onSelect`, `onAdd`, `onInsert` and `onRename` for
-  a host drawing it on its own.
+  it. A box added where the fold or level on screen would hide it is shown, as search shows an
+  element, and a group grown to hold it moves what is beside it along. A **+** is only on a line
+  that can take a box: not one into a card's inside, which is drawn to the card.
+  `HierarchyCanvas` takes `selectedId` / `onSelect`, `onAdd`, `onInsert` (with `canInsert`, the
+  lines that can take one) and `onRename`, with `renamingId` / `onRenamingChange` to open a
+  cell's name, for a host drawing it on its own.
   A line from above a frame to a member under the frame's first cell runs straight down to that
   member, past the cell, rather than stopping at the frame — the swimlane chart's last gateway
   into the worker's join — and a line that skips a step on one level is drawn the same way.
@@ -172,6 +179,49 @@ All notable changes to `@mosphere/better-diagrams`. The public API is pinned in
   widened to fit its name, which a glyph carries beside it.
 - `Breadcrumbs` takes the level pill's text as `level`; `levelLabel(depth)` stays, for a host
   that has only a depth.
+- **`meta.level` as a person writes it.** "C2", "Containers", `2` and "level 2" are read as
+  `"container"`, and the validation report says so; what names no level is
+  dropped, with a note, as before.
+- **A client beside an actor is an application.** With no level stated, a top canvas with an
+  actor and a client is the container level, and a derived sequence diagram makes that client a
+  participant of its own — as the C4-PlantUML export already drew it. With no actor a client
+  still stands for its user.
+- The `c4-level` check counts with the registry's own frame, note and record kinds, as the level
+  pill does: a database in a host's own frame on a context canvas is circled.
+- A host's own kind named `actor` or `icon` now takes the built-in's shape and size (an icon, 48
+  by 48) unless its registry entry says otherwise; give it a `shape` to keep it a card.
+- Picture exports work out a theme's colours inside the editor, when the picture is made: a
+  `var()` a host sets on its own container is followed, a colour that can't be worked out is
+  the preset's for the theme's own scheme (the light one's for a light theme), and a fully
+  transparent one is the preset's too. `paletteFromTheme` and `themeColorToHex` take the element
+  to work them out in.
+
+### Fixed
+
+- **A host's stroke-path icons can't carry markup into an export.** Path data was written into
+  picture exports and the interactive HTML page as given, so a registered path with a quote and a
+  `<script>` in it ran in the page. Paths are now refused unless they are path commands and
+  numbers, and the SVG writer escapes every string it puts in an attribute.
+- A registered SVG whose nested `<use>` references come to more than 5,000 elements, or lead
+  round in a loop, is refused: a kilobyte of them froze the canvas, the exports and every
+  reader of the HTML page.
+- PNG and PDF exports draw a picture icon in its own proportions, centred in its box, as the
+  screen and the SVG export do; they stretched it to the box.
+- A name beside or above an icon at the edge of a picture export is measured generously, so the
+  page grows enough to hold it.
+- An icon name like `toString` or `constructor` (a style rule could ask for one) is no icon: it
+  crashed the SVG and HTML exports.
+- A picture icon that never loads is left out of a PNG or PDF after five seconds, not waited on
+  for ever.
+- What a line style or colour means is cut at 60 characters, never in half of one (an emoji);
+  the JSON schema refuses a meaning of only spaces, and the validation report names one.
+- The hierarchy view, the HTML export and **Show all** no longer fail on a level with a line to a
+  note. The hierarchy is not laid out again when a box is picked in it.
+- The `ref`'s setters (`setLegendFolded`, `setView`, `setHierarchyShowAll`) each start from the
+  call before, in one handler, and a get straight after reads what was set. `save()` called
+  while a save is under way, after an edit, saves that edit and answers for it, rather than
+  answering with the older save's result; and `exportAs` straight after an `update()` that turned
+  the symbol key on or off draws it as the update left it.
 
 ## 0.6.0 — 2026-12-14
 

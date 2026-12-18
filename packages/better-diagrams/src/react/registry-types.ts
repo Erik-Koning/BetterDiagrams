@@ -281,7 +281,7 @@ export function kindDef(registry: ResolvedRegistry, kind: NodeKind): NodeKindDef
 /** Look up icon path data; returns undefined for "none", unknown names, and an icon that is a picture. */
 export function iconPaths(registry: ResolvedRegistry, icon: IconName): IconPaths | undefined {
   if (!icon || icon === "none") return undefined;
-  return registry.icons[icon as string];
+  return iconArt(registry, icon)?.paths;
 }
 
 /** An icon as it is drawn: stroke paths in the node's colour, or a picture with its own. */
@@ -294,10 +294,13 @@ export type IconArt = { paths: IconPaths; image?: undefined } | { image: string;
  */
 export function iconArt(registry: ResolvedRegistry, icon: IconName | undefined): IconArt | undefined {
   if (!icon || icon === "none") return undefined;
-  const image = registry.iconImages[icon as string];
-  if (image) return { image };
-  const paths = registry.icons[icon as string];
-  return paths ? { paths } : undefined;
+  // Own entries only: a name like "toString" or "constructor" is no icon, not
+  // the record's inherited function.
+  const name = icon as string;
+  const image = Object.hasOwn(registry.iconImages, name) ? registry.iconImages[name] : undefined;
+  if (typeof image === "string" && image) return { image };
+  const paths = Object.hasOwn(registry.icons, name) ? registry.icons[name] : undefined;
+  return Array.isArray(paths) ? { paths } : undefined;
 }
 
 /** Look up a provider, falling back to a neutral grey for unregistered ids. */

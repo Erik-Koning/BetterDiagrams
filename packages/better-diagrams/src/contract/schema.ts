@@ -120,6 +120,20 @@ export type NodeKind = (typeof NODE_KINDS)[number] | (string & {});
 export const C4_LEVELS = ["context", "container", "component", "code"] as const;
 export type C4Level = (typeof C4_LEVELS)[number];
 
+/**
+ * A level as a person writes it, read as the C4 word: "C2", "containers",
+ * "Container", 2 and "level 2" are all `"container"` — what the pill says,
+ * "C2 · Containers", typed back. `undefined` for what names no level.
+ */
+export function c4LevelFrom(value: unknown): C4Level | undefined {
+  const text = typeof value === "number" ? String(value) : typeof value === "string" ? value.trim().toLowerCase() : "";
+  const word = text.replace(/^(?:c4\s+(?=\S))?(?:level\s*)?/, "").replace(/^c(?=[1-4]$)/, "").replace(/^system\s+/, "");
+  const byNumber: Record<string, C4Level> = { "1": "context", "2": "container", "3": "component", "4": "code" };
+  if (byNumber[word]) return byNumber[word];
+  const singular = word.endsWith("s") && word !== "contexts" ? word.slice(0, -1) : word === "contexts" ? "context" : word;
+  return (C4_LEVELS as readonly string[]).includes(singular) ? (singular as C4Level) : undefined;
+}
+
 /** Kinds with container semantics. Children reference them via `parentId`. */
 export const CONTAINER_KINDS: readonly string[] = ["group", "lane"];
 /**
@@ -2470,7 +2484,11 @@ export function validateTemplate(raw: unknown, opts: ValidateOptions = {}): Diag
     if (!VERSION_TAG_POSITIONS.includes(meta.versionTagPosition as VersionTagPosition)) {
       delete meta.versionTagPosition;
     }
-    if (!C4_LEVELS.includes(meta.level as C4Level)) delete meta.level;
+    // As a person writes it ("C2", "Containers") read as the C4 word; what
+    // names no level goes, as an unknown value of any other key does.
+    const level = c4LevelFrom(meta.level);
+    if (level) meta.level = level;
+    else delete meta.level;
     // Repaired and re-appended LAST — a canonical key position, so the
     // split/merge round-trip stays byte-identical.
     const views = validateViewRecords(meta.views);
@@ -2685,7 +2703,8 @@ function validateLegendSettings(raw: unknown): LegendSettings | undefined {
     const out: Record<string, string> = {};
     for (const key of known) {
       const text = (value as Record<string, unknown>)[key];
-      const words = typeof text === "string" ? text.replace(/\s+/g, " ").trim().slice(0, 60) : "";
+      // Cut by characters, never in half of one (an emoji is two code units).
+      const words = typeof text === "string" ? [...text.replace(/\s+/g, " ").trim()].slice(0, 60).join("") : "";
       if (words) out[key] = words;
     }
     return Object.keys(out).length ? out : undefined;

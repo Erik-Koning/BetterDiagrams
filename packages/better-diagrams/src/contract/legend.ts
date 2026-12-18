@@ -197,7 +197,8 @@ export function setLegendMeaning(
   const field = what === "style" ? "lineStyles" : "lineColors";
   if (!(what === "style" ? (EDGE_STYLES as readonly string[]) : (EDGE_COLORS as readonly string[])).includes(key)) return template;
   const current = (template.settings?.legend?.[field] ?? {}) as Record<string, string>;
-  const text = meaning.replace(/\s+/g, " ").trim().slice(0, MAX_LEGEND_MEANING);
+  // Cut by characters, never in half of one (an emoji is two code units).
+  const text = [...meaning.replace(/\s+/g, " ").trim()].slice(0, MAX_LEGEND_MEANING).join("");
   if ((current[key] ?? "") === text) return template;
   const { [key]: _old, ...rest } = current;
   return withLegend(template, { ...template.settings?.legend, [field]: text ? { ...rest, [key]: text } : rest });

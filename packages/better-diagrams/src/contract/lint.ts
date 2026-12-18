@@ -27,7 +27,7 @@ import { edgeFieldIds, type FieldRef } from "./fields";
 import { dataModelLintRules } from "./data-model-lint";
 import { taskLintRules } from "./task-lint";
 import { TASK_KIND } from "./tasks";
-import { ACTOR_KIND, ICON_KIND, c4LevelMismatches } from "./c4";
+import { ACTOR_KIND, ICON_KIND, c4LevelMismatches, type C4Options } from "./c4";
 
 export type LintSeverity = "error" | "warning" | "info";
 
@@ -302,22 +302,31 @@ const ARCHITECTURE_RULES: Record<string, LintRuleDef> = {
     },
   },
 
-  "c4-level": {
+  "c4-level": c4LevelRule(),
+};
+
+/**
+ * The `c4-level` check, with a registry's own kinds: its frames (a box in
+ * one is on the same canvas, and still checked), notes and record kinds —
+ * what the level pill counts with, so the two never disagree.
+ */
+export function c4LevelRule(opts: C4Options = {}): LintRuleDef {
+  return {
     label: "Element on the wrong C4 level",
     description:
       "A document that states its top level (meta.level) as the system context keeps that canvas to people and whole systems: an application or a data store there belongs a level down, inside its system. Container and component canvases show the people and systems they talk to, so they aren't checked.",
     severity: "info",
     check(t) {
       const byId = nodeMap(t);
-      return c4LevelMismatches(t)
+      return c4LevelMismatches(t, opts)
         .filter((m) => {
           const node = byId.get(m.nodeId);
           return node && !lintIgnored(node, "c4-level");
         })
         .map((m) => ({ message: m.message, nodeIds: [m.nodeId] }));
     },
-  },
-};
+  };
+}
 
 export const BUILTIN_LINT_RULES: Record<string, LintRuleDef> = { ...ARCHITECTURE_RULES, ...dataModelLintRules(), ...taskLintRules() };
 

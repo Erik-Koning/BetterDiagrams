@@ -190,6 +190,23 @@ describe("resolveRegistry", () => {
     expect(r.containerKinds).toContain("region");
   });
 
+  it("checks C4 levels with its own frames: a box in one is on the same canvas", () => {
+    const r = resolveRegistry({ nodeKinds: { region: { container: true } } });
+    const doc = validateTemplate(
+      {
+        version: 1,
+        meta: { level: "context" },
+        nodes: [
+          { id: "r", label: "EU", kind: "region", x: 0, y: 0, w: 400, h: 200 },
+          { id: "db", label: "Orders", kind: "database", parentId: "r", x: 24, y: 48 },
+        ],
+        edges: [],
+      },
+      registryValidateOptions(r),
+    );
+    expect(r.lintRules["c4-level"]!.check(doc).map((i) => i.nodeIds)).toEqual([["db"]]);
+  });
+
   it("adds and removes icons", () => {
     const r = resolveRegistry({ icons: { spark: ["M0 0 L10 10"], gear: null } });
     expect(iconPaths(r, "spark")).toEqual(["M0 0 L10 10"]);

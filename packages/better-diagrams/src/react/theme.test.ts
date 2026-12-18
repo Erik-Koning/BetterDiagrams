@@ -135,11 +135,25 @@ describe("a theme's colours in a picture export", () => {
     });
   });
 
-  it("leave out a reference to a page variable, which means nothing in a file", () => {
+  it("are the scheme's own preset where a page variable can't be followed, which means nothing in a file", () => {
     const palette = paletteFromTheme({ bg: "var(--host-bg)", text: "#161616", edgeColors: { sky: "var(--host-blue)", rose: "#be123c" } })!;
-    expect(palette.bg).toBeUndefined();
+    // No scheme said: the dark preset, what the exporters draw with no theme at all.
+    expect(palette.bg).toBe(DARK_THEME.bg);
     expect(palette.text).toBe("#161616");
+    // The preset has no line colours of its own: the drawer's stands.
     expect(JSON.parse(palette.edgeColors!)).toEqual({ rose: "#be123c" });
+    // A light theme's: never a dark page under light cards.
+    const light = paletteFromTheme(resolveTheme({ bg: "var(--host-bg)" }, "light"))!;
+    expect(light.bg).toBe(LIGHT_THEME.bg);
+    expect(light.surface).toBe(LIGHT_THEME.surface);
+  });
+
+  it("are the preset's where the theme's colour is see-through: a picture can't draw no colour solid", () => {
+    expect(themeColorToHex("rgb(255 255 255 / 0)")).toBeUndefined();
+    expect(themeColorToHex("#0000")).toBeUndefined();
+    const palette = paletteFromTheme(resolveTheme({ border: "transparent", surface: "#ffffff00" }, "light"))!;
+    expect(palette.border).toBe(LIGHT_THEME.border);
+    expect(palette.surface).toBe(LIGHT_THEME.surface);
   });
 
   it("are the same for colorScheme dark as for no theme at all", () => {

@@ -224,7 +224,9 @@ hiding Save leaves `⌘S` — with these exceptions, because a host that hides t
 capability: `export: false` also switches off `⇧⌘E`; `import: false` also refuses a file
 dropped on the canvas and doesn't open the welcome modal; `ai: false` never opens the AI panel,
 so a failed save or export says so in the error bar; `search: false` leaves `⌘K` to the host
-page; and `contextMenu: false` leaves a right-click, on a table's rows too, to the browser.
+page; and `contextMenu: false` leaves a right-click on a box, a line or a table's row to the
+browser (on the empty canvas a right-drag still pans). `export: false` is no files at all: the
+fields grid's and the analysis panels' CSV and Markdown downloads go with the Export menu.
 Copy and paste are editing, not export and import: a selection still copies as JSON, and
 diagram JSON on the clipboard still pastes. `readOnly` is a different question: it says the
 document can't be edited; `controls` says what this host offers in an editor that still edits.
@@ -1886,8 +1888,14 @@ itself — so scripts, event handlers, foreign content, animation, links and any
 another file are left out. Markup that isn't well-formed, or is over 64 kB, is refused rather
 than repaired. `svgIconDataUrl(svg)` is that check, the same in a browser and on a server: the
 `data:` URL the editor will show, or `null` for one it won't take, in which case a new name stays
-unknown and a node asking for it draws its kind's own icon, and a built-in's name keeps the
-built-in. A picture keeps its own
+unknown and a built-in's name keeps the built-in. A node asking for an unknown name draws as
+an unknown icon does: an actor or an icon its kind's own, a card none — and validation reads the
+name as `"none"`, so a document saved while a host's SVG is refused loses the name. A `<style>`
+that reaches outside the picture (an `@import`, a `url()` to another file, an `@font-face`) is
+left out whole, so the picture draws without it. So is a picture whose `<use>` references, each
+drawn as what it points at, come to more than 5,000 elements, or lead round in a loop: a few
+hundred bytes of nested `<use>` can otherwise freeze every reader. Stroke paths are refused when
+they hold anything but path commands and numbers. A picture keeps its own
 colours rather than the node's. The PNG and PDF exporters load them first; a host drawing to a
 canvas itself (`renderTemplateToCanvas`) awaits `loadIconImages(registry)` before it does.
 

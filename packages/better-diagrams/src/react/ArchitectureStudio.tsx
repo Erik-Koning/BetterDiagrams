@@ -138,7 +138,7 @@ import { styleMatchesKey } from "./rule-style";
 import { applyHistoryView, HistoryBar } from "./history-view";
 import { titleFitWidth } from "../contract/fit-labels";
 import { isProcessKind, LANE_KINDS } from "../contract/schema";
-import { insertOnLine } from "../contract/insert-on-line";
+import { insertOnLine, lineTakesABox } from "../contract/insert-on-line";
 import { addConnected } from "../contract/add-connected";
 import { layoutGaps } from "../contract/arrange";
 import { lineInsertChoices } from "./line-insert";
@@ -1697,6 +1697,9 @@ function StudioInner({
   onLegendFoldedChangeRef.current = onLegendFoldedChange;
   const setLegendFolded = useCallback((next: LegendSection[]) => {
     if (next.join(" ") === legendFoldedRef.current.join(" ")) return;
+    // Held at once, not at the next render: a second call in the same
+    // handler, or a get straight after, starts from this one.
+    legendFoldedRef.current = next;
     setOwnLegendFolded(next);
     onLegendFoldedChangeRef.current?.(next);
   }, []);
@@ -1931,6 +1934,7 @@ function StudioInner({
   onViewChangeRef.current = onViewChange;
   const setStudioView = useCallback((next: StudioView) => {
     if (next === studioViewRef.current) return;
+    studioViewRef.current = next;
     setOwnView(next);
     setHierarchyMark(null);
     onViewChangeRef.current?.(next);
@@ -1944,6 +1948,7 @@ function StudioInner({
   onHierarchyShowAllChangeRef.current = onHierarchyShowAllChange;
   const setHierarchyAll = useCallback((next: boolean) => {
     if (next === hierarchyAllRef.current) return;
+    hierarchyAllRef.current = next;
     setOwnHierarchyAll(next);
     onHierarchyShowAllChangeRef.current?.(next);
   }, []);
@@ -2072,6 +2077,15 @@ function StudioInner({
 
   // Pure — same inputs, same output, no writes. Safe to double-invoke.
   const template = useMemo(() => deriveTemplate(nodes, edges), [deriveTemplate, nodes, edges]);
+  /**
+   * The document by its content. A pick changes the canvas's nodes, so
+   * `template` is a new object with nothing in it changed; what lays the
+   * whole document out again (the hierarchy) keys on this instead.
+   */
+  const templateJson = useMemo(() => JSON.stringify(template), [template]);
+  const sameTemplateRef = useRef({ json: templateJson, doc: template });
+  if (sameTemplateRef.current.json !== templateJson) sameTemplateRef.current = { json: templateJson, doc: template };
+  const contentTemplate = sameTemplateRef.current.doc;
 
   useEffect(() => {
     templateRef.current = template;
@@ -3211,7 +3225,8 @@ function StudioInner({
     onJumpFinding: analysisJump,
     onIgnoreFinding: ignoreFinding,
     onFixFinding: fixFinding,
-    download,
+    // `export: false` is no files at all: the panels' CSV and Markdown too.
+    ...(ui.export ? { download } : {}),
     selectNodes: analysisSelect,
     ...(readOnly ? {} : { onSave: () => saveAnalysisRef.current(analysisStateKindRef.current === "neighbourhood" ? "neighbourhood" : "impact") }),
     layout: {
@@ -3858,9 +3873,9 @@ function StudioInner({
   const hierarchy = useMemo(
     () =>
       hierarchyOn
-        ? hierarchyView(template, { ...hierarchyKinds, focusId, below: hierarchyBelow, showAll: hierarchyAll })
+        ? hierarchyView(contentTemplate, { ...hierarchyKinds, focusId, below: hierarchyBelow, showAll: hierarchyAll })
         : null,
-    [hierarchyOn, template, focusId, hierarchyBelow, hierarchyAll, hierarchyKinds],
+    [hierarchyOn, contentTemplate, focusId, hierarchyBelow, hierarchyAll, hierarchyKinds],
   );
   const hierarchyBelowRef = useRef<readonly string[]>([]);
   hierarchyBelowRef.current = hierarchy?.below ?? [];
@@ -6122,12 +6137,26 @@ function StudioInner({
       });
       if (!result) return;
       if (!applyTemplate(result.template, { fit: false, select: { nodes: [result.nodeId] } })) return;
+      // Named where the person is looking, if the view draws it there: added
+      // above a box inside a fold, or below a folded box, it may be drawn only
+      // as context or folded away — then shown as search shows an element.
+      const view = hierarchyView(templateRef.current, {
+        ...hierarchyKinds,
+        focusId: focusStackRef.current[focusStackRef.current.length - 1] ?? null,
+        below: hierarchyBelowRef.current,
+        showAll: hierarchyAllRef.current,
+      });
+      const drawn = view.cellOf[result.nodeId] === result.nodeId && view.cells.some((c) => c.id === result.nodeId && c.role === "cell");
+      if (!drawn) revealInHierarchy(result.nodeId);
       setRenamingId(result.nodeId);
       const mod = isMac() ? "⌘" : "Ctrl+";
       showToast(`Added ${place} · ${mod}Z to undo`);
     },
-    [readOnly, kindToAdd, freshNode, registry, applyTemplate, showToast],
+    [readOnly, kindToAdd, freshNode, registry, applyTemplate, showToast, hierarchyKinds, revealInHierarchy],
   );
+
+  /** Which lines of the hierarchy a box can go into: not one into a card's inside, drawn to the card. */
+  const hierarchyCanInsert = useMemo(() => lineTakesABox(contentTemplate, registry.containerKinds), [contentTemplate, registry.containerKinds]);
 
   /** Set a box into a line of the hierarchy, of the kind its source is (else its target), as the line's own menu does. */
   const insertFromHierarchy = useCallback(
@@ -7321,7 +7350,9 @@ function StudioInner({
   // ── Export / import ───────────────────────────────────────────────────────
 
   // Derived in the theme workstream; dark until a light theme is passed.
-  const exportPalette = useMemo(() => paletteFromTheme(theme), [theme]);
+  // Worked out when a picture is made, inside the editor: a host's `var()`
+  // follows its own container, as it stands at that moment.
+  const exportPalette = useCallback(() => paletteFromTheme(theme, rootRef.current ?? undefined), [theme]);
 
   /**
    * Run one exporter on what the screen shows and hand back what it made —
@@ -7338,9 +7369,12 @@ function StudioInner({
   const pictureSource = useCallback(
     (doc: DiagramTemplate): DiagramTemplate => {
       const viewed = readOnly && assigneesOverride ? { ...doc, settings: { ...doc.settings, assignees: assigneesOverride } } : doc;
-      return legend && symbolsOn !== symbolsShown(viewed.settings) ? setLegendSymbols(viewed, symbolsOn) : viewed;
+      // Whether the key is on, as `symbolsOn` says it, but of THIS document:
+      // an `update()` just before the export may have turned it on or off.
+      const on = legend === "symbols" || ((readOnly ? symbolsOverride : null) ?? symbolsShown(viewed.settings));
+      return legend && on !== symbolsShown(viewed.settings) ? setLegendSymbols(viewed, on) : viewed;
     },
-    [readOnly, assigneesOverride, legend, symbolsOn],
+    [readOnly, assigneesOverride, legend, symbolsOverride],
   );
 
   const produceExport = useCallback(
@@ -7402,7 +7436,7 @@ function StudioInner({
         template: subject,
         registry,
         filename,
-        palette: exportPalette,
+        palette: exportPalette(),
         mode: studioMode,
         gradients,
         // Style rules are judged on the whole document, as on screen — a
@@ -7506,8 +7540,8 @@ function StudioInner({
                 : whole;
             return { view, whole };
           },
-          renderSvg: ({ view, whole }) => renderTemplateToSvg(view, registry, exportPalette, dress(view, whole)),
-          renderCanvas: ({ view, whole }) => renderTemplateToCanvas(view, registry, 2, exportPalette, dress(view, whole)),
+          renderSvg: ({ view, whole }) => renderTemplateToSvg(view, registry, exportPalette(), dress(view, whole)),
+          renderCanvas: ({ view, whole }) => renderTemplateToCanvas(view, registry, 2, exportPalette(), dress(view, whole)),
         });
         download(result.blob, result.filename);
         showToast(
@@ -7842,8 +7876,11 @@ function StudioInner({
    * be last. A ref rather than the `saving` state because two presses in the
    * same tick both read the pre-render value.
    */
-  /** The save under way, if there is one: a second ask joins it rather than starting another. */
-  const savingRef = useRef<Promise<boolean> | null>(null);
+  /**
+   * The save under way, if there is one, and the document it is saving: a
+   * second ask for the same document joins it rather than starting another.
+   */
+  const savingRef = useRef<{ run: Promise<boolean>; doc: DiagramTemplate } | null>(null);
   /**
    * The document as it was when it was last saved, so the button can say
    * whether there is anything to save. Without it Save looks identical
@@ -7863,12 +7900,18 @@ function StudioInner({
   const [savedJson, setSavedJson] = useState<string>(() => JSON.stringify(template));
   const handleSave = useCallback((): Promise<boolean> => {
     if (!onSave) return Promise.resolve(false);
-    if (savingRef.current) return savingRef.current;
-    setSaving(true);
-    setError("");
     // The document as it stands, not as the last render saw it: a host that
     // calls `update()` and then `save()` means the edit it just made.
     const doc = templateRef.current;
+    const under = savingRef.current;
+    if (under) {
+      // The same document: that save's answer is this one's. An edit since
+      // it began: save again once it is over, so what this call answers for
+      // is the document it was asked to save, never an older one.
+      return under.doc === doc ? under.run : under.run.then(() => saveRef.current());
+    }
+    setSaving(true);
+    setError("");
     const run = (async () => {
       try {
         await onSave(doc);
@@ -7883,20 +7926,20 @@ function StudioInner({
         setSaving(false);
       }
     })();
-    savingRef.current = run;
+    savingRef.current = { run, doc };
     // Let the next save through once this one is over: after it is stored,
     // because an `onSave` that throws at once settles `run` before the line
     // above, and clearing the ref inside it would leave a finished save there
     // to answer every later call.
     void run.then(() => {
-      if (savingRef.current === run) savingRef.current = null;
+      if (savingRef.current?.run === run) savingRef.current = null;
     });
     return run;
   }, [onSave, showToast]);
   saveRef.current = handleSave;
 
   /** Whether the document differs from what was last handed to `onSave` (or, before any save, to us). */
-  const dirty = savedJson !== JSON.stringify(template);
+  const dirty = savedJson !== templateJson;
 
   // ── AI generation ─────────────────────────────────────────────────────────
 
@@ -11567,7 +11610,7 @@ function StudioInner({
               selectedId={hierarchyPick}
               onSelect={pickInHierarchy}
               {...(!readOnly
-                ? { onAdd: addFromHierarchy, onInsert: insertFromHierarchy, onRename: renameFromHierarchy }
+                ? { onAdd: addFromHierarchy, onInsert: insertFromHierarchy, canInsert: hierarchyCanInsert, onRename: renameFromHierarchy }
                 : {})}
             />
           ) : (
@@ -12450,7 +12493,7 @@ function StudioInner({
                     if (via) followReference(via.from, via.target);
                     else navigateToNode(id);
                   }}
-                  onDownload={download}
+                  {...(ui.export ? { onDownload: download } : {})}
                   onClose={() => setFieldGrid(null)}
                 />
               ) : null;

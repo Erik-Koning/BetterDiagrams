@@ -30,7 +30,8 @@ export interface ImpactPanelProps {
   onNavigate: (nodeId: string) => void;
   /** A table under the pointer: light the chain from the subject to it. */
   onHover: (nodeId: string | null) => void;
-  onDownload: (csv: string) => void;
+  /** Absent, no Download button: the host switched exporting off. */
+  onDownload?: (csv: string) => void;
   onClose: () => void;
   /** Keep this analysis with the model (a saved analysis). Absent, no Save button. */
   onSave?: () => void;
@@ -70,9 +71,11 @@ export function ImpactPanel({ state, result, subjectLabel, nodeLabel, onChange, 
     <div className="as-panel as-panel--paths" role="region" aria-label="Impact">
       <div className="as-panel__head">
         <h2 className="as-panel__title">Impact</h2>
-        <button type="button" className="as-btn" disabled={!result.nodes.length} onClick={() => onDownload(impactCsv(result, nodeLabel))}>
-          Download CSV
-        </button>
+        {onDownload ? (
+          <button type="button" className="as-btn" disabled={!result.nodes.length} onClick={() => onDownload(impactCsv(result, nodeLabel))}>
+            Download CSV
+          </button>
+        ) : null}
         {onSave ? (
           <button type="button" className="as-btn" title="Keep this analysis with the model, to open and re-run later" onClick={onSave}>
             Save…

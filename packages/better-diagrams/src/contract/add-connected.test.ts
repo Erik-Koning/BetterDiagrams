@@ -109,6 +109,27 @@ describe("addConnected: frames", () => {
   });
 });
 
+describe("addConnected: room outside the frame", () => {
+  it("moves what is beside a group along when the group grows to hold the box, and never lands on it", () => {
+    // The box goes right of a (its line comes from z, on the left); the group
+    // grows right to hold it, toward b, which is outside the group.
+    const d = doc(
+      [node("g", 0, 0, { kind: "group", w: 260, h: 160 }), node("a", 24, 48, { parentId: "g" }), node("z", -300, 48), node("b", 300, 48)],
+      [edge("z", "a")],
+    );
+    const result = addConnected(d, "a", { direction: "after", node: { id: "n" } })!;
+    const t = result.template;
+    expect(byId(t, "n").parentId).toBe("g");
+    expect(inside(box(t, "n"), box(t, "g"))).toBe(true);
+    expect(apart(box(t, "g"), box(t, "b"))).toBe(true);
+    expect(apart(box(t, "n"), box(t, "b"))).toBe(true);
+    // b moved along, level as it was; z, on the other side, stayed put.
+    expect(byId(t, "b").y).toBe(48);
+    expect(byId(t, "z")).toMatchObject({ x: -300, y: 48 });
+    expect(result.moved).toEqual(expect.arrayContaining(["g", "b"]));
+  });
+});
+
 describe("addConnected: swimlanes", () => {
   const shipment = validateTemplate(
     JSON.parse(readFileSync(new URL("../../../../templates/examples/bpmn-shipment.json", import.meta.url), "utf8")),

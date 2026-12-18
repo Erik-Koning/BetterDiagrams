@@ -371,6 +371,46 @@ describe("editing from the hierarchy", () => {
     expect(doc().edges.some((e) => e.source === added.id && e.target === "store")).toBe(true);
   });
 
+  it("shows a box it adds that the fold or level would hide, and opens it for its name", () => {
+    const fan = (more: Partial<React.ComponentProps<typeof ArchitectureStudio>> = {}) => {
+      const handle = createRef<StudioHandle>();
+      mount(<ArchitectureStudio ref={handle} defaultValue={FAN} welcome={false} defaultView="hierarchy" {...more} />);
+      const added = () => handle.current!.getTemplate().nodes.find((n) => !FAN.nodes.some((m) => m.id === n.id))!;
+      return { added };
+    };
+    /** The name field open on the new box, drawn as one of the level's own cells — not in grey outside it. */
+    const expectNaming = (label: string) => {
+      const field = screen.getByRole("textbox", { name: "Name" }) as HTMLInputElement;
+      expect(field.value).toBe(label);
+      const drawn = field.closest(".as-hier__cell");
+      expect(drawn).not.toBeNull();
+      expect(drawn!.classList.contains("as-hier__cell--context")).toBe(false);
+    };
+    // Above a box inside a fold: the new box leads into it from outside the fold.
+    const inFold = fan();
+    press(screen.getByRole("button", { name: /Show what is under Service 1 — 30 more/ }));
+    press(cell("Table 1.7"));
+    press(screen.getByRole("button", { name: /Add a box above Table 1.7/ }));
+    expectNaming(inFold.added().label);
+    cleanup();
+    // Below a box whose level is folded: it would be folded away with the rest.
+    const below = fan();
+    press(cell("Service 0"));
+    press(screen.getByRole("button", { name: /Add a box below Service 0/ }));
+    expectNaming(below.added().label);
+  });
+
+  it("offers no + on a line into a card's inside, which no box can go into from here", () => {
+    const carded = validateTemplate({
+      version: 1,
+      nodes: [node("a", "A"), node("c", "Card"), node("x", "X", "service", { parentId: "c" }), node("b", "B")],
+      edges: [edge("a", "x"), edge("a", "b")],
+    });
+    mount(<ArchitectureStudio defaultValue={carded} welcome={false} defaultView="hierarchy" />);
+    expect(screen.queryByRole("button", { name: "Add a box on the line from A to Card" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Add a box on the line from A to B" })).toBeTruthy();
+  });
+
   it("sets a box into a line from the + on it", () => {
     const { doc } = studio();
     press(screen.getByRole("button", { name: "Add a box on the line from Public API to Store" }));
@@ -474,6 +514,18 @@ describe("HierarchyCanvas on its own", () => {
     mount(<HierarchyCanvas view={hierarchyView(grouped)} />);
     expect(document.querySelector(".as-hier__framename")?.textContent).toBe("Core");
     expect(cells().sort()).toEqual(["A", "B"]);
+  });
+
+  it("opens a cell's name where the host says, and hands back the name typed", () => {
+    const onRename = vi.fn();
+    const onRenamingChange = vi.fn();
+    mount(<HierarchyCanvas view={hierarchyView(LAYERS)} onRename={onRename} renamingId="store" onRenamingChange={onRenamingChange} />);
+    const field = screen.getByRole("textbox", { name: "Name" }) as HTMLInputElement;
+    expect(field.value).toBe("Store");
+    act(() => void fireEvent.change(field, { target: { value: "Orders store" } }));
+    act(() => void fireEvent.keyDown(field, { key: "Enter" }));
+    expect(onRename).toHaveBeenCalledWith("store", "Orders store");
+    expect(onRenamingChange).toHaveBeenCalledWith(null);
   });
 
   it("says so when a level has nothing to lay out", () => {

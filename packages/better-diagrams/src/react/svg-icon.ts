@@ -231,6 +231,53 @@ function cleanNode(node: SvgNode): SvgNode | null {
   return { name: node.name, attrs: [...attrs], children };
 }
 
+/**
+ * The most elements a picture may come to once each <use> is drawn as what it
+ * points at. A few hundred bytes of <use> nested in <use> come to millions,
+ * which freezes the canvas, every export and every reader of the HTML page;
+ * a real icon or logo comes to a few hundred at most.
+ */
+const MAX_EXPANDED = 5000;
+
+/** How many elements `root` comes to with every <use> expanded — past the cap, or round a loop, more than the cap. */
+function expandedSize(root: SvgNode): number {
+  const byId = new Map<string, SvgNode>();
+  const index = (n: SvgNode) => {
+    const id = n.attrs.find(([key]) => key === "id")?.[1]?.trim();
+    if (id && !byId.has(id)) byId.set(id, n);
+    for (const child of n.children) if (typeof child !== "string") index(child);
+  };
+  const memo = new Map<SvgNode, number>();
+  const open = new Set<SvgNode>();
+  const size = (n: SvgNode): number => {
+    const known = memo.get(n);
+    if (known !== undefined) return known;
+    // A <use> that leads back round to itself: no picture, however drawn.
+    if (open.has(n)) return Infinity;
+    open.add(n);
+    let total = 1;
+    for (const child of n.children) {
+      if (typeof child !== "string") total += size(child);
+      if (total > MAX_EXPANDED) break;
+    }
+    if (n.name === "use" && total <= MAX_EXPANDED) {
+      const href = n.attrs.find(([key]) => key === "href")?.[1] ?? "";
+      const target = href.startsWith("#") ? byId.get(href.slice(1)) : undefined;
+      if (target) total += size(target);
+    }
+    open.delete(n);
+    memo.set(n, total);
+    return total;
+  };
+  try {
+    index(root);
+    return size(root);
+  } catch {
+    // Nested past what the stack holds: not a picture this draws.
+    return Infinity;
+  }
+}
+
 const escapeText = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
 function write(node: SvgNode): string {
@@ -245,7 +292,7 @@ function buildDataUrl(svg: string): string | null {
   if (!/^<svg[\s>]/.test(text) || !/<\/svg\s*>$/.test(text)) return null;
   const parsed = parseSvg(text);
   const root = parsed?.name === "svg" ? cleanNode(parsed) : null;
-  if (!root) return null;
+  if (!root || expandedSize(root) > MAX_EXPANDED) return null;
   const has = (name: string) => root.attrs.some(([key]) => key === name);
   // A canvas in some browsers won't draw an SVG that has no size of its own.
   if (!has("width") && !has("height")) {
@@ -293,7 +340,10 @@ export function svgIconDataUrl(svg: unknown): string | null {
 const loaded = new Map<string, HTMLImageElement>();
 const loading = new Map<string, Promise<HTMLImageElement | null>>();
 
-/** Load one picture icon for canvas drawing. Resolves `null` where there is no `Image` (a server) or it fails. */
+/** How long a picture icon may take to load before a canvas is drawn without it. */
+const LOAD_TIMEOUT_MS = 5000;
+
+/** Load one picture icon for canvas drawing. Resolves `null` where there is no `Image` (a server), it fails, or it takes too long. */
 export function loadIconImage(url: string): Promise<HTMLImageElement | null> {
   const ready = loaded.get(url);
   if (ready) return Promise.resolve(ready);
@@ -302,11 +352,17 @@ export function loadIconImage(url: string): Promise<HTMLImageElement | null> {
   if (typeof Image === "undefined") return Promise.resolve(null);
   const promise = new Promise<HTMLImageElement | null>((resolve) => {
     const image = new Image();
+    // An export waits on this: one that never loads is left out, never waited on for ever.
+    const late = setTimeout(() => resolve(null), LOAD_TIMEOUT_MS);
     image.onload = () => {
+      clearTimeout(late);
       loaded.set(url, image);
       resolve(image);
     };
-    image.onerror = () => resolve(null);
+    image.onerror = () => {
+      clearTimeout(late);
+      resolve(null);
+    };
     image.src = url;
   }).finally(() => loading.delete(url));
   loading.set(url, promise);

@@ -774,6 +774,15 @@ describe("hierarchyView: what is outside a level", () => {
 });
 
 describe("hierarchyView: any document", () => {
+  it("draws a level whose line ends on a note, with everything shown", () => {
+    // A note is set aside, loose, with everything shown: a line to it must
+    // not be followed as if the note had a cell yet. It threw here, and the
+    // HTML export (which asks every level with everything shown) with it.
+    const noted = doc([node("a", "API"), node("b", "Orders", "database"), node("t", "Why it's here", "text")], [edge("a", "b"), edge("a", "t")]);
+    for (const showAll of [false, true]) expectSound(hierarchyView(noted, { showAll }));
+    expect(hasHierarchy(noted)).toBe(true);
+  });
+
   it("holds for the example documents, in both readings", () => {
     for (const template of [EXAMPLE_TEMPLATE, EXAMPLE_ZONED_TEMPLATE]) {
       for (const showAll of [false, true]) {

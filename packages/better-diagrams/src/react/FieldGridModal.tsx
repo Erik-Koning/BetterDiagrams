@@ -48,8 +48,8 @@ export interface FieldGridModalProps {
    * ignore it.
    */
   onNavigate: (nodeId: string, via?: { from: FieldRef; target: FieldTarget }) => void;
-  /** Hand the reader a file — the editor's download helper. */
-  onDownload: (blob: Blob, filename: string) => void;
+  /** Hand the reader a file — the editor's download helper. Absent, no Download button: the host switched exporting off. */
+  onDownload?: (blob: Blob, filename: string) => void;
   onClose: () => void;
 }
 
@@ -186,7 +186,7 @@ export function FieldGridModal({
     }
   };
   const download = () =>
-    onDownload(new Blob([toCsv(visible, columns)], { type: "text/csv" }), `${filename}-${fileSlug(node.label)}-fields.csv`);
+    onDownload?.(new Blob([toCsv(visible, columns)], { type: "text/csv" }), `${filename}-${fileSlug(node.label)}-fields.csv`);
 
   const total = records.length;
   return (
@@ -218,9 +218,11 @@ export function FieldGridModal({
         <button type="button" className="as-btn" onClick={() => void copy()} disabled={!visible.length}>
           {copied ? "Copied" : "Copy TSV"}
         </button>
-        <button type="button" className="as-btn" onClick={download} disabled={!visible.length}>
-          Download CSV
-        </button>
+        {onDownload ? (
+          <button type="button" className="as-btn" onClick={download} disabled={!visible.length}>
+            Download CSV
+          </button>
+        ) : null}
         <button type="button" className="as-btn as-btn--outline" onClick={onClose}>
           Close
         </button>

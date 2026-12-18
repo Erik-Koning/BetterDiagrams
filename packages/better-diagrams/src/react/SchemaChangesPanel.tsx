@@ -21,7 +21,8 @@ export interface SchemaChangesPanelProps {
   diff: SchemaDiff;
   nodeLabel: (id: string) => string;
   onChange: (patch: Partial<SchemaChangesState>) => void;
-  onDownload: () => void;
+  /** Absent, no Report button: the host switched exporting off. */
+  onDownload?: () => void;
   onClose: () => void;
 }
 
@@ -36,9 +37,11 @@ export function SchemaChangesPanel({ state, diff, nodeLabel, onChange, onDownloa
     <div className="as-panel as-panel--paths" role="region" aria-label="Schema changes">
       <div className="as-panel__head">
         <h2 className="as-panel__title">Schema changes</h2>
-        <button type="button" className="as-btn" onClick={onDownload} disabled={!diff.columns.length}>
-          Report .md
-        </button>
+        {onDownload ? (
+          <button type="button" className="as-btn" onClick={onDownload} disabled={!diff.columns.length}>
+            Report .md
+          </button>
+        ) : null}
         <button type="button" className="as-btn as-btn--icon" onClick={onClose} aria-label="Close schema changes panel">
           <UiIcon name="close" />
         </button>

@@ -1,8 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.7.0 — 2026-12-17
 
-The library's unreleased changes in the editor.
+The library's 0.7.0 in the editor.
 
 - **People and things that are not boxes.** An **Actor** and an **Icon**, on the Insert menu,
   are drawn as the icon alone with the name beside it, at any size (S, M, L and XL in the
@@ -25,14 +25,15 @@ The library's unreleased changes in the editor.
   (**View → Top level**, or the canvas's own contents), so the inside of a service on a diagram
   of services and databases reads "C3 · Components". Opening a group is not a level. The
   schema and prompt this extension hands an agent say the same, C1 to C4 by number.
-- The editor still follows VS Code's light or dark, with its own accent; nothing about its
-  look changes.
-
 - **The prompt, from the chat.** Ask for `#betterDiagramsPrompt` in VS Code's chat and the
   prompt Better Diagrams gives its own AI opens in a read-only tab and goes on your clipboard,
   to paste into another AI. It is what **Copy Schema & System Prompt** copies, and takes the
   same kind, clouds, positions-or-not and file to tailor it to as `#betterDiagramsSchema`, whose
   answer the chat never shows you: it goes to the agent only.
+- A host's icons can't carry markup into an exported picture or HTML page, and the library's
+  other fixes come with it.
+- The editor still follows VS Code's light or dark, with its own accent; nothing about its
+  look changes.
 
 ## 0.6.0 — 2026-12-14
 

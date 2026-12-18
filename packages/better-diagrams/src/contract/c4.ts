@@ -143,6 +143,10 @@ export function topLevel(
   const notes = new Set<string>(opts.annotationKinds ?? ANNOTATION_KINDS);
   const records = new Set<string>(opts.recordKinds ?? []);
   const below = hiddenInline(template, opts.containerKinds);
+  // A client is an application where people are drawn as actors — what the
+  // C4-PlantUML export and a derived sequence make of it; with no actor it
+  // stands for its user, as on a context diagram.
+  const clientIsApplication = template.nodes.some((n) => n.kind === ACTOR_KIND);
   let elements = 0;
   let other = 0;
   let containers = 0;
@@ -151,7 +155,7 @@ export function topLevel(
     if (below.has(node.id) || frames.has(kind) || notes.has(kind) || kind === "point") continue;
     if (OTHER_PICTURE_KINDS.has(kind) || records.has(kind)) other += 1;
     else elements += 1;
-    if (CONTAINER_LEVEL_KINDS.has(kind)) containers += 1;
+    if (CONTAINER_LEVEL_KINDS.has(kind) || (kind === "client" && clientIsApplication)) containers += 1;
   }
   if (other > elements) return { level: null, stated: false };
   return { level: containers ? "container" : "context", stated: false };
@@ -211,8 +215,10 @@ const NOT_ON_CONTEXT: ReadonlySet<string> = new Set([...CONTAINER_LEVEL_KINDS, "
 /**
  * Elements that don't belong on the level their canvas shows, by C4's
  * definitions — what a reviewer would circle. Only where the document STATES
- * its top level (`meta.level`): an inferred level was read off these same
- * elements, so it can't disagree with them.
+ * its top level (`meta.level`): an inferred level is a guess from these same
+ * elements, and a canvas of plain services is read as the context on purpose
+ * (it is ambiguous, and was the context before levels were read), so
+ * circling them there would fault the document for the editor's own guess.
  *
  * One thing is wrong by definition: an application or a data store (a
  * service, a client, a database, a queue, a gateway…) on a CONTEXT canvas,

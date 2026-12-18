@@ -25,7 +25,7 @@
  */
 import { BUILTIN_ICON_PATHS } from "./icons";
 import { CLOUD_KIND_ORDER, CLOUD_NODE_KINDS } from "./cloud-kinds";
-import { BUILTIN_LINT_RULES } from "../contract/lint";
+import { BUILTIN_LINT_RULES, c4LevelRule } from "../contract/lint";
 import type { LintRuleDef } from "../contract/lint";
 import { resolveRelationKinds } from "../contract/relations";
 import {
@@ -238,6 +238,8 @@ export function resolveRegistry(
   ];
 
   // -- icons -----------------------------------------------------------------
+  /** SVG path data: its commands, numbers, and the commas and spaces between them. */
+  const PATH_DATA = /^[MmLlHhVvCcSsQqTtAaZz0-9eE.,+\-\s]*$/;
   // An icon is stroke paths, or a whole SVG picture (svg-icon.ts). A name
   // holds one or the other: registering either way replaces what was there.
   const icons: Record<string, IconPaths> = { ...BUILTIN_ICON_PATHS };
@@ -255,10 +257,12 @@ export function resolveRegistry(
         iconImages[key] = image;
         delete icons[key];
       }
-    } else {
+    } else if (Array.isArray(value) && value.every((d) => typeof d === "string" && PATH_DATA.test(d))) {
       icons[key] = value;
       delete iconImages[key];
     }
+    // Stroke paths with anything in them but path commands and numbers are
+    // refused as a broken SVG is: they are written into every picture export.
   }
   // "none" is always offered and always renders nothing.
   const iconNames = ["none", ...Object.keys(icons), ...Object.keys(iconImages)];
@@ -301,7 +305,15 @@ export function resolveRegistry(
   ];
 
   // -- lint rules ------------------------------------------------------------
-  const lintRules: Record<string, LintRuleDef> = { ...BUILTIN_LINT_RULES };
+  // The C4 check counts with this registry's kinds, as the level pill does.
+  const lintRules: Record<string, LintRuleDef> = {
+    ...BUILTIN_LINT_RULES,
+    "c4-level": c4LevelRule({
+      containerKinds: kindOrder.filter((k) => nodeKinds[k]?.container),
+      annotationKinds: kindOrder.filter((k) => nodeKinds[k]?.annotation),
+      recordKinds: kindOrder.filter((k) => nodeKinds[k]?.record),
+    }),
+  };
   for (const [key, value] of Object.entries(extensions.lintRules ?? {})) {
     if (value === null) delete lintRules[key];
     else lintRules[key] = value;

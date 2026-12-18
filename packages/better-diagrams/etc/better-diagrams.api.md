@@ -1709,7 +1709,7 @@ export interface FieldGridModalProps {
     node: DiagramNode;
     // (undocumented)
     onClose: () => void;
-    onDownload: (blob: Blob, filename: string) => void;
+    onDownload?: (blob: Blob, filename: string) => void;
     onNavigate: (nodeId: string, via?: {
         from: FieldRef;
         target: FieldTarget;
@@ -2397,6 +2397,7 @@ export const HierarchyCanvas: MemoExoticComponent<(input: HierarchyCanvasProps) 
 
 // @public (undocumented)
 export interface HierarchyCanvasProps {
+    canInsert?: (edgeId: string) => boolean;
     controls?: boolean;
     markedId?: string | null;
     onAdd?: (id: string, place: HierarchyAddPlace) => void;
@@ -2409,10 +2410,12 @@ export interface HierarchyCanvasProps {
     onOutside?: (id: string) => void;
     onPaneClick?: () => void;
     onRename?: (id: string, label: string) => void;
+    onRenamingChange?: (id: string | null) => void;
     onSelect?: (id: string | null) => void;
     onShowAllChange?: (showAll: boolean) => void;
     onZoomChange?: (zoom: number) => void;
     paneRef?: MutableRefObject<HierarchyPane | null>;
+    renamingId?: string | null;
     selectedId?: string | null;
     view: HierarchyView;
 }
@@ -3729,7 +3732,7 @@ export const OVERRIDES_FILE = ".better-diagrams/overrides.json";
 export const OVERRIDES_FORMAT = "better-diagrams/overrides";
 
 // @public
-export function paletteFromTheme(theme: Theme | undefined): Record<string, string> | undefined;
+export function paletteFromTheme(theme: Theme | undefined, scope?: Element): Record<string, string> | undefined;
 
 // @public (undocumented)
 export interface ParsedDdl {
@@ -5819,7 +5822,7 @@ export interface Theme {
 export const THEME_TOKENS: ReadonlyArray<keyof Theme>;
 
 // @public
-export function themeColorToHex(value: string): string | undefined;
+export function themeColorToHex(value: string, scope?: Element): string | undefined;
 
 // @public
 export type ThemeInput = Theme | ThemeSet;

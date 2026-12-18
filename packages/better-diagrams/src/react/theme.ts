@@ -324,9 +324,12 @@ const PLAIN_RGB_HSL = /^(?:rgba?|hsla?)\((?:[-+\d.%,/\s]|deg)*\)$/i;
  * Ask the browser what a colour comes to in sRGB: a named colour, an
  * `oklch()`, a reference to a variable the page defines. `color-mix()` in
  * sRGB is the one computed value that is always written as plain channels.
- * `undefined` anywhere there is no browser to ask, or when it says no.
+ * `undefined` anywhere there is no browser to ask, when it says no, or when
+ * the colour is fully transparent: no colour at all, which a picture can't
+ * draw solid. Asked inside `scope` (the editor's root, where a host's own
+ * variables are defined), else the page's body.
  */
-function probeColor(value: string): string | undefined {
+function probeColor(value: string, scope?: Element): string | undefined {
   if (typeof document === "undefined" || !document.body || typeof getComputedStyle !== "function") return undefined;
   if (typeof CSS === "undefined" || typeof CSS.supports !== "function") return undefined;
   const mixed = `color-mix(in srgb, ${value} 100%, transparent)`;
@@ -336,11 +339,12 @@ function probeColor(value: string): string | undefined {
   // instead, and what it inherits here is not written as `color(srgb …)`.
   probe.style.cssText = "position:absolute;width:0;height:0;visibility:hidden;pointer-events:none";
   probe.style.color = mixed;
-  document.body.appendChild(probe);
+  (scope?.isConnected ? scope : document.body).appendChild(probe);
   const computed = getComputedStyle(probe).color;
   probe.remove();
-  const m = /^color\(srgb\s+([-+\d.e]+)\s+([-+\d.e]+)\s+([-+\d.e]+)/i.exec(computed);
+  const m = /^color\(srgb\s+([-+\d.e]+)\s+([-+\d.e]+)\s+([-+\d.e]+)(?:\s*\/\s*([-+\d.e]+))?/i.exec(computed);
   if (!m) return undefined;
+  if (m[4] !== undefined && Number(m[4]) === 0) return undefined;
   const channels = [m[1], m[2], m[3]].map((c) => Math.min(255, Math.max(0, Math.round(Number(c) * 255))));
   if (channels.some((c) => !Number.isFinite(c))) return undefined;
   return `#${channels.map((c) => c.toString(16).padStart(2, "0")).join("")}`;
@@ -351,21 +355,27 @@ function probeColor(value: string): string | undefined {
  * measure (see `mix` in draw.ts). A hex of any length, `rgb()` and `hsl()`
  * are read here; anything else — a named colour, `oklch()`, a `var()` — is
  * the browser's to say, where there is one. Any alpha is dropped: a picture
- * draws its theme colours solid. `undefined` when it can't be worked out.
+ * draws its theme colours solid — except none at all: a fully transparent
+ * colour (`transparent`, `#0000`, `rgb(… / 0)`) is `undefined`, as is one
+ * that can't be worked out. A `var()` is followed from `scope` (the editor's
+ * root) when given, else from the page's body.
  */
-export function themeColorToHex(value: string): string | undefined {
+export function themeColorToHex(value: string, scope?: Element): string | undefined {
   const v = value.trim();
   if (HEX6.test(v)) return v;
   if (v.startsWith("#") || PLAIN_RGB_HSL.test(v)) {
     const parsed = parseColorText(v);
-    if (parsed) return parsed.hex;
+    if (parsed) return parsed.alpha === 0 ? undefined : parsed.hex;
   }
-  return probeColor(v);
+  return probeColor(v, scope);
 }
 
 /**
  * Derive an export palette from a Theme, so exported images match the editor.
  * Falls back to the dark defaults for any token the theme doesn't override.
+ * A colour the theme sets that can't be worked out (a `var()` the page doesn't
+ * define, `transparent`) is its scheme's preset colour instead — the light
+ * preset's for a light theme, never a dark page under light cards.
  *
  * Every colour goes in as `#rrggbb` where that can be worked out
  * (`themeColorToHex`), because a picture has no CSS engine: `#fff` and
@@ -374,15 +384,20 @@ export function themeColorToHex(value: string): string | undefined {
  * still draws flat — except a `var()`, which means nothing outside the page
  * and is left to the default instead.
  */
-export function paletteFromTheme(theme: Theme | undefined): Record<string, string> | undefined {
+export function paletteFromTheme(theme: Theme | undefined, scope?: Element): Record<string, string> | undefined {
   if (!theme) return undefined;
+  const preset: Theme = theme.colorScheme === "light" ? LIGHT_THEME : DARK_THEME;
   const out: Record<string, string> = {};
   const colour = (value: unknown): string | undefined => {
     if (typeof value !== "string" || !value.trim()) return undefined;
-    return themeColorToHex(value) ?? (/var\s*\(/i.test(value) ? undefined : value);
+    const hex = themeColorToHex(value, scope);
+    if (hex) return hex;
+    // Passed on as written where a picture can still draw it flat; never a
+    // `var()`, which means nothing outside the page, nor a see-through colour.
+    return /var\s*\(|transparent/i.test(value) || parseColorText(value)?.alpha === 0 ? undefined : value;
   };
   const set = (key: string, value: unknown) => {
-    const c = colour(value);
+    const c = colour(value) ?? (value === undefined ? undefined : colour(preset[key as keyof Theme]));
     if (c) out[key] = c;
   };
   set("bg", theme.bg);
@@ -405,8 +420,9 @@ export function paletteFromTheme(theme: Theme | undefined): Record<string, strin
   const record = (key: string, colours: Partial<Record<string, string>> | undefined) => {
     if (!colours) return;
     const entries: Array<[string, string]> = [];
+    const fallback = preset[key as keyof Theme] as Partial<Record<string, string>> | undefined;
     for (const [name, value] of Object.entries(colours)) {
-      const c = colour(value);
+      const c = colour(value) ?? colour(fallback?.[name]);
       if (c) entries.push([name, c]);
     }
     out[key] = JSON.stringify(Object.fromEntries(entries));

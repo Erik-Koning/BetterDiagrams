@@ -900,6 +900,12 @@ export function sequenceFromTemplate(arch: DiagramTemplate): SequenceTemplate {
     : edges;
 
   const nodeById = new Map(arch.nodes.map((n) => [n.id, n]));
+  // A client stands for the person using it only where nothing else does: a
+  // document with actors, or a stated C4 level, has its clients as
+  // applications — as its C4-PlantUML export draws them.
+  const clientIsPerson = !arch.meta?.level && !arch.nodes.some((n) => n.kind === "actor");
+  const participantKind = (kind: string): ParticipantKind =>
+    kind === "client" && !clientIsPerson ? "service" : (ARCH_KIND_TO_PARTICIPANT[kind] ?? "service");
   const participants: SeqParticipant[] = [];
   const seen = new Set<string>();
   const addParticipant = (id: string) => {
@@ -909,7 +915,7 @@ export function sequenceFromTemplate(arch: DiagramTemplate): SequenceTemplate {
     participants.push({
       id: n.id,
       label: n.label,
-      kind: ARCH_KIND_TO_PARTICIPANT[n.kind as string] ?? "service",
+      kind: participantKind(n.kind as string),
       ...(n.description ? { description: n.description } : {}),
       ...(n.team ? { team: n.team } : {}),
       ...(n.status ? { status: n.status } : {}),

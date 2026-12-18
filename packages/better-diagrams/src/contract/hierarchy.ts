@@ -1460,7 +1460,10 @@ export function hierarchyView(template: DiagramTemplate, opts: HierarchyOptions 
     if (cell.role !== "cell" || runOf.has(cell.id)) continue;
     let nearest: HierarchyCell | null = null;
     for (const target of outOf.get(cell.id) ?? []) {
-      const chain = chainOf(target).filter((id) => !holds(id, cell.id));
+      // What has no cell yet — a note set aside with everything shown, placed
+      // with the loose units below — is nothing to grow down to.
+      if (!cells.has(target)) continue;
+      const chain = chainOf(target).filter((id) => cells.has(id) && !holds(id, cell.id));
       if (!chain.some((id) => channel(cell, cells.get(id)!))) continue;
       // Stop at the outermost frame round it: a cell doesn't grow into a frame.
       const outer = cells.get(chain[chain.length - 1])!;

@@ -47,7 +47,7 @@ import {
   type ReactFlowState,
 } from "@xyflow/react";
 import type { HierarchyCell, HierarchyLink, HierarchyView } from "../contract/hierarchy";
-import { useStudio } from "./context";
+import { StudioContext, useStudio } from "./context";
 import { SvgIcon } from "./icons";
 import { InlineName } from "./nodes";
 import { actorKindsOf, hierarchyCellLines, hierarchyLeftOut, hierarchyLinkPath } from "./hierarchy-picture";
@@ -295,8 +295,13 @@ export function hierarchyLinkMiddle(link: Pick<HierarchyLink, "points" | "curve"
   return best;
 }
 
-/** A link a box can be set into: one line of the document, on this level. */
-const insertable = (link: HierarchyLink) => link.edgeIds.length === 1 && link.kind !== "context";
+/**
+ * A link a box can be set into: one line of the document, on this level —
+ * and, where the caller can say (`canInsert`), one whose ends are both on the
+ * level's own canvas, not a line into a card's inside drawn to the card.
+ */
+const insertable = (link: HierarchyLink, canInsert?: (edgeId: string) => boolean) =>
+  link.edgeIds.length === 1 && link.kind !== "context" && (canInsert?.(link.edgeIds[0]!) ?? true);
 
 /**
  * Where a box can be set into a line: a wide, invisible run along each link
@@ -308,13 +313,15 @@ function InsertSpots({
   view,
   selectedId,
   onInsert,
+  canInsert,
 }: {
   view: HierarchyView;
   selectedId: string | null;
   onInsert: (edgeId: string) => void;
+  canInsert?: (edgeId: string) => boolean;
 }) {
   const zoom = useStore((s: ReactFlowState) => s.transform[2]);
-  const spots = view.links.filter(insertable);
+  const spots = view.links.filter((link) => insertable(link, canInsert));
   if (!spots.length) return null;
   const labelOf = new Map(view.cells.map((c) => [c.id, c.label.trim() || c.kind]));
   return (
@@ -496,10 +503,24 @@ export interface HierarchyCanvasProps {
   /** Set a box into a line, by the document edge's id. Given, each line that is one edge has a "+" for it. */
   onInsert?: (edgeId: string) => void;
   /**
+   * Which of those lines a box can go into, by edge id; absent, all of them.
+   * The editor passes one that leaves out a line into a card's inside, which
+   * is drawn to the card but can't take a box on this level.
+   */
+  canInsert?: (edgeId: string) => boolean;
+  /**
    * A cell's new name, from the editor's own name field — open on the cell
-   * the studio context is renaming (`renamingId`).
+   * being renamed: inside the editor, the one it is renaming; on its own, the
+   * one `renamingId` says.
    */
   onRename?: (id: string, label: string) => void;
+  /**
+   * For a host drawing the canvas on its own: the cell whose name field is
+   * open (null for none). Absent, the editor's own renaming is followed.
+   */
+  renamingId?: string | null;
+  /** With `renamingId`: the name field closed (null), or asked to open on another cell. */
+  onRenamingChange?: (id: string | null) => void;
 }
 
 export const HierarchyCanvas = memo(function HierarchyCanvas({
@@ -519,9 +540,18 @@ export const HierarchyCanvas = memo(function HierarchyCanvas({
   onSelect,
   onAdd,
   onInsert,
+  canInsert,
   onRename,
+  renamingId,
+  onRenamingChange,
 }: HierarchyCanvasProps) {
   const showAll = view.showAll;
+  // The host's renaming laid over the editor's, when it says which cell.
+  const studio = useStudio();
+  const context = useMemo(
+    () => (renamingId === undefined ? studio : { ...studio, renamingId, setRenamingId: onRenamingChange ?? (() => {}) }),
+    [studio, renamingId, onRenamingChange],
+  );
   const nodes = useMemo(
     () =>
       view.cells.map(
@@ -558,6 +588,7 @@ export const HierarchyCanvas = memo(function HierarchyCanvas({
   const fitKey = `${view.focusId ?? ""}\u0000${view.below.join("\u0000")}\u0000${showAll}\u0000${view.width}x${view.height}`;
 
   return (
+    <StudioContext.Provider value={context}>
     <div className="as-hier" data-testid="hierarchy-canvas">
       <ReactFlowProvider>
         <ReactFlow
@@ -596,7 +627,7 @@ export const HierarchyCanvas = memo(function HierarchyCanvas({
           <Background variant={BackgroundVariant.Dots} gap={24} size={1.2} color="var(--as-grid-dot)" />
           <ViewportPortal>
             <HierarchyLinks view={view} />
-            {onInsert ? <InsertSpots view={view} selectedId={picked?.id ?? null} onInsert={onInsert} /> : null}
+            {onInsert ? <InsertSpots view={view} selectedId={picked?.id ?? null} onInsert={onInsert} canInsert={canInsert} /> : null}
           </ViewportPortal>
           {picked && onAdd && ADDABLE.has(picked.role) ? <AddHandles key={picked.id} cell={picked} onAdd={onAdd} /> : null}
           <Pane fitKey={fitKey} markedId={markedId} paneRef={paneRef} />
@@ -618,6 +649,7 @@ export const HierarchyCanvas = memo(function HierarchyCanvas({
         </ReactFlow>
       </ReactFlowProvider>
     </div>
+    </StudioContext.Provider>
   );
 });
 

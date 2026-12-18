@@ -237,3 +237,31 @@ Left as they are, and why:
   does not take VS Code's colours. With the theme now data, an opt-in "match VS Code's colours"
   is a mapping of its CSS variables onto tokens. Not built: it would change how the extension
   looks, which is a decision.
+
+## 7. Before release
+
+Four more readers, one each on the hierarchy view, the embedding props, the document contract
+and the icons and exports, went over the merged work before 0.7.0. What they proved, and what
+was done, each with a test that fails on the code before it:
+
+| Found | Done |
+|---|---|
+| A line to a note made Show all throw, unmounting the editor, and failed every interactive HTML export of such a document | A line to what has no cell yet is not followed |
+| A box added from the hierarchy inside a fold, or below a folded box, was not drawn, so its name never opened | It is shown as search shows an element |
+| A box added in a group could land on a box outside it, the group grown over it | What is beside the grown group moves along (the room maker) |
+| A **+** was offered on a line into a card's inside, which does nothing | `canInsert`: only lines whose ends share a canvas |
+| A standalone `HierarchyCanvas` could never call `onRename` | `renamingId` / `onRenamingChange` |
+| Every pick in the hierarchy laid the whole level out again (1.5 s at 4,000 elements) | Laid out by the document's content, not its selection |
+| The `ref`'s setters read their state as of the last render; `save()` mid-save answered for an older document; `exportAs` after `update()` used the old key setting | Each reads what was just set |
+| `export: false` left the panels' CSV and Markdown downloads | Gone with the Export menu |
+| A `var()` set on the host's container, or `transparent`, exported a dark page under light cards, or black lines | Worked out in the editor at export time; else the theme's own preset |
+| `meta.level: "C2"` was dropped | Read as `"container"`, with a note |
+| A client beside an actor read as the context level, while the export drew it as a container | One rule for all three |
+| The `c4-level` check ignored a host's own frames | It counts with the registry's kinds |
+| A legend meaning could be cut in half an emoji | Cut by characters |
+| A host's stroke-path icon could carry a `<script>` into an exported HTML page (older than this work) | Refused unless path data; every SVG attribute escaped |
+| A kilobyte of nested `<use>` froze every reader | Refused past 5,000 elements |
+| PNG and PDF stretched a picture icon; a name beside an edge icon ran off the page; `toString` as an icon crashed exports | Each fixed |
+
+Left as they are: a dependency chain over about 1,100 deep overflows the hierarchy's recursion,
+in Show all and the HTML export; such documents are not expected.

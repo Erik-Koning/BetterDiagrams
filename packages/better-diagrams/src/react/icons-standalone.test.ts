@@ -19,6 +19,7 @@ import { renderTemplateToSvg, renderTemplateToC4Puml } from "./exporters";
 import { scopedView } from "../contract/scope";
 import { silhouettePath } from "./shapes";
 import { MAX_SVG_ICON_BYTES, loadIconImage, loadIconImages, loadedIconImage, svgIconDataUrl } from "./svg-icon";
+import { drawToCanvas, drawToSvg } from "./draw";
 
 const LOGO = '<svg viewBox="0 0 24 24"><rect width="24" height="24" rx="5" fill="#0f766e"/></svg>';
 
@@ -226,6 +227,68 @@ describe("svgIconDataUrl", () => {
     const out = svgIconDataUrl(hostile);
     expect(Date.now() - started).toBeLessThan(1000);
     expect(decodeURIComponent(out!.split(",")[1])).not.toContain("url(");
+  });
+});
+
+describe("what a host's icons can't carry into a picture", () => {
+  const onNode = (icon: string) =>
+    validateTemplate({ version: 1, nodes: [{ id: "a", label: "A", kind: "service", icon, x: 0, y: 0 }], edges: [] }, { knownIcons: [icon] });
+
+  it("refuses stroke paths with markup in them, and escapes whatever reaches an attribute", () => {
+    const evil = 'M0 0"/><script>window.__pwned=1</script><path d="M0 0';
+    const registry = createRegistry({ icons: { evil: [evil], fine: ["M4 4 L20 20", "m1.5-2e1 h3 v4 z"] } });
+    expect(iconArt(registry, "evil")).toBeUndefined();
+    expect(iconPaths(registry, "fine")).toEqual(["M4 4 L20 20", "m1.5-2e1 h3 v4 z"]);
+    expect(renderTemplateToSvg(onNode("evil"), registry)).not.toContain("<script");
+    // And the writer itself: a colour or path data that would close its attribute can't.
+    const svg = drawToSvg([{ op: "path", d: 'M0 0"/><script>x()</script>', fill: '"><script>y()</script>', stroke: "#fff" }]);
+    expect(svg).not.toContain("<script");
+  });
+
+  it("refuses a picture whose <use> nesting comes to more than a picture draws", () => {
+    // Six levels of ten: a million elements from a kilobyte.
+    let defs = '<rect id="a0" width="1" height="1"/>';
+    for (let level = 1; level <= 6; level++) {
+      defs += `<g id="a${level}">${Array.from({ length: 10 }, () => `<use href="#a${level - 1}"/>`).join("")}</g>`;
+    }
+    expect(svgIconDataUrl(`<svg viewBox="0 0 24 24"><defs>${defs}</defs><use href="#a6"/></svg>`)).toBeNull();
+    // A loop of references is no picture either.
+    expect(svgIconDataUrl('<svg viewBox="0 0 24 24"><g id="p"><use href="#q"/></g><g id="q"><use href="#p"/></g></svg>')).toBeNull();
+    // A picture that reuses a shape a few times is a picture.
+    expect(svgIconDataUrl('<svg viewBox="0 0 24 24"><defs><circle id="d" r="2"/></defs><use href="#d" x="4"/><use href="#d" x="12"/></svg>')).toMatch(/^data:image\/svg\+xml/);
+  });
+
+  it("takes no inherited name for an icon: toString and constructor are no icons", () => {
+    const registry = createRegistry();
+    for (const name of ["toString", "constructor", "valueOf", "__proto__"]) {
+      expect(iconArt(registry, name)).toBeUndefined();
+      expect(iconPaths(registry, name)).toBeUndefined();
+    }
+  });
+
+  it("draws a picture into a canvas in its own proportions, centred in its box", async () => {
+    // jsdom never loads an image: this one loads, 48 by 24, as a browser's would.
+    class LoadingImage {
+      naturalWidth = 48;
+      naturalHeight = 24;
+      onload: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      set src(_url: string) {
+        queueMicrotask(() => this.onload?.());
+      }
+    }
+    vi.stubGlobal("Image", LoadingImage);
+    try {
+      const url = svgIconDataUrl('<svg viewBox="0 0 48 24"><rect width="48" height="24" fill="#e11d48"/></svg>')!;
+      expect(await loadIconImage(url)).toBeInstanceOf(LoadingImage);
+      const calls: number[][] = [];
+      const ctx = { save() {}, restore() {}, drawImage: (_picture: unknown, ...box: number[]) => void calls.push(box) };
+      drawToCanvas(ctx as unknown as CanvasRenderingContext2D, [{ op: "image", href: url, x: 0, y: 0, w: 88, h: 88 }]);
+      // 88 wide and 44 tall, a band through the middle of the 88 by 88 box — not stretched to fill it.
+      expect(calls).toEqual([[0, 22, 88, 44]]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
 

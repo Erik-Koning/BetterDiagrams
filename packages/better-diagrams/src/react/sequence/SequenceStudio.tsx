@@ -1461,7 +1461,9 @@ function SequenceInner({
 
   // ── Export / import / meta ────────────────────────────────────────────────
 
-  const exportPalette = useMemo(() => paletteFromTheme(theme), [theme]);
+  // Worked out when a picture is made, inside the editor: a host's `var()`
+  // follows its own container, as it stands at that moment.
+  const exportPalette = useCallback(() => paletteFromTheme(theme, rootRef.current ?? undefined), [theme]);
   /**
    * Run one exporter on what the screen shows and hand back what it made —
    * the menu's export and the `ref`'s `exportAs` are both this. Throws what
@@ -1482,7 +1484,7 @@ function SequenceInner({
         template: subject,
         registry,
         filename,
-        palette: exportPalette,
+        palette: exportPalette(),
         // Picture formats dress the drawing the way the screen is dressing
         // it; the document formats ignore both.
         mode: resolveStudioMode(mode),
@@ -1548,8 +1550,8 @@ function SequenceInner({
           combos: choice.combos,
           pdfLayout: choice.pdfLayout,
           materialize: (combo) => materializeSequenceCombo(templateRef.current, combo),
-          renderSvg: (doc) => renderSequenceToSvg(doc, exportPalette, { mode, gradients }),
-          renderCanvas: (doc) => renderSequenceToCanvas(doc, 2, exportPalette, { mode, gradients }),
+          renderSvg: (doc) => renderSequenceToSvg(doc, exportPalette(), { mode, gradients }),
+          renderCanvas: (doc) => renderSequenceToCanvas(doc, 2, exportPalette(), { mode, gradients }),
         });
         download(result.blob, result.filename);
         showToast(

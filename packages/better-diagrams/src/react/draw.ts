@@ -1261,14 +1261,16 @@ export function emitTemplate(
   const nameSides = captionSides(template);
   // The page is the boxes and a margin, and a name beside an icon is neither:
   // one on the outermost icon's outer side ran off the page. Grow the page
-  // until every name is inside the margin with a little to spare.
+  // until every name is inside the margin with a little to spare — measured
+  // generously, since the estimate is a model of the font and a reader's
+  // sans can set a name some pixels wider than it says.
   {
-    const spare = PAD - 12;
+    const spare = PAD - 24;
     for (const { node, box, chip } of placed) {
       if (chip || !isGlyphShape(kindDef(registry, node.kind as string).shape)) continue;
       const named = captionLines(node.label);
       if (!named.length) continue;
-      const wide = named.reduce((most, line) => Math.max(most, approxTextWidth(line, CAPTION_FONT, "sans")), 0);
+      const wide = named.reduce((most, line) => Math.max(most, approxTextWidth(line, CAPTION_FONT, "sans") * 1.15), 0);
       const tall = named.length * CAPTION_PITCH;
       const side = nameSides.get(node.id) ?? "bottom";
       const midX = box.x + box.width / 2;
@@ -3421,7 +3423,14 @@ export function drawToCanvas(ctx: CanvasRenderingContext2D, cmds: DrawCmd[]): vo
         if (!picture) break;
         ctx.save();
         if (cmd.alpha !== undefined) ctx.globalAlpha = cmd.alpha;
-        ctx.drawImage(picture, cmd.x, cmd.y, cmd.w, cmd.h);
+        // Fitted inside its box, centred, in its own proportions — as the
+        // screen's `object-fit: contain` and an SVG <image> draw it.
+        const natW = picture.naturalWidth || cmd.w;
+        const natH = picture.naturalHeight || cmd.h;
+        const scale = Math.min(cmd.w / natW, cmd.h / natH);
+        const w = natW * scale;
+        const h = natH * scale;
+        ctx.drawImage(picture, cmd.x + (cmd.w - w) / 2, cmd.y + (cmd.h - h) / 2, w, h);
         ctx.restore();
         break;
       }
@@ -3491,6 +3500,12 @@ export function drawToCanvas(ctx: CanvasRenderingContext2D, cmds: DrawCmd[]): vo
   }
 }
 
+/**
+ * Every string written into the SVG — text, and each attribute value that is
+ * a string (a path's data, a colour) — goes through this: path data and
+ * colours can come from a host's registry or theme, and the SVG is inlined
+ * into an HTML page other people open.
+ */
 const esc = (s: string) =>
   s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
@@ -3508,7 +3523,7 @@ export function drawToSvg(cmds: DrawCmd[], opts: { gridId?: string } = {}): stri
     const id = defId();
     defs.push(
       `<linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="${g.x1}" y1="${g.y1}" x2="${g.x2}" y2="${g.y2}">` +
-        `<stop offset="0" stop-color="${g.from}"/><stop offset="1" stop-color="${g.to}"/></linearGradient>`,
+        `<stop offset="0" stop-color="${esc(g.from)}"/><stop offset="1" stop-color="${esc(g.to)}"/></linearGradient>`,
     );
     return id;
   };
@@ -3519,7 +3534,7 @@ export function drawToSvg(cmds: DrawCmd[], opts: { gridId?: string } = {}): stri
     // card rather than as light falling off.
     defs.push(
       `<filter id="${id}" x="-40%" y="-40%" width="180%" height="180%">` +
-        `<feDropShadow dx="0" dy="${sh.dy}" stdDeviation="${sh.blur / 2}" flood-color="${sh.color}" flood-opacity="${sh.alpha}"/></filter>`,
+        `<feDropShadow dx="0" dy="${sh.dy}" stdDeviation="${sh.blur / 2}" flood-color="${esc(sh.color)}" flood-opacity="${sh.alpha}"/></filter>`,
     );
     return id;
   };
@@ -3553,7 +3568,7 @@ export function drawToSvg(cmds: DrawCmd[], opts: { gridId?: string } = {}): stri
       case "grid": {
         // A pattern keeps the SVG small where canvas just loops.
         out.push(
-          `<defs><pattern id="${gridId}" width="${cmd.step}" height="${cmd.step}" patternUnits="userSpaceOnUse" x="${cmd.x}" y="${cmd.y}"><rect width="1.2" height="1.2" fill="${cmd.color}"/></pattern></defs>`,
+          `<defs><pattern id="${gridId}" width="${cmd.step}" height="${cmd.step}" patternUnits="userSpaceOnUse" x="${cmd.x}" y="${cmd.y}"><rect width="1.2" height="1.2" fill="${esc(cmd.color)}"/></pattern></defs>`,
           `<rect x="${cmd.x}" y="${cmd.y}" width="${cmd.w}" height="${cmd.h}" fill="url(#${gridId})"/>`,
         );
         break;
@@ -3562,10 +3577,10 @@ export function drawToSvg(cmds: DrawCmd[], opts: { gridId?: string } = {}): stri
         const gradId = cmd.gradient ? gradientRef(cmd.gradient) : null;
         const shadowId = cmd.shadow ? shadowRef(cmd.shadow) : null;
         const attrs = [
-          gradId ? `fill="url(#${gradId})"` : cmd.fill ? `fill="${cmd.fill}"` : `fill="none"`,
+          gradId ? `fill="url(#${gradId})"` : cmd.fill ? `fill="${esc(cmd.fill)}"` : `fill="none"`,
           cmd.fillAlpha !== undefined && !gradId ? `fill-opacity="${cmd.fillAlpha}"` : "",
           shadowId ? `filter="url(#${shadowId})"` : "",
-          cmd.stroke ? `stroke="${cmd.stroke}"` : "",
+          cmd.stroke ? `stroke="${esc(cmd.stroke)}"` : "",
           cmd.strokeAlpha !== undefined ? `stroke-opacity="${cmd.strokeAlpha}"` : "",
           cmd.strokeWidth ? `stroke-width="${cmd.strokeWidth}"` : "",
           cmd.dash?.length ? `stroke-dasharray="${cmd.dash.join(" ")}"` : "",
@@ -3573,7 +3588,7 @@ export function drawToSvg(cmds: DrawCmd[], opts: { gridId?: string } = {}): stri
         ]
           .filter(Boolean)
           .join(" ");
-        const el = `<path d="${cmd.d}" ${attrs}/>`;
+        const el = `<path d="${esc(cmd.d)}" ${attrs}/>`;
         out.push(
           cmd.transform
             ? `<g transform="translate(${cmd.transform.tx} ${cmd.transform.ty}) scale(${cmd.transform.scale})">${el}</g>`
@@ -3590,13 +3605,13 @@ export function drawToSvg(cmds: DrawCmd[], opts: { gridId?: string } = {}): stri
       }
       case "poly": {
         out.push(
-          `<polygon points="${cmd.points}" fill="${cmd.fill}" transform="translate(${cmd.tx} ${cmd.ty}) rotate(${cmd.rotateDeg})"/>`,
+          `<polygon points="${esc(String(cmd.points))}" fill="${esc(cmd.fill)}" transform="translate(${cmd.tx} ${cmd.ty}) rotate(${cmd.rotateDeg})"/>`,
         );
         break;
       }
       case "circle": {
         out.push(
-          `<circle cx="${cmd.cx}" cy="${cmd.cy}" r="${cmd.r}" fill="${cmd.fill}"${cmd.stroke ? ` stroke="${cmd.stroke}" stroke-width="${cmd.strokeWidth ?? 1}"` : ""}/>`,
+          `<circle cx="${cmd.cx}" cy="${cmd.cy}" r="${cmd.r}" fill="${esc(cmd.fill)}"${cmd.stroke ? ` stroke="${esc(cmd.stroke)}" stroke-width="${cmd.strokeWidth ?? 1}"` : ""}/>`,
         );
         break;
       }
@@ -3610,14 +3625,14 @@ export function drawToSvg(cmds: DrawCmd[], opts: { gridId?: string } = {}): stri
                 ? cmd.x - w + cmd.knockout.padX
                 : cmd.x - cmd.knockout.padX;
           out.push(
-            `<rect x="${left}" y="${cmd.y - cmd.knockout.height + 4}" width="${w}" height="${cmd.knockout.height}" fill="${cmd.knockout.color}"/>`,
+            `<rect x="${left}" y="${cmd.y - cmd.knockout.height + 4}" width="${w}" height="${cmd.knockout.height}" fill="${esc(cmd.knockout.color)}"/>`,
           );
         }
         const attrs = [
           `font-size="${cmd.size}"`,
           `font-family="${fontOf(cmd.font)}"`,
           cmd.weight ? `font-weight="${cmd.weight}"` : "",
-          `fill="${cmd.color}"`,
+          `fill="${esc(cmd.color)}"`,
           cmd.alpha !== undefined ? `fill-opacity="${cmd.alpha}"` : "",
           cmd.anchor === "middle" ? `text-anchor="middle"` : "",
           cmd.anchor === "end" ? `text-anchor="end"` : "",
@@ -3631,7 +3646,7 @@ export function drawToSvg(cmds: DrawCmd[], opts: { gridId?: string } = {}): stri
         // the label unreadable. Two elements say the same thing everywhere.
         if (cmd.halo) {
           out.push(
-            `<text x="${cmd.x}" y="${cmd.y}" ${attrs.replace(`fill="${cmd.color}"`, 'fill="none"')} stroke="${cmd.halo.color}" stroke-width="${cmd.halo.width}" stroke-linejoin="round">${esc(cmd.text)}</text>`,
+            `<text x="${cmd.x}" y="${cmd.y}" ${attrs.replace(`fill="${esc(cmd.color)}"`, 'fill="none"')} stroke="${esc(cmd.halo.color)}" stroke-width="${cmd.halo.width}" stroke-linejoin="round">${esc(cmd.text)}</text>`,
           );
         }
         out.push(`<text x="${cmd.x}" y="${cmd.y}" ${attrs}>${esc(cmd.text)}</text>`);

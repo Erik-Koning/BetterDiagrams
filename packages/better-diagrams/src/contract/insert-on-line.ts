@@ -131,7 +131,7 @@ function gapMiddle(a: Rect, b: Rect): { x: number; y: number } {
 }
 
 /** The fit pass with nothing to fit: only the room-making, for a box this module grew. */
-function roomOnly(isContainer: (kind: string) => boolean, foldAll: boolean): FitContext {
+export function roomOnly(isContainer: (kind: string) => boolean, foldAll: boolean): FitContext {
   return {
     shapeOf: () => "card",
     skips: () => true,
@@ -163,6 +163,22 @@ function walkThrough(steps: readonly string[], a: string, b: string, edgeId: str
     }
   }
   return out;
+}
+
+/**
+ * Which lines `insertOnLine` can set a box into, as a test built once for the
+ * document: a line between two elements on the same canvas, not a loop. A
+ * line into a card's inside is drawn to the card on the card's own level, but
+ * its far end is on another canvas, and no box can go between the two.
+ */
+export function lineTakesABox(template: DiagramTemplate, containerKinds?: readonly string[]): (edgeId: string) => boolean {
+  const edges = new Map(template.edges.map((e) => [e.id, e]));
+  const ids = new Set(template.nodes.map((n) => n.id));
+  const frameOf = frameResolver(template, cardParentIdsOf(template, containerKinds));
+  return (edgeId) => {
+    const edge = edges.get(edgeId);
+    return !!edge && edge.source !== edge.target && ids.has(edge.source) && ids.has(edge.target) && frameOf(edge.source) === frameOf(edge.target);
+  };
 }
 
 /**

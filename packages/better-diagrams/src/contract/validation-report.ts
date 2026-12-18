@@ -17,6 +17,7 @@
  */
 import {
   ANNOTATION_KINDS,
+  c4LevelFrom,
   ARRANGE_MODES,
   DIRECTED_METHODS,
   DIRECTED_PRIORITIES,
@@ -378,7 +379,9 @@ export function validateTemplateReport(raw: unknown, opts: ValidateOptions = {})
             add("unknown-key", `${at}${pointer(name)}`, `"${name}" isn't a ${what} (${known.join(", ")}), so its meaning was dropped.`);
           } else if (typeof text !== "string") {
             if (given(text)) add("unknown-value", `${at}${pointer(name)}`, `A meaning is a few words of text, so ${show(text)} was dropped.`);
-          } else if (text.replace(/\s+/g, " ").trim().length > MAX_LEGEND_MEANING) {
+          } else if (!text.trim()) {
+            add("dropped", `${at}${pointer(name)}`, `A meaning with no words in it was dropped.`);
+          } else if ([...text.replace(/\s+/g, " ").trim()].length > MAX_LEGEND_MEANING) {
             add("unknown-value", `${at}${pointer(name)}`, `A meaning is at most ${MAX_LEGEND_MEANING} characters, so this one was cut short.`);
           }
         }
@@ -402,7 +405,11 @@ export function validateTemplateReport(raw: unknown, opts: ValidateOptions = {})
   }
   if (isObj(doc.meta)) {
     vocab(doc.meta, "versionTagPosition", VERSION_TAG_POSITIONS, "/meta", `the tag sits top-left`);
-    vocab(doc.meta, "level", C4_LEVELS, "/meta", `the top level is read from what the canvas holds`);
+    const level = c4LevelFrom(doc.meta.level);
+    if (given(doc.meta.level) && !level) vocab(doc.meta, "level", C4_LEVELS, "/meta", `the top level is read from what the canvas holds`);
+    else if (given(doc.meta.level) && level !== doc.meta.level) {
+      add("unknown-value", "/meta/level", `${show(doc.meta.level)} was read as the level "${level}".`);
+    }
   }
   return { template, issues };
 }

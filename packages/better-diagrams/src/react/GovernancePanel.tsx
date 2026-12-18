@@ -21,7 +21,8 @@ export interface GovernancePanelProps {
   nodeLabel: (id: string) => string;
   onNavigate: (nodeId: string) => void;
   onNavigateField: (ref: FieldRef) => void;
-  onDownload: (format: "md" | "csv") => void;
+  /** Absent, no download buttons: the host switched exporting off. */
+  onDownload?: (format: "md" | "csv") => void;
   onClose: () => void;
 }
 
@@ -40,12 +41,16 @@ export function GovernancePanel({ report, nodeLabel, onNavigate, onNavigateField
     <div className="as-panel as-panel--paths" role="region" aria-label="Governance">
       <div className="as-panel__head">
         <h2 className="as-panel__title">Governance</h2>
-        <button type="button" className="as-btn" title="The data dictionary as Markdown" onClick={() => onDownload("md")}>
-          Dictionary .md
-        </button>
-        <button type="button" className="as-btn" title="The data dictionary as CSV, a row per field" onClick={() => onDownload("csv")}>
-          .csv
-        </button>
+        {onDownload ? (
+          <>
+            <button type="button" className="as-btn" title="The data dictionary as Markdown" onClick={() => onDownload("md")}>
+              Dictionary .md
+            </button>
+            <button type="button" className="as-btn" title="The data dictionary as CSV, a row per field" onClick={() => onDownload("csv")}>
+              .csv
+            </button>
+          </>
+        ) : null}
         <button type="button" className="as-btn as-btn--icon" onClick={onClose} aria-label="Close governance panel">
           <UiIcon name="close" />
         </button>

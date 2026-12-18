@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import { asC4Level, c4LevelMismatches, drillDepth, levelAt, levelLabelAt, setTopLevel, topLevel } from "./c4";
 import { diffTemplates } from "./diff";
 import { scopedView } from "./scope";
+import { sequenceFromTemplate } from "./sequence";
 import { lintTemplate } from "./lint";
 import { DIAGRAM_SYSTEM_PROMPT, KIND_SHAPES, NODE_KINDS, buildSystemPrompt, validateTemplate } from "./schema";
 import { validateTemplateReport } from "./validation-report";
@@ -45,6 +46,27 @@ describe("topLevel", () => {
     expect(topLevel(doc([node("orders", "table"), node("lines", "table")])).level).toBeNull();
     // Notes and frames are neither: one service among annotations is still an architecture.
     expect(topLevel(doc([node("api", "service"), node("note", "text"), node("g", "group")])).level).toBe("context");
+  });
+});
+
+describe("a client: an application beside an actor, its user without one", () => {
+  const edge = (source: string, target: string) => ({ id: `${source}>${target}`, source, target });
+  const withUser = validateTemplate({
+    version: 1,
+    nodes: [node("u", "actor"), node("web", "client"), node("api", "service")],
+    edges: [edge("u", "web"), edge("web", "api")],
+  });
+  const alone = validateTemplate({ version: 1, nodes: [node("web", "client"), node("api", "service")], edges: [edge("web", "api")] });
+
+  it("makes the canvas the container level beside an actor, and leaves it the context without one", () => {
+    expect(topLevel(withUser)).toEqual({ level: "container", stated: false });
+    expect(topLevel(alone)).toEqual({ level: "context", stated: false });
+  });
+
+  it("is a participant of its own in a derived sequence beside an actor, and the actor without one", () => {
+    const kinds = (t: typeof withUser) => Object.fromEntries(sequenceFromTemplate(t).participants.map((p) => [p.id, p.kind]));
+    expect(kinds(withUser)).toEqual({ u: "actor", web: "service", api: "service" });
+    expect(kinds(alone)).toEqual({ web: "actor", api: "service" });
   });
 });
 
@@ -106,6 +128,16 @@ describe("meta.level in a document", () => {
     const { template, issues } = validateTemplateReport({ version: 1, meta: { level: "landscape" }, nodes: [], edges: [] });
     expect(template.meta?.level).toBeUndefined();
     expect(issues.some((i) => i.path === "/meta/level")).toBe(true);
+  });
+
+  it("reads a level as a person writes it — the pill's own words typed back — and says so", () => {
+    for (const [written, level] of [["C2", "container"], ["Containers", "container"], [2, "container"], ["System context", "context"], ["c3", "component"], ["C4", "code"]] as const) {
+      const { template, issues } = validateTemplateReport({ version: 1, meta: { title: "x", level: written }, nodes: [], edges: [] });
+      expect(template.meta).toEqual({ title: "x", level });
+      expect(issues.map((i) => i.message)).toEqual([`${JSON.stringify(written)} was read as the level "${level}".`]);
+    }
+    // The word itself, as it should be: nothing to say.
+    expect(validateTemplateReport({ version: 1, meta: { level: "container" }, nodes: [], edges: [] }).issues).toEqual([]);
   });
 });
 

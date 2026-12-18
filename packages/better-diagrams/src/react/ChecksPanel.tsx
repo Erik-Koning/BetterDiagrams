@@ -29,7 +29,8 @@ export interface ChecksPanelProps {
   onJump: (finding: LintFinding) => void;
   onIgnore: (finding: LintFinding) => void;
   onFix: (finding: LintFinding) => void;
-  onDownload: (csv: string) => void;
+  /** Absent, no Download button: the host switched exporting off. */
+  onDownload?: (csv: string) => void;
   onClose: () => void;
 }
 
@@ -50,9 +51,11 @@ export function ChecksPanel({ state, findings, ruleInfo, nodeLabel, canEdit, onC
     <div className="as-panel as-panel--paths" role="region" aria-label="Checks">
       <div className="as-panel__head">
         <h2 className="as-panel__title">Checks</h2>
-        <button type="button" className="as-btn" onClick={() => onDownload(findingsCsv(shown, (r) => ruleInfo(r).label, nodeLabel))} disabled={!shown.length}>
-          Download CSV
-        </button>
+        {onDownload ? (
+          <button type="button" className="as-btn" onClick={() => onDownload(findingsCsv(shown, (r) => ruleInfo(r).label, nodeLabel))} disabled={!shown.length}>
+            Download CSV
+          </button>
+        ) : null}
         <button type="button" className="as-btn as-btn--icon" onClick={onClose} aria-label="Close checks panel">
           <UiIcon name="close" />
         </button>

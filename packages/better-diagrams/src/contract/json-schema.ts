@@ -61,6 +61,7 @@ import { ZONE_OUTLINES, ZONE_SHAPES } from "./zones";
 import { MAX_GATES, MAX_GATE_LABEL } from "./gates";
 import { MAX_EVENTS } from "./events";
 import { MAX_LEGEND_MEANING } from "./legend";
+
 import { ALL_CLOUD_KIND_IDS } from "./cloud";
 import { ANALYSIS_KINDS } from "./analyses";
 import {
@@ -74,6 +75,14 @@ import {
   STYLE_LINE_STYLES,
   STYLE_RULE_TARGETS,
 } from "./style-rules";
+
+/** What a line style or colour means in the legend: some words, trimmed of space at the ends and inside before it is counted. */
+const MEANING = {
+  type: "string",
+  pattern: "\\S",
+  maxLength: MAX_LEGEND_MEANING,
+  description: `A few words; runs of space are made one and the ends trimmed, then cut to ${MAX_LEGEND_MEANING} characters.`,
+} as const;
 
 /** A JSON Schema object — kept structural so the contract stays dependency-free. */
 export type JsonSchema = Record<string, unknown>;
@@ -356,13 +365,13 @@ export function diagramJsonSchema(options: JsonSchemaOptions = {}): JsonSchema {
               symbols: oneOf(LEGEND_SYMBOLS, "show adds a key to the legend: each kind of element drawn, with its shape, colour and icon, and what the lines' styles and colours mean. Default hide."),
               lineStyles: {
                 type: "object",
-                properties: Object.fromEntries(EDGE_STYLES.map((style) => [style, { type: "string", maxLength: MAX_LEGEND_MEANING }])),
+                properties: Object.fromEntries(EDGE_STYLES.map((style) => [style, MEANING])),
                 additionalProperties: false,
                 description: "What a line style means in this diagram, in a few words. Absent, the usual convention is named: solid synchronous, dashed asynchronous, dotted optional.",
               },
               lineColors: {
                 type: "object",
-                properties: Object.fromEntries(EDGE_COLORS.map((color) => [color, { type: "string", maxLength: MAX_LEGEND_MEANING }])),
+                properties: Object.fromEntries(EDGE_COLORS.map((color) => [color, MEANING])),
                 additionalProperties: false,
                 description: "What a line colour means in this diagram, in a few words. A colour with no meaning isn't in the key.",
               },
