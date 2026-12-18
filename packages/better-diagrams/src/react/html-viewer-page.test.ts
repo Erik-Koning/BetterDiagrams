@@ -14,6 +14,7 @@ import { BUILTIN_EXPORTERS } from "./exporters";
 import { createRegistry } from "./create-registry";
 import { fileLinkPage } from "./draw";
 import { buildTimelineHtml } from "./html-export";
+import type { ExportContext } from "./registry-types";
 import bakeryJson from "../../../../templates/examples/bakery-data-model.json";
 
 const registry = createRegistry();
@@ -49,8 +50,8 @@ afterEach(() => {
   localStorage.clear();
 });
 
-async function openPage(template: DiagramTemplate) {
-  const html = await (await BUILTIN_EXPORTERS.html.run({ template, registry, filename: "page" }))!.blob.text();
+async function openPage(template: DiagramTemplate, extra: Partial<ExportContext> = {}) {
+  const html = await (await BUILTIN_EXPORTERS.html.run({ template, registry, filename: "page", ...extra }))!.blob.text();
   const frame = document.createElement("iframe");
   document.body.append(frame);
   frames.push(frame);
@@ -60,7 +61,9 @@ async function openPage(template: DiagramTemplate) {
   doc.write(html);
   doc.close();
   const $ = <T extends Element = HTMLElement>(sel: string) => doc.querySelector(sel) as T | null;
-  const groups = (el: string) => [...doc.querySelectorAll(".bd-el")].filter((g) => g.getAttribute("data-el") === el);
+  // The diagram's: a level's hierarchy beside it carries the same tags, and draws every line.
+  const groups = (el: string) =>
+    [...doc.querySelectorAll('svg:not([data-face^="hierarchy"]) .bd-el')].filter((g) => g.getAttribute("data-el") === el);
   const lit = () =>
     [...new Set([...doc.querySelectorAll(".bd-line-on")].map((g) => g.getAttribute("data-el")))].sort();
   const pointer = (target: Element, type: string) => target.dispatchEvent(new win.MouseEvent(type, { bubbles: true }));
@@ -85,6 +88,41 @@ describe("the docked legend", () => {
     // Sized to the box it filled in the picture.
     const svg = key[0]!.querySelector("svg")!;
     expect(svg.getAttribute("viewBox")).toBe(p.groups("legend:")[0]!.getAttribute("data-box"));
+  });
+
+  it("folds a section down to its title with a click on it, moving what is below up and the box with it", async () => {
+    const p = await openPage(PLAN);
+    const key = p.shownKeys()[0]!;
+    const svg = key.querySelector("svg")!;
+    const title = (name: string) => key.querySelector<SVGGElement>(`.bd-el[data-title][data-section="${name}"]`)!;
+    const height = () => Number(svg.getAttribute("height"));
+    const open = height();
+    const rows = Number(title("plan").getAttribute("data-fold"));
+    expect(rows).toBeGreaterThan(0);
+    expect(title("plan").getAttribute("role")).toBe("button");
+    expect(title("plan").getAttribute("aria-label")).toBe("Plan");
+    expect(title("plan").getAttribute("aria-expanded")).toBe("true");
+    title("plan").dispatchEvent(new p.win.MouseEvent("click", { bubbles: true }));
+    expect(title("plan").getAttribute("aria-expanded")).toBe("false");
+    expect(key.querySelector<SVGGElement>("[data-plan]")!.style.display).toBe("none");
+    // People, under the Plan, moves up by what the Plan hid; the box shrinks by as much.
+    expect(title("people").getAttribute("transform")).toBe(`translate(0 ${-rows})`);
+    expect(key.querySelector('[data-el="person:Ana"]')!.getAttribute("transform")).toBe(`translate(0 ${-rows})`);
+    expect(height()).toBe(open - rows);
+    expect(svg.getAttribute("viewBox")!.split(" ").map(Number)[3]).toBe(open - rows);
+    // From the keyboard too, and back to as it was.
+    title("plan").dispatchEvent(new p.win.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    expect(key.querySelector<SVGGElement>("[data-plan]")!.style.display).toBe("");
+    expect(title("people").hasAttribute("transform")).toBe(false);
+    expect(height()).toBe(open);
+  });
+
+  it("opens with the sections the editor had folded", async () => {
+    const p = await openPage(PLAN, { legendFolded: ["people"] });
+    const key = p.shownKeys()[0]!;
+    expect(key.querySelector('.bd-el[data-title][data-section="people"]')!.getAttribute("aria-expanded")).toBe("false");
+    expect(key.querySelector<SVGGElement>('[data-el="person:Ana"]')!.style.display).toBe("none");
+    expect(key.querySelector<SVGGElement>("[data-plan]")!.style.display).toBe("");
   });
 
   it("keeps its rows working where it docks: a person still focuses on click", async () => {

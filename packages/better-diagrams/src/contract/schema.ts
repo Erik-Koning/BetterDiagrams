@@ -29,7 +29,7 @@ import {
   type ZoneShape,
 } from "./zones";
 import { ALL_CLOUD_KIND_IDS, CLOUD_KIND_SHAPES } from "./cloud";
-import { captionSize, isGlyphShape, shapeInsets, type NodeShape, type ShapeInsets } from "./shapes";
+import { CAPTION_GAP, CAPTION_SIDE_GAP, captionSize, isGlyphShape, shapeInsets, type NodeShape, type ShapeInsets } from "./shapes";
 import { normalizeDate, type DiagramDate } from "./timeline";
 import { parseLlmJsonReport } from "./json-repair";
 import { approxTextWidth, wrappedLineCount } from "./text";
@@ -76,6 +76,9 @@ export const NODE_KINDS = [
   "gateway",
   "client",
   "external",
+  "actor", // someone who uses the system — UML's actor, C4's Person; an icon with the name beside it
+  "icon", // anything else that is not a box of software — a device, a building — as its icon alone
+  "system", // a whole software system as one box — what a context diagram is made of
   "table", // data-model entity — its columns live in `fields`
   "enum", // enumeration / picklist — its allowed values live in `fields`
   "group", // container / boundary — other nodes nest inside via parentId
@@ -108,6 +111,15 @@ export const NODE_KINDS = [
 ] as const;
 export type NodeKind = (typeof NODE_KINDS)[number] | (string & {});
 
+/**
+ * The C4 model's levels, outermost first: a system among its users and
+ * neighbours, the applications and data stores inside it, the parts of one
+ * of those, and the code of one part. A document says which its TOP canvas
+ * shows in `meta.level`; each drill is the next one down. See `c4.ts`.
+ */
+export const C4_LEVELS = ["context", "container", "component", "code"] as const;
+export type C4Level = (typeof C4_LEVELS)[number];
+
 /** Kinds with container semantics. Children reference them via `parentId`. */
 export const CONTAINER_KINDS: readonly string[] = ["group", "lane"];
 /**
@@ -133,6 +145,8 @@ export const POINT_KINDS: readonly string[] = ["point"];
  * here; a registry's own arrive as `ValidateOptions.kindShapes`.
  */
 export const KIND_SHAPES: Readonly<Record<string, NodeShape>> = {
+  actor: "icon",
+  icon: "icon",
   database: "cylinder",
   queue: "pipe",
   decision: "diamond",
@@ -197,34 +211,88 @@ export function isGlyphKind(kind: string, kindShapes: Readonly<Record<string, No
 }
 
 /**
- * The room a node's name takes UNDER its box: nothing, except for a glyph,
- * whose name hangs there. A layout spaces the node by its box and this
- * together, as it does a task and its assignee tabs.
+ * The room a node's name takes outside its box: nothing, except for a glyph,
+ * whose name stands beside the mark (under it, unless `captionSide` says
+ * otherwise). Its width, and its height with the gap from the mark. Where
+ * that puts it past each side of the box is `captionReach`.
  */
 export function captionRoom(node: { kind: string; label: string }): { w: number; h: number } {
   return isGlyphKind(node.kind) ? captionSize(node.label) : { w: 0, h: 0 };
 }
 
+/** How far a glyph's name runs past each side of its box. */
+export interface CaptionReach {
+  top: number;
+  right: number;
+  bottom: number;
+  left: number;
+}
+
+const NO_REACH: CaptionReach = Object.freeze({ top: 0, right: 0, bottom: 0, left: 0 });
+
+/**
+ * How far a glyph's name runs past each side of its box, on the side it stands
+ * (`captionSide`): under the mark and over it, it runs past both sides when
+ * it is wider (an actor is 48 wide and "Clinic reception staff" is not);
+ * beside it, past that one side by all of its width. Whatever spaces boxes
+ * keeps this clear too, or two names in a row run into each other. A name
+ * whose side isn't stated is spaced as if under the mark, where it goes
+ * unless a line takes that side. Nothing for a box, or a glyph with no name.
+ */
+export function captionReach(node: { kind: string; label: string; w: number; h: number; captionSide?: CaptionSide }): CaptionReach {
+  const room = captionRoom(node);
+  if (!room.w) return NO_REACH;
+  const side = node.captionSide ?? "bottom";
+  if (side === "left" || side === "right") {
+    // Centred on the mark: past its top and foot only when the name is taller.
+    const spill = Math.max(0, Math.ceil((room.h - CAPTION_GAP - node.h) / 2));
+    const across = Math.ceil(room.w) + CAPTION_SIDE_GAP;
+    return { top: spill, bottom: spill, left: side === "left" ? across : 0, right: side === "right" ? across : 0 };
+  }
+  const beside = Math.max(0, Math.ceil((room.w - node.w) / 2));
+  return { top: side === "top" ? room.h : 0, right: beside, bottom: side === "bottom" ? room.h : 0, left: beside };
+}
+
 /**
  * How far a node's drawing hangs below its box: a task's assignee tabs, a
- * glyph's name. Everything that spaces boxes spaces them by box and hang
- * together, or the box underneath sits on what hangs.
+ * glyph's name when it stands under the mark. Everything that spaces boxes
+ * spaces them by box and hang together, or the box underneath sits on what
+ * hangs.
  */
-export function hangBelow(node: { kind: string; label: string; assignees?: readonly string[] }): number {
-  return hasAssigneeStrip(node) ? ASSIGNEE_STRIP_HEIGHT : captionRoom(node).h;
+export function hangBelow(node: {
+  kind: string;
+  label: string;
+  assignees?: readonly string[];
+  captionSide?: CaptionSide;
+  h?: number;
+}): number {
+  if (hasAssigneeStrip(node)) return ASSIGNEE_STRIP_HEIGHT;
+  return captionReach({ ...node, w: 0, h: node.h ?? 0 }).bottom;
 }
 
 /** How far an open gate's speech bubble ("Needs: …") rises above its box: 16px clear of it, and its own height. */
 export const GATE_BUBBLE_ROOM = 40;
 
+/** Whether a node has a gate still open, and so its "Needs: …" bubble over it. A gate met by its condition alone still counts: the room is kept for when it opens again. */
+export function hasOpenGate(node: { gates?: ReadonlyArray<{ met?: true }> }): boolean {
+  return !!node.gates?.some((g) => g.met !== true);
+}
+
 /**
- * How far a node's drawing rises above its box: an open gate's bubble. Spaced
- * with the box as what hangs below is, so a box above never sits on the bubble.
- * A gate met by its condition alone still counts: the room is kept for when it
- * opens again.
+ * How far a node's drawing rises above its box: an open gate's bubble, and a
+ * glyph's name stood over the mark. Spaced with the box as what hangs below
+ * is, so a box above never sits on either.
  */
-export function hangAbove(node: { gates?: ReadonlyArray<{ met?: true }> }): number {
-  return node.gates?.some((g) => g.met !== true) ? GATE_BUBBLE_ROOM : 0;
+export function hangAbove(node: {
+  gates?: ReadonlyArray<{ met?: true }>;
+  kind?: string;
+  label?: string;
+  captionSide?: CaptionSide;
+  h?: number;
+}): number {
+  const bubble = hasOpenGate(node) ? GATE_BUBBLE_ROOM : 0;
+  if (node.kind === undefined || node.label === undefined) return bubble;
+  return bubble + captionReach({ kind: node.kind, label: node.label, captionSide: node.captionSide, w: 0, h: node.h ?? 0 }).top;
 }
 
 export const ICON_NAMES = [
@@ -277,6 +345,59 @@ export const ICON_NAMES = [
   "pin",
   "robot",
   "flask",
+  // Third wave: what stands on a diagram without being a box — people,
+  // places, devices, things that move, the network, everyday things. What a
+  // "actor" or an "icon" node wears, drawn alone at the node's size.
+  "actor",
+  "admin",
+  "headset",
+  "developer",
+  "guest",
+  "badge",
+  "building",
+  "bank",
+  "factory",
+  "store",
+  "hospital",
+  "school",
+  "home",
+  "warehouse",
+  "laptop",
+  "desktop",
+  "tablet",
+  "watch",
+  "printer",
+  "camera",
+  "microphone",
+  "router",
+  "sensor",
+  "disk",
+  "truck",
+  "car",
+  "plane",
+  "ship",
+  "wifi",
+  "antenna",
+  "satellite",
+  "firewall",
+  "plug",
+  "chat",
+  "phone",
+  "coin",
+  "wrench",
+  "bug",
+  "lightbulb",
+  "tag",
+  "flag",
+  "star",
+  "receipt",
+  "briefcase",
+  "brain",
+  "braces",
+  "function",
+  "webhook",
+  "puzzle",
+  "workflow",
 ] as const;
 export type IconName = (typeof ICON_NAMES)[number] | (string & {});
 
@@ -1002,6 +1123,15 @@ export const ASSIGNEE_DISPLAYS = ["show", "hide"] as const;
 /** One of `ASSIGNEE_DISPLAYS`: whether task cards show their assignees' names. */
 export type AssigneeDisplay = (typeof ASSIGNEE_DISPLAYS)[number];
 
+/**
+ * The side of a glyph its name stands on. A glyph is a mark with its name
+ * beside it rather than inside — an event, a gateway, a person, an icon.
+ * Absent on a node, the name goes under the mark, or on the first side no
+ * line uses (`captionSides`); stated, it stays where it was put.
+ */
+export const CAPTION_SIDES = ["bottom", "top", "right", "left"] as const;
+export type CaptionSide = (typeof CAPTION_SIDES)[number];
+
 /** Horizontal placement of a node's text. The default (`defaultTextAlign`) is never stored. */
 export const NODE_TEXT_ALIGNS = ["left", "center", "right"] as const;
 export type NodeTextAlign = (typeof NODE_TEXT_ALIGNS)[number];
@@ -1020,7 +1150,14 @@ export function defaultTextAlign(kind: string): NodeTextAlign {
  * The steps of a flow chart, a process model and a state machine: their one
  * line of text sits in the middle of the shape, as every such chart draws it.
  */
-const CENTRED_KINDS: ReadonlySet<string> = new Set(["terminator", "io", "process", "subprocess", "document", "state"]);
+const CENTRED_KINDS: ReadonlySet<string> = new Set([
+  "terminator",
+  "io",
+  "process",
+  "subprocess",
+  "document",
+  "state",
+]);
 
 /**
  * The plain steps: a box holding a line or three of words and nothing else.
@@ -1095,6 +1232,10 @@ export const KIND_DEFAULT_SIZE: Record<string, { w: number; h: number }> = {
   // A ticket: a summary that should not ellipsise at two words, plus the
   // eyebrow's points and a line of description.
   task: { w: 200, h: 84 },
+  // An icon standing on its own: twice the size of one inside a card, so it
+  // holds its place among the boxes. The box IS the icon's size — resize it.
+  actor: { w: 48, h: 48 },
+  icon: { w: 48, h: 48 },
   // A diamond, like a decision: squarer, so the label still fits inside.
   milestone: { w: 170, h: 96 },
   metric: { w: 170, h: 84 },
@@ -1156,6 +1297,12 @@ export interface DiagramNode {
    * so does a wrapped card, which reads from the top like a document).
    */
   textVAlign?: NodeTextVAlign;
+  /**
+   * Which side of a glyph its name stands on — see `CAPTION_SIDES`. Only a
+   * glyph reads it (a person, an icon, an event, a gateway); absent, the
+   * name goes under the mark or wherever no line is.
+   */
+  captionSide?: CaptionSide;
   /**
    * Show all of the text: the label wraps across as many lines as it needs
    * instead of ellipsising on one, and on a card the description runs the
@@ -1410,6 +1557,27 @@ export interface DiagramEdge {
   data?: Record<string, unknown>;
 }
 
+/** Whether the legend carries the key to the notation. */
+export const LEGEND_SYMBOLS = ["show", "hide"] as const;
+export type LegendSymbols = (typeof LEGEND_SYMBOLS)[number];
+
+/**
+ * What the legend says about the diagram's own notation. See `legend.ts`,
+ * which derives the rows; only what a line MEANS is written here.
+ */
+export interface LegendSettings {
+  /**
+   * "show" adds the key to the legend, on screen and in every picture
+   * export: each kind of element drawn, with its shape, colour and icon, and
+   * what the lines' styles and colours mean. Absent means "hide".
+   */
+  symbols?: LegendSymbols;
+  /** What a line style means in this diagram — `{ "dashed": "Event, asynchronous" }`. Absent, the usual convention is named. */
+  lineStyles?: Partial<Record<EdgeStyle, string>>;
+  /** What a line colour means in this diagram — `{ "amber": "Data" }`. A colour with no meaning isn't in the key. */
+  lineColors?: Partial<Record<EdgeColor, string>>;
+}
+
 /**
  * Document-wide rendering preferences — how the diagram is SHOWN, never what
  * it says. Unlike `meta`, whose index signature lets a host stash anything,
@@ -1466,6 +1634,12 @@ export interface DiagramSettings {
   htmlLater?: HtmlLater;
   /** Whether the interactive HTML export opens with its legend — see `HTML_LEGENDS`. Absent means "show". */
   htmlLegend?: HtmlLegend;
+  /**
+   * The key to the diagram's own notation, and what its lines mean — see
+   * `LegendSettings`. Absent, the legend explains only what the document
+   * adds (providers, relationships, paths, people), as it always did.
+   */
+  legend?: LegendSettings;
   /** Whether boxes grow to show their whole name — see `NODE_LABEL_MODES`. Absent means "fit". */
   nodeLabels?: NodeLabelMode;
   /** Whether task cards show their assignees' names — see `ASSIGNEE_DISPLAYS`. Absent means "show". */
@@ -1522,6 +1696,13 @@ export interface DiagramTemplate {
     versionTag?: string;
     /** Which corner the notice sits in. Default "top-left" (legend owns top-right). */
     versionTagPosition?: VersionTagPosition;
+    /**
+     * Which C4 level the TOP canvas shows — see `C4_LEVELS`. Each drill is
+     * the next level down, so a document that opens on its containers names
+     * the inside of one "C3 · Components". Absent, the canvas's contents
+     * decide (`topLevel` in c4.ts).
+     */
+    level?: C4Level;
     /**
      * Per-view presentation overrides for drill-in views, keyed by the
      * focused node's id. Presentation data living inline, like node x/y —
@@ -1609,6 +1790,7 @@ const SETTINGS_KEY_MAP: Record<keyof DiagramSettings, true> = {
   htmlTimelineDate: true,
   htmlLater: true,
   htmlLegend: true,
+  legend: true,
   nodeLabels: true,
   assignees: true,
   capacity: true,
@@ -1634,6 +1816,7 @@ const NODE_KEY_MAP: Record<keyof DiagramNode, true> = {
   fontSize: true,
   textAlign: true,
   textVAlign: true,
+  captionSide: true,
   wrap: true,
   fill: true,
   outline: true,
@@ -1800,6 +1983,34 @@ export interface PromptOptions {
 }
 
 /**
+ * The icon rule: what is drawn as an icon on its own rather than as a box,
+ * and the three things a document says about one.
+ */
+const iconRule = (geometry: boolean) =>
+  'ICONS ON THEIR OWN: an "actor" and an "icon" are not boxes — each is drawn as its icon alone, with the label outside it, and no description shown. Use "actor" for someone who uses the system and "icon" for any other thing that is not software: a device, a building, a vehicle, a document on paper. ' +
+  '"icon" names the picture (an actor defaults to "user"; "admin", "developer", "headset" or "users" say more; give an "icon" node one that fits — "laptop", "building", "truck")' +
+  // Its size is its box, and a prompt that leaves placement to the editor leaves that too.
+  (geometry ? '; "w" and "h", equal, are its size: omit them for the usual 48, 72–96 for one that should stand out. ' : ". ") +
+  '"captionSide" ("bottom"|"top"|"right"|"left") puts the label on a side; omit it and the label goes under the icon, or wherever no line is. Keep the label short: a name, not a sentence.';
+
+/**
+ * The C4 rule: who an "actor" is, what a "system" is, and how a document
+ * keeps each canvas to one level. One constant, because the level pill
+ * (`topLevel` in c4.ts) reads the same `meta.level` this tells a model to
+ * write — the two have to describe one convention.
+ */
+const C4_RULE =
+  'PEOPLE AND C4 LEVELS: an "actor" is someone who uses the system — a role, never a named individual ("Clinic staff", "Support agent"), C4\'s Person; "client" is a client APPLICATION (a browser, a mobile app), not its user. A "system" is a whole software system as ONE box. ' +
+  'meta.level names the C4 level the TOP canvas shows, and every canvas holds one level only: ' +
+  '"context" (C1) = the system in scope as one "system" node, the people who use it as "actor" nodes and the other systems it talks to, each as ONE box — "external" for a third party\'s, "system" for another of the organisation\'s own — with no services, clients, databases or queues at this level; ' +
+  '"container" (C2) = the applications and data stores inside one system (service, database, queue, gateway, client…), with the people and other systems they talk to; ' +
+  '"component" (C3) = the parts of one container, with the people, systems and other containers they talk to; ' +
+  '"code" (C4) = what one component is made of — its classes, functions or tables — drawn only when the user asks for that detail. ' +
+  'Set meta.level whenever the diagram is a software architecture: the level the user names when they ask for a C1, C2, C3 or C4; otherwise the ONE level that fits what the boxes are — "context" when they are whole systems and the people who use them (a system context, a landscape), "container" for the usual picture of services and data stores, "component" when they are the parts of a single application. ' +
+  'A simple request gets a simple diagram: ONE canvas at that level with no box given children of its own, unless the user asks for several levels or for what is inside a box (a "group" framing boxes is not a level, and stays). ' +
+  'To give several levels in one document, nest them, each one drill down: the containers are the children (parentId) of the "system" node and a container\'s components are its children — never draw a level\'s contents beside the box they belong to. Omit meta.level for a flow chart, a process, a plan or a data model.';
+
+/**
  * Build the system prompt from the live vocabulary. Because the enumerations
  * are interpolated rather than hand-written, a kind added to a registry is
  * automatically offered to the model, and the prompt can never advertise a
@@ -1826,7 +2037,7 @@ export function buildSystemPrompt(opts: PromptOptions = {}): string {
       : `Use it to show provider-specific services: one node per provider's equivalent service, each carrying only its own provider id.`;
 
   return `You convert software requirements, source code, or natural-language descriptions into an architecture diagram template. Respond with ONLY compact valid JSON (no markdown fences, no commentary) matching:
-{"version":1,"meta":{"title":"Name","routing":"${routings}","versionTag":"v1.0"},"zones":[{"id":"slug","label":"Name","shape":"${shapes}","x":0,"y":0,"w":900,"h":600,"providers":["${zoneProvider}"],"provider":"${zoneProvider}","z":0,"date":"YYYY-MM-DD","color":"#38bdf8","outline":"solid|dashed|dotted|none"}],"nodes":[{"id":"slug","label":"Name","kind":"${kinds}","icon":"${icons}","description":"one short line or empty","fields":[{"id":"col","name":"user_id","type":"uuid","key":"${FIELD_KEYS.join("|")}","required":true}],"parentId":null,"zoneId":null,"providers":[],"tags":[],"url":"","team":"","status":"${NODE_STATUSES.join("|")}","date":"YYYY-MM-DD","plain":false${geo ? ',"x":0,"y":0,"w":170,"h":76' : ""},"fontSize":13}],"edges":[{"id":"e1","source":"id","target":"id","label":"","tech":""${geo ? ',"labelT":0.5' : ""},"style":"${styles}","color":"${colors}","providers":[],"direction":"forward|both|none","seq":0,"startLabel":"","endLabel":"","startField":"","endField":"","relation":"${relations}"${geo ? `,"routing":"${routings}"` : ""},"date":"YYYY-MM-DD"}],"paths":[{"id":"slug","title":"Name","steps":["nodeId","edgeId","nodeId"],"color":"${colors}","description":""}],"settings":{"groupContents":"${GROUP_CONTENTS.join("|")}"}}
+{"version":1,"meta":{"title":"Name","routing":"${routings}","versionTag":"v1.0","level":"${C4_LEVELS.join("|")}"},"zones":[{"id":"slug","label":"Name","shape":"${shapes}","x":0,"y":0,"w":900,"h":600,"providers":["${zoneProvider}"],"provider":"${zoneProvider}","z":0,"date":"YYYY-MM-DD","color":"#38bdf8","outline":"solid|dashed|dotted|none"}],"nodes":[{"id":"slug","label":"Name","kind":"${kinds}","icon":"${icons}","description":"one short line or empty","fields":[{"id":"col","name":"user_id","type":"uuid","key":"${FIELD_KEYS.join("|")}","required":true}],"parentId":null,"zoneId":null,"providers":[],"tags":[],"url":"","team":"","status":"${NODE_STATUSES.join("|")}","date":"YYYY-MM-DD","plain":false${geo ? ',"x":0,"y":0,"w":170,"h":76' : ""},"fontSize":13}],"edges":[{"id":"e1","source":"id","target":"id","label":"","tech":""${geo ? ',"labelT":0.5' : ""},"style":"${styles}","color":"${colors}","providers":[],"direction":"forward|both|none","seq":0,"startLabel":"","endLabel":"","startField":"","endField":"","relation":"${relations}"${geo ? `,"routing":"${routings}"` : ""},"date":"YYYY-MM-DD"}],"paths":[{"id":"slug","title":"Name","steps":["nodeId","edgeId","nodeId"],"color":"${colors}","description":""}],"settings":{"groupContents":"${GROUP_CONTENTS.join("|")}","legend":{"symbols":"show","lineStyles":{"dashed":"what it means"},"lineColors":{"amber":"what it means"}}}}
 Rules:
 - "group" = boundary (VPC, cluster, tier, bounded context). Children set parentId${geo ? "; child x/y are RELATIVE to the group's top-left. Size groups to contain all children (+24px sides, +48px top). Children of a NON-group parent use small local coordinates starting near 0,0 (their own drilled canvas); never size the parent to contain them." : "."}
 - "text" = free annotation; put the sentence in label, fontSize 12-16${geo ? ", w~300 h~60" : ""}, no edges.
@@ -1843,7 +2054,8 @@ Rules:
 - Edge "tech" = protocol/format, C4 style ("JSON/HTTPS", "gRPC", "SQL"); omit when obvious. "direction":"both" for genuinely bidirectional links, "none" for plain association; omit for normal flow. When the user asks for a request flow or sequence, number the participating edges with "seq":1,2,3… in traversal order; omit seq otherwise.
 - PATHS: "paths" names end-to-end flows the reader can light up on the canvas. "steps" is the ORDERED list of node ids the flow visits, start to end; put an edge id between two nodes only when several edges join them (otherwise the connecting edge is inferred). Emit 1-4 paths of 3-8 steps when the user describes a request flow, a user journey, or asks to trace/highlight a sequence; omit the key otherwise. "color" is optional — unset paths each take their own colour.
 - meta.routing "orthogonal" gives right-angle connectors (formal/dense diagrams), "straight" direct point-to-point lines (classic flow charts); omit for curved. meta.title names the diagram. meta.versionTag labels the revision ("v2.1", "2026-Q3 draft") when the user gives one; omit otherwise.
-- "settings" holds document-wide rendering preferences. settings.groupContents "hide" folds every group with contents into a chip (a high-level overview the reader expands from the toolbar); set it ONLY when the user asks for collapsed/folded groups or a summary view, and omit the "settings" key otherwise. Boxes grow to show their whole name by themselves, so size a box for its content and never shorten a name to fit one; settings.nodeLabels "truncate" keeps every box the size you give it instead (only when the user asks for fixed sizes). settings.assignees "hide" leaves people's names off task cards (only when the user asks).
+- "settings" holds document-wide rendering preferences. settings.groupContents "hide" folds every group with contents into a chip (a high-level overview the reader expands from the toolbar); set it ONLY when the user asks for collapsed/folded groups or a summary view. Leave the "settings" key out when nothing in it is set. Boxes grow to show their whole name by themselves, so size a box for its content and never shorten a name to fit one; settings.nodeLabels "truncate" keeps every box the size you give it instead (only when the user asks for fixed sizes). settings.assignees "hide" leaves people's names off task cards (only when the user asks).
+- settings.legend is the key to the diagram's notation. "symbols":"show" adds it to the legend (each kind of element with its shape and colour, and what the lines mean): set it when the user asks for a legend or a key, or when the diagram is for readers who don't draw these. Whenever a line colour stands for something — you vary colour by concern — say what in settings.legend.lineColors, one short phrase per colour you used ({"amber":"Data","violet":"Messaging"}); set lineStyles only when a style means something other than solid = synchronous, dashed = asynchronous, dotted = optional. Omit "legend" otherwise.
 - ${STYLE_RULES_RULE}
 - ${FACTORY_RULE}
 - Node "tags" = short lowercase labels for cross-cutting concerns the user mentions ("pci","gdpr","deprecated","planned"); omit when none. Node "url" = deep link to docs/repo if the user supplies one; omit otherwise. Node "team" = the owning or contact team when the user names one ("Payments", "Platform"); omit otherwise. Node "status" = lifecycle stage when stated: "planned" for future work, "stubbed" for scaffolding that exists but does nothing yet, "dark" for built-and-shipped but not yet enabled, "deprecated" for being sunset; omit for normal active components. Text notes draw a subtle box by default; set "plain":true only when the user wants bare text with no outline.
@@ -1852,6 +2064,8 @@ Rules:
 - A background colour works the same on every node, a box or a group: "fillColor" is an "#rrggbb" hex, drawn solid unless "opacity" (0-1) or the hex's own alpha ("#fde68a/40") makes it fainter; on a group without one, "opacity" is the strength of the tint its "color" gives. Set "fillColor" only when the user asks for a background or fill colour.
 - Node/edge/zone "date" = when that piece lands or landed, as "YYYY-MM-DD". Set it ONLY when the user gives a roadmap, phases, quarters, or a migration order; omit it everywhere else. Undated elements are treated as always present, so a phased plan dates the new pieces and leaves today's system undated. A node inside a group is never shown before the group, so date the group with its earliest phase.
 - parentId may reference ANY existing node. A child of a "group" or a "lane" renders inside its frame. A child of any other node is that component's INTERNAL decomposition (the next C4 level) — shown only when the user drills into that component, never on the parent's own diagram. Do NOT decompose a component into children unless the user explicitly asks for its internal detail. Never create a parent cycle.
+- ${iconRule(geo)}
+- ${C4_RULE}
 - DATA MODELS: an entity/table is a node of kind "table" whose columns are "fields" — {id, name, type, key:"pk"/"fk"/"pfk", required, unique, derived, description, tags}; "unique" marks a unique column, "derived" a computed/formula one; omit both when false. "description" is one short sentence saying what the column means (not drawn on the row); omit it when there is nothing to add to the name. "tags" is an optional list of short labels on the row ("ro" = read-only, "hidden" = not readable by the reader, or anything the user asks for such as "pii"); omit when none. An enumeration or picklist is a node of kind "enum" whose "fields" are its values (name only). Field ids are unique within their node.${geo ? " Give a table w 200-260; the editor grows its height to fit the rows, so h is only a hint." : ""} A relationship is an ordinary edge between the two tables: name the columns it joins with "startField"/"endField" (field ids on the source and target), and put cardinality in "startLabel"/"endLabel" ("1", "0..1", "0..*", "1..*") — these render as crow's-foot symbols, so write real cardinalities there rather than prose. Say what KIND of relationship it is with "relation": "composition" when the child cannot exist without the parent (owned, cascade delete), "reference" for an ordinary foreign key, "hierarchy" when a table points at itself, "polymorphic" when the target varies per row — "aggregation" for shared ownership (the part outlives the whole), "generalization" from a subtype to the type it extends (record types, table inheritance) — and dress the line to match (composition: solid rose with "startHead":"diamond-filled", "*" → "1"; aggregation: solid sky with "startHead":"diamond", "*" → "0..1"; reference: dashed slate, "*" → "0..1", or "*" → "1" when the foreign key is required; hierarchy: dashed violet; polymorphic: dotted amber; generalization: solid emerald with "endHead":"triangle" and no cardinality). Omit "relation" on an architecture edge. Use "fields" ONLY for data modelling — an ordinary architecture node omits the key entirely. Subject areas are "group" parents, exactly as elsewhere.
 - ZONES are infra backgrounds, drawn behind everything, in ABSOLUTE canvas coordinates (never relative). Provider ids: ${providers}. Omit the "zones" key entirely unless the request actually involves infrastructure or hosting.
 - Zone "color" (optional) is the OUTLINE hex; the background derives from it automatically. It may carry "/NN" percent alpha for fill strength ("#38bdf8/22"). Omit for the provider's default colour. Zone "outline" (optional): dashed for logical/planned boundaries, dotted for soft groupings, none for a pure background wash; omit for solid.
@@ -2006,6 +2220,7 @@ export function validateTemplate(raw: unknown, opts: ValidateOptions = {}): Diag
       const textVAlign = NODE_TEXT_VALIGNS.includes(n.textVAlign as NodeTextVAlign)
         ? (n.textVAlign as NodeTextVAlign)
         : "middle";
+      const captionSide = CAPTION_SIDES.includes(n.captionSide as CaptionSide) ? (n.captionSide as CaptionSide) : undefined;
       const wrap = n.wrap === true;
 
       // Container frame styling, mirroring the zone rules exactly: an explicit
@@ -2050,13 +2265,14 @@ export function validateTemplate(raw: unknown, opts: ValidateOptions = {}): Diag
       // outline of its shape — a diamond in proportion, about its middle
       // (`wrappedBoxSize`). This is the one measurement the canvas, the
       // exports and validation all share (contract/text.ts), or the PNG
-      // would disagree with the screen.
+      // would disagree with the screen. A glyph's name stands beside its mark,
+      // not in its box, so wrapping it grows nothing.
       const hasIcon = iconSet.has(n.icon as string) && n.icon !== "none";
       const given = { x: num(n.x, 0), y: num(n.y, 0), w: positive(n.w, size.w), h: positive(n.h, size.h) };
       givenBoxes.set(id, given);
       const box = fields
         ? { ...given, h: Math.max(given.h, fieldsBoxHeight(fields.length, !!description)) }
-        : !wrap
+        : !wrap || isGlyphKind(kind, kindShapes)
           ? given
           : isContainer || annotationSet.has(kind)
             ? { ...given, h: Math.max(given.h, wrappedTitleHeight(String(n.label ?? id), fontSize, given.w, hasIcon)) }
@@ -2111,6 +2327,7 @@ export function validateTemplate(raw: unknown, opts: ValidateOptions = {}): Diag
         // never written down.
         ...(textAlign !== defaultTextAlign(kind) ? { textAlign } : {}),
         ...(textVAlign !== "middle" ? { textVAlign } : {}),
+        ...(captionSide ? { captionSide } : {}),
         ...(wrap ? { wrap: true } : {}),
         // Frame styling means nothing on a leaf node — it draws its own shape.
         ...(isContainer && n.fill === false ? { fill: false } : {}),
@@ -2253,6 +2470,7 @@ export function validateTemplate(raw: unknown, opts: ValidateOptions = {}): Diag
     if (!VERSION_TAG_POSITIONS.includes(meta.versionTagPosition as VersionTagPosition)) {
       delete meta.versionTagPosition;
     }
+    if (!C4_LEVELS.includes(meta.level as C4Level)) delete meta.level;
     // Repaired and re-appended LAST — a canonical key position, so the
     // split/merge round-trip stays byte-identical.
     const views = validateViewRecords(meta.views);
@@ -2430,6 +2648,8 @@ function validateSettings(raw: unknown): DiagramSettings | undefined {
   if (HTML_LEGENDS.includes(r.htmlLegend as HtmlLegend)) {
     out.htmlLegend = r.htmlLegend as HtmlLegend;
   }
+  const legend = validateLegendSettings(r.legend);
+  if (legend) out.legend = legend;
   // Each kept only when it isn't the default, so a document that never said
   // round-trips without the key.
   if (r.nodeLabels === "truncate") out.nodeLabels = "truncate";
@@ -2450,6 +2670,33 @@ function validateSettings(raw: unknown): DiagramSettings | undefined {
   if (dataFields) out.dataFields = dataFields;
   const heartbeat = validateHeartbeat(r.heartbeat);
   if (heartbeat) out.heartbeat = heartbeat;
+  return Object.keys(out).length ? out : undefined;
+}
+
+/**
+ * Coerce `settings.legend`: the key only when it is asked for, and a meaning
+ * only for a line style or colour there is, as a few plain words.
+ */
+function validateLegendSettings(raw: unknown): LegendSettings | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const r = raw as Record<string, unknown>;
+  const meanings = (value: unknown, known: readonly string[]): Record<string, string> | undefined => {
+    if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+    const out: Record<string, string> = {};
+    for (const key of known) {
+      const text = (value as Record<string, unknown>)[key];
+      const words = typeof text === "string" ? text.replace(/\s+/g, " ").trim().slice(0, 60) : "";
+      if (words) out[key] = words;
+    }
+    return Object.keys(out).length ? out : undefined;
+  };
+  const lineStyles = meanings(r.lineStyles, EDGE_STYLES);
+  const lineColors = meanings(r.lineColors, EDGE_COLORS);
+  const out: LegendSettings = {
+    ...(r.symbols === "show" ? { symbols: "show" } : {}),
+    ...(lineStyles ? { lineStyles } : {}),
+    ...(lineColors ? { lineColors } : {}),
+  };
   return Object.keys(out).length ? out : undefined;
 }
 
@@ -3449,7 +3696,18 @@ export function scaleZoneMembers(
 
   const nodes = template.nodes.map((node) => {
     const min = minFor(node.kind);
+    // A glyph is a mark of a chosen size, not a box of room: it keeps its
+    // size and its place in the zone, by its middle. Stretched with the zone
+    // an icon would stop being square, and at a card's floor be 110 wide.
+    const glyph = isGlyphKind(node.kind);
     if (memberSet.has(node.id) && !node.parentId) {
+      if (glyph) {
+        return {
+          ...node,
+          x: after.x + (node.x + node.w / 2 - before.x) * sx - node.w / 2,
+          y: after.y + (node.y + node.h / 2 - before.y) * sy - node.h / 2,
+        };
+      }
       return {
         ...node,
         x: after.x + (node.x - before.x) * sx,
@@ -3461,6 +3719,9 @@ export function scaleZoneMembers(
     if (node.parentId && descendsFromMember(node)) {
       // Parent-relative: scaling the offset keeps the child at the same
       // fraction of its container.
+      if (glyph) {
+        return { ...node, x: (node.x + node.w / 2) * sx - node.w / 2, y: (node.y + node.h / 2) * sy - node.h / 2 };
+      }
       return {
         ...node,
         x: node.x * sx,
@@ -3960,6 +4221,7 @@ export type DiagramNodeData = {
   startDate?: DiagramDate;
   textAlign?: NodeTextAlign;
   textVAlign?: NodeTextVAlign;
+  captionSide?: CaptionSide;
   wrap?: boolean;
   fill?: boolean;
   outline?: NodeOutline;
@@ -4004,6 +4266,8 @@ export type DiagramEdgeData = {
   tech?: string;
   /** The relationship kind; see the schema field of the same name. */
   relation?: string;
+  /** A view artifact: this line stands in for several that end inside a folded group, and is none of them. */
+  bundle?: boolean;
   /** Doesn't shape the layout; see the schema field of the same name. */
   secondary?: boolean;
   direction?: EdgeDirection;
@@ -4417,6 +4681,7 @@ export function toReactFlow(
           ...(folded.has(n.id) ? { folded: true } : {}),
           ...(n.textAlign ? { textAlign: n.textAlign } : {}),
           ...(n.textVAlign ? { textVAlign: n.textVAlign } : {}),
+          ...(n.captionSide ? { captionSide: n.captionSide } : {}),
           ...(n.wrap ? { wrap: true } : {}),
           ...(n.data ? { data: n.data } : {}),
           ...(n.links ? { links: n.links } : {}),
@@ -4522,6 +4787,7 @@ export function toReactFlow(
             ...(e.providers?.length ? { providers: e.providers } : {}),
             ...(!summarising && e.tech ? { tech: e.tech } : {}),
             ...(!summarising && e.relation ? { relation: e.relation } : {}),
+            ...(summarising ? { bundle: true } : {}),
             ...(e.secondary ? { secondary: true } : {}),
             ...(!summarising && e.date ? { date: e.date } : {}),
             ...(e.direction ? { direction: e.direction } : {}),
@@ -4674,6 +4940,7 @@ export function fromReactFlow(
       collapsed,
       textAlign: n.data?.textAlign,
       textVAlign: n.data?.textVAlign,
+      captionSide: n.data?.captionSide,
       wrap: n.data?.wrap,
       fill: n.data?.fill,
       outline: n.data?.outline,

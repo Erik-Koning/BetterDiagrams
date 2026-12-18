@@ -42,6 +42,12 @@ export interface Silhouette {
   mark?: { d: string; fill: boolean; width: number };
   /** The outline's own weight, where it is not the usual hairline: an end's heavy ring. */
   weight?: number;
+  /**
+   * The outline is not drawn: the shape is its icon and nothing else.
+   * `body` is still the node's box, rounded — what a selection or a lit
+   * path rings, so an icon can be seen to be picked.
+   */
+  bare?: boolean;
   /** Extra top inset the node content needs to clear the shape. */
   contentTop: number;
   /**
@@ -132,6 +138,15 @@ export function silhouettePath(
             ? `M ${cx - r * 0.72} ${cy - r * 0.72} L ${cx + r * 0.72} ${cy + r * 0.72} M ${cx + r * 0.72} ${cy - r * 0.72} L ${cx - r * 0.72} ${cy + r * 0.72}`
             : circlePath(cx, cy, r * 0.95, r * 0.95);
       return { body, mark: { d, fill: false, width: Math.max(2, Math.min(w, h) * 0.055) }, ...room };
+    }
+    case "icon": {
+      const r = Math.min(8, w / 4, h / 4);
+      const body =
+        `M ${x + r} ${y} H ${x + w - r} A ${r} ${r} 0 0 1 ${x + w} ${y + r} ` +
+        `V ${y + h - r} A ${r} ${r} 0 0 1 ${x + w - r} ${y + h} ` +
+        `H ${x + r} A ${r} ${r} 0 0 1 ${x} ${y + h - r} ` +
+        `V ${y + r} A ${r} ${r} 0 0 1 ${x + r} ${y} Z`;
+      return { body, bare: true, ...room };
     }
     case "circle":
     case "circle-bold":

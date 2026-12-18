@@ -33,6 +33,7 @@ import {
   type HtmlExplorerData,
 } from "./html-explorer";
 import { htmlTaskCss, htmlTaskMarkup, htmlTaskScripts, type HtmlTaskData } from "./html-tasks";
+import { legendSections } from "./legend-sections";
 
 /**
  * One of the document's paths, resolved for the player: members by the tag
@@ -123,6 +124,25 @@ export interface TimelineHtmlOptions {
    * document's `settings.htmlLegend: "hide"`.
    */
   hideLegend?: boolean;
+  /**
+   * With `dockLegend`, the legend's sections that open folded down to their
+   * titles (`LegendSection` names — the editor's own, when it exports). A
+   * click on a section's title folds it or opens it again, in every level's
+   * legend at once, as on the canvas.
+   */
+  legendFolded?: readonly string[];
+  /**
+   * The levels' hierarchies are in the page — each one an
+   * `<svg data-face="hierarchy">` after its level's diagram (which carries
+   * `data-face="diagram"`), and a `data-face="hierarchy-all"` beside it
+   * where the plain reading leaves something out. A **Hierarchy** button in
+   * the bar switches every level between the two ways of drawing it, as the
+   * editor's does, with **Show all** beside it while it is on; the docked
+   * legend, the diagram's, steps aside meanwhile. `open` starts the page on
+   * the hierarchy; `leftOut` says, by level key, what the plain reading
+   * leaves out. Omit for a page without.
+   */
+  hierarchy?: { open?: boolean; leftOut?: Record<string, string> };
 }
 
 /** Rough perceptual luminance test — enough to pick between two accents. */
@@ -315,7 +335,15 @@ export function buildTimelineHtml(opts: TimelineHtmlOptions): string {
   }
   .bd-dock > * { pointer-events: auto; }
   .bd-key[hidden] { display: none; }
-  .bd-key svg { display: block; }${hasPaths ? `
+  .bd-key svg { display: block; }
+  /* A section's title folds it: the row lights under the pointer, rings for
+     the keyboard, and its chevron turns to point at the rows it hides. */
+  .bd-key .bd-el[data-title] { cursor: pointer; outline: none; }
+  .bd-key .bd-el[data-title]:hover > path:first-child,
+  .bd-key .bd-el[data-title]:focus-visible > path:first-child { fill-opacity: 0.07; }
+  .bd-key .bd-el[data-title]:focus-visible > path:first-child { stroke: ${accent}; stroke-width: 1; }
+  .bd-key .bd-el[data-title] > path:last-child { transform-box: fill-box; transform-origin: center; transition: transform 120ms ease; }
+  .bd-key .bd-el[data-title].bd-folded > path:last-child { transform: rotate(-90deg); }${hasPaths ? `
   .bd-dock .bd-pathlegend { position: static; }` : ""}`
       : ""
   }${
@@ -377,7 +405,7 @@ export function buildTimelineHtml(opts: TimelineHtmlOptions): string {
   //    and the one for the level on show is the one shown. ──
   var dockEl = $("bd-dock"), showKey = $("bd-showkey"), keys = [], keyView = "";
   [].slice.call(document.querySelectorAll("#bd-stage svg")).forEach(function (svg) {
-    var parts = [].slice.call(svg.querySelectorAll('.bd-el[data-el="legend:"], .bd-el[data-plan], .bd-el[data-person]'));
+    var parts = [].slice.call(svg.querySelectorAll('.bd-el[data-el^="legend:"], .bd-el[data-plan], .bd-el[data-person]'));
     var box = parts.length ? (parts[0].getAttribute("data-box") || "").split(" ").map(Number) : [];
     if (box.length !== 4 || box.some(isNaN)) return;
     var key = document.createElement("div"), section = svg.closest("section[data-view]");
@@ -398,6 +426,64 @@ ${hasPaths ? `
   // A lit path's legend rides in the dock too, under the key, rather than
   // scrolling away with the picture.
   dockEl.appendChild(pathLegend);` : ""}
+  // ── A section's title folds it down to the title, as on the canvas: its
+  //    rows hide, what is below moves up, and the box shrinks to fit. One
+  //    set of folds for every level's legend, as the editor keeps one. ──
+  var folded = {};
+  ${JSON.stringify(legendSections(opts.legendFolded))}.forEach(function (s) { folded[s] = true; });
+  function boxPath(x, y, w, h, r) {
+    r = Math.min(r, w / 2, h / 2);
+    return "M " + (x + r) + " " + y + " H " + (x + w - r) + " A " + r + " " + r + " 0 0 1 " + (x + w) + " " + (y + r) +
+      " V " + (y + h - r) + " A " + r + " " + r + " 0 0 1 " + (x + w - r) + " " + (y + h) +
+      " H " + (x + r) + " A " + r + " " + r + " 0 0 1 " + x + " " + (y + h - r) +
+      " V " + (y + r) + " A " + r + " " + r + " 0 0 1 " + (x + r) + " " + y + " Z";
+  }
+  function foldKey(key) {
+    var inner = key.firstChild, base = inner.querySelector('.bd-el[data-el="legend:"]');
+    var box = base.getAttribute("data-box").split(" ").map(Number), r = Number(base.getAttribute("data-r")) || 0;
+    var shift = 0, above = {};
+    [].slice.call(inner.querySelectorAll(".bd-el[data-title]")).forEach(function (t) {
+      var s = t.getAttribute("data-section");
+      above[s] = shift;
+      if (folded[s]) shift += Number(t.getAttribute("data-fold")) || 0;
+      t.classList.toggle("bd-folded", !!folded[s]);
+      t.setAttribute("aria-expanded", folded[s] ? "false" : "true");
+    });
+    [].slice.call(inner.querySelectorAll(".bd-el[data-section]")).forEach(function (g) {
+      var s = g.getAttribute("data-section");
+      g.style.display = folded[s] && !g.hasAttribute("data-title") ? "none" : "";
+      if (above[s]) g.setAttribute("transform", "translate(0 " + -above[s] + ")");
+      else g.removeAttribute("transform");
+    });
+    var h = box[3] - shift;
+    base.firstElementChild.setAttribute("d", boxPath(box[0], box[1], box[2], h, r));
+    inner.setAttribute("viewBox", [box[0], box[1], box[2], h].join(" "));
+    inner.setAttribute("height", String(h));
+  }
+  keys.forEach(function (key) {
+    [].slice.call(key.querySelectorAll(".bd-el[data-title]")).forEach(function (t) {
+      t.setAttribute("tabindex", "0");
+      t.setAttribute("role", "button");
+      var name = (t.textContent || "").trim().toLowerCase();
+      t.setAttribute("aria-label", name.charAt(0).toUpperCase() + name.slice(1));
+    });
+    foldKey(key);
+  });
+  function toggleFold(t) {
+    var s = t.getAttribute("data-section");
+    folded[s] = !folded[s];
+    keys.forEach(foldKey);
+  }
+  dockEl.addEventListener("click", function (e) {
+    var t = e.target && e.target.closest ? e.target.closest(".bd-key .bd-el[data-title]") : null;
+    if (t) toggleFold(t);
+  });
+  dockEl.addEventListener("keydown", function (e) {
+    var t = e.target && e.target.closest ? e.target.closest(".bd-key .bd-el[data-title]") : null;
+    if (!t || (e.key !== "Enter" && e.key !== " ")) return;
+    e.preventDefault();
+    toggleFold(t);
+  });
   function applyKeys() {
     keys.forEach(function (k) { k.hidden = !showKey.checked || k.getAttribute("data-view") !== keyView; });
   }
@@ -420,6 +506,62 @@ ${hasPaths ? `
         <label><input type="checkbox" id="bd-alllines"${opts.allLines ? " checked" : ""} /> Show all lines</label>
         <label title="With Show all lines off: still draw a line that touches a group, or joins two boxes outside every group"><input type="checkbox" id="bd-keeplines"${opts.strictLines ? "" : " checked"} /> Keep group lines</label>` : ""}${dock ? `
         <label><input type="checkbox" id="bd-showkey"${opts.hideLegend ? "" : " checked"} /> Legend</label>` : ""}`;
+
+  // The hierarchy: emitted only when a level has one, so a page without is
+  // the page it always was. Every element in it carries the diagram's tag,
+  // so search, paths, the timeline and a click into a level work on it as
+  // they do on the diagram; the face not on show is display:none, which is
+  // also what keeps the explorer's scroll-to from aiming at it.
+  const hier = opts.hierarchy;
+  const hierCss = hier
+    ? `
+  /* ── The hierarchy: each level drawn a second way, one of the two on show. ── */
+  body:not(.bd-hier-on) svg[data-face^="hierarchy"],
+  body.bd-hier-on svg[data-face="diagram"],
+  body.bd-hier-on:not(.bd-hier-all) svg[data-face="hierarchy-all"],
+  body.bd-hier-on.bd-hier-all svg[data-face="hierarchy"][data-all] { display: none; }
+  body.bd-hier-here .bd-dock .bd-key { display: none; }
+  .bd-btn[hidden] { display: none; }
+  .bd-btn[aria-pressed="true"] {
+    border-color: ${accent}; color: ${palette.text};
+    background: color-mix(in srgb, ${accent} 16%, ${palette.surface2});
+  }`
+    : "";
+  const hierJs = hier
+    ? `
+  // ── The hierarchy: one button switches every level, as the editor's does;
+  //    a level with nothing to draw that way keeps its diagram. ──
+  var hierBtn = $("bd-hier"), hierAll = $("bd-hierall"), hierView = "";
+  var LEFT_OUT = ${JSON.stringify(hier.leftOut ?? {}).replace(/</g, "\\u003c")};
+  function faceOf(key, face) {
+    var views = document.querySelectorAll("section[data-view]"), root = $("bd-stage");
+    for (var i = 0; i < views.length; i++) if (views[i].getAttribute("data-view") === key) root = views[i];
+    return root.querySelector('svg[data-face="' + face + '"]');
+  }
+  function pressed(btn) { return btn.getAttribute("aria-pressed") === "true"; }
+  function applyHier() {
+    var on = pressed(hierBtn), here = !!faceOf(hierView, "hierarchy");
+    document.body.classList.toggle("bd-hier-on", on);
+    document.body.classList.toggle("bd-hier-here", on && here);
+    document.body.classList.toggle("bd-hier-all", pressed(hierAll));
+    hierBtn.disabled = !here;
+    hierBtn.title = here
+      ? "Draw this level as a hierarchy: each element as wide as what is under it"
+      : "Nothing on this level to draw as a hierarchy";
+    hierAll.hidden = !(on && here && faceOf(hierView, "hierarchy-all"));
+    hierAll.title = LEFT_OUT[hierView] ? "Show what this reading leaves out: " + LEFT_OUT[hierView] : "Show everything";
+  }
+  [hierBtn, hierAll].forEach(function (btn) {
+    btn.addEventListener("click", function () { btn.setAttribute("aria-pressed", String(!pressed(btn))); applyHier(); });
+  });
+  document.addEventListener("bd:view", function (e) { hierView = e.detail; applyHier(); });
+  applyHier();`
+    : "";
+  const hierButtons = hier
+    ? `
+    <button class="bd-btn" id="bd-hier" type="button" aria-pressed="${hier.open ? "true" : "false"}">Hierarchy</button>
+    <button class="bd-btn" id="bd-hierall" type="button" aria-pressed="false" hidden>Show all</button>`
+    : "";
 
   const pathsSection = hasPaths
     ? `
@@ -543,7 +685,7 @@ ${hasPaths ? `
   .bd-el { transition: opacity 160ms; }
   .bd-dim { opacity: 0.22; filter: grayscale(1); }
   .bd-hidden { display: none; }
-  ${pathCss}${explorer ? explorerCss(palette, accent, explorer.routeColor, light) : ""}${opts.tasks ? htmlTaskCss(palette, accent) : ""}${viewerCss}${linkCss}`;
+  ${pathCss}${explorer ? explorerCss(palette, accent, explorer.routeColor, light) : ""}${opts.tasks ? htmlTaskCss(palette, accent) : ""}${viewerCss}${linkCss}${hierCss}`;
 
   // The player. Plain script, no modules, nothing external; every hook is
   // looked up by id so the markup above stays the single source of structure.
@@ -578,7 +720,7 @@ ${hasPaths ? `
   var full2 = $("bd-full2"); if (full2) full2.addEventListener("click", function () { dropdown.hidden = true; fullscreen(); });
   var fit = $("bd-fit");
   fit.addEventListener("change", function () { $("bd-stage").classList.toggle("fit", fit.checked); });
-${pathJs}${viewerJs}${linkJs}
+${pathJs}${viewerJs}${linkJs}${hierJs}
   if (!STOPS.length) return; // undated document: a plain viewer, and that is all
 
   // ── The scrubber. Cursor is a DAY; stops are where ticks and snapping live. ──
@@ -733,7 +875,7 @@ ${
   <header class="bd-bar">
     <span class="bd-title">${title}</span>
     <span class="bd-sub">interactive export</span>
-    <span class="bd-spacer"></span>${explorer ? explorerSearchMarkup : ""}${opts.tasks ? htmlTaskMarkup : ""}
+    <span class="bd-spacer"></span>${explorer ? explorerSearchMarkup : ""}${opts.tasks ? htmlTaskMarkup : ""}${hierButtons}
     <button class="bd-btn bd-btn--icon" id="bd-full" title="Full screen" aria-label="Full screen">&#x26F6;</button>
     <div class="bd-menuwrap">
       <button class="bd-btn bd-btn--icon" id="bd-menu" title="Presentation options" aria-haspopup="menu" aria-label="Presentation options">&#8943;</button>
@@ -802,6 +944,10 @@ export interface MultiViewHtmlOptions {
   hideLater?: boolean;
   /** See `TimelineHtmlOptions.hideLegend`. */
   hideLegend?: boolean;
+  /** See `TimelineHtmlOptions.legendFolded`. */
+  legendFolded?: readonly string[];
+  /** See `TimelineHtmlOptions.hierarchy` — each level's section holds its own. */
+  hierarchy?: TimelineHtmlOptions["hierarchy"];
 }
 
 /**
@@ -970,6 +1116,8 @@ export function buildMultiViewHtml(opts: MultiViewHtmlOptions): string {
     timelineDate: opts.timelineDate,
     hideLater: opts.hideLater,
     hideLegend: opts.hideLegend,
+    legendFolded: opts.legendFolded,
+    hierarchy: opts.hierarchy,
   });
 
   return page

@@ -134,6 +134,25 @@ test.describe("task graphs", () => {
     await expect(studio.node("infra").locator(".as-node")).not.toHaveClass(/as-node--dimmed/);
   });
 
+  test("a legend section folds to its title, and the exported page opens folded the same way", async ({ studio, page }, testInfo) => {
+    const plan = page.getByRole("group", { name: "Plan" });
+    const title = plan.getByRole("button", { name: "Plan" });
+    await expect(plan.locator(".as-legend__plan")).toBeVisible();
+    await title.click();
+    await expect(title).toHaveAttribute("aria-expanded", "false");
+    await expect(plan.locator(".as-legend__plan")).toHaveCount(0);
+
+    const download = await studio.download(() => studio.fromMenu("Export", /^Interactive HTML/));
+    const html = testInfo.outputPath("folded.html");
+    await download.saveAs(html);
+    await page.goto(`file://${html}`);
+    const pageTitle = page.locator('#bd-dock .bd-el[data-title][data-section="plan"]');
+    await expect(pageTitle).toHaveAttribute("aria-expanded", "false");
+    await expect(page.locator("#bd-dock [data-plan]")).toBeHidden();
+    await pageTitle.click();
+    await expect(page.locator("#bd-dock [data-plan]")).toBeVisible();
+  });
+
   test("a dependency line shows only while one of its tasks is hovered", async ({ studio, page }) => {
     const dep = page.locator('.react-flow__edge[data-id="dep"]');
     const pre = page.locator('.react-flow__edge[data-id="pre"]');
@@ -270,11 +289,13 @@ test.describe("task graphs in the interactive HTML export", () => {
     await expect(page.locator(part("build", "check-open"))).toBeVisible();
 
     await page.locator('.bd-el[data-el="person:Ravi"]').hover();
-    await expect(page.locator('.bd-el[data-el="node:design"]:not([data-part])')).toHaveClass(/bd-pmute/);
+    // On the diagram; the level's hierarchy beside it carries the same tags.
+    const diagram = page.locator('svg:not([data-face^="hierarchy"])');
+    await expect(diagram.locator('.bd-el[data-el="node:design"]:not([data-part])')).toHaveClass(/bd-pmute/);
     await page.locator('.bd-el[data-el="person:Ana"]').click();
     await page.mouse.move(5, 5);
-    await expect(page.locator('.bd-el[data-el="node:infra"]:not([data-part])')).toHaveClass(/bd-pmute/);
-    await expect(page.locator('.bd-el[data-el="node:design"]:not([data-part])')).not.toHaveClass(/bd-pmute/);
+    await expect(diagram.locator('.bd-el[data-el="node:infra"]:not([data-part])')).toHaveClass(/bd-pmute/);
+    await expect(diagram.locator('.bd-el[data-el="node:design"]:not([data-part])')).not.toHaveClass(/bd-pmute/);
   });
 
   test("Save writes the checks into the file, then every check saves on its own", async ({ studio, page }) => {

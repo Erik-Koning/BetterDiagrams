@@ -34,7 +34,7 @@ import {
   DEFAULT_FONT_SIZE,
   fieldAnchors,
   GATE_BUBBLE_ROOM,
-  hangAbove,
+  hasOpenGate,
   KIND_SHAPES,
   LANE_KINDS,
   isGlyphKind,
@@ -881,7 +881,7 @@ function lintScene(scene: Scene, emit: Emit): void {
   // on it covers what the box waits on, as surely as a box on the box does.
   if (solids.length <= PAIRWISE_LIMIT * 3) {
     for (const g of solids) {
-      if (!hangAbove(g.node)) continue;
+      if (!hasOpenGate(g.node)) continue;
       const open = (g.node.gates ?? []).filter((gate) => gate.met !== true);
       const words = `Needs: ${open[0]?.label ?? ""}${open.length > 1 ? ` +${open.length - 1}` : ""}`;
       const w = Math.min(240, approxTextWidth(words, 11, "sans") * 1.1 + 20);

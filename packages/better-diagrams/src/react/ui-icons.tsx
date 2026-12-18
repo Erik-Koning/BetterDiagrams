@@ -86,6 +86,8 @@ export const UI_ICONS = {
   bringForward: ["M3.5 4h17", "M12 20.5V8.5", "M7.5 13L12 8.5l4.5 4.5"],
   sendBackward: ["M3.5 20h17", "M12 3.5v12", "M7.5 11L12 15.5l4.5-4.5"],
   group: ["M3.5 7.5v-4h4", "M16.5 3.5h4v4", "M20.5 16.5v4h-4", "M7.5 20.5h-4v-4", "M8.5 8.5h7v7h-7z"],
+  /** A level as a hierarchy: a layer across the top, and what is under it filling its width. */
+  hierarchy: ["M3.5 4h17v5h-17z", "M3.5 12h7.5v8h-7.5z", "M13 12h7.5v8H13z"],
 
   // ── Files and views ──────────────────────────────────────────────────────
   /** Export writes a file out to the disk: the download arrow. */

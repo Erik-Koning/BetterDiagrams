@@ -6,6 +6,7 @@
  * this split the two modules form a runtime import cycle.
  */
 import type { IconPaths } from "./icons";
+import type { LegendSection } from "./legend-sections";
 import type { DiagramTemplate, IconName, NodeKind, ValidateOptions } from "../contract/schema";
 import type { NodeShape } from "../contract/shapes";
 import type { StyleRule } from "../contract/style-rules";
@@ -155,6 +156,24 @@ export interface ExportContext<TDoc = DiagramTemplate> {
    * against. Absent otherwise.
    */
   diffBase?: TDoc;
+  /**
+   * Which way the screen draws the level: `"hierarchy"` while the Hierarchy
+   * view is up. An exporter that draws both opens on it (the interactive
+   * HTML page); a picture exporter draws the diagram either way.
+   */
+  view?: "diagram" | "hierarchy";
+  /**
+   * `false` when the host has switched the hierarchy off
+   * (`controls={{ hierarchy: false }}`): the interactive HTML page leaves it
+   * out too. Absent, it is offered.
+   */
+  hierarchy?: boolean;
+  /**
+   * The legend's sections folded on screen (`LegendSection`). The
+   * interactive HTML page opens with them folded too; a picture has every
+   * row whatever the screen shows.
+   */
+  legendFolded?: readonly LegendSection[];
 }
 
 export interface ExportResult {
@@ -177,6 +196,14 @@ export interface ExporterDef<TDoc = DiagramTemplate> {
    */
   fullDocument?: boolean;
   /**
+   * Draw the document dressed as the screen shows it even with
+   * `fullDocument`: the key to the notation a host (`legend="symbols"`) or a
+   * viewer turned on, and a read-only viewer's own say on the assignees. A
+   * page of the whole document — the interactive HTML — is still a picture;
+   * a document format never takes the dress, and doesn't set this.
+   */
+  dressed?: boolean;
+  /**
    * Whether the Export menu offers it for this document; absent means always.
    * A data dictionary needs tables; a schema change report needs a baseline.
    */
@@ -196,8 +223,14 @@ export interface RegistryExtensions {
    * the same key; `null` removes a built-in.
    */
   nodeKinds?: Record<string, (Partial<NodeKindDef> & { label?: string }) | null>;
-  /** Add or override icons, as 24x24 viewBox path data. `null` removes one. */
-  icons?: Record<string, IconPaths | null>;
+  /**
+   * Add or override icons. An icon is path data on a 24x24 viewBox, stroked
+   * in the node's colour like the built-ins — or a whole SVG as a string,
+   * for a logo or a mark that has colours of its own (checked and shown as
+   * a picture; see `svgIconDataUrl`, which says whether one is taken).
+   * `null` removes one.
+   */
+  icons?: Record<string, IconPaths | string | null>;
   /** Add or override export formats. `null` removes a built-in. */
   exporters?: Record<string, ExporterDef | null>;
   /** Add or override infra providers for zones. `null` removes a built-in. */
@@ -220,6 +253,8 @@ export interface ResolvedRegistry {
   nodeKinds: Record<string, NodeKindDef>;
   kindOrder: string[];
   icons: Record<string, IconPaths>;
+  /** The icons registered as whole SVG pictures, by name: each a `data:` URL. */
+  iconImages: Record<string, string>;
   iconNames: string[];
   exporters: Record<string, ExporterDef>;
   exporterOrder: string[];
@@ -231,6 +266,8 @@ export interface ResolvedRegistry {
   containerKinds: string[];
   annotationKinds: string[];
   pointKinds: string[];
+  /** Kinds whose boxes hold rows (`record`): a data model's, which has no C4 level. */
+  recordKinds: string[];
   promptExtraRules?: string;
 }
 
@@ -241,10 +278,26 @@ export function kindDef(registry: ResolvedRegistry, kind: NodeKind): NodeKindDef
   return registry.nodeKinds[kind as string] ?? FALLBACK_KIND;
 }
 
-/** Look up icon path data; returns undefined for "none" and unknown names. */
+/** Look up icon path data; returns undefined for "none", unknown names, and an icon that is a picture. */
 export function iconPaths(registry: ResolvedRegistry, icon: IconName): IconPaths | undefined {
   if (!icon || icon === "none") return undefined;
   return registry.icons[icon as string];
+}
+
+/** An icon as it is drawn: stroke paths in the node's colour, or a picture with its own. */
+export type IconArt = { paths: IconPaths; image?: undefined } | { image: string; paths?: undefined };
+
+/**
+ * Look up an icon either way it can be registered — what every renderer
+ * asks, so a picture icon shows wherever a path icon would. Undefined for
+ * "none" and unknown names.
+ */
+export function iconArt(registry: ResolvedRegistry, icon: IconName | undefined): IconArt | undefined {
+  if (!icon || icon === "none") return undefined;
+  const image = registry.iconImages[icon as string];
+  if (image) return { image };
+  const paths = registry.icons[icon as string];
+  return paths ? { paths } : undefined;
 }
 
 /** Look up a provider, falling back to a neutral grey for unregistered ids. */

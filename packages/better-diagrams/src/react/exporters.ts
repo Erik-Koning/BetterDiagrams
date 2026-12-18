@@ -38,6 +38,8 @@ import { taskReportMarkdown, tasksCsv } from "../contract/task-report";
 import { storesFields } from "../contract/coverage";
 import { dataDictionary, dictionaryCsv, dictionaryMarkdown } from "../contract/dictionary";
 import { schemaDiff } from "../contract/schema-diff";
+import { ACTOR_KIND, ICON_KIND, topLevel } from "../contract/c4";
+import { loadIconImages } from "./svg-icon";
 import { buildSchemaReportHtml } from "./schema-report-html";
 import {
   blobToUint8,
@@ -82,7 +84,8 @@ export function renderTemplateToSvg(
 
 /** Kind → C4-PlantUML element macro. Anything unmapped becomes a Container. */
 const C4_MACRO: Record<string, string> = {
-  client: "Person",
+  actor: "Person",
+  system: "System",
   database: "ContainerDb",
   queue: "ContainerQueue",
   external: "System_Ext",
@@ -201,7 +204,28 @@ export function renderTemplateToC4Puml(rawTemplate: DiagramTemplate): string {
   // — a zoned document rendered with only the container library and PlantUML
   // reported an undefined macro. The deployment library includes the container
   // one itself, so exactly one !include is right in both cases.
-  const stdlib = zoneIds.length ? "C4_Deployment" : "C4_Container";
+  //
+  // A document that STATES its top level is exported as that C4 diagram:
+  // a context's boxes are systems, a component level's are components. One
+  // that doesn't keeps the container vocabulary this always wrote, whatever
+  // its contents suggest — an inferred level renames nothing here. (With
+  // zones the deployment library is the one included, and it knows no
+  // `Component`, so a zoned component level stays containers.)
+  const top = topLevel(rawTemplate);
+  const stated = top.stated ? top.level : null;
+  // Before there was an `actor`, a `client` box stood for the person using
+  // the system, and was exported as one. A document that has actors, or says
+  // which level it is, was written since: its clients are applications.
+  const clientIsPerson = !stated && !rawTemplate.nodes.some((n) => n.kind === ACTOR_KIND);
+  const flavour = stated === "context" ? "System" : stated === "component" && !zoneIds.length ? "Component" : "Container";
+  const boundary = flavour === "System" ? "Boundary" : "Container_Boundary";
+  const stdlib = zoneIds.length
+    ? "C4_Deployment"
+    : flavour === "System"
+      ? "C4_Context"
+      : flavour === "Component"
+        ? "C4_Component"
+        : "C4_Container";
   lines.push(
     `!include https://raw.githubusercontent.com/plantuml-stdlib/C4-PlantUML/master/${stdlib}.puml`,
   );
@@ -220,9 +244,19 @@ export function renderTemplateToC4Puml(rawTemplate: DiagramTemplate): string {
     // Cloud pack kinds carry their semantics in their shape: aws-dynamodb is
     // a cylinder, azure-service-bus a pipe — export them as what they are.
     const cloudShape = CLOUD_NODE_KINDS[n.kind as string]?.shape;
-    const macro =
+    if (n.kind === ICON_KIND) {
+      // A device, a building, a vehicle: not a C4 element, so plain PlantUML,
+      // which the C4 macros' relations still connect by its alias.
+      lines.push(`${indent}rectangle "${q(n.label)}" as ${safe(n.id)}`);
+      return;
+    }
+    const mapped =
+      (n.kind === "client" && clientIsPerson ? "Person" : undefined) ??
       C4_MACRO[n.kind as string] ??
       (cloudShape === "cylinder" ? "ContainerDb" : cloudShape === "pipe" ? "ContainerQueue" : "Container");
+    // `ContainerDb` → `SystemDb` / `ComponentDb`: the same three shapes exist
+    // at every level, under that level's name.
+    const macro = mapped.startsWith("Container") ? `${flavour}${mapped.slice("Container".length)}` : mapped;
     const tech = n.description ? `, "${q(n.description)}"` : "";
     // Non-default lifecycle stages travel as C4 tags, so a host stylesheet
     // (AddElementTag) can restyle them; harmless when undefined there.
@@ -233,7 +267,7 @@ export function renderTemplateToC4Puml(rawTemplate: DiagramTemplate): string {
   const emitLevel = (parentId: string | null, indent: string) => {
     for (const n of children.get(parentId) ?? []) {
       if (isFrameKind(n.kind as string)) {
-        lines.push(`${indent}Container_Boundary(${safe(n.id)}, "${q(n.label)}") {`);
+        lines.push(`${indent}${boundary}(${safe(n.id)}, "${q(n.label)}") {`);
         emitLevel(n.id, `${indent}  `);
         lines.push(`${indent}}`);
       } else {
@@ -257,7 +291,7 @@ export function renderTemplateToC4Puml(rawTemplate: DiagramTemplate): string {
     lines.push(`Deployment_Node(${safeZone(zone.id)}, "${q(zone.label)}", "${q(zone.provider)}") {`);
     for (const n of members) {
       if (isFrameKind(n.kind as string)) {
-        lines.push(`  Container_Boundary(${safe(n.id)}, "${q(n.label)}") {`);
+        lines.push(`  ${boundary}(${safe(n.id)}, "${q(n.label)}") {`);
         emitLevel(n.id, "    ");
         lines.push("  }");
       } else {
@@ -268,7 +302,7 @@ export function renderTemplateToC4Puml(rawTemplate: DiagramTemplate): string {
   }
   for (const n of byZone.get(null) ?? []) {
     if (isFrameKind(n.kind as string)) {
-      lines.push(`Container_Boundary(${safe(n.id)}, "${q(n.label)}") {`);
+      lines.push(`${boundary}(${safe(n.id)}, "${q(n.label)}") {`);
       emitLevel(n.id, "  ");
       lines.push("}");
     } else {
@@ -465,7 +499,7 @@ export function renderTemplateToMermaid(rawTemplate: DiagramTemplate): string {
     else if (n.kind === "end") lines.push(`${indent}${safe(n.id)}(((${n.label.trim() ? text : '" "'})))`);
     else if (n.kind === "state") lines.push(`${indent}${safe(n.id)}(${text})`);
     else if (n.kind === "subprocess") lines.push(`${indent}${safe(n.id)}[[${text}]]`);
-    else if (n.kind === "terminator" || n.kind === "client" || n.kind === "external")
+    else if (n.kind === "terminator" || n.kind === "client" || n.kind === "actor" || n.kind === "external")
       lines.push(`${indent}${safe(n.id)}([${text}])`);
     else if (n.kind === "io") lines.push(`${indent}${safe(n.id)}[/${text}/]`);
     else if (n.kind === "queue" || cloudShape === "pipe") lines.push(`${indent}${safe(n.id)}[[${text}]]`);
@@ -519,6 +553,8 @@ export const BUILTIN_EXPORTERS: Record<string, ExporterDef> = {
     label: "PNG image",
     hint: "Raster snapshot at 2x",
     async run({ template, registry, filename, palette, mode, gradients, styleRules, wholeDocument }: ExportContext) {
+      // A canvas draws only pictures that have loaded: a host's SVG icons first.
+      await loadIconImages(registry);
       const { canvas } = renderTemplateToCanvas(template, registry, 2, palette, { mode, gradients, styleRules, wholeDocument });
       return { blob: await canvasToBlob(canvas, "image/png"), filename: `${filename}.png` };
     },
@@ -531,6 +567,7 @@ export const BUILTIN_EXPORTERS: Record<string, ExporterDef> = {
       // is rendered at 2x for sharpness, and handing those dimensions to the
       // PDF writer prints the diagram at twice its physical size (a 1036px
       // document came out as a 21-inch page).
+      await loadIconImages(registry);
       const { canvas, width, height } = renderTemplateToCanvas(template, registry, 2, palette, { mode, gradients, styleRules, wholeDocument });
       const jpegBlob = await canvasToBlob(canvas, "image/jpeg", 0.92);
       const jpeg = await blobToUint8(jpegBlob);
@@ -556,6 +593,8 @@ export const BUILTIN_EXPORTERS: Record<string, ExporterDef> = {
     // The page carries its own scrubber, so it needs every element and every
     // date — a hide-mode slice would leave it nothing to scrub.
     fullDocument: true,
+    // …and the dress the screen has: the key to the notation it shows.
+    dressed: true,
     // The page builder — its runtime, panels and task player — loads when an
     // export asks for it, so an editor that never exports HTML never ships it.
     async run(ctx: ExportContext) {

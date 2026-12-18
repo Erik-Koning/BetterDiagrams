@@ -14,6 +14,9 @@ export function absolutePosition(node: DiagramNode, byId: Map<string, DiagramNod
 export function activeScenario(template: DiagramTemplate): string | null;
 
 // @public
+export const ACTOR_KIND = "actor";
+
+// @public
 export function addEdge(template: DiagramTemplate, input: EdgeInput): DiagramTemplate;
 
 // @public
@@ -107,6 +110,9 @@ export function arrangeSelection(template: DiagramTemplate, ids: readonly string
 
 // @public (undocumented)
 export type ArrangeSource = "kept" | "polished" | "placed";
+
+// @public
+export function asC4Level(value: unknown): C4Level | undefined;
 
 // @public
 export const ASSIGNEE_DISPLAYS: readonly ["show", "hide"];
@@ -206,13 +212,65 @@ export function buildTimeline(dates: Iterable<DiagramDate | undefined | null>): 
 export const BUILTIN_LINT_RULES: Record<string, LintRuleDef>;
 
 // @public
+export const C4_LEVEL_NAMES: Readonly<Record<C4Level, string>>;
+
+// @public
+export const C4_LEVELS: readonly ["context", "container", "component", "code"];
+
+// @public (undocumented)
+export type C4Level = (typeof C4_LEVELS)[number];
+
+// @public
+export interface C4LevelMismatch {
+    level: C4Level;
+    // (undocumented)
+    message: string;
+    // (undocumented)
+    nodeId: string;
+}
+
+// @public
+export function c4LevelMismatches(template: DiagramTemplate, opts?: C4Options): C4LevelMismatch[];
+
+// @public (undocumented)
+export interface C4Options {
+    annotationKinds?: readonly string[];
+    containerKinds?: readonly string[];
+    recordKinds?: readonly string[];
+}
+
+// @public
+export const CAPTION_SIDES: readonly ["bottom", "top", "right", "left"];
+
+// @public
 export const CAPTION_WIDTH = 132;
 
 // @public
 export function captionLines(label: string): string[];
 
 // @public
-export type CaptionSide = "bottom" | "top" | "right" | "left";
+export interface CaptionReach {
+    // (undocumented)
+    bottom: number;
+    // (undocumented)
+    left: number;
+    // (undocumented)
+    right: number;
+    // (undocumented)
+    top: number;
+}
+
+// @public
+export function captionReach(node: {
+    kind: string;
+    label: string;
+    w: number;
+    h: number;
+    captionSide?: CaptionSide;
+}): CaptionReach;
+
+// @public (undocumented)
+export type CaptionSide = (typeof CAPTION_SIDES)[number];
 
 // @public
 export function captionSides(template: {
@@ -526,6 +584,9 @@ export const DEFAULT_FONT_SIZE = 13;
 // @public
 export const DEFAULT_HEARTBEAT_AFTER = "15m";
 
+// @public
+export const DEFAULT_LINE_STYLE_MEANINGS: Readonly<Record<EdgeStyle, string>>;
+
 // @public (undocumented)
 export const DEFAULT_REFERENCE_PATTERNS: readonly RegExp[];
 
@@ -611,6 +672,7 @@ export type DiagramEdgeData = {
     providers?: string[];
     tech?: string;
     relation?: string;
+    bundle?: boolean;
     secondary?: boolean;
     direction?: EdgeDirection;
     startHead?: EdgeHead;
@@ -644,6 +706,7 @@ export function diagramJsonSchema(options?: JsonSchemaOptions): JsonSchema;
 export interface DiagramNode {
     assignees?: string[];
     capacity?: number;
+    captionSide?: CaptionSide;
     collapsed?: boolean;
     color?: string;
     data?: Record<string, unknown>;
@@ -720,6 +783,7 @@ export type DiagramNodeData = {
     startDate?: DiagramDate;
     textAlign?: NodeTextAlign;
     textVAlign?: NodeTextVAlign;
+    captionSide?: CaptionSide;
     wrap?: boolean;
     fill?: boolean;
     outline?: NodeOutline;
@@ -769,6 +833,7 @@ export interface DiagramSettings {
     htmlTimeline?: HtmlTimeline;
     htmlTimelineDate?: HtmlTimelineDate;
     layout?: LayoutPreferences;
+    legend?: LegendSettings;
     nodeLabels?: NodeLabelMode;
     notation?: Notation;
     roadmap?: RoadmapAxis;
@@ -789,6 +854,7 @@ export interface DiagramTemplate {
         routing?: EdgeRouting;
         versionTag?: string;
         versionTagPosition?: VersionTagPosition;
+        level?: C4Level;
         views?: Record<string, ViewRecord>;
         [key: string]: unknown;
     };
@@ -991,6 +1057,9 @@ export interface Domain {
 
 // @public
 export function drillableIds(t: DiagramTemplate): string[];
+
+// @public
+export function drillDepth(template: DiagramTemplate, focusId: string | null | undefined, opts?: C4Options): number;
 
 // @public
 export function duplicateWithConnections(template: DiagramTemplate, selectedIds: readonly string[], options?: {
@@ -1919,6 +1988,10 @@ export function hangAbove(node: {
     gates?: ReadonlyArray<{
         met?: true;
     }>;
+    kind?: string;
+    label?: string;
+    captionSide?: CaptionSide;
+    h?: number;
 }): number;
 
 // @public
@@ -1926,13 +1999,25 @@ export function hangBelow(node: {
     kind: string;
     label: string;
     assignees?: readonly string[];
+    captionSide?: CaptionSide;
+    h?: number;
 }): number;
 
 // @public
 export function hasField(doc: FieldDocument, ref: Pin): boolean;
 
 // @public
+export function hasHierarchy(template: DiagramTemplate, opts?: HierarchyOptions): boolean;
+
+// @public
 export function hasLanes(template: DiagramTemplate): boolean;
+
+// @public
+export function hasOpenGate(node: {
+    gates?: ReadonlyArray<{
+        met?: true;
+    }>;
+}): boolean;
 
 // @public
 export function hasOverlaps(template: DiagramTemplate, opts?: {
@@ -1947,6 +2032,135 @@ export interface HeartbeatSettings {
     after?: string;
     when?: StyleCondition;
 }
+
+// @public
+export const HIERARCHY_MAX_CELLS = 36;
+
+// @public (undocumented)
+export const HIERARCHY_METRICS: Readonly<HierarchyMetrics>;
+
+// @public (undocumented)
+export interface HierarchyCell {
+    below?: number;
+    color?: string;
+    depth: number;
+    // (undocumented)
+    description: string;
+    // (undocumented)
+    fillColor?: string;
+    frameId?: string;
+    // (undocumented)
+    h: number;
+    // (undocumented)
+    icon: string;
+    id: string;
+    inside?: number;
+    // (undocumented)
+    kind: string;
+    // (undocumented)
+    label: string;
+    labelSpan?: {
+        x: number;
+        w: number;
+    };
+    // (undocumented)
+    role: HierarchyRole;
+    side?: "left" | "right" | "top" | "bottom";
+    // (undocumented)
+    status?: string;
+    // (undocumented)
+    w: number;
+    // (undocumented)
+    x: number;
+    // (undocumented)
+    y: number;
+}
+
+// @public (undocumented)
+export interface HierarchyLink {
+    // (undocumented)
+    curve?: true;
+    edgeIds: string[];
+    from: string;
+    heads: "end" | "both" | "none";
+    // (undocumented)
+    id: string;
+    // (undocumented)
+    kind: HierarchyLinkKind;
+    label?: string;
+    points: Array<[number, number]>;
+    // (undocumented)
+    to: string;
+}
+
+// @public
+export type HierarchyLinkKind = "spine" | "actor" | "context" | "cross";
+
+// @public
+export interface HierarchyMetrics {
+    // (undocumented)
+    actorGap: number;
+    // (undocumented)
+    actorHeight: number;
+    actorWidth: number;
+    cellHeight: number;
+    // (undocumented)
+    cellMaxWidth: number;
+    cellMinWidth: number;
+    // (undocumented)
+    frameHeader: number;
+    framePad: number;
+    gap: number;
+    gridGap: number;
+    lane: number;
+    perRow: number;
+    rowGap: number;
+}
+
+// @public (undocumented)
+export interface HierarchyOptions {
+    actorKinds?: readonly string[];
+    annotationKinds?: readonly string[];
+    below?: readonly string[];
+    containerKinds?: readonly string[];
+    context?: boolean;
+    focusId?: string | null;
+    maxCells?: number;
+    // (undocumented)
+    metrics?: Partial<HierarchyMetrics>;
+    pointKinds?: readonly string[];
+    showAll?: boolean;
+}
+
+// @public
+export type HierarchyRole = "cell" | "frame" | "actor" | "loose" | "context" | "boundary";
+
+// @public (undocumented)
+export interface HierarchyView {
+    below: string[];
+    cellOf: Record<string, string>;
+    // (undocumented)
+    cells: HierarchyCell[];
+    focusId: string | null;
+    // (undocumented)
+    height: number;
+    hidden: {
+        notes: string[];
+        unconnected: string[];
+        folded: number;
+        edges: string[];
+        outside: string[];
+    };
+    // (undocumented)
+    links: HierarchyLink[];
+    // (undocumented)
+    showAll: boolean;
+    // (undocumented)
+    width: number;
+}
+
+// @public
+export function hierarchyView(template: DiagramTemplate, opts?: HierarchyOptions): HierarchyView;
 
 // @public
 export type HopMultiplicity = "one" | "many" | "unknown";
@@ -1981,8 +2195,14 @@ export type HtmlTimeline = (typeof HTML_TIMELINES)[number];
 // @public (undocumented)
 export type HtmlTimelineDate = (typeof HTML_TIMELINE_DATES)[number];
 
+// @public
+export const ICON_KIND = "icon";
+
 // @public (undocumented)
-export const ICON_NAMES: readonly ["none", "user", "users", "database", "server", "layers", "globe", "cloud", "window", "mobile", "lock", "gear", "bolt", "doc", "code", "mail", "box", "shield", "sparkle", "key", "chart", "search", "filter", "folder", "sync", "cpu", "terminal", "balance", "share", "grid", "branch", "clock", "calendar", "bell", "card", "cart", "activity", "eye", "warning", "check", "link", "image", "video", "pin", "robot", "flask"];
+export const ICON_NAMES: readonly ["none", "user", "users", "database", "server", "layers", "globe", "cloud", "window", "mobile", "lock", "gear", "bolt", "doc", "code", "mail", "box", "shield", "sparkle", "key", "chart", "search", "filter", "folder", "sync", "cpu", "terminal", "balance", "share", "grid", "branch", "clock", "calendar", "bell", "card", "cart", "activity", "eye", "warning", "check", "link", "image", "video", "pin", "robot", "flask", "actor", "admin", "headset", "developer", "guest", "badge", "building", "bank", "factory", "store", "hospital", "school", "home", "warehouse", "laptop", "desktop", "tablet", "watch", "printer", "camera", "microphone", "router", "sensor", "disk", "truck", "car", "plane", "ship", "wifi", "antenna", "satellite", "firewall", "plug", "chat", "phone", "coin", "wrench", "bug", "lightbulb", "tag", "flag", "star", "receipt", "briefcase", "brain", "braces", "function", "webhook", "puzzle", "workflow"];
+
+// @public
+export const ICON_SHAPE_FILL = 0.92;
 
 // @public (undocumented)
 export type IconName = (typeof ICON_NAMES)[number] | (string & {});
@@ -2103,6 +2323,9 @@ export function isGlyphKind(kind: string, kindShapes?: Readonly<Record<string, N
 
 // @public
 export function isGlyphShape(shape: NodeShape | undefined): boolean;
+
+// @public
+export function isIconShape(shape: NodeShape | undefined): boolean;
 
 // @public
 export function isOverdue(date: DiagramDate | undefined | null, status: string | undefined, today?: DiagramDate): boolean;
@@ -2401,6 +2624,25 @@ export interface LayoutStability {
 export function layoutStability(before: DiagramTemplate, after: DiagramTemplate, opts?: LintLayoutOptions): LayoutStability;
 
 // @public
+export const LEGEND_SYMBOLS: readonly ["show", "hide"];
+
+// @public
+export interface LegendSettings {
+    lineColors?: Partial<Record<EdgeColor, string>>;
+    lineStyles?: Partial<Record<EdgeStyle, string>>;
+    symbols?: LegendSymbols;
+}
+
+// @public (undocumented)
+export type LegendSymbols = (typeof LEGEND_SYMBOLS)[number];
+
+// @public
+export function levelAt(template: DiagramTemplate, depth: number, opts?: C4Options): C4Level | null;
+
+// @public
+export function levelLabelAt(template: DiagramTemplate, depth: number, opts?: C4Options): string;
+
+// @public
 export function liftScopedReactFlow(nodes: readonly RFNodeLike[], edges: readonly RFEdgeLike[], focusId: string, opts: ValidateOptions & {
     meta?: DiagramTemplate["meta"];
     base: DiagramTemplate;
@@ -2556,6 +2798,9 @@ export const MAX_EVENTS = 500;
 // @public
 export const MAX_GATES = 8;
 
+// @public
+export const MAX_LEGEND_MEANING = 60;
+
 // @public (undocumented)
 export const MAX_LINEAGE = 50000;
 
@@ -2694,7 +2939,7 @@ export interface NestOptions {
 }
 
 // @public (undocumented)
-export const NODE_KINDS: readonly ["service", "database", "queue", "gateway", "client", "external", "table", "enum", "group", "text", "point", "decision", "terminator", "io", "task", "milestone", "metric", "lm-small", "lm-medium", "llm", "process", "subprocess", "document", "state", "start", "end", "event", "exclusive", "parallel", "inclusive", "lane"];
+export const NODE_KINDS: readonly ["service", "database", "queue", "gateway", "client", "external", "actor", "icon", "system", "table", "enum", "group", "text", "point", "decision", "terminator", "io", "task", "milestone", "metric", "lm-small", "lm-medium", "llm", "process", "subprocess", "document", "state", "start", "end", "event", "exclusive", "parallel", "inclusive", "lane"];
 
 // @public
 export const NODE_LABEL_MODES: readonly ["fit", "truncate"];
@@ -2703,7 +2948,7 @@ export const NODE_LABEL_MODES: readonly ["fit", "truncate"];
 export const NODE_OUTLINES: readonly ["solid", "dashed", "dotted", "none"];
 
 // @public
-export const NODE_SHAPES: readonly ["card", "person", "cylinder", "pipe", "diamond", "parallelogram", "rounded", "document", "subroutine", "circle", "circle-bold", "circle-double", "diamond-cross", "diamond-plus", "diamond-ring"];
+export const NODE_SHAPES: readonly ["card", "person", "cylinder", "pipe", "diamond", "parallelogram", "rounded", "document", "subroutine", "circle", "circle-bold", "circle-double", "diamond-cross", "diamond-plus", "diamond-ring", "icon"];
 
 // @public
 export const NODE_STATUSES: readonly ["proposed", "planned", "stubbed", "dark", "active", "deprecated", "retired"];
@@ -3050,7 +3295,7 @@ export interface PolishOptions extends ArrangeOptions {
 }
 
 // @public
-export const POSITIONAL_FIELDS: readonly ["x", "y", "w", "h", "labelT", "points", "start", "end"];
+export const POSITIONAL_FIELDS: readonly ["x", "y", "w", "h", "labelT", "captionSide", "points", "start", "end"];
 
 // @public
 export const PRE_ACTIVE_STATUSES: readonly string[];
@@ -3775,6 +4020,12 @@ export function sequenceTimelineView(template: SequenceTemplate, at: DiagramDate
 export function setAllZoneProviders(template: DiagramTemplate, provider: string): DiagramTemplate;
 
 // @public
+export function setLegendMeaning(template: DiagramTemplate, what: "style" | "color", key: string, meaning: string): DiagramTemplate;
+
+// @public
+export function setLegendSymbols(template: DiagramTemplate, show: boolean): DiagramTemplate;
+
+// @public
 export function setTaskState<T extends TaskStateDocument>(doc: T, nodeId: string, state: string): T;
 
 // @public
@@ -3799,6 +4050,9 @@ export interface SettleOptions {
 
 // @public
 export function settleRoadmap(doc: DiagramTemplate, opts?: Omit<RoadmapLayoutOptions, "refit">): DiagramTemplate;
+
+// @public
+export function setTopLevel(template: DiagramTemplate, level: C4Level | null): DiagramTemplate;
 
 // @public
 export function setZoneProvider(template: DiagramTemplate, zoneId: string, provider: string): DiagramTemplate;
@@ -4149,6 +4403,72 @@ export function summarizeStructure(doc: FieldDocument, s: ModelStructure, opts?:
     hubs?: number;
 }): StructureSummary;
 
+// @public
+export interface SymbolKey {
+    // (undocumented)
+    colors: SymbolKeyColor[];
+    // (undocumented)
+    kinds: SymbolKeyKind[];
+    // (undocumented)
+    styles: SymbolKeyStyle[];
+}
+
+// @public
+export function symbolKey(drawn: {
+    nodes: ReadonlyArray<{
+        kind: string;
+    }>;
+    edges: ReadonlyArray<{
+        style?: string;
+        color?: string;
+        relation?: string;
+    }>;
+}, settings: DiagramSettings | undefined, opts?: SymbolKeyOptions): SymbolKey;
+
+// @public (undocumented)
+export interface SymbolKeyColor {
+    // (undocumented)
+    color: string;
+    // (undocumented)
+    count: number;
+    label: string;
+}
+
+// @public (undocumented)
+export interface SymbolKeyKind {
+    // (undocumented)
+    count: number;
+    // (undocumented)
+    kind: string;
+}
+
+// @public (undocumented)
+export interface SymbolKeyOptions {
+    annotationKinds?: readonly string[];
+    kindOrder?: readonly string[];
+    pointKinds?: readonly string[];
+    unnamedColors?: boolean;
+}
+
+// @public
+export function symbolKeySize(key: SymbolKey): number;
+
+// @public (undocumented)
+export interface SymbolKeyStyle {
+    // (undocumented)
+    count: number;
+    label: string;
+    stated: boolean;
+    // (undocumented)
+    style: EdgeStyle;
+}
+
+// @public
+export function symbolsShown(settings: DiagramSettings | undefined): boolean;
+
+// @public
+export const SYSTEM_KIND = "system";
+
 // @public (undocumented)
 export interface TableMetrics {
     betweenness: number;
@@ -4446,6 +4766,12 @@ export function titleWidthBound(text: string, size: number): number;
 
 // @public
 export const TODAY_TOKEN = "$today";
+
+// @public
+export function topLevel(template: DiagramTemplate, opts?: C4Options): {
+    level: C4Level | null;
+    stated: boolean;
+};
 
 // @public
 export function toReactFlow(t: DiagramTemplate, opts?: {

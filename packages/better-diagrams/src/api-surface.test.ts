@@ -98,6 +98,7 @@ const CONTRACT_EXPORTS = [
   "LANE_KINDS",
   "PROCESS_KINDS",
   "hangBelow",
+  "captionReach",
   "isGlyphKind",
   "processReads",
   "CAPTION_WIDTH",
@@ -462,6 +463,38 @@ const CONTRACT_EXPORTS = [
   "metricText",
   "GATE_BUBBLE_ROOM",
   "hangAbove",
+  "hasOpenGate",
+  // c4: which level a canvas shows, and the kinds a context diagram is made of
+  "C4_LEVELS",
+  "C4_LEVEL_NAMES",
+  "ACTOR_KIND",
+  "ICON_KIND",
+  "SYSTEM_KIND",
+  "asC4Level",
+  "topLevel",
+  "levelAt",
+  "levelLabelAt",
+  "drillDepth",
+  "setTopLevel",
+  "c4LevelMismatches",
+  // legend: the key to a diagram's own notation
+  "LEGEND_SYMBOLS",
+  "DEFAULT_LINE_STYLE_MEANINGS",
+  "MAX_LEGEND_MEANING",
+  "symbolKey",
+  "symbolKeySize",
+  "symbolsShown",
+  "setLegendSymbols",
+  "setLegendMeaning",
+  // hierarchy: a level as an org chart of what goes through what
+  "HIERARCHY_METRICS",
+  "HIERARCHY_MAX_CELLS",
+  "hierarchyView",
+  "hasHierarchy",
+  // icons standing on their own, and the side a glyph's name stands on
+  "CAPTION_SIDES",
+  "ICON_SHAPE_FILL",
+  "isIconShape",
 ];
 
 // Grouped by react module, mirroring src/react/index.ts.
@@ -470,6 +503,7 @@ const REACT_EXPORTS = [
   "ArchitectureStudio",
   "FieldGridModal",
   "DiffCanvas",
+  "HierarchyCanvas",
   // sequence
   "SequenceStudio",
   "BUILTIN_SEQUENCE_EXPORTERS",
@@ -519,6 +553,7 @@ const REACT_EXPORTS = [
   // theme
   "themeToStyle",
   "paletteFromTheme",
+  "themeColorToHex",
   "DARK_THEME",
   "LIGHT_THEME",
   // presentation mode (technical / marketing)
@@ -537,6 +572,30 @@ const REACT_EXPORTS = [
   "scopeFor",
   "EMPTY_SCOPE",
   "TimelineScrubber",
+  // the host's light or dark, a theme per scheme, a theme from JSON
+  "isThemeSet",
+  "mergeThemes",
+  "resolveTheme",
+  "resolveColorSchemeSetting",
+  "useColorScheme",
+  "useResolvedTheme",
+  "parseTheme",
+  "themeJsonSchema",
+  "THEME_TOKENS",
+  // which of the editor's controls a host shows
+  "STUDIO_CONTROLS",
+  "resolveControls",
+  "LEGEND_SECTIONS",
+  "legendSections",
+  // icons: either way one is registered, and a host's own as a whole SVG
+  "iconArt",
+  "MAX_SVG_ICON_BYTES",
+  "svgIconDataUrl",
+  "loadIconImage",
+  "loadIconImages",
+  // the legend's samples of a kind and of a line
+  "KindSwatch",
+  "LineSwatch",
 ];
 
 // The server entry (`@mosphere/better-diagrams/server`).

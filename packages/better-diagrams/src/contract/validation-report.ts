@@ -48,6 +48,9 @@ import {
   HTML_TIMELINE_DATES,
   HTML_LATER,
   HTML_LEGENDS,
+  CAPTION_SIDES,
+  LEGEND_SYMBOLS,
+  C4_LEVELS,
   SETTINGS_KEYS,
   TASK_PRIORITIES,
   TASK_STAGES,
@@ -64,6 +67,7 @@ import { PATH_KEYS } from "./paths";
 import { TASK_KIND } from "./tasks";
 import { sameTaskStates, taskStatesOf } from "./task-states";
 import { styleRuleIssues } from "./style-rules";
+import { MAX_LEGEND_MEANING } from "./legend";
 
 export const VALIDATION_ISSUE_CODES = [
   /** An element that couldn't be read at all — no usable id, or not an object. */
@@ -191,6 +195,7 @@ export function validateTemplateReport(raw: unknown, opts: ValidateOptions = {})
     vocab(node, "status", NODE_STATUSES, at, `the node is "active"`);
     vocab(node, "textAlign", NODE_TEXT_ALIGNS, at, defaultTextAlign(out.kind) === "center" ? `the text is centred` : `the text is left-aligned`);
     vocab(node, "textVAlign", NODE_TEXT_VALIGNS, at, `the text is centred vertically`);
+    vocab(node, "captionSide", CAPTION_SIDES, at, `the name goes under the mark, or where no line is`);
     // A stage is one of the task's own states when it has them, else a built-in one.
     if (given(node.stage) && node.stage !== out.stage && !out.done) {
       const states = taskStatesOf(template, out);
@@ -356,6 +361,33 @@ export function validateTemplateReport(raw: unknown, opts: ValidateOptions = {})
     vocab(doc.settings, "htmlTimelineDate", HTML_TIMELINE_DATES, "/settings", `the HTML page's timeline opens on today`);
     vocab(doc.settings, "htmlLater", HTML_LATER, "/settings", `the HTML page ghosts what is dated later`);
     vocab(doc.settings, "htmlLegend", HTML_LEGENDS, "/settings", `the HTML page opens with its legend`);
+    if (isObj(doc.settings.legend)) {
+      const legend = doc.settings.legend;
+      unknownKeys(legend, ["symbols", "lineStyles", "lineColors"], "/settings/legend", "legend");
+      vocab(legend, "symbols", LEGEND_SYMBOLS, "/settings/legend", `the legend has no key to the notation`);
+      const meanings = (key: "lineStyles" | "lineColors", known: readonly string[], what: string) => {
+        const value = legend[key];
+        if (!given(value)) return;
+        const at = `/settings/legend${pointer(key)}`;
+        if (!isObj(value)) {
+          add("unknown-value", at, `${key} is an object of meanings by ${what}, so it was dropped.`);
+          return;
+        }
+        for (const [name, text] of Object.entries(value)) {
+          if (!known.includes(name)) {
+            add("unknown-key", `${at}${pointer(name)}`, `"${name}" isn't a ${what} (${known.join(", ")}), so its meaning was dropped.`);
+          } else if (typeof text !== "string") {
+            if (given(text)) add("unknown-value", `${at}${pointer(name)}`, `A meaning is a few words of text, so ${show(text)} was dropped.`);
+          } else if (text.replace(/\s+/g, " ").trim().length > MAX_LEGEND_MEANING) {
+            add("unknown-value", `${at}${pointer(name)}`, `A meaning is at most ${MAX_LEGEND_MEANING} characters, so this one was cut short.`);
+          }
+        }
+      };
+      meanings("lineStyles", EDGE_STYLES, "line style");
+      meanings("lineColors", EDGE_COLORS, "line colour");
+    } else if (given(doc.settings.legend)) {
+      add("unknown-value", "/settings/legend", `legend is an object ({"symbols":"show"}), so ${show(doc.settings.legend)} was dropped.`);
+    }
     for (const issue of styleRuleIssues(doc.settings.styleRules)) {
       add(issue.code, `/settings/styleRules${issue.path}`, issue.message);
     }
@@ -370,6 +402,7 @@ export function validateTemplateReport(raw: unknown, opts: ValidateOptions = {})
   }
   if (isObj(doc.meta)) {
     vocab(doc.meta, "versionTagPosition", VERSION_TAG_POSITIONS, "/meta", `the tag sits top-left`);
+    vocab(doc.meta, "level", C4_LEVELS, "/meta", `the top level is read from what the canvas holds`);
   }
   return { template, issues };
 }

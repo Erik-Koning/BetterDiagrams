@@ -30,7 +30,7 @@ import { GatePanel } from "./gate-panel";
 import { metricText } from "../contract/metric";
 import { DateChip } from "./chrome";
 import { isOverdue } from "../contract/timeline";
-import { kindDef, iconPaths } from "./registry-types";
+import { kindDef, iconArt } from "./registry-types";
 import { ZoneNode } from "./ZoneNode";
 import {
   ASSIGNEE_GAP,
@@ -42,7 +42,7 @@ import {
   teamColor,
 } from "./shapes";
 import { MILESTONE_KIND, TASK_KIND, hasAssigneeStrip, rollupFraction, rollupLabel, type TaskRollup } from "../contract/tasks";
-import { CAPTION_WIDTH, isGlyphShape, laneRuns } from "../contract/shapes";
+import { CAPTION_WIDTH, ICON_SHAPE_FILL, isGlyphShape, isIconShape, laneRuns } from "../contract/shapes";
 
 import { TASK_DONE_INK, taskStateInk, taskStatePill } from "../contract/task-states";
 
@@ -376,10 +376,15 @@ export const ShapeNode = memo(function ShapeNode({
   // What the document's style rules say about this node — never about a
   // stand-in, which shows something that lives elsewhere.
   const rule = isGhostNodeId(id) || data.ghost ? undefined : ruleStyles?.get(id);
-  // A rule's icon, when the registry knows it; else the node's own.
-  const paths = (rule?.icon ? iconPaths(registry, rule.icon) : null) ?? iconPaths(registry, data.icon);
-  const accent = rule?.accent ?? nodeAccent(data, def.accent);
   const shape = def.shape ?? "card";
+  // A rule's icon, when the registry knows it; else the node's own. A node
+  // that IS its icon (a person, a device) can't go without one, so with none
+  // of its own it wears its kind's.
+  const art =
+    (rule?.icon ? iconArt(registry, rule.icon) : undefined) ??
+    iconArt(registry, data.icon) ??
+    (isIconShape(shape) ? iconArt(registry, def.icon) : undefined);
+  const accent = rule?.accent ?? nodeAccent(data, def.accent);
   // A glyph (an event, a gateway) is its mark: the name hangs under the box
   // and nothing else of a card is drawn.
   const glyph = isGlyphShape(shape);
@@ -637,9 +642,18 @@ export const ShapeNode = memo(function ShapeNode({
         ) : null}
         {glyph ? (
           <>
-            {paths ? (
+            {art ? (
               <span className="as-node__glyphicon" aria-hidden="true">
-                <SvgIcon paths={paths} size={Math.round(Math.min(w, h) * 0.5)} color={accent} />
+                {/* In a ring, the icon is half the mark. On its own it is the
+                    mark: as large as the box, a little lighter in the stroke
+                    than it is at card size, where it has to hold up at 22px. */}
+                <SvgIcon
+                  paths={art.paths}
+                  image={art.image}
+                  size={Math.round(Math.min(w, h) * (isIconShape(shape) ? ICON_SHAPE_FILL : 0.5))}
+                  color={accent}
+                  {...(isIconShape(shape) ? { strokeWidth: 1.5 } : {})}
+                />
               </span>
             ) : null}
             {/* The name, under the mark — or on the first side no line uses
@@ -663,9 +677,9 @@ export const ShapeNode = memo(function ShapeNode({
             </div>
           </>
         ) : null}
-        {paths && !glyph ? (
+        {art && !glyph ? (
           <span className="as-node__iconbox" aria-hidden="true">
-            <SvgIcon paths={paths} size={iconSize} color={accent} />
+            <SvgIcon paths={art.paths} image={art.image} size={iconSize} color={accent} />
           </span>
         ) : null}
         {glyph ? null : (

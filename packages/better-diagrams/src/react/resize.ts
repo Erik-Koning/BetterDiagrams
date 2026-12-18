@@ -48,7 +48,8 @@ export function shapeMinHeight(data: DiagramNodeData, width: number, shape: Node
   return Math.max(
     NODE_MIN_SIZE.shape.h,
     data.fields?.length ? fieldsBoxHeight(data.fields.length, !!data.description) : 0,
-    !data.wrap
+    // A glyph's name stands beside its mark, not in its box: wrapping it grows nothing.
+    !data.wrap || isGlyphShape(shape)
       ? 0
       : data.fields?.length
         ? wrappedTitleHeight(data.label, data.fontSize ?? DEFAULT_FONT_SIZE, width, hasIcon(data))
@@ -132,6 +133,8 @@ export function nodeSizeFloor(
   // A wrapped title's height depends on the width it wraps at — the width
   // the box will actually get, never one below the floor.
   const shape = kindDef(registry, data.kind).shape ?? "card";
+  // A glyph holds no text: its floor is the mark's own, not a card's.
+  if (isGlyphShape(shape)) return { ...NODE_MIN_SIZE.glyph };
   const nameWidth =
     fitNames && !data.wrap && !data.locked && !data.fields?.length && !isGlyphShape(shape)
       ? (titleFitWidth({ ...data, h: node.height ?? node.measured?.height ?? 76 }, shape, isProcessKind(data.kind)) ?? 0)
@@ -200,22 +203,29 @@ export function fanOutResize(
     const source = byId.get(change.id);
     if (!source?.selected || isZoneNodeId(source.id)) continue;
     const cls = sizeClassOf((source.data as DiagramNodeData).kind, registry);
+    const isGlyph = (kind: string) => isGlyphShape(kindDef(registry, kind).shape ?? "card");
+    const sourceGlyph = isGlyph((source.data as DiagramNodeData).kind);
     const relatives = relativesOf(change.id, nodes);
     for (const follower of selected) {
       if (follower.id === change.id || relatives.has(follower.id)) continue;
       if (isZoneNodeId(follower.id) || isGhostNodeId(follower.id) || isBoundaryNodeId(follower.id)) continue;
       const data = follower.data as DiagramNodeData;
       if (data.locked || cls === "point" || sizeClassOf(data.kind, registry) !== cls) continue;
+      // A mark and a card are not peers: an icon dragged to 96 must not make
+      // the card beside it 96 high, nor a card's width an icon's.
+      if (isGlyph(data.kind) !== sourceGlyph) continue;
       const floor = nodeSizeFloor(follower, registry, nodes, change.dimensions.width, fitNames);
+      const width = Math.max(floor.w, change.dimensions.width);
+      // A mark keeps its own proportions, as its own handle does.
+      const ownW = follower.width ?? follower.measured?.width ?? 0;
+      const ownH = follower.height ?? follower.measured?.height ?? 0;
+      const height = sourceGlyph && ownW > 0 && ownH > 0 ? width * (ownH / ownW) : Math.max(floor.h, change.dimensions.height);
       extra.push({
         id: follower.id,
         type: "dimensions",
         resizing: change.resizing,
         setAttributes: true,
-        dimensions: {
-          width: Math.max(floor.w, change.dimensions.width),
-          height: Math.max(floor.h, change.dimensions.height),
-        },
+        dimensions: { width, height },
       });
     }
   }

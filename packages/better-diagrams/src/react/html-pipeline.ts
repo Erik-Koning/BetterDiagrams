@@ -9,6 +9,7 @@
 import {
   EDGE_COLOR_HEX,
   ghostSourceId,
+  GHOST_NODE_PREFIX,
   hiddenInline,
   isBoundaryNodeId,
   isGhostNodeId,
@@ -20,8 +21,11 @@ import { drillableIds, focusPath, scopedView } from "../contract/scope";
 // BUILTIN_EXPORTERS from here, so depending on it directly would be a cycle.
 import type { ExportContext, ExportResult, ResolvedRegistry } from "./registry-types";
 import { renderTemplateToSvg } from "./exporters";
+import { emittedToSvg } from "./export-helpers";
+import { hasHierarchy, hierarchyView, type HierarchyOptions } from "../contract/hierarchy";
+import { actorKindsOf, emitHierarchy, hierarchyLeftOut } from "./hierarchy-picture";
 import { DARK_EXPORT_PALETTE, drawnElements, paletteRecord, type ExportPalette, type PictureOptions } from "./draw";
-import { levelLabel } from "./chrome";
+import { drillDepth, levelLabelAt } from "../contract/c4";
 import {
   buildMultiViewHtml,
   buildTimelineHtml,
@@ -122,6 +126,69 @@ export function htmlExplorerData(
   };
 }
 
+// ─── Interactive HTML: the hierarchy ─────────────────────────────────────────
+
+/** A level's hierarchy, as the page carries it: its pictures, and what a click on one of its cells opens. */
+interface LevelHierarchy {
+  /** The plain reading and, when that leaves something out, the Show all one — each an `<svg data-face>`. */
+  svg: string;
+  /** `data-el` → the level a click on it opens, for what the diagram's own clicks don't already cover. */
+  drills: Record<string, string>;
+  /** What the plain reading leaves out, in words; absent when it leaves nothing out. */
+  leftOut?: string;
+}
+
+/**
+ * Each level's hierarchy, drawn as the editor's Hierarchy view draws it, by
+ * level key ("" the top). Nothing is folded away — a page can't open a fold,
+ * and it scrolls — and a level the view has nothing to say about (no lines,
+ * no groups) has none, as the editor's button is off there.
+ */
+export function htmlHierarchies(
+  template: DiagramTemplate,
+  registry: ResolvedRegistry,
+  palette: Partial<ExportPalette> = {},
+): Map<string, LevelHierarchy> {
+  const kinds: HierarchyOptions = {
+    containerKinds: registry.containerKinds,
+    annotationKinds: registry.annotationKinds,
+    pointKinds: registry.pointKinds,
+    actorKinds: actorKindsOf(registry),
+    maxCells: Infinity,
+  };
+  const parents = new Set(drillableIds(template));
+  /** The view that SHOWS a node — its parent's level, or the root. */
+  const homeViewOf = (id: string) => focusPath(template, id).at(-1) ?? "";
+  const out = new Map<string, LevelHierarchy>();
+  ["", ...parents].forEach((key, i) => {
+    const opts = { ...kinds, focusId: key || null };
+    if (!hasHierarchy(template, opts)) return;
+    const plain = hierarchyView(template, opts);
+    const leftOut = hierarchyLeftOut(plain) ?? undefined;
+    const picture = (view: typeof plain, face: string) =>
+      emittedToSvg(emitHierarchy(view, registry, palette, { document: template }), { gridId: `as-hier-v${i}-${face}` }).replace(
+        /^<svg /,
+        `<svg data-face="${face}"${face === "hierarchy" && leftOut ? " data-all" : ""} role="img" aria-label="Hierarchy" `,
+      );
+    const drills: Record<string, string> = {};
+    for (const cell of plain.cells) {
+      if (cell.role === "context") drills[`node:${GHOST_NODE_PREFIX}${cell.id}`] = homeViewOf(cell.id);
+      else if (cell.role === "boundary") drills[`node:${cell.id}`] = homeViewOf(key);
+      else if (parents.has(cell.id)) drills[`node:${cell.id}`] = cell.id;
+    }
+    out.set(key, {
+      svg: [picture(plain, "hierarchy"), ...(leftOut ? [picture(hierarchyView(template, { ...opts, showAll: true }), "hierarchy-all")] : [])].join("\n"),
+      drills,
+      ...(leftOut ? { leftOut } : {}),
+    });
+  });
+  return out;
+}
+
+/** A level's diagram beside its hierarchy: the diagram first (what the page reads its size and its rows from), marked as the other face. */
+const withHierarchy = (svg: string, hierarchy: LevelHierarchy | undefined) =>
+  hierarchy ? `${svg.replace(/^<svg /, '<svg data-face="diagram" ')}\n${hierarchy.svg}` : svg;
+
 /**
  * One `ViewEntry` per drill level: the root plus every node with children,
  * each pre-rendered through the SAME pipeline as the canvas. Click targets:
@@ -133,6 +200,7 @@ function buildDrillViews(
   registry: ResolvedRegistry,
   palette: Partial<ExportPalette> = {},
   dress: PictureOptions = {},
+  hierarchies: ReadonlyMap<string, LevelHierarchy> = new Map(),
 ): ViewEntry[] {
   const parents = drillableIds(template);
   const parentSet = new Set(parents);
@@ -159,10 +227,10 @@ function buildDrillViews(
     {
       key: "",
       crumb: [{ key: "", label: rootLabel }],
-      levelLabel: levelLabel(0),
+      levelLabel: levelLabelAt(template, 0, registry),
       parent: null,
-      svg: renderTemplateToSvg(template, registry, palette, { ...dress, gridId: "as-grid-v0" }),
-      drills: rootDrills,
+      svg: withHierarchy(renderTemplateToSvg(template, registry, palette, { ...dress, gridId: "as-grid-v0" }), hierarchies.get("")),
+      drills: { ...hierarchies.get("")?.drills, ...rootDrills },
     },
   ];
 
@@ -181,24 +249,27 @@ function buildDrillViews(
     views.push({
       key: focusId,
       crumb: crumbFor(focusId),
-      levelLabel: levelLabel(focusPath(template, focusId).length + 1),
+      levelLabel: levelLabelAt(template, drillDepth(template, focusId, registry), registry),
       parent: homeViewOf(focusId),
-      svg: renderTemplateToSvg(view, registry, palette, {
-        ...dress,
-        // A level's view has lost its settings, its children's parent and
-        // its lines out: style rules are judged on the whole document, as
-        // the canvas judges them.
-        wholeDocument: template,
-        gridId: `as-grid-v${i + 1}`,
-      }),
-      drills,
+      svg: withHierarchy(
+        renderTemplateToSvg(view, registry, palette, {
+          ...dress,
+          // A level's view has lost its settings, its children's parent and
+          // its lines out: style rules are judged on the whole document, as
+          // the canvas judges them.
+          wholeDocument: template,
+          gridId: `as-grid-v${i + 1}`,
+        }),
+        hierarchies.get(focusId),
+      ),
+      drills: { ...hierarchies.get(focusId)?.drills, ...drills },
     });
   });
   return views;
 }
 
 /** The interactive HTML page for a document — what the "Interactive HTML" exporter downloads. */
-export function exportHtmlPage({ template, registry, filename, palette, mode, gradients, styleRules }: ExportContext): ExportResult {
+export function exportHtmlPage({ template, registry, filename, palette, mode, gradients, styleRules, view, hierarchy, legendFolded }: ExportContext): ExportResult {
   const title = String(template.meta?.title ?? filename);
   const stops = templateTimeline(template).stops;
   const paths = htmlPathEntries(template, palette);
@@ -247,13 +318,21 @@ export function exportHtmlPage({ template, registry, filename, palette, mode, gr
     timelineDate: settings.htmlTimelineDate,
     hideLater: settings.htmlLater === "hide",
     hideLegend: settings.htmlLegend === "hide",
+    // Folded as the screen had them.
+    ...(legendFolded?.length ? { legendFolded } : {}),
   };
+  // Each level drawn the editor's other way too, unless the host has
+  // switched the hierarchy off; the page opens on the way the screen was.
+  const hierarchies = hierarchy === false ? new Map<string, LevelHierarchy>() : htmlHierarchies(template, registry, palette);
+  const leftOut: Record<string, string> = {};
+  for (const [key, h] of hierarchies) if (h.leftOut) leftOut[key] = h.leftOut;
+  const hierarchyOpening = hierarchies.size ? { hierarchy: { open: view === "hierarchy", leftOut } } : {};
   // Any nesting makes the page multi-view: one pre-rendered SVG per
   // drillable level, clickable in place. A flat document keeps the
   // single-view page.
   const page = drillableIds(template).length
     ? buildMultiViewHtml({
-        views: buildDrillViews(template, registry, palette, dress),
+        views: buildDrillViews(template, registry, palette, dress, hierarchies),
         title,
         stops,
         palette,
@@ -261,9 +340,10 @@ export function exportHtmlPage({ template, registry, filename, palette, mode, gr
         explorer,
         tasks,
         ...opening,
+        ...hierarchyOpening,
       })
     : buildTimelineHtml({
-        svg: renderTemplateToSvg(template, registry, palette, dress),
+        svg: withHierarchy(renderTemplateToSvg(template, registry, palette, dress), hierarchies.get("")),
         title,
         stops,
         palette,
@@ -271,6 +351,7 @@ export function exportHtmlPage({ template, registry, filename, palette, mode, gr
         explorer,
         tasks,
         ...opening,
+        ...hierarchyOpening,
       });
   return { blob: new Blob([page], { type: "text/html" }), filename: `${filename}.html` };
 }

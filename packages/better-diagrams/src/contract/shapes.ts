@@ -41,6 +41,8 @@ export const NODE_SHAPES = [
   "diamond-cross",
   "diamond-plus",
   "diamond-ring",
+  // Not an outline at all: the node's icon, standing on its own.
+  "icon",
 ] as const;
 /** Node silhouette — what a kind draws as (`NodeKindDef.shape`); `card` is the plain box. */
 export type NodeShape = (typeof NODE_SHAPES)[number];
@@ -70,8 +72,21 @@ export function isPointedShape(shape: NodeShape | undefined): boolean {
  * (`captionLines`) and is never made to fit inside.
  */
 export function isGlyphShape(shape: NodeShape | undefined): boolean {
-  return isCircleShape(shape) || (isDiamondShape(shape) && shape !== "diamond");
+  return isCircleShape(shape) || (isDiamondShape(shape) && shape !== "diamond") || shape === "icon";
 }
+
+/**
+ * The glyph that is nothing but its icon: no ring, no card, the icon drawn
+ * as large as the box and the name beside it. A person, a device, a
+ * building — whatever is on the diagram without being a box of software.
+ * Resizing the box scales the icon.
+ */
+export function isIconShape(shape: NodeShape | undefined): boolean {
+  return shape === "icon";
+}
+
+/** How much of an icon-shaped node's box its icon fills. */
+export const ICON_SHAPE_FILL = 0.92;
 
 /** The widest a glyph's name runs under it before it wraps. */
 export const CAPTION_WIDTH = 132;
@@ -80,6 +95,8 @@ export const CAPTION_FONT = 12;
 export const CAPTION_PITCH = 15;
 /** Gap between a glyph and the first line of its name. */
 export const CAPTION_GAP = 5;
+/** Gap between a glyph and a name stood beside it (`captionSide` right or left). The stylesheet's is the same. */
+export const CAPTION_SIDE_GAP = 7;
 /** The most lines of a name shown under a glyph. */
 export const CAPTION_MAX_LINES = 3;
 

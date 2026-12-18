@@ -306,16 +306,27 @@ export function mountExplorer(doc: Document, data: HtmlExplorerData): void {
     return el;
   }
   /** Trace the first group of an element that has an outline, over or under it. */
-  function decorate(groups: readonly Element[] | undefined, cls: string, under = false): Element | null {
+  /**
+   * Trace an element's outline in `cls`, once in each picture that draws it —
+   * a level's diagram, and its hierarchy beside it — on the first of its
+   * groups there with an outline (a task's parts are groups of their own, and
+   * one ring round the task is enough).
+   */
+  function decorate(groups: readonly Element[] | undefined, cls: string, under = false): Element[] {
+    const out: Element[] = [];
+    const pictures = new Set<Element | null>();
     for (const g of groups ?? []) {
+      const picture = g.closest("svg");
+      if (pictures.has(picture)) continue;
       const src = outlineOf(g);
       if (!src) continue;
+      pictures.add(picture);
       const el = trace(src, cls);
       if (under) g.insertBefore(el, g.firstChild);
       else g.appendChild(el);
-      return el;
+      out.push(el);
     }
-    return null;
+    return out;
   }
   function svgEl(tag: string, attrs: Record<string, string | number>): Element {
     const el = doc.createElementNS(SVG_NS, tag);
@@ -435,7 +446,7 @@ export function mountExplorer(doc: Document, data: HtmlExplorerData): void {
       if (marks.has(fieldKey({ nodeId: docId }))) decorate(groups, "bd-x-matchglow", true);
       if (pinKeys.has(fieldKey({ nodeId: docId }))) decorate(groups, "bd-x-pinring");
       const tint = tints?.get(docId);
-      if (tint) (decorate(groups, "bd-x-domain") as SVGElement | null)?.style.setProperty("--bd-c", tint);
+      if (tint) for (const el of decorate(groups, "bd-x-domain")) (el as SVGElement).style.setProperty("--bd-c", tint);
       if (selected.has(canvasId)) {
         decorate(groups, `bd-x-halo${state.flash === docId ? " bd-x-flash" : ""}`);
         decorate(groups, "bd-x-ring");
@@ -496,22 +507,22 @@ export function mountExplorer(doc: Document, data: HtmlExplorerData): void {
           const canvasId = lvl.reps.get(id);
           if (canvasId === undefined || seen.has(canvasId)) return;
           seen.add(canvasId);
-          const el = decorate(lvl.groups.get(`node:${canvasId}`), `bd-x-glowbody${anim}`, true);
-          if (el) style(el, i * 2);
+          for (const el of decorate(lvl.groups.get(`node:${canvasId}`), `bd-x-glowbody${anim}`, true)) style(el, i * 2);
         });
         w.walk.edges.forEach((id, i) => {
           const lineId = lvl.lineOf.get(id);
           if (lineId === undefined) return;
           const groups = lvl.groups.get(`edge:${lineId}`);
           const glow = decorate(groups, `bd-x-glowline${anim}`, true);
-          if (!glow) return;
-          style(glow, i * 2 + 1);
+          if (!glow.length) return;
+          for (const el of glow) style(el, i * 2 + 1);
           const reversed = edgeById.get(id)?.source !== w.walk.nodes[i];
-          const flow = decorate(groups, `bd-x-flowline${anim}${reversed ? " bd-x-reverse" : ""}`);
-          if (flow) style(flow, i * 2 + 1);
+          const flows = decorate(groups, `bd-x-flowline${anim}${reversed ? " bd-x-reverse" : ""}`);
+          for (const el of flows) style(el, i * 2 + 1);
           const edge = edgeById.get(id);
           const key = bright && edge ? edgeKeyOf(edge) : undefined;
-          if (key && flow) keyBadge(flow, key);
+          // The key rides the diagram's line, which has its rows to name.
+          if (key && flows[0]) keyBadge(flows[0], key);
         });
       });
     }

@@ -155,8 +155,8 @@
           }
         }
       },
-      "x": 640,
-      "y": 102,
+      "x": 352,
+      "y": 575,
       "w": 230,
       "h": 138,
       "fontSize": 13
@@ -307,8 +307,8 @@
           }
         }
       },
-      "x": 1600,
-      "y": 38,
+      "x": 504,
+      "y": 1447,
       "w": 230,
       "h": 119,
       "fontSize": 13
@@ -477,8 +477,8 @@
           }
         }
       },
-      "x": 0,
-      "y": 102,
+      "x": 352,
+      "y": 0,
       "w": 230,
       "h": 138,
       "fontSize": 13
@@ -641,39 +641,10 @@
           }
         }
       },
-      "x": 320,
-      "y": 9.5,
+      "x": 74,
+      "y": 288,
       "w": 230,
       "h": 138,
-      "fontSize": 13
-    },
-    {
-      "id": "customers/loyalty-members",
-      "label": "Loyalty members",
-      "kind": "view",
-      "icon": "filter",
-      "description": "customer WHERE loyalty_points > 100",
-      "parentId": "customers",
-      "zoneId": null,
-      "tags": [
-        "view"
-      ],
-      "data": {
-        "folder": "customers/loyalty-members",
-        "model": {
-          "shape": "view",
-          "name": "customer",
-          "label": "Customer",
-          "diagramName": "Loyalty members",
-          "aliasOf": "customers",
-          "filter": "loyalty_points > 100",
-          "view": "customer WHERE loyalty_points > 100"
-        }
-      },
-      "x": 28,
-      "y": 52,
-      "w": 170,
-      "h": 76,
       "fontSize": 13
     },
     {
@@ -802,8 +773,8 @@
           }
         }
       },
-      "x": 1280,
-      "y": 0,
+      "x": 630,
+      "y": 1150,
       "w": 230,
       "h": 119,
       "fontSize": 13
@@ -925,8 +896,8 @@
           }
         }
       },
-      "x": 960,
-      "y": 47.5,
+      "x": 74,
+      "y": 863,
       "w": 230,
       "h": 100,
       "fontSize": 13
@@ -1167,8 +1138,8 @@
           }
         }
       },
-      "x": 1280,
-      "y": 147,
+      "x": 352,
+      "y": 1112,
       "w": 230,
       "h": 195,
       "fontSize": 13
@@ -1350,8 +1321,8 @@
           }
         }
       },
-      "x": 320,
-      "y": 175.5,
+      "x": 352,
+      "y": 278,
       "w": 230,
       "h": 157,
       "fontSize": 13
@@ -1491,8 +1462,8 @@
           }
         }
       },
-      "x": 960,
-      "y": 175.5,
+      "x": 352,
+      "y": 853,
       "w": 230,
       "h": 119,
       "fontSize": 13
@@ -1557,10 +1528,39 @@
           ]
         }
       },
-      "x": 1625,
-      "y": 185,
+      "x": 276,
+      "y": 1447,
       "w": 180,
       "h": 119,
+      "fontSize": 13
+    },
+    {
+      "id": "customers/loyalty-members",
+      "label": "Loyalty members",
+      "kind": "view",
+      "icon": "filter",
+      "description": "customer WHERE loyalty_points > 100",
+      "parentId": "customers",
+      "zoneId": null,
+      "tags": [
+        "view"
+      ],
+      "data": {
+        "folder": "customers/loyalty-members",
+        "model": {
+          "shape": "view",
+          "name": "customer",
+          "label": "Customer",
+          "diagramName": "Loyalty members",
+          "aliasOf": "customers",
+          "filter": "loyalty_points > 100",
+          "view": "customer WHERE loyalty_points > 100"
+        }
+      },
+      "x": 28,
+      "y": 52,
+      "w": 222,
+      "h": 76,
       "fontSize": 13
     }
   ],
@@ -1687,22 +1687,6 @@
       }
     },
     {
-      "id": "customers/loyalty-members::alias::customers",
-      "source": "customers/loyalty-members",
-      "target": "customers",
-      "label": "alias",
-      "labelT": 0.5,
-      "style": "dashed",
-      "color": "slate",
-      "direction": "none",
-      "data": {
-        "model": {
-          "kind": "alias",
-          "filter": "loyalty_points > 100"
-        }
-      }
-    },
-    {
       "id": "customers::person_id::people",
       "source": "customers",
       "target": "people",
@@ -1715,6 +1699,16 @@
       "endLabel": "0..1",
       "startField": "person_id",
       "endField": "id",
+      "points": [
+        [
+          302,
+          437
+        ],
+        [
+          24,
+          989
+        ]
+      ],
       "data": {
         "model": {
           "field": "person_id",
@@ -1869,6 +1863,22 @@
           "deleteConstraint": "SetNull",
           "visible": true,
           "business": true
+        }
+      }
+    },
+    {
+      "id": "customers/loyalty-members::alias::customers",
+      "source": "customers/loyalty-members",
+      "target": "customers",
+      "label": "alias",
+      "labelT": 0.5,
+      "style": "dashed",
+      "color": "slate",
+      "direction": "none",
+      "data": {
+        "model": {
+          "kind": "alias",
+          "filter": "loyalty_points > 100"
         }
       }
     }

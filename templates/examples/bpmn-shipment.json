@@ -253,8 +253,8 @@
       "description": "",
       "parentId": "worker",
       "zoneId": null,
-      "x": 1667,
-      "y": 46,
+      "x": 1670,
+      "y": 51,
       "w": 52,
       "h": 52,
       "fontSize": 13
@@ -588,7 +588,7 @@
       },
       "points": [
         [
-          1703,
+          1706,
           245
         ]
       ]
@@ -603,6 +603,7 @@
       "color": "slate",
       "start": {
         "side": "right",
+        "t": 0.5781,
         "auto": true
       },
       "end": {
@@ -624,7 +625,7 @@
       },
       "end": {
         "side": "left",
-        "t": 0.5051,
+        "t": 0.5556,
         "auto": true
       }
     },

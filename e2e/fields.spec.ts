@@ -235,7 +235,9 @@ test.describe("fields", () => {
     await expect(panel.getByRole("region", { name: "Keys joining the pins" })).toContainText("No key joins them directly; see the routes below.");
     expect(await panel.locator("section[aria-label]").evaluateAll((els) => els.slice(0, 2).map((el) => el.getAttribute("aria-label")))).toEqual(["Keys joining the pins", "Routes"]);
     await expect(page.locator('[data-el="edge:i-o"] [data-route]').first()).toBeAttached();
-    await expect(page.locator('[data-el="node:logs"] [data-route]')).toHaveCount(0);
+    // On the diagram; the level's hierarchy beside it carries the same tags.
+    const diagram = page.locator('svg:not([data-face^="hierarchy"])');
+    await expect(diagram.locator('[data-el="node:logs"] [data-route]')).toHaveCount(0);
     // Singled out, every hop names its key.
     await route.hover();
     await expect(page.locator(".bd-x-keybadge")).toHaveCount(2);
@@ -246,7 +248,7 @@ test.describe("fields", () => {
     await menu.getByRole("menuitem", { name: /Show references \(1\)/ }).click();
     await expect(panel).toContainText("Orders.user_id → id");
     await expect(row("orders", "user_id")).toHaveClass(/bd-x-match/);
-    await expect(page.locator('[data-el="node:logs"]')).toHaveClass(/bd-x-unmarked/);
+    await expect(diagram.locator('[data-el="node:logs"]')).toHaveClass(/bd-x-unmarked/);
     await page.keyboard.press("Escape");
     await expect(panel).toBeHidden();
     await expect(page.locator(".bd-x-match")).toHaveCount(0);
@@ -260,7 +262,7 @@ test.describe("fields", () => {
     await usage.press("Enter");
     await expect(page.locator(".bd-stat__pct")).toHaveText("25%");
     await expect(page.locator(".bd-stat__detail")).toHaveText("1 of 4 tables use them");
-    await expect(page.locator('[data-el="node:logs"]')).toHaveClass(/bd-x-dim/);
+    await expect(diagram.locator('[data-el="node:logs"]')).toHaveClass(/bd-x-dim/);
     await panel.getByRole("checkbox", { name: "Count the tables they point at" }).check();
     await expect(page.locator(".bd-stat__pct")).toHaveText("50%");
   });

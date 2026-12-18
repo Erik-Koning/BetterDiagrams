@@ -50,9 +50,9 @@ export interface SequenceDiff {
 /**
  * Fields that describe placement rather than architecture. `points` is a
  * zone's outline or an edge's waypoints; `labelT` is where an edge label sits
- * along its curve; `start`/`end` pin an edge to a side of its node boxes.
+ * along its curve and `captionSide` which side of an icon its name sits on; `start`/`end` pin an edge to a side of its node boxes.
  */
-export const POSITIONAL_FIELDS = ["x", "y", "w", "h", "labelT", "points", "start", "end"] as const;
+export const POSITIONAL_FIELDS = ["x", "y", "w", "h", "labelT", "captionSide", "points", "start", "end"] as const;
 
 /**
  * Fields that are VIEW STATE rather than either architecture or placement.

@@ -98,7 +98,9 @@ shadow.
 | `onSave` | `(t) => void \| Promise` | Shows a Save button; `⌘S` also triggers it, from inside a text field too, and never twice at once. The button reads `Save •` while the document differs from what was last saved. A rejected promise is surfaced to the user rather than swallowed. |
 | `readOnly` | `boolean` | Hides editing affordances; pan/zoom/export still work. |
 | `registry` | `RegistryExtensions` | Add node kinds, icons, exporters. See below. |
-| `theme` | `Theme` | Overrides `--as-*` design tokens. `LIGHT_THEME` / `DARK_THEME` are complete presets — `theme={LIGHT_THEME}` flips the whole editor **and** its image exports (the export palette derives from the theme). |
+| `theme` | `Theme \| { light?, dark? }` | Overrides `--as-*` design tokens: one theme, or one per scheme for `colorScheme` to choose between. `LIGHT_THEME` / `DARK_THEME` are complete presets — `theme={LIGHT_THEME}` flips the whole editor **and** its image exports (the export palette derives from the theme). `parseTheme` reads one from JSON. See [In a host product](#in-a-host-product). |
+| `colorScheme` | `"light" \| "dark" \| "system"` | The host's light or dark. With it the editor is that scheme's complete look, exports included, with `theme` laid over it — so a host passes its own mode and nothing else. `"system"` follows the operating system's setting, live; the editor never reads that setting otherwise. Absent, nothing changes. Both editors take it. |
+| `controls` | `boolean \| StudioControls` | Which of the editor's own controls to show: `false` for none (the canvas alone, driven through the `ref`), or each by name, on unless it says `false` — `{ import: false, export: false }`. Both editors take it. See [In a host product](#in-a-host-product). |
 | `mode` | `"technical" \| "marketing"` | Presentation mode. Default `"technical"`. `"marketing"` restyles the same document for a slide or a landing page — see **Marketing mode** below. Both editors take it; unknown values fall back to technical. |
 | `gradients` | `boolean` | Marketing's one setting. Default `true`. `false` paints every fade the mode draws as one flat coat — on screen and in every picture export, which then carry no gradient at all. Ignored in technical. Both editors take it; see **Without gradients** under Marketing mode. |
 | `generate` | `DiagramGenerator` | Enables the AI panel. Omitted ⇒ no network code runs. |
@@ -109,9 +111,13 @@ shadow.
 | `minimap` | `boolean` | Default `true`. |
 | `edgesOnHover` | `boolean \| "structure"` | Default `false`. Hide every connection until the pointer is over a node it touches. Hovering a group draws its members' lines; a selected node, or a selected connection, keeps its lines while the pointer moves on. `"structure"` does the same but always draws a connection that touches a group, or joins two nodes outside every group. A view setting only — the document, the inspector and every export still carry every connection. Task **dependency** lines hide this way whatever the setting says (see [Task graphs](#task-graphs)). |
 | `welcome` | `boolean` | Default `true`. Shows the **welcome modal** over a brand-new document — see below. |
-| `legend` | `boolean` | Show the corner legend: the infra key when zones exist, and the key to the lit paths. Defaults to `true`. |
+| `legend` | `boolean \| "symbols"` | Show the corner legend: the infra key when zones exist, the relationship kinds, the lit paths — and the [key to the notation](#the-key-to-the-notation) when the document asks for it. Defaults to `true`. `"symbols"` shows that key whatever the document says; `false` shows no legend. |
+| `legendFolded` / `defaultLegendFolded` / `onLegendFoldedChange` | `LegendSection[]`, callback | The legend's sections folded down to their titles. A click on a section's title folds it, and another opens it, for an editor and a reader alike. The sections are `LEGEND_SECTIONS`, top to bottom: `elements`, `lines` (the key to the notation), `infrastructure`, `relationships`, `paths`, `routes`, `critical`, `plan`, `people`, `styles`. A filter that is on (a Plan count, a person, a style) stays in view in a folded section, so there is always a way back. Controlled the same way as `view`: the callback fires for a click on a title and for the `ref`, with the whole list in the legend's order, and names a section can't have are dropped (`legendSections`). Only the screen: a picture exported keeps every row, and the interactive HTML page opens with the same sections folded and folds the same way. Default none. |
 | `highlightBar` | `boolean` | Show the **Highlighting** strip above the canvas while something is lighting or dimming it, with a way off for each ([What is highlighted, and the way out](#what-is-highlighted-and-the-way-out)). Defaults to `true`; pass `false` when the host lights the canvas itself and draws its own label. `Esc` and `clearHighlights()` on the ref work either way. |
 | `defaultShowHidden` | `boolean` | Start with provider-hidden nodes ghosted rather than omitted. Default `false`. |
+| `view` / `defaultView` / `onViewChange` | `"diagram" \| "hierarchy"`, callback | Which way the canvas draws the level it shows: the diagram as it is laid out, or the same level as a [hierarchy](#the-hierarchy-view-a-level-as-what-goes-through-what) — each element as wide as everything that is only reached through it. View state: nothing is authored for it and switching edits nothing. `view` is controlled (pair it with `onViewChange`, which fires for the toolbar's **Hierarchy** button and the `ref`); `defaultView` is where an editor that keeps its own starts. Default `"diagram"`. |
+| `hierarchyShowAll` / `defaultHierarchyShowAll` / `onHierarchyShowAllChange` | `boolean`, callback | The hierarchy view's **Show all**: every element and line of the level rather than only what shapes the hierarchy. Controlled the same way as `view`; the callback fires for its buttons, a search that finds an element the shorter reading leaves out, and the `ref`. Default `false`. |
+| `hierarchyMaxCells` | `number` | How many boxes a level of the hierarchy view shows before it folds some away. Default `36` (`HIERARCHY_MAX_CELLS`); at least 4, and `Infinity` never folds. |
 | `diffBase` | `DiagramTemplate` | Baseline to compare against: the canvas becomes a read-only diff view (added/removed/changed) while set. The toolbar's Compare button offers the same via a file picker. |
 | `filename` | `string` | Base name for exports. Default `"architecture"`. |
 | `files` / `activeFileId` / `onFileSelect` / `onFileCreate` / `onFileRename` / `onFileDelete` | `StudioFile[]`, callbacks | When `files` is provided the brand becomes a **file selector** (switch, new, rename, delete). The host owns all storage — the editor only calls back. Both editors take these. **The file name and the document's `meta.title` are one title with two homes**: renaming the active file writes `meta.title` (committed, emitted, undoable), and a document title arriving any other way — AI generation, import, a controlled `value` — is pushed back out through `onFileRename`, so the dropdown always shows what exports will print. The sync is a reconciler, not two blind pushes: on a mismatch, *which side moved since they last agreed* decides — a title edit (including undo) renames the file, while a **host-side rename** (another tab, the host's own UI, a changed `files` prop) is adopted as the document's new title rather than being reverted; when both moved at once, the document wins. The editor can only do this for the document it holds; a host that stores the other documents should mirror renames into them too (the example app does). Set `StudioFile.empty` and a blank file deletes straight away; anything else asks for confirmation first. `onFileCreate` receives an optional `StudioFileInit` (`{ name?, kind?, doc? }`): the menu's New file row passes nothing, the welcome modal passes a name and — when JSON was inserted — a validated document to seed the file with. **Imports open as new files through it too**: once the open diagram has more than one top-level node (sequence: participant), **Import → Open file…**, **Import folder…** and a dropped file pass the name and the document they read, rather than replacing the diagram; an emptier one is replaced in place, after asking if anything is there. Without `onFileCreate`, an import always replaces. |
@@ -142,8 +148,101 @@ shadow.
 | `onCoverageChange` | `(keys: FieldRef[]) => void` | The keys the **Key coverage** panel is scoring, mirrored like the pins. View state; pruned when a key's table leaves the document. |
 | `onKeyUsageChange` | `(names: string[]) => void` | The field names the **Key usage** panel has picked, lowercased, mirrored like the pins. View state; a name no table carries is kept and scores nothing. |
 | `onFocusChange` / `onActivePathsChange` | `(ids: string[]) => void` | The two pieces of **view state** the editor keeps outside the document, mirrored to the host: the drill-in stack (root first, `[]` at the top) and the ids of the lit paths. Both fire on mount and on every change, keyed by content, so a host can render its own breadcrumbs or path list. Neither is content — a drill never enters undo or `onChange`. |
-| `ref` | `Ref<StudioHandle>` | **The document:** `getTemplate()`, `update(docOrFn, { fit? })` — one undo step, validated against the registry, reported through `onChange`, returning `{ template, issues }` — `undo()`, `redo()`, `canUndo()`, `canRedo()`, `getSelection()`, `select({ nodes, edges, zones })` and `fitView(nodeIds?)`; see [Editing the document from code](#editing-the-document-from-code). **The view:** imperative access to the same view state: `getFocus()`, `drillTo(stack)`, `navigateTo(nodeId)`, `getActivePaths()`, `setActivePaths(ids)`, `clearHighlights()` (back to the plain diagram — everything the Highlighting strip lists goes; `false` when nothing was highlighted). `drillTo` fits the view to the new level; the deepest id the document knows names the level and its real ancestry becomes the stack; `navigateTo` drills to whichever level shows a node, then selects and centres it. Fields: `getPins()`, `setPins(refs)` (a pin is `{ nodeId, fieldId? }` — a whole table when `fieldId` is absent), `navigateToField(ref)` (drill, select, mark the row), `openFieldGrid(nodeId, fieldId?)`, for the coverage panel `getCoverageKeys()`, `setCoverageKeys(refs)`, `openCoverage()`, and for the key-usage panel `getUsageKeys()`, `setUsageKeys(names)` (names are lowercased and deduped), `openKeyUsage()`. The slot context (`toolbarExtras` / `inspectorExtras`) carries the same reads and writes as `focus`, `drillTo`, `activePaths`, `setActivePaths`, `pins`, `setPins`, `coverageKeys`, `setCoverageKeys`, `usageKeys`, `setUsageKeys`. |
+| `ref` | `Ref<StudioHandle>` | **The document:** `getTemplate()`, `update(docOrFn, { fit? })` — one undo step, validated against the registry, reported through `onChange`, returning `{ template, issues }` — `undo()`, `redo()`, `canUndo()`, `canRedo()`, `getSelection()`, `select({ nodes, edges, zones })` and `fitView(nodeIds?)`; see [Editing the document from code](#editing-the-document-from-code). **The view:** imperative access to the same view state: `getFocus()`, `drillTo(stack)`, `navigateTo(nodeId)`, `getView()`, `setView("diagram" | "hierarchy")`, `getHierarchyShowAll()`, `setHierarchyShowAll(on)`, `getLegendFolded()`, `setLegendFolded(sections)`, `getActivePaths()`, `setActivePaths(ids)`, `clearHighlights()` (back to the plain diagram — everything the Highlighting strip lists goes; `false` when nothing was highlighted). `drillTo` fits the view to the new level; the deepest id the document knows names the level and its real ancestry becomes the stack; `navigateTo` drills to whichever level shows a node, then selects and centres it. Fields: `getPins()`, `setPins(refs)` (a pin is `{ nodeId, fieldId? }` — a whole table when `fieldId` is absent), `navigateToField(ref)` (drill, select, mark the row), `openFieldGrid(nodeId, fieldId?)`, for the coverage panel `getCoverageKeys()`, `setCoverageKeys(refs)`, `openCoverage()`, and for the key-usage panel `getUsageKeys()`, `setUsageKeys(names)` (names are lowercased and deduped), `openKeyUsage()`. The slot context (`toolbarExtras` / `inspectorExtras`) carries the same reads and writes as `focus`, `drillTo`, `activePaths`, `setActivePaths`, `pins`, `setPins`, `coverageKeys`, `setCoverageKeys`, `usageKeys`, `setUsageKeys`. |
 | `toolbarExtras` / `inspectorExtras` | `ReactNode \| (ctx) => ReactNode` | Slots for your own controls. |
+
+### In a host product
+
+Embedded in another product, the editor is one panel of someone else's page: the host has its
+own light and dark, its own colours, its own Save, and its own idea of what a reader may do.
+Four props and three methods cover that. `example/src/embed.jsx` (`/embed.html` under
+`npm run dev`) is all of it in one file.
+
+```jsx
+<ArchitectureStudio
+  ref={studio}
+  value={doc}
+  onChange={setDoc}
+  onSave={persist}
+  colorScheme={hostMode}                               // "light" | "dark" | "system"
+  theme={{ light: { accent: "#0f62fe" }, dark: { accent: "#78a9ff" } }}
+  controls={{ import: false, export: false, save: false, brand: false }}
+/>
+<button onClick={() => studio.current.exportAs("png")}>Export</button>
+<button onClick={() => studio.current.save()}>Save</button>
+```
+
+**The host's mode.** `colorScheme` is the host's own light or dark. The editor never looks at
+the operating system's setting unless it is told `"system"`, so a product with its own switch is
+followed exactly, and a reader whose laptop is in dark mode doesn't get a dark panel in a light
+page. With a scheme, the look is complete — `LIGHT_THEME` or `DARK_THEME`, the image exports
+with it — and `theme` is laid over that. Without one, nothing changes from before: the
+stylesheet's dark look, with whatever `theme` overrides.
+
+**The host's colours.** `theme` is every colour the editor draws with, as one plain object:
+backgrounds (`bg`, `surface`, `surface2`), text (`text`, `textDim`), lines (`border`, and the six
+`edgeColors` a connection can wear), nodes (`nodeAccents`, by kind) and the rest
+([Colour tokens](#colour-tokens)). Every token is optional; what a theme leaves out comes from
+the scheme's preset. Pass one theme and it applies in both schemes, or `{ light, dark }` and
+each half applies in its own. Because a theme is data, a host can keep one in its settings and
+read it with `parseTheme`, which keeps only theme tokens whose values are what the token takes
+(a CSS colour, a length, a font stack) and lists what it left out. A colour is a hex of any
+length, `rgb()`, `hsl()`, `oklch()` and the like, a named colour, or a `var()` of the host's own
+with a colour for its fallback; a word that isn't a colour, a bracket left open or a `url()` is
+refused. The picture exports draw with the same colours: each is worked out to `#rrggbb`
+first (`themeColorToHex`), so `#fff` and `rgb(255 255 255)` export exactly as `#ffffff` does. A
+`var()` the page doesn't define at its root means nothing in a file, and that token exports as
+the preset's.
+
+```js
+import { parseTheme, themeJsonSchema } from "@mosphere/better-diagrams";
+
+const { theme, issues } = parseTheme(settings.diagramColours);   // JSON text, or the object
+// issues: [{ path: "light.accent", message: "not a CSS colour" }]
+themeJsonSchema();                                                 // for the settings file's editor
+```
+
+**The host's buttons.** The editor's buttons take the theme's `font` and `accent` like
+everything else, and five tokens are the controls' own: `buttonBg`, `buttonText` and
+`buttonBorder`, for a host whose own buttons are filled or outlined rather than ghosts, and
+`controlRadius` and `controlHeight`, the corner and the height every control shares (`radius`
+is the corner of cards and panels, not of buttons). For
+anything past that, every button is `.as-btn` (`--primary`, `--on`, `--danger`) under
+`.as-root`, and a host's stylesheet can restyle them.
+
+**The controls a host shows.** `controls` switches the editor's own controls off by name:
+`toolbar`, `brand` (the mark, or the file selector), `ai`, `tools`, `insert`, `arrange`, `view`,
+`hierarchy` (the Hierarchy and Show all buttons; off, the reader can't switch views or leave the
+hierarchy by double-clicking, though the host still can), `paths`, `analyses`, `scenario`, `history` (Undo and Redo), `checks`, `search`, `zoom`, `export`,
+`import`, `timeline`, `compare`, `save`, `inspector`, `contextMenu`, `canvasControls` (the
+zoom buttons on the canvas) and `hints` (the line of gesture hints under the canvas, and `?`
+for the shortcuts sheet, which View → Keyboard shortcuts still opens). Everything is on unless it is named `false`, so a control added
+later appears without being asked for; `controls={false}` is the canvas alone, apart from the
+minimap and the legend, which have props of their own (`minimap`, `legend`). What a control
+did stays reachable from the keyboard and the `ref` — hiding the Undo buttons leaves `⌘Z`,
+hiding Save leaves `⌘S` — with these exceptions, because a host that hides them means the
+capability: `export: false` also switches off `⇧⌘E`; `import: false` also refuses a file
+dropped on the canvas and doesn't open the welcome modal; `ai: false` never opens the AI panel,
+so a failed save or export says so in the error bar; `search: false` leaves `⌘K` to the host
+page; and `contextMenu: false` leaves a right-click, on a table's rows too, to the browser.
+Copy and paste are editing, not export and import: a selection still copies as JSON, and
+diagram JSON on the clipboard still pastes. `readOnly` is a different question: it says the
+document can't be edited; `controls` says what this host offers in an editor that still edits.
+
+**The host's own buttons.** With a control hidden, its action is on the `ref`:
+
+| Method | Does |
+|---|---|
+| `exportAs(format, { download? })` | Runs an exporter by its key (`"png"`, `"svg"`, `"pdf"`, `"template"`…) on what the screen shows, as its Export menu row does. Downloads by default; `{ download: false }` resolves the file instead — a blob and a filename — for a host that uploads it. |
+| `importFile(file)` | Reads a file in, as **Import ▸ Open file…** does with one picked there, asking before it replaces a diagram. |
+| `save()` | Calls `onSave` with the document, as the Save button and `⌘S` do. Resolves `true` once `onSave` has taken it, `false` when it rejected (which is shown) or there is no `onSave`. |
+
+All three act on the document as it stands, so `update()` followed at once by `save()` or
+`exportAs()` carries that edit. `SequenceStudio` takes `colorScheme`, `theme` and `controls`
+the same way (the controls it has), and its `ref` has the same three methods.
+
+Between `controls` and the `ref` a host chooses how much of the editor is its own: every
+control, a few, or none with the host's own buttons round a bare canvas.
 
 ### Marketing mode
 
@@ -617,6 +716,43 @@ app, the npm component, the VS Code extension), each a document edit like the fo
   card. `"hide"` (**View → Show assignees**, off) leaves them off the canvas and every picture
   export. A read-only reader's tick is their own view, never written, like the fold's.
 
+### The key to the notation
+
+The legend explains what a document adds to the picture — its providers, its relationship kinds,
+its lit paths, its people. `settings.legend` adds the part that explains the picture itself, for
+a reader who was never told what a cylinder or a dashed line is:
+
+```json
+{
+  "settings": {
+    "legend": {
+      "symbols": "show",
+      "lineColors": { "amber": "Patient data", "violet": "Notifications" }
+    }
+  }
+}
+```
+
+`symbols: "show"` (**View → Symbol key**) leads the legend with two sections. **Elements** lists
+every kind of element on the canvas with its own shape, colour and icon — a cylinder for a
+database, the figure for an actor — and how many there are. **Lines** says what the lines mean:
+each style in use, once there are two to tell apart, and each colour the document has given a
+meaning. A line's style has a usual meaning (solid synchronous, dashed asynchronous, dotted
+optional — the convention the system prompt gives a model); a colour has none until the
+document says, so only named colours are listed. In an editor, click a row's words to say what
+it means here; that is `lineStyles` and `lineColors`, and the only part of the key anyone writes.
+Everything else is derived from what is drawn, so it is never out of date, and it is the
+canvas's: drilled into a system, the key lists that level's elements.
+
+The key is in every picture export too (PNG, SVG, PDF, the HTML page), in the legend's own
+gutter beside the drawing. It is off unless asked for, on screen and in the document: a team that
+draws these every day doesn't need it. A read-only reader's tick is their own view; a host
+forces it with `legend="symbols"`; either way the pictures exported from that screen carry it,
+the HTML page included (an exporter of the whole document that draws it says `dressed: true`;
+a document format never takes the screen's dress); and the system prompt tells a model to switch it on when the
+user asks for a legend, and to name every line colour it uses by concern. `symbolKey(drawn,
+settings)` is the same derivation for a host's own legend.
+
 ## Node text: alignment and wrapping
 
 A node's label is one line, left-aligned and vertically centred, in a box grown to hold it
@@ -772,6 +908,24 @@ open boundary frame, its direct children render at their stored coordinates, and
 they talk to outside appears as dashed **ghost** stand-ins — double-click a ghost to visit the
 real thing. Breadcrumbs, a `C2 · Containers`-style level pill, and `Esc` step you back out.
 
+**Which level is which.** The pill counts from the level the *top* canvas shows, which is not
+always C1. `meta.level` states it — `"context"`, `"container"`, `"component"` or `"code"` — and
+each drill is the next one down: a document that opens on its containers names the inside of
+one **C3 · Components**. Absent, the top canvas's own contents decide, by C4's definitions: a
+database, a queue, a gateway, a language model or a cloud service is a container, so a canvas
+holding one is the container level; a canvas of actors, systems and plain boxes is the context,
+as it always was. A plan, a process or a data model has no C4 level, and its levels are numbered
+(**Level 2**). **View → Top level** states it by hand once a box has a level inside it, and the
+system prompt has a model set it. A level is a box opened, not a frame: a `group` draws what it
+holds on the canvas it sits on, so opening one is a closer look at the same level and the pill
+doesn't count it. A host's own row-holding kinds (`record: true`) make a data model like the
+built-in `table` does. A document that states its level is checked against it — an application
+or a data store on a context canvas is a *Checks* finding (`c4-level`); the people and
+neighbouring systems a container or component diagram shows are not — and is exported to
+C4-PlantUML as the diagram on screen: `System` and `SystemDb` on a context, `Component` on a
+component level, and the level drilled into as that level. `topLevel`, `levelAt`,
+`levelLabelAt`, `drillDepth` and `setTopLevel` are the same logic for a host.
+
 Levels are **views, never copies**: every derivation comes from `scopedView(template, focusId)`
 and every edit inside a level writes straight back to the one document (a child's stored
 parent-relative x/y *are* its coordinates in the focused view). Cross-level consistency is
@@ -822,6 +976,152 @@ A host drives the drill the same way the reader does, through the component's `r
 `navigateTo("retry-worker")` goes to whichever level shows a node and selects it, and
 `onFocusChange` reports every move — so an explorer can put its own tree or breadcrumbs beside
 the canvas and keep the two in step.
+
+## The hierarchy view: a level as what goes through what
+
+The canvas shows where things are and every line between them. **Hierarchy**, on the toolbar,
+draws the level you are on the other way people draw a system — as an org chart of what goes
+through what:
+
+```
+          ┌───────────────────────────────────────────────┐
+  User ─▶ │                    Web App                    │
+          └───────────────────────┬───────────────────────┘
+          ┌───────────────────────▼───────────────────────┐
+          │             Backend for Frontend              │
+          └───────────────────────┬───────────────────────┘
+          ┌───────────────────────▼───────────────────────┐
+          │                 Connector API                 │
+          └─────┬───────────┬───────────┬───────────┬─────┘
+          ┌─────▼────┐ ┌────▼─────┐ ┌───▼──────┐ ┌──▼──────┐
+          │   CRM    │ │ Billing  │ │  Ledger  │ │ Search  │
+          └──────────┘ └──────────┘ └──────────┘ └─────────┘
+```
+
+Each element is a quiet rounded area in its kind's own wash, with a faint arrow down to what is
+under it, and it is **as wide as everything that can only be reached through it**. The
+connector is the one way in to four APIs, so it is a bar across all four and they fill it; the
+layers above it reach them only through it, so they are as wide again.
+
+**Nothing is authored for it.** The view is derived from the document as it is — `nodes`,
+`edges`, `parentId`, `kind` — by `hierarchyView` in the contract. There is no key to write, the
+system prompt says nothing about it, and switching views is view state like a drill: it never
+reaches `onChange` or undo. Any diagram has this view, and the button is always there. What you
+*do* edit from it — a box added, a name typed — is an edit to the document like any other, and
+the view is derived again from what it makes.
+
+How a level becomes a hierarchy:
+
+- **Who is above whom.** A line runs from what uses to what is used, so its source is above its
+  target. A line that closes a loop doesn't put its target under its source — the way *in* to a
+  loop is its top, and two lines between a pair are one arrow with two heads. A `secondary`
+  line doesn't decide either, unless every line is one.
+- **Width.** A cell spans what it *dominates*: everything whose every way in passes through it.
+  What two branches share — a database two services write to — is dominated by whatever is
+  above both, and sits on a **shelf** under exactly the branches that reach it. Logging that
+  everything uses ends up a bar under everything.
+- **Arrows are only drawn where they can run.** A line becomes an arrow where it can go
+  straight down from its source to its target with nothing in between. The layout makes room
+  for that: a service with things of its own *and* a line to a shared shelf is left a lane
+  past them, and a cell with nothing under it grows down to meet the shelf it uses. Where no
+  clear run exists the line is left out rather than drawn through a cell it has nothing to do
+  with — except that a cell which would otherwise look as if it hung from nothing gets its
+  nearest line as a dashed curve.
+- **People stand beside it.** An `actor`, a registry kind drawn as a person, and a `client`
+  wearing a person's icon that nothing points at stand at the side, level with what they use
+  (or over the top, when they use two things there).
+- **Groups are frames, levels are a drill.** A group is a frame round its members' own
+  hierarchy, and a line to something inside it lands on that member where it can and on the
+  frame where it can't. A card's own children stay a level down, behind the same `⊞ n` badge
+  as on the canvas; opening it is the same drill, on the same breadcrumbs.
+- **A level shows what it sits between.** Drilled into a card, or stepped into a fold, the
+  level is framed and named, and what is outside it that its lines cross to stands round the
+  frame in grey: what sends into it in a row above, what it only sends to in a row below, each
+  row as wide as the level. They are the same elements the drilled diagram draws as ghosts —
+  something inside another card is that card. A line runs straight in to the cell it reaches
+  where it has a clear run, and a line to the card itself, or one with no clear run, stops at
+  the frame. An element only something outside connects to stays on the level. Past eight on
+  a side the strip says how many more; double-click one to go to it.
+- Siblings keep the order the canvas has them in, a point is the loose end of a line and never
+  a cell, and what the provider selection hides is not there.
+
+**Two readings of a level.** By default the view shows what shapes the hierarchy: notes, what
+nothing connects to and the lines with no clear run are left out, and a strip at the top says
+how many. **Show all** — beside the Hierarchy button and on that strip — leaves nothing out:
+what stands apart is set in a row under the hierarchy, every remaining line is drawn as a
+dashed curve, and every outside element is shown, a line from one bowing in to its cell.
+
+**A level too big to read folds its detail away.** Past `HIERARCHY_MAX_CELLS` (36) cells, groups
+are folded shut, the most deeply nested first — each becomes one cell with its `⊞ n` — and if
+that is not enough, what sits under a cell is folded into it behind a `▾ n` badge, every branch
+alike. Step into one and the view is that cell and what is under it, with **Under …** on the
+breadcrumbs and `Esc` to step back. A group the document itself folds stays folded. A long run
+of cells with nothing under them wraps into rows instead of stretching everything above it.
+Show all folds nothing.
+
+**Finding things.** Search (`⌘K`), a Checks finding and `navigateTo` find an element in the
+hierarchy rather than on the diagram behind it: the level it is on (groups being frames there),
+into the fold it was folded under, and with Show all turned on if this reading left it out. It
+is ringed until the canvas is clicked or `Esc` is pressed. Double-click any other box to go back
+to the diagram at that element.
+
+**Adding from the hierarchy.** Click a box to pick it — the editor's selection, so `Esc` drops
+it and the diagram has it selected when you go back — and two arrows stand off it: **above** adds
+a box that leads into it, **below** a box it leads to. Hover a line, or pick a box it touches,
+and a **+** in its middle sets a new box into it: A → B becomes A → new → B. Either way the new
+box is the kind of the one beside it (or, beside a gateway, an event or a person, the kind most
+of the document's steps are), it is picked and open for its name, `F2` or `Enter` renames the
+picked box, and one `⌘Z` takes an add back. The new box also gets its place on the canvas as it
+is added, so going back to the diagram finds it where the line says it is — beside the box it is
+wired to, on the side the flow already runs (along the lane, in a swimlane chart, and in the
+same lane), in the nearest free spot at the document's own spacing; its frame grows to hold it,
+and every lane of a pool grows with it so the lanes stay one length. A box set into a line goes
+between its two ends, the way **Insert on this line** in the line's right-click menu places one. None of this is
+offered read-only.
+
+The view is otherwise a picture of the level: the inspector stands down and the other keys that
+edit do nothing while it is up, and so do Paths, Analyses and the Timeline, which light the diagram's own canvas
+— as in Compare, which takes the canvas from it when both are on. Picture exports are still of
+the diagram, and the Export menu says so; the interactive HTML page draws both, and opens on the
+hierarchy when it is exported from it (see **Interactive HTML** under [Timeline](#timeline-dates-and-the-scrubber)).
+
+For a host, on the component:
+
+- `view` / `defaultView` / `onViewChange` — which view, held by the host or the editor;
+  `getView()` / `setView()` on the `ref`.
+- `hierarchyShowAll` / `defaultHierarchyShowAll` / `onHierarchyShowAllChange` — the reading;
+  `getHierarchyShowAll()` / `setHierarchyShowAll()` on the `ref`.
+- `hierarchyMaxCells` — where folding starts, for an editor in a smaller or larger space.
+- `controls={{ hierarchy: false }}` — no Hierarchy or Show all button. With `view="hierarchy"`
+  that is a hierarchy the reader can't leave: an org chart of the system, still drilled into
+  on the breadcrumbs.
+
+```tsx
+<ArchitectureStudio value={doc} readOnly view="hierarchy" controls={{ hierarchy: false }} hierarchyMaxCells={24} />
+```
+
+And the layout on its own — it has no dependencies, so a server can produce it:
+
+```tsx
+import { hierarchyView, HierarchyCanvas } from "@mosphere/better-diagrams";
+
+const view = hierarchyView(template, { focusId: "payments", showAll: false });
+view.cells;   // [{ id, role: "cell" | "frame" | "actor" | "loose", x, y, w, h, label, kind, inside?, below? }]
+view.links;   // [{ from, to, kind: "spine" | "actor" | "cross", points, heads, edgeIds }]
+view.cellOf;  // { [nodeId]: cellId } — where each element is drawn: its own cell, or the card or fold it is in
+view.hidden;  // { notes, unconnected, folded, edges } — what this reading left out
+
+<HierarchyCanvas view={view} markedId={view.cellOf["retry-worker"]} />   // nothing to press unless you pass a handler
+```
+
+`focusId` is the level (a node whose inside is shown), `below` the folds stepped into under it,
+`maxCells` where folding starts, and `containerKinds` / `annotationKinds` / `pointKinds` /
+`actorKinds` a registry's own vocabulary. `metrics` overrides the sizes in `HIERARCHY_METRICS`,
+and `hasHierarchy(template)` says whether a level has anything to stack. `context: false` leaves
+out what is round a level; with it, the `context` cells are the outside elements (`side` says
+above or below), the `boundary` cell is the frame they cross (`labelSpan` says where its name
+fits between the lines), `context` links are the lines across, and `hidden.outside` lists any
+past the eight a side shows. `HierarchyCanvas` takes `onOutside(id)` for a double-click on one.
 
 ## Folder format: a directory tree in, a document out
 
@@ -1497,6 +1797,10 @@ legible counterparts in light mode, on canvas and in every export. A node's own 
 wins over both, and the registry's accent remains the fallback for a kind the theme doesn't
 name — including one a host registers.
 
+Five more are the controls' own: `buttonBg`, `buttonText` and `buttonBorder` (a button at rest;
+absent, a ghost), `controlRadius` and `controlHeight`. `THEME_TOKENS` lists every token;
+`mergeThemes` lays themes over each other, merging the three record tokens per entry.
+
 Two things the theme is deliberately not responsible for. **Dimmed states fade the box, not the
 words**: `deprecated`, `retired`, ghosted and tag-filtered nodes recede by dulling their frame,
 icon and description while the title and the status word stay legible (the word "deprecated"
@@ -1530,21 +1834,96 @@ pass `null` to remove it:
 />
 ```
 
-**Icons.** Forty-five built-in glyphs, listed by `ICON_NAMES` and offered in the node
-inspector's picker: the C4 primitives (`user`, `server`, `database`, `cloud`, `globe`, `box`,
-`shield`, `lock`, `layers`, `code`, `doc`, `mail`, `gear`, `bolt`, `window`, `mobile`, `users`,
-`sparkle`) plus the roles a real diagram keeps needing — `balance` for a load balancer, `share`
-for a topic or a mesh, `grid` for a replica set, `branch` for a pipeline, `key`, `chart`,
-`search`, `filter`, `folder`, `sync`, `cpu`, `terminal`, `clock`, `calendar`, `bell`, `card`,
-`cart`, `activity`, `eye`, `warning`, `check`, `link`, `image`, `video`, `pin`, `robot` and
-`flask`. All one stroke-only 24×24 idiom, so the same path data drives the canvas, the SVG
-export and the Canvas2D raster export. `"none"` opts a node out.
+**Icons.** Ninety-five built-in glyphs, listed by `ICON_NAMES` and offered in the node
+inspector's picker, in four sets. The C4 primitives (`user`, `server`, `database`, `cloud`,
+`globe`, `box`, `shield`, `lock`, `layers`, `code`, `doc`, `mail`, `gear`, `bolt`, `window`,
+`mobile`, `users`, `sparkle`). The roles a real diagram keeps needing — `balance` for a load
+balancer, `share` for a topic or a mesh, `grid` for a replica set, `branch` for a pipeline, `key`,
+`chart`, `search`, `filter`, `folder`, `sync`, `cpu`, `terminal`, `clock`, `calendar`, `bell`,
+`card`, `cart`, `activity`, `eye`, `warning`, `check`, `link`, `image`, `video`, `pin`, `robot` and
+`flask`. Six more for software: `brain` (what an agent reasons or remembers with, beside
+`sparkle` for a model and `robot` for an agent), `braces` for an API or a schema, `function`
+for a serverless one, `webhook`, `puzzle` for a plugin or an integration, and `workflow` for a
+pipeline. And what stands on a diagram without being a box of software:
+
+| | |
+|---|---|
+| People | `actor`, `admin`, `headset`, `developer`, `guest`, `badge` |
+| Places | `building`, `bank`, `factory`, `store`, `hospital`, `school`, `home`, `warehouse` |
+| Devices | `laptop`, `desktop`, `tablet`, `watch`, `printer`, `camera`, `microphone`, `router`, `sensor`, `disk` |
+| Things that move | `truck`, `car`, `plane`, `ship` |
+| The network | `wifi`, `antenna`, `satellite`, `firewall`, `plug` |
+| Everyday things | `chat`, `phone`, `coin`, `wrench`, `bug`, `lightbulb`, `tag`, `flag`, `star`, `receipt`, `briefcase` |
+
+All one stroke-only 24×24 idiom, so the same path data drives the canvas, the SVG export and
+the Canvas2D raster export. `"none"` opts a node out.
 
 The picker shows each glyph beside its name and searches by what an icon stands for —
-"postgres" finds `database`, "stripe" finds `card` — and under it the inspector **suggests** up to
-four icons from the box's own name and description (*Orders DB* offers `database` and `cart`),
-one click each. A registry's own icon is suggested when its name is one of the words.
+"postgres" finds `database`, "stripe" finds `card`, "helpdesk" finds `headset` — and under it the
+inspector **suggests** up to four icons from the box's own name and description (*Orders DB*
+offers `database` and `cart`), one click each. A registry's own icon is suggested when its name
+is one of the words.
 
+**Your own icons.** `registry.icons` takes an icon either way. Path data on the 24×24 grid is
+stroked in the node's colour like the built-ins, and follows the theme. A whole SVG, as a
+string, is for a logo or a mark with colours of its own:
+
+```jsx
+registry={{
+  icons: {
+    lambda: ["M4 4h6l7 16h3", "M20 4h-5L8 20H4"],
+    payroll: '<svg viewBox="0 0 24 24"><rect width="24" height="24" rx="5" fill="#0f766e"/>…</svg>',
+  },
+}}
+```
+
+An SVG is a document, so it is checked before it is used, in two layers. It is only ever shown
+as a picture (an `<img>` on the canvas, an `<image>` in an exported SVG, `drawImage` on a
+canvas), where a browser runs nothing in it and loads nothing for it: that is the guarantee,
+and the reason never to put the markup itself into a page. And it is parsed, strictly, and
+rebuilt from what a picture is made of — shapes, text, gradients, filters, references to
+itself — so scripts, event handlers, foreign content, animation, links and anything naming
+another file are left out. Markup that isn't well-formed, or is over 64 kB, is refused rather
+than repaired. `svgIconDataUrl(svg)` is that check, the same in a browser and on a server: the
+`data:` URL the editor will show, or `null` for one it won't take, in which case a new name stays
+unknown and a node asking for it draws its kind's own icon, and a built-in's name keeps the
+built-in. A picture keeps its own
+colours rather than the node's. The PNG and PDF exporters load them first; a host drawing to a
+canvas itself (`renderTemplateToCanvas`) awaits `loadIconImages(registry)` before it does.
+
+### Actors and icons: what is not a box
+
+Some things on a diagram are not boxes of software: the people who use the system, a laptop
+in the field, a clinic, a delivery truck. Two kinds draw as **the icon alone** — no card, no
+outline — with the name beside it:
+
+```json
+{ "id": "staff", "kind": "actor", "label": "Clinic staff", "icon": "headset", "w": 64, "h": 64 }
+{ "id": "site",  "kind": "icon",  "label": "Riverside clinic", "icon": "hospital", "captionSide": "right" }
+```
+
+- **`actor`** is someone who uses the system — UML's actor, C4's Person. Its icon is `user`
+  unless the node names another (`admin`, `developer`, `headset`, `users`).
+- **`icon`** is anything else, wearing whichever icon the node names — a built-in, or the host's
+  own, a whole SVG included.
+- **The size is the box.** `w` and `h` are the icon's size: 48 by default, twice an icon inside
+  a card. Drag a corner to scale it (it keeps its proportions), or pick S, M, L or XL (32, 48,
+  72, 96) in the inspector.
+- **The name stands beside it**: under the icon, or on the first side no line uses — above,
+  then right, then left. `captionSide` (`"bottom"`, `"top"`, `"right"`, `"left"`; **name:** in
+  the inspector) puts it on a side and keeps it there. The same field places the name of an
+  event or a gateway.
+
+Both are on the **Insert** menu, in the legend's key and in every export; lines attach to the
+icon's box as to any node. Auto-layout leaves room for the name on both sides, a picture export
+grows to hold a name on an outer side, and icons resized together or inside a resized zone
+stay square. An actor exports to C4-PlantUML as `Person` and to a sequence diagram as an actor;
+an `icon` is not a C4 element and exports as a plain `rectangle`. A `client` is an application
+(`Container`) in a document that has actors or states its level, and the `Person` it always was
+in one that has neither. The bare look is these two kinds': a registry kind of its own with
+`shape: "icon"` is drawn bare, but is sized and captioned as a card is. (The `person` *shape*
+— a head on a card, as C4 draws one — is still there for a registry that prefers it, and a
+document's own `"person"` kind is left the card it always was.)
 
 A registered kind shows up in the inspector dropdown **and** in the generated system prompt, so
 the model can emit it too. `example/src/extensions.js` demonstrates all of it.
@@ -1920,14 +2299,17 @@ In that page the legend leaves the picture for the window's top-right corner, so
 however far the picture scrolls; a drill-down page shows the legend of the level on show. Every line
 is drawn, as on the canvas. Unticking the ⋯ menu's **Show all lines** hides them except the hovered
 box's. While **Keep group lines** is ticked the structure stays too: a line that touches a group, or
-joins two boxes outside every group. **Legend** hides the legend. A lit path or route keeps its
+joins two boxes outside every group. **Legend** hides the legend, and a click (or Enter) on one of
+its section titles folds that section down to the title in every level's legend, as on the canvas;
+the page opens with the sections the editor had folded (`legendFolded`). A lit path or route keeps its
 lines either way. A document whose lines should show on hover from the start says
 `settings.htmlLines: "hover"` (every line hides) or `"structure"` (the structure stays), and every
 export of it then opens with **Show all lines** off. The canvas has the same three as
 `edgesOnHover`: `false`, `true` and `"structure"`. Where a viewer strips the page's scripts, the picture keeps its
 legend in place and draws every line. The page builders take these as `dockLegend`, `hoverLines`,
 `allLines` and `strictLines`, over an SVG drawn with `viewerHooks`, which names each line's two boxes (`data-from`,
-`data-to`), marks the structure (`data-keep`), and groups the legend under `legend:`.
+`data-to`), marks the structure (`data-keep`), and groups the legend under `legend:` (its box) and
+`legend:<section>` (each section's title, `data-title` with the rows' height in `data-fold`, and its rows).
 
 How the page opens is the document's to say, so every export of it — from any host, or an agent's —
 opens the same way, and the reader can still change each from the page's ⋯ menu:
@@ -2028,7 +2410,10 @@ The schema and editor cover C4's notational essentials:
 
 | Feature | Where |
 |---|---|
-| **Silhouettes** — `cylinder` (database), `pipe` (queue), `person` (opt-in actor) | Registry-level `shape` on a kind; identical geometry in exports |
+| **Silhouettes** — `cylinder` (database), `pipe` (queue), `person` (opt-in), `icon` (an actor, a device: the icon alone) | Registry-level `shape` on a kind; identical geometry in exports |
+| **Actors and systems** — `actor` (C4's Person), `system` (a whole software system as one box), `icon` (anything else that isn't a box) | Insert, or the kind picker; see [Actors and icons](#actors-and-icons-what-is-not-a-box) |
+| **Levels** — which of C1–C4 each canvas is | `meta.level` for the top canvas, else its contents; View → Top level. See [Drill-down](#drill-down-c1c4-levels-in-one-document) |
+| **Key to the notation** — every kind's shape and colour, and what the lines mean | `settings.legend`; View → Symbol key. See [The key to the notation](#the-key-to-the-notation) |
 | **Edge tech label** — C4's `[JSON/HTTPS]` | `edge.tech`, second line under the label |
 | **Numbered dynamic flows** | `edge.seq` renders a circled step badge; C4-PlantUML export prefixes `1.` |
 | **Direction** — `forward` / `both` / `none` arrowheads | `edge.direction` |
@@ -2753,6 +3138,20 @@ The page carries a slice of the document (ids, labels, rows, and the field data 
 import keeps — never the rest of a `data` bag). A server building its own page passes
 `explorer: htmlExplorerData(template, registry, palette)` to `buildTimelineHtml` or
 `buildMultiViewHtml`, and draws its SVGs with `fieldHits: true` so rows can be clicked.
+
+**The hierarchy, in the page.** Every level the [hierarchy view](#the-hierarchy-view-a-level-as-what-goes-through-what)
+has something to say about is drawn that way too, beside its diagram, and a **Hierarchy** button
+in the header switches every level between the two, as the editor's does; **Show all** stands
+beside it on a level whose plain reading leaves something out, and its tooltip says what. The
+page opens on the view the editor was showing when it was exported. Nothing is folded away —
+a page can't open a fold, and it scrolls. Each element carries the diagram's own tag, so what
+the page does to an element it does in either picture: a click opens the level a card holds,
+a grey element outside the level and the level's frame lead back out, search and pins ring it,
+a path or route lights it, and the timeline ghosts it. The docked legend is the diagram's and
+steps aside while the hierarchy is on. A level with nothing to draw that way keeps its
+diagram, and the button says so. The pictures are drawn by the same backend as the diagram's
+(`data-face="diagram"` / `"hierarchy"` / `"hierarchy-all"` on each `<svg>`); with
+`controls={{ hierarchy: false }}` the page leaves the hierarchy out, as the editor does.
 
 Timeline mode is **fully editable** — drag, connect, insert, and inspect as normal while
 scrubbed. The cursor is applied as a display pass over the canvas the editor already holds

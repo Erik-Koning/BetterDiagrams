@@ -59,7 +59,11 @@ async function openPage(template: DiagramTemplate = bakery()) {
     item.click();
   };
   const button = (label: string) => [...doc.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === label)!;
-  const ringed = () => [...doc.querySelectorAll(".bd-x-ring")].map((r) => r.parentElement!.getAttribute("data-el"));
+  // What the diagram rings — the hierarchy beside it rings the same, and says so in its own test.
+  const ringed = (face = "diagram") =>
+    [...doc.querySelectorAll(".bd-x-ring")]
+      .filter((r) => (r.closest("svg")!.getAttribute("data-face") ?? "diagram") === face)
+      .map((r) => r.parentElement!.getAttribute("data-el"));
   return { win, doc, $, view, group, row, mouse, key, search, menu, pick, button, ringed };
 }
 

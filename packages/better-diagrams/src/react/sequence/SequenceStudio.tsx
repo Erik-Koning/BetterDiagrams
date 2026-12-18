@@ -88,6 +88,7 @@ import { parseArchitectureText } from "../welcome-parse";
 import type { AiModelOption, DiagramGenerator } from "../../contract/llm";
 import { AiModelSelect, pickedAiModel } from "../ai-model-select";
 import type { DiagramTemplate } from "../../contract/schema";
+import type { ExportResult } from "../registry-types";
 import {
   openingCursor,
   sequenceTimeline,
@@ -146,9 +147,12 @@ import {
   resolveStudioMode,
   colorSchemeOf,
   themeToStyle,
+  useResolvedTheme,
+  type ColorSchemeSetting,
   type StudioMode,
-  type Theme,
+  type ThemeInput,
 } from "../theme";
+import { STUDIO_CONTROLS, resolveControls, type StudioControlsInput } from "../controls";
 
 // The base architecture prompt in its CONTENT form (elements, no geometry) —
 // the "elements only" option of the welcome modal's cross-kind copy menu.
@@ -203,6 +207,24 @@ export interface SequenceStudioHandle {
   redo: () => boolean;
   canUndo: () => boolean;
   canRedo: () => boolean;
+
+  // ── What the toolbar does, for a host with its own buttons ──
+  /**
+   * Run an exporter by its key (`"png"`, `"svg"`, `"json"`…) on what the
+   * screen shows, as its Export menu row does. By default the file is
+   * downloaded; `{ download: false }` hands it back instead (a blob and a
+   * filename). Rejects when there is no such exporter or it fails. Works
+   * whatever `controls` shows.
+   */
+  exportAs: (format: string, options?: { download?: boolean }) => Promise<ExportResult | undefined>;
+  /** Read a sequence `.json` in, as Import does with a file picked there. Nothing in a read-only editor. */
+  importFile: (file: File) => void;
+  /**
+   * Save now, as the Save button and ⌘S do. Resolves `true` once `onSave`
+   * has taken the document, and `false` when it rejected (which is shown) or
+   * there is no `onSave`.
+   */
+  save: () => Promise<boolean>;
 }
 
 export interface SequenceStudioProps {
@@ -228,7 +250,18 @@ export interface SequenceStudioProps {
   /** A different model was chosen. Keep it and pass it back as `aiModel`. */
   onAiModelChange?: (id: string) => void;
   readOnly?: boolean;
-  theme?: Theme;
+  /** Design tokens: one theme, or one per scheme — same contract as the architecture editor. */
+  theme?: ThemeInput;
+  /** The host's light or dark, or `"system"` — same contract as the architecture editor. */
+  colorScheme?: ColorSchemeSetting;
+  /**
+   * Which of the editor's own controls to show — same contract as the
+   * architecture editor. This editor has `toolbar`, `brand`, `ai`, `insert`,
+   * `history`, `view`, `timeline`, `zoom`, `export`, `import`, `save`,
+   * `inspector`, `canvasControls` and `hints`; the other names are the
+   * architecture editor's alone, and do nothing here.
+   */
+  controls?: StudioControlsInput;
   /**
    * Presentation mode — same contract as the architecture editor:
    * `"technical"` (default) or `"marketing"`. Restyles only; every capability
@@ -366,11 +399,13 @@ function SequenceInner({
   aiModel,
   onAiModelChange,
   readOnly = false,
-  theme,
+  theme: themeInput,
+  colorScheme,
+  controls,
   mode,
   gradients = true,
   filename = "sequence",
-  welcome = true,
+  welcome: welcomeProp = true,
   files,
   activeFileId,
   onFileSelect,
@@ -393,6 +428,14 @@ function SequenceInner({
   handleRef,
 }: SequenceStudioProps & { handleRef: Ref<SequenceStudioHandle> }) {
   const flow = useReactFlow();
+  // The theme to draw with, and which controls this host shows — as in the
+  // architecture editor.
+  const theme = useResolvedTheme(themeInput, colorScheme);
+  const decidedControls = resolveControls(controls);
+  const controlsKey = STUDIO_CONTROLS.map((key) => (decidedControls[key] ? "1" : "0")).join("");
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const ui = useMemo(() => decidedControls, [controlsKey]);
+  const welcome = welcomeProp && ui.import;
   const registry = useMemo(() => createRegistry(), []);
 
   const initial = useMemo(
@@ -1049,9 +1092,11 @@ function SequenceInner({
     clearWelcomeSuppression();
   }, []);
 
+  // Close as soon as there is content, or the host takes the way in away
+  // (`readOnly`, or `controls.import` switched off while it is open).
   useEffect(() => {
-    if (!isBlankDoc(template) || readOnly) setWelcomeOpen(false);
-  }, [template, readOnly]);
+    if (!isBlankDoc(template) || readOnly || !welcome) setWelcomeOpen(false);
+  }, [template, readOnly, welcome]);
 
   const prevFileCount = useRef(files?.length);
   useEffect(() => {
@@ -1215,6 +1260,11 @@ function SequenceInner({
     if (hostHistory) hostHistory.redo();
     else doRedo();
   }, [readOnly, hostHistory, doRedo]);
+  // The three toolbar actions the handle offers are defined further down;
+  // these carry the latest of each up to it.
+  const exportAsRef = useRef<SequenceStudioHandle["exportAs"]>(async () => undefined);
+  const importFileRef = useRef<SequenceStudioHandle["importFile"]>(() => {});
+  const saveRef = useRef<SequenceStudioHandle["save"]>(async () => false);
   const undoDisabled = readOnly || (hostHistory ? hostHistory.canUndo === false : !history.canUndo);
   const redoDisabled = readOnly || (hostHistory ? hostHistory.canRedo === false : !history.canRedo);
 
@@ -1230,20 +1280,29 @@ function SequenceInner({
       redo: doRedo,
       canUndo: hasUndo,
       canRedo: hasRedo,
+      exportAs: (format, options) => exportAsRef.current(format, options),
+      importFile: (file) => importFileRef.current(file),
+      save: () => saveRef.current(),
     }),
     [applyTemplate, doUndo, doRedo, hasUndo, hasRedo],
   );
 
-  const handleSave = useCallback(async () => {
-    if (!onSave) return;
+  const handleSave = useCallback(async (): Promise<boolean> => {
+    if (!onSave) return false;
     setSaving(true);
     try {
       await onSave(templateRef.current);
       showToast("Saved");
+      return true;
+    } catch (err) {
+      // This editor has no error panel: say it where it says everything else.
+      showToast(`Save failed: ${(err as Error).message}`);
+      return false;
     } finally {
       setSaving(false);
     }
   }, [onSave, showToast]);
+  saveRef.current = handleSave;
 
   /** The component's outermost element — how it tells its own keys from the host's. */
   const rootRef = useRef<HTMLDivElement>(null);
@@ -1346,7 +1405,7 @@ function SequenceInner({
         void flow.fitView({ padding: 0.15, duration: 300 });
         return;
       }
-      if (event.key === "?") {
+      if (event.key === "?" && ui.hints) {
         event.preventDefault();
         setShortcutsOpen(true);
         return;
@@ -1382,7 +1441,7 @@ function SequenceInner({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [undoStep, redoStep, deleteSelection, duplicateSelection, handleSave, onSave, onSaveFileAs, timelineActive, stepTimelineStop, selectedNodeIds, selectedEdgeIds, readOnly, flow, setNodes, setEdges, addParticipant, addMessage, addNote, modalOpen, studioId]);
+  }, [ui.hints, undoStep, redoStep, deleteSelection, duplicateSelection, handleSave, onSave, onSaveFileAs, timelineActive, stepTimelineStop, selectedNodeIds, selectedEdgeIds, readOnly, flow, setNodes, setEdges, addParticipant, addMessage, addNote, modalOpen, studioId]);
 
   useEffect(() => {
     if (!openMenu) return;
@@ -1403,10 +1462,15 @@ function SequenceInner({
   // ── Export / import / meta ────────────────────────────────────────────────
 
   const exportPalette = useMemo(() => paletteFromTheme(theme), [theme]);
-  const runDirectExport = useCallback(
-    async (key: string) => {
+  /**
+   * Run one exporter on what the screen shows and hand back what it made —
+   * the menu's export and the `ref`'s `exportAs` are both this. Throws what
+   * the exporter throws.
+   */
+  const produceExport = useCallback(
+    async (key: string): Promise<ExportResult | void> => {
       const exporter = BUILTIN_SEQUENCE_EXPORTERS[key];
-      if (!exporter) return;
+      if (!exporter) throw new Error(`There is no "${key}" exporter`);
       // Export what is on screen — while scrubbing with later steps hidden,
       // that is the slice, not the finished flow. Exporters that carry their
       // own timeline (`fullDocument`) get everything regardless.
@@ -1414,17 +1478,29 @@ function SequenceInner({
         timelineActive && timelineFuture === "hide" && !exporter.fullDocument
           ? sequenceTimelineView(templateRef.current, timelineAt, "hide").template
           : templateRef.current;
+      return await exporter.run({
+        template: subject,
+        registry,
+        filename,
+        palette: exportPalette,
+        // Picture formats dress the drawing the way the screen is dressing
+        // it; the document formats ignore both.
+        mode: resolveStudioMode(mode),
+        gradients,
+      });
+    },
+    [registry, filename, exportPalette, mode, gradients, timelineActive, timelineAt, timelineFuture],
+  );
+  exportAsRef.current = async (format, options) => {
+    const result = (await produceExport(format)) || undefined;
+    if (result && options?.download !== false) download(result.blob, result.filename);
+    return result;
+  };
+  const runDirectExport = useCallback(
+    async (key: string) => {
+      if (!BUILTIN_SEQUENCE_EXPORTERS[key]) return;
       try {
-        const result = await exporter.run({
-          template: subject,
-          registry,
-          filename,
-          palette: exportPalette,
-          // Picture formats dress the drawing the way the screen is dressing
-          // it; the document formats ignore both.
-          mode: resolveStudioMode(mode),
-          gradients,
-        });
+        const result = await produceExport(key);
         if (result) {
           download(result.blob, result.filename);
           showToast(`Exported ${result.filename}`);
@@ -1435,7 +1511,7 @@ function SequenceInner({
         showToast(`Export failed: ${(err as Error).message}`);
       }
     },
-    [registry, filename, exportPalette, mode, gradients, showToast, timelineActive, timelineAt, timelineFuture],
+    [produceExport, showToast],
   );
 
   const stateAxes = useMemo(() => sequenceStateAxes(template), [template]);
@@ -1516,6 +1592,9 @@ function SequenceInner({
     },
     [applyTemplate, showToast, onFileCreate, onLinkFile],
   );
+  importFileRef.current = (file) => {
+    if (!readOnly) void loadFile(file);
+  };
 
   const patchMeta = useCallback(
     (patch: Record<string, unknown>) => {
@@ -1697,8 +1776,9 @@ function SequenceInner({
         style={rootStyle}
         onPointerDownCapture={() => claimKeyboard(studioId)}
       >
+        {ui.toolbar ? (
         <div className="as-toolbar">
-          {files?.length ? (
+          {!ui.brand ? null : files?.length ? (
             <FileMenu
               files={files}
               activeFileId={activeFileId}
@@ -1719,7 +1799,7 @@ function SequenceInner({
             <div className="as-brand">seq·studio</div>
           )}
 
-          {generate && !readOnly ? (
+          {generate && !readOnly && ui.ai ? (
             <button
               type="button"
               className={`as-btn ${panelOpen ? "as-btn--on" : "as-btn--primary"}`}
@@ -1730,7 +1810,7 @@ function SequenceInner({
             </button>
           ) : null}
 
-          {!readOnly ? (
+          {!readOnly && ui.insert ? (
             <div className="as-toolbar__group">
               <ToolbarMenu
                 label="Insert"
@@ -1792,7 +1872,7 @@ function SequenceInner({
             </div>
           ) : null}
 
-          {!readOnly ? (
+          {!readOnly && ui.history ? (
             <div className="as-toolbar__group">
               <button type="button" className="as-btn as-btn--icon" onClick={undoStep} disabled={undoDisabled} title="Undo (⌘Z)" aria-label="Undo">
                 <UiIcon name="undo" />
@@ -1803,6 +1883,7 @@ function SequenceInner({
             </div>
           ) : null}
 
+          {ui.view ? (
           <div className="as-toolbar__group">
             <ToolbarMenu
               label="View"
@@ -1831,7 +1912,7 @@ function SequenceInner({
                 }}
               >
                 <div className="as-menu__label">Keyboard shortcuts</div>
-                <div className="as-menu__hint">Or press ?</div>
+                {ui.hints ? <div className="as-menu__hint">Or press ?</div> : null}
               </button>
               {!readOnly && !versionTag ? (
                 <button
@@ -1846,12 +1927,13 @@ function SequenceInner({
               ) : null}
             </ToolbarMenu>
           </div>
+          ) : null}
 
           {toolbarExtras}
 
           <div className="as-toolbar__group as-toolbar__spacer">
             {/* Offered only once something is dated. */}
-            {timeline.stops.length ? (
+            {timeline.stops.length && ui.timeline ? (
               <button
                 type="button"
                 className={`as-btn${timelineActive ? " as-btn--on" : ""}`}
@@ -1867,10 +1949,15 @@ function SequenceInner({
                 Timeline
               </button>
             ) : null}
+            {ui.zoom ? (
+            <>
             <span className="as-zoom as-zoom--static">{Math.round(zoom * 100)}%</span>
             <button type="button" className="as-btn" onClick={() => flow.fitView({ padding: 0.15, duration: 300 })}>
               Fit
             </button>
+            </>
+            ) : null}
+            {ui.export ? (
             <ToolbarMenu label="Export" open={openMenu === "export"} onToggle={() => toggleMenu("export")}>
               {Object.entries(BUILTIN_SEQUENCE_EXPORTERS).map(([key, exporter]) => (
                 <button key={key} type="button" role="menuitem" className="as-menu__item" onClick={() => void runExport(key)}>
@@ -1879,7 +1966,8 @@ function SequenceInner({
                 </button>
               ))}
             </ToolbarMenu>
-            {!readOnly ? (
+            ) : null}
+            {!readOnly && ui.import ? (
               <>
                 {/* A menu only when there is a choice: with nothing to link,
                     Import is the one action, and opens the picker directly. */}
@@ -1951,13 +2039,14 @@ function SequenceInner({
                 />
               </>
             ) : null}
-            {onSave && !readOnly ? (
+            {onSave && !readOnly && ui.save ? (
               <button type="button" className="as-btn as-btn--primary" onClick={() => void handleSave()} disabled={saving} title="Save (⌘S)">
                 {saving ? "Saving…" : "Save"}
               </button>
             ) : null}
           </div>
         </div>
+        ) : null}
 
         {timelineActive ? (
           <TimelineScrubber
@@ -2058,7 +2147,7 @@ function SequenceInner({
             deleteKeyCode={null}
           >
             <Background variant={BackgroundVariant.Dots} gap={24} size={1.2} color="var(--as-grid-dot)" />
-            <Controls showInteractive={false} />
+            {ui.canvasControls ? <Controls showInteractive={false} /> : null}
             {versionTag ? (
               <Panel position={versionTagPosition} className="as-version-panel">
                 <VersionTagChip
@@ -2071,7 +2160,7 @@ function SequenceInner({
             ) : null}
           </ReactFlow>
 
-          {(singleNode || singleEdge) && !readOnly ? (
+          {(singleNode || singleEdge) && !readOnly && ui.inspector ? (
             <InspectorBar
               collapsed={inspectorCollapsed}
               onToggle={() => setInspectorCollapsed((c) => !c)}
@@ -2149,7 +2238,7 @@ function SequenceInner({
             {toast ? <div className="as-toast">{toast}</div> : null}
             {/* Every one of these is an editing gesture, so read-only mode
                 has nothing to say here. */}
-            {!readOnly ? (
+            {!readOnly && ui.hints ? (
               <div className="as-hint">
                 drag between headers to connect · press-drag a lifeline to add a bar · drag a
                 message label up/down to reorder · ⌘Z undo

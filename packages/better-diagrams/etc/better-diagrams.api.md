@@ -9,6 +9,7 @@ import { ForwardRefExoticComponent } from 'react';
 import { JSX as JSX_2 } from 'react';
 import { MemoExoticComponent } from 'react';
 import { MouseEvent as MouseEvent_2 } from 'react';
+import { MutableRefObject } from 'react';
 import { ReactNode } from 'react';
 import { RefAttributes } from 'react';
 
@@ -20,6 +21,9 @@ export function absolutePosition(node: DiagramNode, byId: Map<string, DiagramNod
 
 // @public
 export function activeScenario(template: DiagramTemplate): string | null;
+
+// @public
+export const ACTOR_KIND = "actor";
 
 // @public
 export function addEdge(template: DiagramTemplate, input: EdgeInput): DiagramTemplate;
@@ -81,22 +85,30 @@ export interface ArchitectureStudioProps {
     aiModels?: AiModelOption[];
     // (undocumented)
     className?: string;
+    colorScheme?: ColorSchemeSetting;
     contextMenuItems?: (target: StudioMenuTarget) => StudioMenuItem[] | null | undefined;
+    controls?: StudioControlsInput;
     currentUser?: string;
     dataFields?: readonly StudioDataField[];
+    defaultHierarchyShowAll?: boolean;
+    defaultLegendFolded?: readonly LegendSection[];
     defaultShowHidden?: boolean;
     defaultValue?: DiagramTemplate;
+    defaultView?: StudioView;
     diffBase?: DiagramTemplate;
     edgesOnHover?: boolean | "structure";
     filename?: string;
     files?: StudioFile[];
     generate?: DiagramGenerator;
     gradients?: boolean;
+    hierarchyMaxCells?: number;
+    hierarchyShowAll?: boolean;
     highlightBar?: boolean;
     hostHistory?: HostHistory;
     inspectorExtras?: ReactNode | ((ctx: StudioSlotContext) => ReactNode);
     isValidConnection?: (connection: StudioConnection, template: DiagramTemplate) => boolean;
-    legend?: boolean;
+    legend?: boolean | "symbols";
+    legendFolded?: readonly LegendSection[];
     minimap?: boolean;
     mode?: StudioMode;
     nodeDecorations?: Readonly<Record<string, NodeDecoration>>;
@@ -120,7 +132,9 @@ export interface ArchitectureStudioProps {
     // (undocumented)
     onFileSelect?: (id: string) => void;
     onFocusChange?: (focus: string[]) => void;
+    onHierarchyShowAllChange?: (showAll: boolean) => void;
     onKeyUsageChange?: (names: string[]) => void;
+    onLegendFoldedChange?: (folded: LegendSection[]) => void;
     onLinkFile?: () => void;
     // (undocumented)
     onNavigateFile?: (ref: string) => void;
@@ -138,6 +152,7 @@ export interface ArchitectureStudioProps {
     onSaveFileAs?: () => void;
     onSelectionChange?: (selection: StudioSelection) => void;
     onTaskDoneChange?: (nodeId: string, state: string, detail: TaskStateChangeDetail) => void;
+    onViewChange?: (view: StudioView) => void;
     onViewportChange?: (viewport: StudioViewport) => void;
     readOnly?: boolean;
     registry?: RegistryExtensions;
@@ -145,9 +160,10 @@ export interface ArchitectureStudioProps {
     // (undocumented)
     style?: CSSProperties;
     styleRules?: readonly StyleRuleInput[];
-    theme?: Theme;
+    theme?: ThemeInput;
     toolbarExtras?: ReactNode | ((ctx: StudioSlotContext) => ReactNode);
     value?: DiagramTemplate;
+    view?: StudioView;
     welcome?: boolean;
 }
 
@@ -197,6 +213,9 @@ export function arrangeSelection(template: DiagramTemplate, ids: readonly string
 
 // @public (undocumented)
 export type ArrangeSource = "kept" | "polished" | "placed";
+
+// @public
+export function asC4Level(value: unknown): C4Level | undefined;
 
 // @public
 export const ASSIGNEE_DISPLAYS: readonly ["show", "hide"];
@@ -325,13 +344,65 @@ export const BUILTIN_PROVIDERS: Record<string, ProviderDef>;
 export const BUILTIN_SEQUENCE_EXPORTERS: Record<string, ExporterDef<SequenceTemplate>>;
 
 // @public
+export const C4_LEVEL_NAMES: Readonly<Record<C4Level, string>>;
+
+// @public
+export const C4_LEVELS: readonly ["context", "container", "component", "code"];
+
+// @public (undocumented)
+export type C4Level = (typeof C4_LEVELS)[number];
+
+// @public
+export interface C4LevelMismatch {
+    level: C4Level;
+    // (undocumented)
+    message: string;
+    // (undocumented)
+    nodeId: string;
+}
+
+// @public
+export function c4LevelMismatches(template: DiagramTemplate, opts?: C4Options): C4LevelMismatch[];
+
+// @public (undocumented)
+export interface C4Options {
+    annotationKinds?: readonly string[];
+    containerKinds?: readonly string[];
+    recordKinds?: readonly string[];
+}
+
+// @public
+export const CAPTION_SIDES: readonly ["bottom", "top", "right", "left"];
+
+// @public
 export const CAPTION_WIDTH = 132;
 
 // @public
 export function captionLines(label: string): string[];
 
 // @public
-export type CaptionSide = "bottom" | "top" | "right" | "left";
+export interface CaptionReach {
+    // (undocumented)
+    bottom: number;
+    // (undocumented)
+    left: number;
+    // (undocumented)
+    right: number;
+    // (undocumented)
+    top: number;
+}
+
+// @public
+export function captionReach(node: {
+    kind: string;
+    label: string;
+    w: number;
+    h: number;
+    captionSide?: CaptionSide;
+}): CaptionReach;
+
+// @public (undocumented)
+export type CaptionSide = (typeof CAPTION_SIDES)[number];
 
 // @public
 export function captionSides(template: {
@@ -422,6 +493,12 @@ export interface CollectionDiff {
     // (undocumented)
     removed: string[];
 }
+
+// @public
+export type ColorScheme = "light" | "dark";
+
+// @public
+export type ColorSchemeSetting = ColorScheme | "system";
 
 // @public (undocumented)
 export type ColumnAspect = "type" | "nullable" | "key" | "unique" | "references" | "label" | "formula" | "description";
@@ -707,6 +784,9 @@ export const DEFAULT_FONT_SIZE = 13;
 // @public
 export const DEFAULT_HEARTBEAT_AFTER = "15m";
 
+// @public
+export const DEFAULT_LINE_STYLE_MEANINGS: Readonly<Record<EdgeStyle, string>>;
+
 // @public (undocumented)
 export const DEFAULT_REFERENCE_PATTERNS: readonly RegExp[];
 
@@ -795,6 +875,7 @@ export type DiagramEdgeData = {
     providers?: string[];
     tech?: string;
     relation?: string;
+    bundle?: boolean;
     secondary?: boolean;
     direction?: EdgeDirection;
     startHead?: EdgeHead;
@@ -828,6 +909,7 @@ export function diagramJsonSchema(options?: JsonSchemaOptions): JsonSchema;
 export interface DiagramNode {
     assignees?: string[];
     capacity?: number;
+    captionSide?: CaptionSide;
     collapsed?: boolean;
     color?: string;
     data?: Record<string, unknown>;
@@ -904,6 +986,7 @@ export type DiagramNodeData = {
     startDate?: DiagramDate;
     textAlign?: NodeTextAlign;
     textVAlign?: NodeTextVAlign;
+    captionSide?: CaptionSide;
     wrap?: boolean;
     fill?: boolean;
     outline?: NodeOutline;
@@ -953,6 +1036,7 @@ export interface DiagramSettings {
     htmlTimeline?: HtmlTimeline;
     htmlTimelineDate?: HtmlTimelineDate;
     layout?: LayoutPreferences;
+    legend?: LegendSettings;
     nodeLabels?: NodeLabelMode;
     notation?: Notation;
     roadmap?: RoadmapAxis;
@@ -973,6 +1057,7 @@ export interface DiagramTemplate {
         routing?: EdgeRouting;
         versionTag?: string;
         versionTagPosition?: VersionTagPosition;
+        level?: C4Level;
         views?: Record<string, ViewRecord>;
         [key: string]: unknown;
     };
@@ -1094,6 +1179,7 @@ export const DiffCanvas: MemoExoticComponent<(input: {
     base: DiagramTemplate;
     current: DiagramTemplate;
     diff: TemplateDiff;
+    controls?: boolean;
 }) => JSX_2.Element>;
 
 // @public
@@ -1196,6 +1282,9 @@ export interface DrawTag {
 
 // @public
 export function drillableIds(t: DiagramTemplate): string[];
+
+// @public
+export function drillDepth(template: DiagramTemplate, focusId: string | null | undefined, opts?: C4Options): number;
 
 // @public
 export function duplicateWithConnections(template: DiagramTemplate, selectedIds: readonly string[], options?: {
@@ -1490,11 +1579,14 @@ export interface ExportContext<TDoc = DiagramTemplate> {
     diffBase?: TDoc;
     filename: string;
     gradients?: boolean;
+    hierarchy?: boolean;
+    legendFolded?: readonly LegendSection[];
     mode?: string;
     palette?: Record<string, string>;
     registry: ResolvedRegistry;
     styleRules?: readonly StyleRule[];
     template: TDoc;
+    view?: "diagram" | "hierarchy";
     wholeDocument?: TDoc;
 }
 
@@ -1504,6 +1596,7 @@ export interface ExporterDef<TDoc = DiagramTemplate> {
         template: TDoc;
         diffBase?: TDoc;
     }): boolean;
+    dressed?: boolean;
     fullDocument?: boolean;
     hint?: string;
     label: string;
@@ -2245,6 +2338,10 @@ export function hangAbove(node: {
     gates?: ReadonlyArray<{
         met?: true;
     }>;
+    kind?: string;
+    label?: string;
+    captionSide?: CaptionSide;
+    h?: number;
 }): number;
 
 // @public
@@ -2252,13 +2349,25 @@ export function hangBelow(node: {
     kind: string;
     label: string;
     assignees?: readonly string[];
+    captionSide?: CaptionSide;
+    h?: number;
 }): number;
 
 // @public
 export function hasField(doc: FieldDocument, ref: Pin): boolean;
 
 // @public
+export function hasHierarchy(template: DiagramTemplate, opts?: HierarchyOptions): boolean;
+
+// @public
 export function hasLanes(template: DiagramTemplate): boolean;
+
+// @public
+export function hasOpenGate(node: {
+    gates?: ReadonlyArray<{
+        met?: true;
+    }>;
+}): boolean;
 
 // @public
 export function hasOverlaps(template: DiagramTemplate, opts?: {
@@ -2273,6 +2382,171 @@ export interface HeartbeatSettings {
     after?: string;
     when?: StyleCondition;
 }
+
+// @public
+export const HIERARCHY_MAX_CELLS = 36;
+
+// @public (undocumented)
+export const HIERARCHY_METRICS: Readonly<HierarchyMetrics>;
+
+// @public
+export type HierarchyAddPlace = "above" | "below";
+
+// @public (undocumented)
+export const HierarchyCanvas: MemoExoticComponent<(input: HierarchyCanvasProps) => JSX_2.Element>;
+
+// @public (undocumented)
+export interface HierarchyCanvasProps {
+    controls?: boolean;
+    markedId?: string | null;
+    onAdd?: (id: string, place: HierarchyAddPlace) => void;
+    onBelow?: (id: string) => void;
+    // (undocumented)
+    onCellClick?: (id: string, event: MouseEvent_2) => void;
+    onInsert?: (edgeId: string) => void;
+    onInside?: (id: string) => void;
+    onOpen?: (id: string) => void;
+    onOutside?: (id: string) => void;
+    onPaneClick?: () => void;
+    onRename?: (id: string, label: string) => void;
+    onSelect?: (id: string | null) => void;
+    onShowAllChange?: (showAll: boolean) => void;
+    onZoomChange?: (zoom: number) => void;
+    paneRef?: MutableRefObject<HierarchyPane | null>;
+    selectedId?: string | null;
+    view: HierarchyView;
+}
+
+// @public (undocumented)
+export interface HierarchyCell {
+    below?: number;
+    color?: string;
+    depth: number;
+    // (undocumented)
+    description: string;
+    // (undocumented)
+    fillColor?: string;
+    frameId?: string;
+    // (undocumented)
+    h: number;
+    // (undocumented)
+    icon: string;
+    id: string;
+    inside?: number;
+    // (undocumented)
+    kind: string;
+    // (undocumented)
+    label: string;
+    labelSpan?: {
+        x: number;
+        w: number;
+    };
+    // (undocumented)
+    role: HierarchyRole;
+    side?: "left" | "right" | "top" | "bottom";
+    // (undocumented)
+    status?: string;
+    // (undocumented)
+    w: number;
+    // (undocumented)
+    x: number;
+    // (undocumented)
+    y: number;
+}
+
+// @public (undocumented)
+export interface HierarchyLink {
+    // (undocumented)
+    curve?: true;
+    edgeIds: string[];
+    from: string;
+    heads: "end" | "both" | "none";
+    // (undocumented)
+    id: string;
+    // (undocumented)
+    kind: HierarchyLinkKind;
+    label?: string;
+    points: Array<[number, number]>;
+    // (undocumented)
+    to: string;
+}
+
+// @public
+export type HierarchyLinkKind = "spine" | "actor" | "context" | "cross";
+
+// @public
+export interface HierarchyMetrics {
+    // (undocumented)
+    actorGap: number;
+    // (undocumented)
+    actorHeight: number;
+    actorWidth: number;
+    cellHeight: number;
+    // (undocumented)
+    cellMaxWidth: number;
+    cellMinWidth: number;
+    // (undocumented)
+    frameHeader: number;
+    framePad: number;
+    gap: number;
+    gridGap: number;
+    lane: number;
+    perRow: number;
+    rowGap: number;
+}
+
+// @public (undocumented)
+export interface HierarchyOptions {
+    actorKinds?: readonly string[];
+    annotationKinds?: readonly string[];
+    below?: readonly string[];
+    containerKinds?: readonly string[];
+    context?: boolean;
+    focusId?: string | null;
+    maxCells?: number;
+    // (undocumented)
+    metrics?: Partial<HierarchyMetrics>;
+    pointKinds?: readonly string[];
+    showAll?: boolean;
+}
+
+// @public
+export interface HierarchyPane {
+    // (undocumented)
+    fit: () => void;
+    // (undocumented)
+    zoomTo: (zoom: number) => void;
+}
+
+// @public
+export type HierarchyRole = "cell" | "frame" | "actor" | "loose" | "context" | "boundary";
+
+// @public (undocumented)
+export interface HierarchyView {
+    below: string[];
+    cellOf: Record<string, string>;
+    // (undocumented)
+    cells: HierarchyCell[];
+    focusId: string | null;
+    // (undocumented)
+    height: number;
+    hidden: {
+        notes: string[];
+        unconnected: string[];
+        folded: number;
+        edges: string[];
+        outside: string[];
+    };
+    // (undocumented)
+    links: HierarchyLink[];
+    // (undocumented)
+    showAll: boolean;
+    // (undocumented)
+    width: number;
+}
+
+// @public
+export function hierarchyView(template: DiagramTemplate, opts?: HierarchyOptions): HierarchyView;
 
 // @public
 export type HopMultiplicity = "one" | "many" | "unknown";
@@ -2340,8 +2614,26 @@ export type HtmlTimeline = (typeof HTML_TIMELINES)[number];
 // @public (undocumented)
 export type HtmlTimelineDate = (typeof HTML_TIMELINE_DATES)[number];
 
+// @public
+export const ICON_KIND = "icon";
+
 // @public (undocumented)
-export const ICON_NAMES: readonly ["none", "user", "users", "database", "server", "layers", "globe", "cloud", "window", "mobile", "lock", "gear", "bolt", "doc", "code", "mail", "box", "shield", "sparkle", "key", "chart", "search", "filter", "folder", "sync", "cpu", "terminal", "balance", "share", "grid", "branch", "clock", "calendar", "bell", "card", "cart", "activity", "eye", "warning", "check", "link", "image", "video", "pin", "robot", "flask"];
+export const ICON_NAMES: readonly ["none", "user", "users", "database", "server", "layers", "globe", "cloud", "window", "mobile", "lock", "gear", "bolt", "doc", "code", "mail", "box", "shield", "sparkle", "key", "chart", "search", "filter", "folder", "sync", "cpu", "terminal", "balance", "share", "grid", "branch", "clock", "calendar", "bell", "card", "cart", "activity", "eye", "warning", "check", "link", "image", "video", "pin", "robot", "flask", "actor", "admin", "headset", "developer", "guest", "badge", "building", "bank", "factory", "store", "hospital", "school", "home", "warehouse", "laptop", "desktop", "tablet", "watch", "printer", "camera", "microphone", "router", "sensor", "disk", "truck", "car", "plane", "ship", "wifi", "antenna", "satellite", "firewall", "plug", "chat", "phone", "coin", "wrench", "bug", "lightbulb", "tag", "flag", "star", "receipt", "briefcase", "brain", "braces", "function", "webhook", "puzzle", "workflow"];
+
+// @public
+export const ICON_SHAPE_FILL = 0.92;
+
+// @public
+export type IconArt = {
+    paths: IconPaths;
+    image?: undefined;
+} | {
+    image: string;
+    paths?: undefined;
+};
+
+// @public
+export function iconArt(registry: ResolvedRegistry, icon: IconName | undefined): IconArt | undefined;
 
 // @public (undocumented)
 export type IconName = (typeof ICON_NAMES)[number] | (string & {});
@@ -2470,6 +2762,9 @@ export function isGlyphKind(kind: string, kindShapes?: Readonly<Record<string, N
 export function isGlyphShape(shape: NodeShape | undefined): boolean;
 
 // @public
+export function isIconShape(shape: NodeShape | undefined): boolean;
+
+// @public
 export function isOverdue(date: DiagramDate | undefined | null, status: string | undefined, today?: DiagramDate): boolean;
 
 // @public
@@ -2477,6 +2772,9 @@ export function isPointedShape(shape: NodeShape | undefined): boolean;
 
 // @public
 export function isTaskLink(edge: TaskDocument["edges"][number]): boolean;
+
+// @public
+export function isThemeSet(theme: ThemeInput | null | undefined): theme is ThemeSet;
 
 // @public
 export function isWorkItem(n: {
@@ -2582,6 +2880,18 @@ export const KIND_DEFAULT_SIZE: Record<string, {
 
 // @public
 export function kindDef(registry: ResolvedRegistry, kind: NodeKind): NodeKindDef;
+
+// @public
+export function KindSwatch(input: {
+    kind: string;
+    def: {
+        accent: string;
+        shape?: NodeShape;
+        container?: boolean;
+    };
+    iconPaths?: readonly string[];
+    iconImage?: string;
+}): JSX_2.Element;
 
 // @public
 export const LANE_BAND = 30;
@@ -2769,6 +3079,34 @@ export interface LayoutStability {
 export function layoutStability(before: DiagramTemplate, after: DiagramTemplate, opts?: LintLayoutOptions): LayoutStability;
 
 // @public
+export const LEGEND_SECTIONS: readonly ["elements", "lines", "infrastructure", "relationships", "paths", "routes", "critical", "plan", "people", "styles"];
+
+// @public
+export const LEGEND_SYMBOLS: readonly ["show", "hide"];
+
+// @public
+export type LegendSection = (typeof LEGEND_SECTIONS)[number];
+
+// @public
+export function legendSections(input: readonly unknown[] | null | undefined): LegendSection[];
+
+// @public
+export interface LegendSettings {
+    lineColors?: Partial<Record<EdgeColor, string>>;
+    lineStyles?: Partial<Record<EdgeStyle, string>>;
+    symbols?: LegendSymbols;
+}
+
+// @public (undocumented)
+export type LegendSymbols = (typeof LEGEND_SYMBOLS)[number];
+
+// @public
+export function levelAt(template: DiagramTemplate, depth: number, opts?: C4Options): C4Level | null;
+
+// @public
+export function levelLabelAt(template: DiagramTemplate, depth: number, opts?: C4Options): string;
+
+// @public
 export function liftScopedReactFlow(nodes: readonly RFNodeLike[], edges: readonly RFEdgeLike[], focusId: string, opts: ValidateOptions & {
     meta?: DiagramTemplate["meta"];
     base: DiagramTemplate;
@@ -2817,6 +3155,12 @@ export interface LineageTrace {
 
 // @public
 export function lineEndSlots(edges: ReadonlyArray<Pick<DiagramEdge, "id" | "source" | "target" | "start" | "end" | "startField" | "endField" | "points"> & Partial<Pick<DiagramEdge, "direction" | "startHead" | "endHead" | "startLabel" | "endLabel">>>, nodeOf: (id: string) => UncrossNode | undefined, notation?: Notation): Map<string, EndSlots>;
+
+// @public
+export function LineSwatch(input: {
+    style?: EdgeStyle;
+    color?: string;
+}): JSX_2.Element;
 
 // @public
 export const LINK_KINDS: readonly ["pr", "ci", "log", "doc", "other"];
@@ -2895,6 +3239,14 @@ export type LintSeverity = "error" | "warning" | "info";
 export function lintTemplate(template: DiagramTemplate, rules?: Record<string, LintRuleDef>): LintFinding[];
 
 // @public
+export function loadIconImage(url: string): Promise<HTMLImageElement | null>;
+
+// @public
+export function loadIconImages(registry: {
+    iconImages: Readonly<Record<string, string>>;
+}): Promise<void>;
+
+// @public
 export function looksLikeSqlDdl(text: string): boolean;
 
 // @public (undocumented)
@@ -2930,6 +3282,9 @@ export const MAX_EVENTS = 500;
 // @public
 export const MAX_GATES = 8;
 
+// @public
+export const MAX_LEGEND_MEANING = 60;
+
 // @public (undocumented)
 export const MAX_LINEAGE = 50000;
 
@@ -2944,6 +3299,9 @@ export const MAX_RULE_BADGES = 3;
 
 // @public
 export const MAX_STYLE_RULES = 64;
+
+// @public
+export const MAX_SVG_ICON_BYTES: number;
 
 // @public (undocumented)
 export const MAX_TASK_STATE_LENGTH = 40;
@@ -2965,6 +3323,9 @@ export function mergeLineage(existing: readonly LineageLink[] | undefined, incom
 
 // @public
 export function mergeTemplate(content: DiagramContent | DiagramTemplate, presentation?: DiagramPresentation, opts?: ValidateOptions): DiagramTemplate;
+
+// @public
+export function mergeThemes(...themes: Array<Theme | undefined>): Theme;
 
 // @public
 export const MESSAGE_STYLES: readonly ["sync", "async", "reply"];
@@ -3065,7 +3426,9 @@ export interface MultiViewHtmlOptions {
     hideLater?: boolean;
     hideLegend?: boolean;
     hideTimeline?: boolean;
+    hierarchy?: TimelineHtmlOptions["hierarchy"];
     hoverLines?: boolean;
+    legendFolded?: readonly string[];
     // (undocumented)
     palette?: Partial<ExportPalette>;
     // (undocumented)
@@ -3100,7 +3463,7 @@ export interface NestOptions {
 }
 
 // @public (undocumented)
-export const NODE_KINDS: readonly ["service", "database", "queue", "gateway", "client", "external", "table", "enum", "group", "text", "point", "decision", "terminator", "io", "task", "milestone", "metric", "lm-small", "lm-medium", "llm", "process", "subprocess", "document", "state", "start", "end", "event", "exclusive", "parallel", "inclusive", "lane"];
+export const NODE_KINDS: readonly ["service", "database", "queue", "gateway", "client", "external", "actor", "icon", "system", "table", "enum", "group", "text", "point", "decision", "terminator", "io", "task", "milestone", "metric", "lm-small", "lm-medium", "llm", "process", "subprocess", "document", "state", "start", "end", "event", "exclusive", "parallel", "inclusive", "lane"];
 
 // @public
 export const NODE_LABEL_MODES: readonly ["fit", "truncate"];
@@ -3109,7 +3472,7 @@ export const NODE_LABEL_MODES: readonly ["fit", "truncate"];
 export const NODE_OUTLINES: readonly ["solid", "dashed", "dotted", "none"];
 
 // @public
-export const NODE_SHAPES: readonly ["card", "person", "cylinder", "pipe", "diamond", "parallelogram", "rounded", "document", "subroutine", "circle", "circle-bold", "circle-double", "diamond-cross", "diamond-plus", "diamond-ring"];
+export const NODE_SHAPES: readonly ["card", "person", "cylinder", "pipe", "diamond", "parallelogram", "rounded", "document", "subroutine", "circle", "circle-bold", "circle-double", "diamond-cross", "diamond-plus", "diamond-ring", "icon"];
 
 // @public
 export const NODE_STATUSES: readonly ["proposed", "planned", "stubbed", "dark", "active", "deprecated", "retired"];
@@ -3412,6 +3775,12 @@ export function parseOpenLineageEvents(input: string | unknown): unknown[];
 // @public
 export function parseSqlDdl(sql: string): ParsedDdl;
 
+// @public
+export function parseTheme(input: unknown): {
+    theme: ThemeInput;
+    issues: ThemeIssue[];
+};
+
 // @public (undocumented)
 export const PARTICIPANT_KINDS: readonly ["actor", "service", "database", "queue", "external"];
 
@@ -3482,7 +3851,7 @@ export interface PolishOptions extends ArrangeOptions {
 }
 
 // @public
-export const POSITIONAL_FIELDS: readonly ["x", "y", "w", "h", "labelT", "points", "start", "end"];
+export const POSITIONAL_FIELDS: readonly ["x", "y", "w", "h", "labelT", "captionSide", "points", "start", "end"];
 
 // @public
 export const PRE_ACTIVE_STATUSES: readonly string[];
@@ -3574,7 +3943,7 @@ export function referencedKey(doc: FieldDocument, target: FieldTarget): FieldRef
 // @public (undocumented)
 export interface RegistryExtensions {
     exporters?: Record<string, ExporterDef | null>;
-    icons?: Record<string, IconPaths | null>;
+    icons?: Record<string, IconPaths | string | null>;
     lintRules?: Record<string, LintRuleDef | null>;
     nodeKinds?: Record<string, (Partial<NodeKindDef> & {
         label?: string;
@@ -3683,6 +4052,15 @@ export function replyNote(text: string): string;
 export function rerouteAfterMove(template: DiagramTemplate, moved: Iterable<string>, opts?: SettleOptions): DiagramTemplate;
 
 // @public
+export function resolveColorSchemeSetting(setting: unknown): ColorSchemeSetting | undefined;
+
+// @public
+export function resolveControls(input: StudioControlsInput | null | undefined): ResolvedControls;
+
+// @public
+export type ResolvedControls = Readonly<Required<StudioControls>>;
+
+// @public
 export interface ResolvedEdgeStyle extends EdgeRuleStyle {
     rules: string[];
 }
@@ -3721,6 +4099,7 @@ export interface ResolvedRegistry {
     exporterOrder: string[];
     // (undocumented)
     exporters: Record<string, ExporterDef>;
+    iconImages: Record<string, string>;
     // (undocumented)
     iconNames: string[];
     // (undocumented)
@@ -3739,6 +4118,7 @@ export interface ResolvedRegistry {
     providerOrder: string[];
     // (undocumented)
     providers: Record<string, ProviderDef>;
+    recordKinds: string[];
     // (undocumented)
     relationKinds: Record<string, RelationKindDef>;
     // (undocumented)
@@ -3762,6 +4142,9 @@ export function resolveRelationKinds(extensions: Record<string, (Partial<Relatio
 
 // @public
 export function resolveStudioMode(mode: unknown): StudioMode;
+
+// @public
+export function resolveTheme(theme: ThemeInput | undefined, scheme?: ColorScheme): Theme | undefined;
 
 // @public
 export function restyleLines(template: DiagramTemplate, routing: EdgeRouting, opts?: SettleOptions): DiagramTemplate;
@@ -4324,8 +4707,13 @@ export interface SequenceStudioHandle {
     canRedo: () => boolean;
     // (undocumented)
     canUndo: () => boolean;
+    exportAs: (format: string, options?: {
+        download?: boolean;
+    }) => Promise<ExportResult | undefined>;
     getTemplate: () => SequenceTemplate;
+    importFile: (file: File) => void;
     redo: () => boolean;
+    save: () => Promise<boolean>;
     undo: () => boolean;
     update: (edit: SequenceTemplate | ((current: SequenceTemplate) => SequenceTemplate)) => SequenceTemplate;
 }
@@ -4338,6 +4726,8 @@ export interface SequenceStudioProps {
     aiModels?: AiModelOption[];
     // (undocumented)
     className?: string;
+    colorScheme?: ColorSchemeSetting;
+    controls?: StudioControlsInput;
     defaultValue?: SequenceTemplate;
     filename?: string;
     files?: StudioFile[];
@@ -4370,8 +4760,7 @@ export interface SequenceStudioProps {
     removedFiles?: StudioFile[];
     // (undocumented)
     style?: CSSProperties;
-    // (undocumented)
-    theme?: Theme;
+    theme?: ThemeInput;
     // (undocumented)
     toolbarExtras?: ReactNode;
     value?: SequenceTemplate;
@@ -4427,6 +4816,12 @@ export function sequenceTimelineView(template: SequenceTemplate, at: DiagramDate
 export function setAllZoneProviders(template: DiagramTemplate, provider: string): DiagramTemplate;
 
 // @public
+export function setLegendMeaning(template: DiagramTemplate, what: "style" | "color", key: string, meaning: string): DiagramTemplate;
+
+// @public
+export function setLegendSymbols(template: DiagramTemplate, show: boolean): DiagramTemplate;
+
+// @public
 export function setTaskState<T extends TaskStateDocument>(doc: T, nodeId: string, state: string): T;
 
 // @public
@@ -4453,6 +4848,9 @@ export interface SettleOptions {
 export function settleRoadmap(doc: DiagramTemplate, opts?: Omit<RoadmapLayoutOptions, "refit">): DiagramTemplate;
 
 // @public
+export function setTopLevel(template: DiagramTemplate, level: C4Level | null): DiagramTemplate;
+
+// @public
 export function setZoneProvider(template: DiagramTemplate, zoneId: string, provider: string): DiagramTemplate;
 
 // @public
@@ -4468,6 +4866,7 @@ export const SIDECAR_DIR = ".better-diagrams";
 
 // @public (undocumented)
 export interface Silhouette {
+    bare?: boolean;
     body: string;
     contentBottom: number;
     contentInlinePad: number;
@@ -4655,6 +5054,9 @@ export interface StructureSummary {
     unassigned: string[];
 }
 
+// @public
+export const STUDIO_CONTROLS: readonly ["toolbar", "brand", "ai", "tools", "insert", "arrange", "view", "hierarchy", "paths", "analyses", "scenario", "history", "checks", "search", "zoom", "export", "import", "timeline", "compare", "save", "inspector", "contextMenu", "canvasControls", "hints"];
+
 // @public (undocumented)
 export const STUDIO_MODES: readonly StudioMode[];
 
@@ -4665,6 +5067,37 @@ export interface StudioConnection {
     // (undocumented)
     target: string;
 }
+
+// @public
+export interface StudioControls {
+    ai?: boolean;
+    analyses?: boolean;
+    arrange?: boolean;
+    brand?: boolean;
+    canvasControls?: boolean;
+    checks?: boolean;
+    compare?: boolean;
+    contextMenu?: boolean;
+    export?: boolean;
+    hierarchy?: boolean;
+    hints?: boolean;
+    history?: boolean;
+    import?: boolean;
+    insert?: boolean;
+    inspector?: boolean;
+    paths?: boolean;
+    save?: boolean;
+    scenario?: boolean;
+    search?: boolean;
+    timeline?: boolean;
+    toolbar?: boolean;
+    tools?: boolean;
+    view?: boolean;
+    zoom?: boolean;
+}
+
+// @public
+export type StudioControlsInput = boolean | StudioControls;
 
 // @public
 export interface StudioDataField {
@@ -4708,17 +5141,24 @@ export interface StudioHandle {
     canUndo: () => boolean;
     clearHighlights: () => boolean;
     drillTo: (stack: readonly string[]) => void;
+    exportAs: (format: string, options?: {
+        download?: boolean;
+    }) => Promise<ExportResult | undefined>;
     fitView: (nodeIds?: readonly string[]) => void;
     getActivePaths: () => string[];
     getAnalyses: () => SavedAnalysis[];
     getCoverageKeys: () => FieldRef[];
     getFocus: () => string[];
+    getHierarchyShowAll: () => boolean;
+    getLegendFolded: () => LegendSection[];
     getPins: () => Pin[];
     getSelection: () => StudioSelection;
     getTaskState: (nodeId: string) => string | undefined;
     getTemplate: () => DiagramTemplate;
     getUsageKeys: () => string[];
+    getView: () => StudioView;
     getViewport: () => StudioViewport;
+    importFile: (file: File) => void;
     navigateTo: (id: string) => void;
     navigateToField: (ref: FieldRef) => void;
     openAnalysis: (id: string) => boolean;
@@ -4726,14 +5166,18 @@ export interface StudioHandle {
     openFieldGrid: (nodeId: string, fieldId?: string) => void;
     openKeyUsage: (open?: boolean) => void;
     redo: () => boolean;
+    save: () => Promise<boolean>;
     select: (selection: Partial<StudioSelection>) => void;
     setActivePaths: (ids: readonly string[]) => void;
     // (undocumented)
     setCoverageKeys: (refs: readonly FieldRef[]) => void;
+    setHierarchyShowAll: (showAll: boolean) => void;
+    setLegendFolded: (sections: readonly LegendSection[]) => void;
     setPins: (refs: readonly Pin[]) => void;
     setTaskState: (nodeId: string, state: string) => boolean;
     // (undocumented)
     setUsageKeys: (names: readonly string[]) => void;
+    setView: (view: StudioView) => void;
     setViewport: (viewport: StudioViewport, options?: {
         duration?: number;
     }) => void;
@@ -4799,6 +5243,9 @@ export interface StudioSlotContext {
 export interface StudioUpdateOptions {
     fit?: boolean;
 }
+
+// @public
+export type StudioView = "diagram" | "hierarchy";
 
 // @public
 export interface StudioViewport {
@@ -4979,6 +5426,75 @@ export function summarizeStructure(doc: FieldDocument, s: ModelStructure, opts?:
 
 // @public (undocumented)
 export function SvgIcon(input: SvgIconProps): JSX_2.Element | null;
+
+// @public
+export function svgIconDataUrl(svg: unknown): string | null;
+
+// @public
+export interface SymbolKey {
+    // (undocumented)
+    colors: SymbolKeyColor[];
+    // (undocumented)
+    kinds: SymbolKeyKind[];
+    // (undocumented)
+    styles: SymbolKeyStyle[];
+}
+
+// @public
+export function symbolKey(drawn: {
+    nodes: ReadonlyArray<{
+        kind: string;
+    }>;
+    edges: ReadonlyArray<{
+        style?: string;
+        color?: string;
+        relation?: string;
+    }>;
+}, settings: DiagramSettings | undefined, opts?: SymbolKeyOptions): SymbolKey;
+
+// @public (undocumented)
+export interface SymbolKeyColor {
+    // (undocumented)
+    color: string;
+    // (undocumented)
+    count: number;
+    label: string;
+}
+
+// @public (undocumented)
+export interface SymbolKeyKind {
+    // (undocumented)
+    count: number;
+    // (undocumented)
+    kind: string;
+}
+
+// @public (undocumented)
+export interface SymbolKeyOptions {
+    annotationKinds?: readonly string[];
+    kindOrder?: readonly string[];
+    pointKinds?: readonly string[];
+    unnamedColors?: boolean;
+}
+
+// @public
+export function symbolKeySize(key: SymbolKey): number;
+
+// @public (undocumented)
+export interface SymbolKeyStyle {
+    // (undocumented)
+    count: number;
+    label: string;
+    stated: boolean;
+    // (undocumented)
+    style: EdgeStyle;
+}
+
+// @public
+export function symbolsShown(settings: DiagramSettings | undefined): boolean;
+
+// @public
+export const SYSTEM_KIND = "system";
 
 // @public (undocumented)
 export interface TableMetrics {
@@ -5264,7 +5780,14 @@ export interface Theme {
     accentInk?: string;
     bg?: string;
     border?: string;
+    buttonBg?: string;
+    // (undocumented)
+    buttonBorder?: string;
+    // (undocumented)
+    buttonText?: string;
     colorScheme?: "light" | "dark";
+    controlHeight?: string;
+    controlRadius?: string;
     danger?: string;
     diffAdded?: string;
     diffChanged?: string;
@@ -5290,6 +5813,33 @@ export interface Theme {
     textDim?: string;
     warn?: string;
     warnStrong?: string;
+}
+
+// @public
+export const THEME_TOKENS: ReadonlyArray<keyof Theme>;
+
+// @public
+export function themeColorToHex(value: string): string | undefined;
+
+// @public
+export type ThemeInput = Theme | ThemeSet;
+
+// @public
+export interface ThemeIssue {
+    // (undocumented)
+    message: string;
+    path: string;
+}
+
+// @public
+export function themeJsonSchema(): Record<string, unknown>;
+
+// @public
+export interface ThemeSet {
+    // (undocumented)
+    dark?: Theme;
+    // (undocumented)
+    light?: Theme;
 }
 
 // @public
@@ -5327,7 +5877,12 @@ export interface TimelineHtmlOptions {
     hideLater?: boolean;
     hideLegend?: boolean;
     hideTimeline?: boolean;
+    hierarchy?: {
+        open?: boolean;
+        leftOut?: Record<string, string>;
+    };
     hoverLines?: boolean;
+    legendFolded?: readonly string[];
     palette?: Partial<ExportPalette>;
     paths?: HtmlPathEntry[];
     stops: string[];
@@ -5380,6 +5935,12 @@ export function ToolbarMenu(input: {
     menuClassName?: string;
     children: ReactNode;
 }): JSX_2.Element;
+
+// @public
+export function topLevel(template: DiagramTemplate, opts?: C4Options): {
+    level: C4Level | null;
+    stated: boolean;
+};
 
 // @public
 export function toReactFlow(t: DiagramTemplate, opts?: {
@@ -5453,6 +6014,7 @@ export const UI_ICONS: {
     readonly bringForward: readonly ["M3.5 4h17", "M12 20.5V8.5", "M7.5 13L12 8.5l4.5 4.5"];
     readonly sendBackward: readonly ["M3.5 20h17", "M12 3.5v12", "M7.5 11L12 15.5l4.5-4.5"];
     readonly group: readonly ["M3.5 7.5v-4h4", "M16.5 3.5h4v4", "M20.5 16.5v4h-4", "M7.5 20.5h-4v-4", "M8.5 8.5h7v7h-7z"];
+    readonly hierarchy: readonly ["M3.5 4h17v5h-17z", "M3.5 12h7.5v8h-7.5z", "M13 12h7.5v8H13z"];
     readonly download: readonly ["M12 3.5v11.5", "M7.5 10.5L12 15l4.5-4.5", "M4 20h16"];
     readonly upload: readonly ["M12 20.5V9", "M7.5 13.5L12 9l4.5 4.5", "M4 4h16"];
     readonly compare: readonly ["M3.5 5h7v14h-7z", "M13.5 5h7v14h-7z", "M12 2.5v19"];
@@ -5534,7 +6096,13 @@ export interface UsageOptions {
 }
 
 // @public
+export function useColorScheme(setting: ColorSchemeSetting | undefined): ColorScheme | undefined;
+
+// @public
 export function usedCloudResources(template: DiagramTemplate, registry: ResolvedRegistry): string[];
+
+// @public
+export function useResolvedTheme(theme: ThemeInput | undefined, colorScheme: ColorSchemeSetting | undefined): Theme | undefined;
 
 // @public
 export function validateAnalyses(raw: unknown, ctx?: {

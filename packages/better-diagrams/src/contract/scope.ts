@@ -23,6 +23,7 @@
  */
 import {
   BOUNDARY_NODE_PREFIX,
+  C4_LEVELS,
   COLLAPSED_SIZE,
   CONTAINER_KINDS,
   GHOST_EDGE_PREFIX,
@@ -42,6 +43,7 @@ import {
   type ValidateOptions,
   type ViewRecord,
 } from "./schema";
+import { asC4Level, drillDepth } from "./c4";
 import { effectiveNodeDates } from "./timeline";
 import { wrapHeight } from "./layout";
 
@@ -431,9 +433,21 @@ export function scopedView(
   }
 
   const { views: _views, ...restMeta } = t.meta ?? {};
+  // A view is a canvas of its own, so a level it states is its own: the
+  // document's, counted down to here. An exporter given the view then writes
+  // the diagram on screen, not the top canvas's. A document that states no
+  // level gets a view that states none either: stating one would switch on
+  // the C4 check and the C4 export for a document that never claimed C4. Its
+  // level is then the document's to work out (`levelAt(document, depth)`),
+  // not the view's: the view's own boxes include faded copies from outside
+  // it, which can make `topLevel(view)` read a level the screen doesn't.
+  const stated = asC4Level(restMeta.level);
+  const level = stated
+    ? C4_LEVELS[Math.min(C4_LEVELS.indexOf(stated) + drillDepth(t, focusId, { containerKinds: opts.containerKinds }), C4_LEVELS.length - 1)]
+    : undefined;
   return {
     version: 1,
-    meta: { ...restMeta, scopedFocus: focusId },
+    meta: { ...restMeta, ...(level ? { level } : {}), scopedFocus: focusId },
     nodes: [boundary, ...emittedChildren, ...ghostNodes],
     edges,
   };

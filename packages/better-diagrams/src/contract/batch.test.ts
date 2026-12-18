@@ -914,6 +914,7 @@ describe("settings.groupContents — the document-wide fold", () => {
       "htmlTimelineDate",
       "htmlLater",
       "htmlLegend",
+      "legend",
       "nodeLabels",
       "assignees",
       "capacity",
@@ -1027,8 +1028,8 @@ describe("settings.groupContents — the document-wide fold", () => {
 
   it("is advertised to the model as opt-in", () => {
     const prompt = buildSystemPrompt();
-    expect(prompt).toContain('"settings":{"groupContents":"show|hide"}');
-    expect(prompt).toContain('omit the "settings" key otherwise');
+    expect(prompt).toContain('"settings":{"groupContents":"show|hide",');
+    expect(prompt).toContain('Leave the "settings" key out when nothing in it is set.');
   });
 });
 

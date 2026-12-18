@@ -7,7 +7,9 @@
  * so the two stay pixel-identical without either importing the other.
  */
 import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { EDGE_DASH, VERSION_TAG_POSITIONS, type VersionTagPosition } from "../contract/schema";
+import { EDGE_DASH, VERSION_TAG_POSITIONS, type EdgeStyle, type VersionTagPosition } from "../contract/schema";
+import type { NodeShape } from "../contract/shapes";
+import { silhouettePath } from "./shapes";
 import { edgeHeadPath, endGlyphInset } from "../contract/geometry";
 import type { RelationKindDef } from "../contract/relations";
 import type { StyleLegendEntry } from "../contract/style-rules";
@@ -1456,6 +1458,175 @@ export function RelationSwatch({ def }: { def: RelationKindDef }) {
   );
 }
 
+/**
+ * The key's sample of a kind of element: the kind's own silhouette in its
+ * own colour — a cylinder for a data store, a figure for a person — or, for
+ * a plain card, a small card holding the kind's icon, which is what tells
+ * one card from another on the canvas too. A frame is drawn as its outline.
+ * The colour comes through the theme's `--as-node-<kind>` variable, as a
+ * node's does, with the registry's as the fallback.
+ */
+export function KindSwatch({
+  kind,
+  def,
+  iconPaths,
+  iconImage,
+}: {
+  kind: string;
+  def: { accent: string; shape?: NodeShape; container?: boolean };
+  iconPaths?: readonly string[];
+  /** The kind's icon when it is a picture (a host's own SVG) rather than paths. */
+  iconImage?: string;
+}) {
+  const ink = `var(--as-node-${kind}, ${def.accent})`;
+  // A kind that IS its icon (a person, a device): the icon, with no card round it.
+  if (def.shape === "icon") {
+    return (
+      <span className="as-legend__kind as-legend__kind--icon" aria-hidden="true">
+        <SvgIcon paths={iconPaths} image={iconImage} size={14} color={ink} />
+      </span>
+    );
+  }
+  const frame = (children: ReactNode) => (
+    <svg className="as-legend__kind" width="18" height="14" viewBox="0 0 18 14" aria-hidden="true">
+      {children}
+    </svg>
+  );
+  if (def.container) {
+    return frame(<rect x="1" y="1.5" width="16" height="11" rx="2.5" fill="none" stroke={ink} strokeWidth="1.2" strokeDasharray="3 2" />);
+  }
+  if (def.shape) {
+    const outline = silhouettePath(def.shape, 1.5, 1, 15, 12, { radius: 2.5 });
+    return frame(
+      <>
+        <path d={outline.body} fill={ink} fillOpacity="0.22" stroke={ink} strokeWidth={Math.min(1.6, outline.weight ?? 1.2)} strokeLinejoin="round" />
+        {outline.detail ? <path d={outline.detail} fill="none" stroke={ink} strokeWidth="1" /> : null}
+        {outline.mark ? (
+          <path d={outline.mark.d} fill={outline.mark.fill ? ink : "none"} stroke={outline.mark.fill ? "none" : ink} strokeWidth="1" />
+        ) : null}
+      </>,
+    );
+  }
+  return frame(
+    <>
+      <rect x="1" y="1" width="16" height="12" rx="2.5" fill={ink} fillOpacity="0.14" stroke={ink} strokeWidth="1.2" />
+      {iconImage ? <image href={iconImage} x="5" y="3" width="8" height="8" /> : null}
+      {!iconImage && iconPaths?.length ? (
+        <g transform="translate(5 3) scale(0.3333)" fill="none" stroke={ink} strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
+          {iconPaths.map((d, i) => (
+            <path key={i} d={d} />
+          ))}
+        </g>
+      ) : null}
+    </>,
+  );
+}
+
+/** The key's sample of a line: a stroke in a style, or in a colour. */
+export function LineSwatch({ style = "solid", color = "slate" }: { style?: EdgeStyle; color?: string }) {
+  return (
+    <svg className="as-legend__line" width="24" height="12" viewBox="0 0 24 12" aria-hidden="true">
+      <path
+        d="M 1 6 H 23"
+        fill="none"
+        stroke={`var(--as-edge-${color}, var(--as-edge-slate))`}
+        strokeWidth="1.8"
+        strokeLinecap={style === "dotted" ? "round" : undefined}
+        // The canvas's own dashes, drawn tighter: at a line's real pitch a
+        // 22px sample holds one dash and a half, which reads as a broken line.
+        strokeDasharray={style === "dashed" ? "5 3" : style === "dotted" ? "1 3.5" : undefined}
+      />
+    </svg>
+  );
+}
+
+/**
+ * What a line's style or colour means, in the key: text that turns into a
+ * field when it is clicked, in an editor. Enter or leaving the field keeps
+ * what was typed, Escape leaves it as it was, and emptying it takes the
+ * document's own word back.
+ */
+export function LegendMeaning({
+  value,
+  stated,
+  placeholder,
+  label,
+  onCommit,
+}: {
+  /** What the row says now. */
+  value: string;
+  /** Whether those are the document's own words — else the field opens empty. */
+  stated: boolean;
+  /** What an empty field asks for: "What amber means". */
+  placeholder: string;
+  /** The button's name for assistive tech: "Meaning of dashed lines". */
+  label: string;
+  /** Absent in a read-only editor: the meaning is then plain text. */
+  onCommit?: (next: string) => void;
+}) {
+  const [draft, setDraft] = useState<string | null>(null);
+  if (!onCommit) return <span className="as-legend__label">{value}</span>;
+  if (draft === null) {
+    return (
+      <button
+        type="button"
+        className={`as-legend__meaning${value ? "" : " as-legend__meaning--empty"}`}
+        onClick={() => setDraft(stated ? value : "")}
+        title="Click to say what this means in this diagram"
+        aria-label={`${label}: ${value || "not said"}. Edit`}
+      >
+        {value || placeholder}
+      </button>
+    );
+  }
+  const keep = () => {
+    onCommit(draft);
+    setDraft(null);
+  };
+  return (
+    <input
+      className="as-legend__input"
+      value={draft}
+      autoFocus
+      maxLength={60}
+      placeholder={placeholder}
+      aria-label={label}
+      onChange={(event) => setDraft(event.target.value)}
+      onBlur={keep}
+      onKeyDown={(event) => {
+        if (event.key === "Enter") keep();
+        if (event.key === "Escape") setDraft(null);
+        // The canvas's own shortcuts are not for a field being typed in.
+        event.stopPropagation();
+      }}
+    />
+  );
+}
+
+/**
+ * A legend section's title, and the way to fold the section down to it: a
+ * click hides the rows under it, another brings them back. The chevron points
+ * down while they show and right while they're folded, as a tree's does.
+ */
+export function LegendTitle({ children, folded, onToggle }: { children: string; folded: boolean; onToggle: () => void }) {
+  return (
+    <p className={`as-legend__title${folded ? " as-legend__title--folded" : ""}`}>
+      <button
+        type="button"
+        className="as-legend__fold"
+        aria-expanded={!folded}
+        title={folded ? `Show the ${children.toLowerCase()} rows` : `Fold ${children.toLowerCase()} down to its title`}
+        onClick={onToggle}
+      >
+        <span>{children}</span>
+        <svg className="as-legend__chevron" viewBox="0 0 10 10" width="9" height="9" aria-hidden="true">
+          <path d="M2 3.5 L5 6.5 L8 3.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      </button>
+    </p>
+  );
+}
+
 export function InspectorSection({ caption, children }: { caption: string; children: ReactNode }) {
   return (
     <span className="as-inspector__section" role="group" aria-label={caption}>
@@ -1517,7 +1688,12 @@ export function InspectorBar({
 
 // ─── Drill breadcrumbs ───────────────────────────────────────────────────────
 
-/** C4 level names by drill depth. Depth 0 (the root) never shows the bar. */
+/**
+ * C4 level names by drill depth alone, for a document whose top canvas is
+ * its context. The editor asks `levelLabelAt` (contract/c4.ts) instead, which
+ * counts from the level the top canvas really shows; this stays for a host
+ * that has only a depth.
+ */
 const LEVEL_LABELS = ["C1 · Context", "C2 · Containers", "C3 · Components", "C4 · Code"];
 
 export function levelLabel(depth: number): string {
@@ -1537,11 +1713,17 @@ export interface BreadcrumbEntry {
  */
 export function Breadcrumbs({
   path,
+  level,
   onNavigate,
   onExit,
 }: {
   /** [0] is the root entry; the last entry is the current focus. */
   path: BreadcrumbEntry[];
+  /**
+   * What the level pill says — `levelLabelAt` for this document and depth.
+   * Absent, the depth alone names it, as if the top canvas were the context.
+   */
+  level?: string;
   /** Clicking crumb `i` drills to that level (`i === 0` exits to the root). */
   onNavigate: (index: number) => void;
   onExit: () => void;
@@ -1569,9 +1751,9 @@ export function Breadcrumbs({
       ))}
       <span
         className="as-focusbar__level"
-        title="C4 model level — each drill-in is one level of decomposition"
+        title="The level this canvas shows — each drill-in is one level of decomposition. View ▸ Top level says what the top canvas is."
       >
-        {levelLabel(depth)}
+        {level ?? levelLabel(depth)}
       </span>
       <span className="as-focusbar__spacer" />
       <button type="button" className="as-btn" onClick={onExit}>

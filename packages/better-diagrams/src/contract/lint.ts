@@ -27,8 +27,12 @@ import { edgeFieldIds, type FieldRef } from "./fields";
 import { dataModelLintRules } from "./data-model-lint";
 import { taskLintRules } from "./task-lint";
 import { TASK_KIND } from "./tasks";
+import { ACTOR_KIND, ICON_KIND, c4LevelMismatches } from "./c4";
 
 export type LintSeverity = "error" | "warning" | "info";
+
+/** People and things on a diagram that are not software: nothing calls them, and no team owns them. */
+const NOT_SOFTWARE: ReadonlySet<string> = new Set([ACTOR_KIND, ICON_KIND]);
 
 /**
  * A fix for a finding, applied as one undoable edit: draw the reference a
@@ -151,6 +155,10 @@ const ARCHITECTURE_RULES: Record<string, LintRuleDef> = {
         // A line between tasks is "finish this first", not a call — a loop of
         // them is a deadlocked plan, which the cards already show as Blocked.
         if (byId.get(e.source)?.kind === TASK_KIND || byId.get(e.target)?.kind === TASK_KIND) continue;
+        // A person, or a thing that is not software, calls nothing: a customer
+        // who uses a system that e-mails them back is a context diagram, not a
+        // dependency loop.
+        if ([e.source, e.target].some((id) => NOT_SOFTWARE.has(byId.get(id)?.kind as string))) continue;
         if (byId.get(e.source) && lintIgnored(byId.get(e.source)!, "no-cycles")) continue;
         if (!adjacency.has(e.source)) adjacency.set(e.source, []);
         adjacency.get(e.source)!.push(e.target);
@@ -222,7 +230,9 @@ const ARCHITECTURE_RULES: Record<string, LintRuleDef> = {
     check(t) {
       if (!t.nodes.some((n) => n.team)) return [];
       const unowned = t.nodes.filter(
-        (n) => isComponent(n) && !n.team && !lintIgnored(n, "missing-owner"),
+        // An actor uses the system, and a truck or a building is not software:
+        // no team owns or operates either.
+        (n) => isComponent(n) && !NOT_SOFTWARE.has(n.kind as string) && !n.team && !lintIgnored(n, "missing-owner"),
       );
       if (!unowned.length) return [];
       const names = unowned.map((n) => `"${n.label}"`).join(", ");
@@ -289,6 +299,22 @@ const ARCHITECTURE_RULES: Record<string, LintRuleDef> = {
         }
       }
       return issues;
+    },
+  },
+
+  "c4-level": {
+    label: "Element on the wrong C4 level",
+    description:
+      "A document that states its top level (meta.level) as the system context keeps that canvas to people and whole systems: an application or a data store there belongs a level down, inside its system. Container and component canvases show the people and systems they talk to, so they aren't checked.",
+    severity: "info",
+    check(t) {
+      const byId = nodeMap(t);
+      return c4LevelMismatches(t)
+        .filter((m) => {
+          const node = byId.get(m.nodeId);
+          return node && !lintIgnored(node, "c4-level");
+        })
+        .map((m) => ({ message: m.message, nodeIds: [m.nodeId] }));
     },
   },
 };

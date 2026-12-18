@@ -860,6 +860,7 @@ export function fromSequenceFlow(
 /** Architecture node kind → participant kind. Unmapped kinds become services. */
 const ARCH_KIND_TO_PARTICIPANT: Record<string, ParticipantKind> = {
   client: "actor",
+  actor: "actor",
   database: "database",
   queue: "queue",
   external: "external",

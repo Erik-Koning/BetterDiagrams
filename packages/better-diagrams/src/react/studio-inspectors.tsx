@@ -39,6 +39,7 @@ import {
   DEFAULT_FONT_SIZE,
   type NodeOutline,
   type NodeTextAlign,
+  type CaptionSide,
   type NodeTextVAlign,
   toZoneNodeId,
   type DiagramEdgeData,
@@ -82,7 +83,8 @@ import { assigneeSwatch, swatchColor } from "./shapes";
 import { KindSelect } from "./KindSelect";
 import { SearchSelect, type SearchOption } from "./SearchSelect";
 import type { ResolvedRegistry } from "./registry-types";
-import { iconPaths, kindDef, providerDef, relationDef, zoneInk } from "./registry-types";
+import { iconArt, kindDef, providerDef, relationDef, zoneInk } from "./registry-types";
+import { isGlyphShape, isIconShape } from "../contract/shapes";
 import { SvgIcon } from "./icons";
 import { ColorField } from "./color-field";
 import { iconKeywords, suggestIcons } from "./icon-suggest";
@@ -316,6 +318,14 @@ const ALIGN_BUTTONS = [
   ["centerY", "alignCenterY"],
   ["bottom", "alignBottom"],
 ] as const satisfies readonly (readonly [AlignMode, UiIconName])[];
+
+/** The sizes the inspector offers an icon: a letter, the box's side in px, and its name. */
+const ICON_SIZES: ReadonlyArray<readonly [string, number, string]> = [
+  ["S", 32, "Small"],
+  ["M", 48, "Medium"],
+  ["L", 72, "Large"],
+  ["XL", 96, "Extra large"],
+];
 
 export function MultiInspector({
   nodes,
@@ -940,8 +950,14 @@ export function NodeInspector({
   const allPlainBoxes = defs.every((d) => !d.container && !d.annotation);
   const allTasks = datas.every((d) => d.kind === TASK_KIND);
   const allWork = datas.every((d) => d.kind === TASK_KIND || d.kind === MILESTONE_KIND);
+  // A glyph is a mark with its name beside it; one that is its icon alone
+  // (a person, a device) also has a size to choose.
+  const allGlyphs = defs.every((d) => isGlyphShape(d.shape));
+  const allIcons = defs.every((d) => isIconShape(d.shape));
+  const captionSide = read((d) => d.captionSide ?? "auto");
+  const iconSize = sharedField(nodes, (n) => Math.round(Math.min(n.width ?? n.measured?.width ?? 0, n.height ?? n.measured?.height ?? 0)));
   // Inside the studio's provider: the plan-wide colours the cards wear.
-  const { assigneeColorOf } = useStudio();
+  const { assigneeColorOf, resizeIcons } = useStudio();
 
   // Provider scoping lives on a zone, so it is offered when the whole
   // selection sits in the same one.
@@ -1125,7 +1141,7 @@ export function NodeInspector({
               value: name,
               label: name === "none" ? "no icon" : name,
               keywords: iconKeywords(name),
-              icon: <SvgIcon paths={iconPaths(registry, name)} size={14} className="as-searchselect__icon" />,
+              icon: <SvgIcon paths={iconArt(registry, name)?.paths} image={iconArt(registry, name)?.image} size={14} className="as-searchselect__icon" />,
             }))}
             onChange={(value) => patch({ icon: value })}
             aria-label="Node icon"
@@ -1144,7 +1160,7 @@ export function NodeInspector({
                     title={`${name} — suggested by the name`}
                     onClick={() => patch({ icon: name })}
                   >
-                    <SvgIcon paths={iconPaths(registry, name)} size={16} />
+                    <SvgIcon paths={iconArt(registry, name)?.paths} image={iconArt(registry, name)?.image} size={16} />
                   </button>
                 );
               })}
@@ -1323,7 +1339,48 @@ export function NodeInspector({
           unwrapped, and validation stores a value only when it differs — so
           touching nothing here leaves the document byte-identical.
           Annotations keep their own editor. */}
-      {noAnnotations ? (
+      {/* A glyph's name stands beside its mark, not inside it: which side,
+          and for an icon on its own, how large. "Auto" is under the mark, or
+          wherever no line is. */}
+      {allGlyphs ? (
+        <InspectorSection caption={allIcons ? "Icon" : "Name"}>
+          {allIcons && resizeIcons ? (
+            <div className="as-swatches" role="group" aria-label="Icon size">
+              {ICON_SIZES.map(([label, size, name]) => {
+                const on = !iconSize.mixed && iconSize.value === size;
+                return (
+                  <button
+                    key={size}
+                    type="button"
+                    className={`as-btn as-btn--icon${on ? " as-btn--on" : ""}`}
+                    aria-pressed={on}
+                    aria-label={`${name} icon, ${size} pixels`}
+                    title={`${name}: ${size}px — drag a corner of the icon for any size`}
+                    onClick={() => resizeIcons(ids, size)}
+                  >
+                    {label}
+                  </button>
+                );
+              })}
+            </div>
+          ) : null}
+          <SearchSelect
+            value={captionSide.value}
+            mixed={captionSide.mixed}
+            options={[
+              { value: "auto", label: "name: auto" },
+              { value: "bottom", label: "name: below" },
+              { value: "top", label: "name: above" },
+              { value: "right", label: "name: right" },
+              { value: "left", label: "name: left" },
+            ]}
+            onChange={(value) => patch({ captionSide: value === "auto" ? undefined : (value as CaptionSide) })}
+            aria-label="Name position"
+            title="Which side of the mark its name stands on. Auto: under it, or on the first side no line uses"
+          />
+        </InspectorSection>
+      ) : null}
+      {noAnnotations && !allGlyphs ? (
         <InspectorSection caption="Text">
           <SearchSelect
             value={textAlign.value}

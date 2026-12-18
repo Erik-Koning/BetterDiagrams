@@ -184,3 +184,27 @@ describe("fanOutResize", () => {
     expect(floor.h).toBeGreaterThan(wrappedNodeHeight({ label: "Same item already in flight?", kind: "decision", description }, 250, false));
   });
 });
+
+describe("a mark resized with others", () => {
+  const actor = (id: string, over: Partial<Node> = {}) => node(id, { width: 48, height: 48, ...over, data: { kind: "actor", icon: "user" } });
+
+  it("takes the others with it at their own proportions: a square stays square, a wide one wide", () => {
+    const out = fanOutResize([resize("a", 72, 72)], [actor("a"), actor("b"), actor("wide", { width: 64, height: 32 })], registry);
+    expect(dims(out)).toEqual([
+      ["a", 72, 72, true],
+      ["b", 72, 72, true],
+      ["wide", 72, 36, true],
+    ]);
+  });
+
+  it("is not a card's peer, in either direction", () => {
+    // A card dragged wide leaves the icon selected with it alone…
+    expect(dims(fanOutResize([resize("card", 220, 90)], [node("card"), actor("a")], registry))).toEqual([["card", 220, 90, true]]);
+    // …and an icon dragged large leaves the card alone.
+    expect(dims(fanOutResize([resize("a", 96, 96)], [actor("a"), node("card")], registry))).toEqual([["a", 96, 96, true]]);
+  });
+
+  it("has a mark's own floor, not a card's", () => {
+    expect(nodeSizeFloor(actor("a"), registry, [actor("a")], 24)).toEqual({ ...NODE_MIN_SIZE.glyph });
+  });
+});

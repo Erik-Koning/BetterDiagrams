@@ -46,6 +46,7 @@ import {
   fieldRowT,
   KIND_SHAPES,
   STEP_KINDS,
+  captionReach,
   hangAbove,
   hangBelow,
   isGlyphKind,
@@ -490,7 +491,10 @@ function composeCanvas(
     // What hangs under a box is spaced with it: a task's tabs, a glyph's name;
     // and what rises over it, an open gate's bubble.
     const h = n.h + hangBelow(n) + hangAbove(n);
-    return chips.has(n.id) ? { ...COLLAPSED_SIZE } : { w: n.w, h };
+    // And what runs past its sides: a glyph's name wider than the glyph, or stood beside it.
+    if (chips.has(n.id)) return { ...COLLAPSED_SIZE };
+    const reach = captionReach(n);
+    return { w: n.w + reach.left + reach.right, h };
   };
 
   /** A zone nobody has put anything in: it keeps the size it was drawn. */
@@ -790,7 +794,12 @@ function composeCanvas(
       const anchored: PlacedBox[] = pinned.map((p) => {
         const m = cluster.members.find((x) => x.id === p.id)!;
         const at = m.node ?? m.cluster!.zone!;
-        return { ...p, x: at.x - originX, y: at.y - originY };
+        // A held box is spaced, as any is, with what its drawing takes past its
+        // edges (`leafSize`): that room starts left of and above the box itself.
+        const leaf = m.node && !m.cluster && !chips.has(m.node.id) ? m.node : undefined;
+        const left = leaf ? captionReach(leaf).left : 0;
+        const rise = leaf ? hangAbove(leaf) : 0;
+        return { ...p, x: at.x - originX - left, y: at.y - originY - rise };
       });
       if (cluster.kind === "root" && frame === null) {
         // Start where the pinned boxes are, so the rest gathers around them.
@@ -872,7 +881,9 @@ function composeCanvas(
         const groupAbs = relative ? absolute.get(cluster.node!.id)! : { x: 0, y: 0 };
         // A box with a bubble over it stands that far down its room.
         const rise = m.cluster ? 0 : hangAbove(m.node);
-        out.positions.set(m.node.id, { x: abs.x - groupAbs.x, y: abs.y - groupAbs.y + rise });
+        // And one whose name runs past its left stands that far in.
+        const inset = m.cluster || chips.has(m.node.id) ? 0 : captionReach(m.node).left;
+        out.positions.set(m.node.id, { x: abs.x - groupAbs.x + inset, y: abs.y - groupAbs.y + rise });
         absolute.set(m.id, abs);
         const child = laid.children.get(m.id);
         if (m.cluster && child) {
@@ -912,7 +923,7 @@ function composeCanvas(
       const lead = model.leadOf(nodeId);
       const p = here.get(lead);
       const n = nodeById.get(lead);
-      return p && n ? { x: p.x + n.w / 2, y: p.y + hangAbove(n) + n.h / 2 } : undefined;
+      return p && n ? { x: p.x + captionReach(n).left + n.w / 2, y: p.y + hangAbove(n) + n.h / 2 } : undefined;
     };
     const sum = new Map<string, { x: number; y: number; n: number }>();
     const add = (key: string, at: { x: number; y: number } | undefined) => {
@@ -1871,6 +1882,18 @@ export interface PolishOptions extends ArrangeOptions {
 }
 
 /**
+ * A node as it is drawn, in its own coordinates: a leaf with what its drawing
+ * takes past its edges (a gate's bubble, a task's tabs, a glyph's name on
+ * whichever side it stands), a frame as its box alone.
+ */
+function drawnBox(n: DiagramNode, leaf: boolean): { x: number; y: number; w: number; h: number } {
+  if (!leaf) return { x: n.x, y: n.y, w: n.w, h: n.h };
+  const reach = captionReach(n);
+  const above = hangAbove(n);
+  return { x: n.x - reach.left, y: n.y - above, w: n.w + reach.left + reach.right, h: n.h + above + hangBelow(n) };
+}
+
+/**
  * Keep the arrangement; fix what lint finds. Boxes nearly in line go in line,
  * overlaps are pushed apart by the smallest move, runs of nearly even gaps are
  * made even, containers fit what they hold, and lines and labels are cleared.
@@ -1907,11 +1930,8 @@ export function polishLayout(template: DiagramTemplate, options: PolishOptions =
       const pinned = new Set<string>();
       for (const m of cluster.members) {
         if (m.node) {
-          const n = byId.get(m.node.id)!;
           // Spaced with what hangs off it, above and below, as a full arrangement spaces it.
-          const leaf = !m.cluster;
-          const above = leaf ? hangAbove(n) : 0;
-          boxes.push({ id: m.id, x: n.x, y: n.y - above, w: n.w, h: n.h + above + (leaf ? hangBelow(n) : 0) });
+          boxes.push({ id: m.id, ...drawnBox(byId.get(m.node.id)!, !m.cluster) });
         } else if (m.cluster?.zone) {
           const z = zoneById.get(m.cluster.zone.id)!;
           boxes.push({ id: m.id, x: z.x, y: z.y, w: z.w, h: z.h });
@@ -1961,7 +1981,7 @@ export function polishLayout(template: DiagramTemplate, options: PolishOptions =
         const dy = b.y - from.y;
         if (m.node) {
           const n = byId.get(m.node.id)!;
-          n.x = b.x;
+          n.x = b.x + (m.cluster ? 0 : captionReach(n).left);
           n.y = b.y + (m.cluster ? 0 : hangAbove(n));
           // A zone's members are absolute, so moving one moves only it. A group's
           // members ride along by being relative to it.
@@ -1998,8 +2018,12 @@ export function polishLayout(template: DiagramTemplate, options: PolishOptions =
       if (g.locked || g.collapsed) return;
       const members = cluster.members.map((m) => byId.get(m.id)).filter((n): n is DiagramNode => !!n);
       if (!members.length) return;
-      const minX = Math.min(...members.map((n) => n.x));
-      const minY = Math.min(...members.map((n) => n.y));
+      // Each as it is drawn: a name under a mark or beside it is in the frame too.
+      const leaves = new Set(cluster.members.filter((m) => !m.cluster).map((m) => m.id));
+      const drawn = () => members.map((n) => drawnBox(n, leaves.has(n.id)));
+      const before = drawn();
+      const minX = Math.min(...before.map((b) => b.x));
+      const minY = Math.min(...before.map((b) => b.y));
       // A member left of or above the frame's inner edge: move the frame out to
       // it, keeping every member where it is on the canvas.
       const shiftX = Math.min(0, minX - prefs.padding);
@@ -2012,8 +2036,9 @@ export function polishLayout(template: DiagramTemplate, options: PolishOptions =
           n.y -= shiftY;
         }
       }
-      const maxX = Math.max(...members.map((n) => n.x + n.w));
-      const maxY = Math.max(...members.map((n) => n.y + n.h));
+      const after = drawn();
+      const maxX = Math.max(...after.map((b) => b.x + b.w));
+      const maxY = Math.max(...after.map((b) => b.y + b.h));
       g.w = Math.max(160, maxX + prefs.padding);
       g.h = Math.max(120, maxY + prefs.padding);
     };
@@ -2023,10 +2048,7 @@ export function polishLayout(template: DiagramTemplate, options: PolishOptions =
       if (z.locked || !cluster.members.length) return;
       const boxes = cluster.members
         .map((m) => {
-          if (m.node) {
-            const n = byId.get(m.node.id)!;
-            return { x: n.x, y: n.y, w: n.w, h: n.h };
-          }
+          if (m.node) return drawnBox(byId.get(m.node.id)!, !m.cluster);
           const inner = m.cluster?.zone ? zoneById.get(m.cluster.zone.id) : undefined;
           return inner ? { x: inner.x, y: inner.y, w: inner.w, h: inner.h } : null;
         })

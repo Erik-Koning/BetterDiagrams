@@ -3409,6 +3409,32 @@ describe("multi-state export modal", () => {
     await screen.findByText("Exported 9 states → architecture-states.zip");
   });
 
+  it("draws each state with the key to the notation the screen shows", async () => {
+    const user = userEvent.setup();
+    const files: Blob[] = [];
+    const spy = vi.spyOn(URL, "createObjectURL").mockImplementation((blob) => {
+      files.push(blob as Blob);
+      return "blob:stub";
+    });
+    try {
+      // The host puts the key on screen; the document says nothing about it.
+      expect(EXAMPLE_ZONED_TEMPLATE.settings?.legend).toBeUndefined();
+      mount(<ArchitectureStudio defaultValue={EXAMPLE_ZONED_TEMPLATE} legend="symbols" welcome={false} />);
+      await fromMenu(user, "Export", /SVG vector/);
+      const dialog = screen.getByRole("dialog", { name: "Export SVG" });
+      await user.click(within(dialog).getByRole("radio", { name: /Custom/ }));
+      // One state, so the file is the picture itself rather than a zip of them.
+      for (const name of ["Cloud Region", "Dates"]) {
+        for (const box of within(within(dialog).getByRole("group", { name })).getAllByRole("checkbox").slice(1)) await user.click(box);
+      }
+      await user.click(within(dialog).getByRole("button", { name: "Export" }));
+      await screen.findByText(/^Exported architecture.*\.svg$/);
+      expect(await files.at(-1)!.text()).toContain("ELEMENTS");
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it("Custom disables Export when an axis is emptied, and recounts on reselect", async () => {
     const user = userEvent.setup();
     mount(<ArchitectureStudio defaultValue={EXAMPLE_ZONED_TEMPLATE} />);
@@ -3993,18 +4019,21 @@ describe("drill-down (C4 levels)", () => {
     await drillIntoLabel("Payments Core");
     await drillIntoLabel("Job Workers");
 
-    // The second drill swaps on a timer — wait for the deeper level chip.
+    // The second drill swaps on a timer — wait for the group's own crumb.
     await waitFor(
       () =>
         expect(
-          within(screen.getByRole("navigation", { name: "Diagram level" })).getByText(
-            "C3 · Components",
-          ),
+          within(screen.getByRole("navigation", { name: "Diagram level" })).getByText("Job Workers"),
         ).toBeInTheDocument(),
       { timeout: 2000 },
     );
     const bar = screen.getByRole("navigation", { name: "Diagram level" });
     expect(await screen.findByText("Retry Worker")).toBeInTheDocument();
+    // Two steps in, one level down: Job Workers is a group, which frames
+    // part of the canvas it sits on. Opening it is a closer look at the
+    // same level, not the next one.
+    expect(within(bar).getByText("C2 · Containers")).toBeInTheDocument();
+    expect(within(bar).queryByText("C3 · Components")).toBeNull();
 
     // The root crumb exits everything.
     fireEvent.click(within(bar).getByRole("button", { name: /Shop/ }));

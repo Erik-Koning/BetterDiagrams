@@ -108,9 +108,10 @@ export type { NodeShape } from "./shapes";
 // drawn with, and what a host drawing its own nodes has to agree with — a
 // glyph's name hangs outside its box, on a side worked out from its lines, and
 // a swimlane lies the way its own box does, its name in a band along one edge.
-export { LANE_KINDS, PROCESS_KINDS, GATE_BUBBLE_ROOM, hangAbove, hangBelow, isGlyphKind, processReads } from "./schema";
-export { CAPTION_WIDTH, LANE_BAND, captionLines, captionSize, isGlyphShape, isPointedShape, laneBandRect, laneRuns } from "./shapes";
+export { LANE_KINDS, PROCESS_KINDS, GATE_BUBBLE_ROOM, captionReach, hangAbove, hangBelow, hasOpenGate, isGlyphKind, processReads, type CaptionReach } from "./schema";
+export { CAPTION_WIDTH, ICON_SHAPE_FILL, LANE_BAND, captionLines, captionSize, isGlyphShape, isIconShape, isPointedShape, laneBandRect, laneRuns } from "./shapes";
 export { captionSides, type CaptionSide } from "./captions";
+export { CAPTION_SIDES } from "./schema";
 export { hasLanes, laneLayout, lanesRun, type LaneOptions } from "./lanes";
 // The one text measurement validation, the canvas and every exporter share.
 // Public because a host drawing its own node bodies has to agree with it.
@@ -610,6 +611,53 @@ export type { JsonRepairResult, JsonRepairOptions, JsonApproximation } from "./j
 // ── Lint ─────────────────────────────────────────────────────────────────────
 export { BUILTIN_LINT_RULES, lintTemplate, LINT_IGNORE_TAG, lintIgnored } from "./lint";
 export type { LintSeverity, LintIssue, LintRuleDef, LintFinding, LintFix } from "./lint";
+
+// C4: which level a canvas shows — `meta.level`, else what the canvas holds —
+// and the two kinds a context diagram is made of.
+export {
+  ACTOR_KIND,
+  ICON_KIND,
+  SYSTEM_KIND,
+  C4_LEVEL_NAMES,
+  asC4Level,
+  topLevel,
+  levelAt,
+  levelLabelAt,
+  drillDepth,
+  setTopLevel,
+  c4LevelMismatches,
+} from "./c4";
+export type { C4Options, C4LevelMismatch } from "./c4";
+export { C4_LEVELS } from "./schema";
+export type { C4Level } from "./schema";
+
+// The key to a diagram's own notation: its kinds of element, and what its
+// lines' styles and colours mean.
+export {
+  DEFAULT_LINE_STYLE_MEANINGS,
+  MAX_LEGEND_MEANING,
+  symbolKey,
+  symbolKeySize,
+  symbolsShown,
+  setLegendSymbols,
+  setLegendMeaning,
+} from "./legend";
+export type { SymbolKey, SymbolKeyKind, SymbolKeyStyle, SymbolKeyColor, SymbolKeyOptions } from "./legend";
+export { LEGEND_SYMBOLS } from "./schema";
+export type { LegendSettings, LegendSymbols } from "./schema";
+
+// A level as a hierarchy: each element as wide as everything that is only
+// reached through it. Derived from any document; nothing is authored for it.
+export { HIERARCHY_METRICS, HIERARCHY_MAX_CELLS, hierarchyView, hasHierarchy } from "./hierarchy";
+export type {
+  HierarchyOptions,
+  HierarchyMetrics,
+  HierarchyView,
+  HierarchyCell,
+  HierarchyLink,
+  HierarchyRole,
+  HierarchyLinkKind,
+} from "./hierarchy";
 
 // ── Diff ─────────────────────────────────────────────────────────────────────
 export {

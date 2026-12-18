@@ -5,7 +5,8 @@ test.describe("paths", () => {
     await studio.goto();
 
     // Offered because the example names two flows. The label counts the lit ones.
-    const menuButton = studio.root.getByRole("button", { name: /^Paths/ });
+    // The toolbar's: the legend's Paths section has a title that folds it, of the same name.
+    const menuButton = studio.root.locator(".as-toolbar").getByRole("button", { name: /^Paths/ });
     await expect(menuButton).toHaveText("Paths");
     await menuButton.click();
     const menu = studio.root.getByRole("menu");
@@ -62,13 +63,15 @@ test.describe("paths in the interactive HTML export", () => {
     await expect(page.locator("#bd-pathlegend")).toBeHidden();
     await page.getByRole("checkbox", { name: "Background job" }).check();
     // The overlays are extra strokes cloned into the tagged groups.
-    await expect(page.locator('[data-el="edge:z6"] .bd-flowline')).toHaveCount(1);
-    await expect(page.locator('[data-el="node:q"] .bd-glowbody')).toHaveCount(1);
-    await expect(page.locator('[data-el="node:cdn"] .bd-glowbody')).toHaveCount(0);
+    // On the diagram; the level's hierarchy beside it lights the same.
+    const diagram = page.locator('svg:not([data-face^="hierarchy"])');
+    await expect(diagram.locator('[data-el="edge:z6"] .bd-flowline')).toHaveCount(1);
+    await expect(diagram.locator('[data-el="node:q"] .bd-glowbody')).toHaveCount(1);
+    await expect(diagram.locator('[data-el="node:cdn"] .bd-glowbody')).toHaveCount(0);
     await expect(page.locator("#bd-pathlegend")).toContainText("Background job");
 
     await page.locator("#bd-paths-all").click();
-    await expect(page.locator('[data-el="node:cdn"] .bd-glowbody')).toHaveCount(1);
+    await expect(diagram.locator('[data-el="node:cdn"] .bd-glowbody')).toHaveCount(1);
     await page.locator("#bd-paths-none").click();
     await expect(page.locator("[data-path]")).toHaveCount(0);
     await expect(page.locator("#bd-pathlegend")).toBeHidden();

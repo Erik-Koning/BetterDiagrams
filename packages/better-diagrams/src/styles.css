@@ -404,10 +404,13 @@
   gap: 6px;
   height: var(--as-control-h);
   padding: 0 9px;
-  border: 1px solid transparent;
+  /* A ghost unless the theme says otherwise (`buttonBg`, `buttonText`,
+     `buttonBorder`): a host whose own buttons are filled or outlined sets
+     the three, and the editor's sit beside them as one family. */
+  border: 1px solid var(--as-btn-border, transparent);
   border-radius: var(--as-radius-md);
-  background: transparent;
-  color: var(--as-text-dim);
+  background: var(--as-btn-bg, transparent);
+  color: var(--as-btn-text, var(--as-text-dim));
   font: inherit;
   font-size: 0.75rem;
   font-weight: 500;
@@ -427,14 +430,16 @@
    lightens on a dark one, from one declaration — which is exactly what
    `--as-hover` is. */
 .as-btn:hover:not(:disabled) {
-  background: var(--as-hover);
+  /* `--as-hover` itself for a ghost; over a theme's `buttonBg`, the same wash
+     laid on that fill rather than in place of it. */
+  background: var(--as-btn-hover, var(--as-hover));
   color: var(--as-text);
 }
 
 /* A press is a deeper hover, not a new colour. Without it a ghost button has
    no down state at all — the cursor is over it either way. */
 .as-btn:active:not(:disabled) {
-  background: var(--as-hover-strong);
+  background: var(--as-btn-active, var(--as-hover-strong));
 }
 
 .as-btn:disabled {
@@ -1444,6 +1449,37 @@
 
 .as-node--selected.as-node--glyph .as-node__silhouette-tint {
   stroke: var(--as-accent);
+}
+
+/* An icon on its own (a person, a device, a building): no ring and no card,
+   only the icon at the size of the box. The box's outline exists so there
+   is something to ring when it is selected, hovered or lit — and is
+   invisible the rest of the time. */
+/* Under `.as-root`, so it outranks the marketing look's outline and a
+   lifecycle status's dashes (neither has a box to draw on here) while a
+   comparison's added/removed outline, which is more specific still, shows. */
+.as-root .as-node--icon .as-node__silhouette-base,
+.as-root .as-node--icon .as-node__silhouette-grad,
+.as-root .as-node--icon .as-node__silhouette-tint {
+  fill: none;
+  stroke: none;
+}
+
+.as-root .as-node--icon:hover .as-node__silhouette-tint {
+  stroke: color-mix(in srgb, var(--as-node-accent) 35%, transparent);
+  stroke-dasharray: 3 3;
+}
+
+.as-root .as-node--selected.as-node--icon .as-node__silhouette-tint,
+.as-root .as-node--selected.as-node--icon:hover .as-node__silhouette-tint {
+  stroke: var(--as-accent);
+  stroke-dasharray: none;
+}
+
+/* The icon in its own colour at full strength: it is the whole mark, where
+   an icon in a ring is pulled toward the text ink to sit inside one. */
+.as-node--icon .as-node__glyphicon svg {
+  stroke: var(--as-node-accent);
 }
 
 /* ── Glyphs ──────────────────────────────────────────────────────────────── */
@@ -2736,6 +2772,49 @@ input.as-node__captiontext {
   color: var(--as-text-dim);
 }
 
+/* A folded section is its title alone: no gap under it for rows that aren't there. */
+.as-legend__title--folded {
+  margin-bottom: 0;
+}
+
+/* The title is the fold: the whole line takes the click, the chevron at its end. */
+.as-legend__fold {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.as-legend__fold:hover {
+  color: var(--as-text);
+}
+.as-legend__fold:focus-visible {
+  outline: 2px solid var(--as-accent);
+  outline-offset: 2px;
+}
+.as-legend__chevron {
+  flex: none;
+  opacity: 0.55;
+  transition: transform 120ms ease;
+}
+.as-legend__fold:hover .as-legend__chevron {
+  opacity: 1;
+}
+.as-legend__title--folded .as-legend__chevron {
+  transform: rotate(-90deg);
+}
+
 .as-legend__row {
   display: flex;
   align-items: center;
@@ -2758,6 +2837,87 @@ input.as-node__captiontext {
 .as-legend__line {
   flex-shrink: 0;
   overflow: visible;
+}
+
+/* ── The key to the notation (settings.legend.symbols) ──────────────────── */
+
+/* Leads the legend. Whatever section follows it draws its own rule when it
+   knows something came before; the first one never did, so the key gives it
+   one. */
+.as-legend__key + :not(.as-legend__section) {
+  margin-top: 8px;
+  padding-top: 6px;
+  border-top: 1px solid var(--as-border);
+}
+
+/* A long key scrolls inside the legend rather than off the canvas. */
+.as-legend--keyed {
+  max-height: calc(100% - 30px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+/* A kind's sample: its silhouette, or a small card holding its icon. */
+.as-legend__kind {
+  flex-shrink: 0;
+  overflow: visible;
+}
+
+/* A kind that is its icon: the icon itself, in the swatch's column. */
+.as-legend__kind--icon {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 14px;
+}
+
+.as-legend__label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* What a line means: text until it is clicked, then a field. It is a button
+   dressed as the text it will become, so the row reads the same in a
+   read-only editor, where it is only text. */
+.as-legend__meaning {
+  min-width: 0;
+  padding: 0 3px;
+  margin: 0 -3px;
+  overflow: hidden;
+  border: 0;
+  border-radius: var(--as-radius-sm);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: text;
+}
+
+.as-legend__meaning:hover {
+  background: var(--as-hover);
+}
+
+.as-legend__meaning--empty {
+  color: var(--as-text-dim);
+  font-style: italic;
+}
+
+.as-legend__input {
+  width: 9.5em;
+  min-width: 0;
+  height: 1.5em;
+  padding: 0 3px;
+  margin: 0 -3px;
+  border: 1px solid var(--as-accent);
+  border-radius: var(--as-radius-sm);
+  background: var(--as-surface);
+  color: var(--as-text);
+  font: inherit;
+  outline: none;
 }
 
 .as-legend__count {
@@ -9671,4 +9831,377 @@ button.as-gatepanel__task:hover {
   color: var(--as-text-dim);
   font-size: 0.6875rem;
   white-space: nowrap;
+}
+
+/* ─── The hierarchy view ──────────────────────────────────────────────────────
+   The level as a hierarchy (HierarchyCanvas.tsx): each element a quiet rounded
+   area as wide as what is only reached through it, with faint arrows between.
+   A cell wears the wash and the outline its card wears on the canvas, turned
+   down — the picture is the widths, and the colour only says what kind of
+   thing each is. */
+.as-hier {
+  width: 100%;
+  height: 100%;
+}
+
+.as-hier .react-flow__node {
+  cursor: default;
+}
+
+/* React Flow lets the pointer through a node that neither drags nor selects.
+   A cell is pressed and its badges are buttons, so it takes the pointer back;
+   a frame leaves it to the pane, so dragging on one pans. */
+.as-hier__cell,
+.as-hier__actor {
+  pointer-events: all;
+}
+
+.as-hier__cell,
+.as-hier__actor,
+.as-hier__frame {
+  /* The kind's accent, pulled toward the body ink until it can be read: what
+     the icon is drawn in. Declared here for the reason `.as-node` declares
+     its own — this is where `--as-node-accent` exists. */
+  --as-hier-ink: color-mix(in srgb, var(--as-node-accent, var(--as-text-dim)) var(--as-node-ink-mix), var(--as-text));
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+}
+
+.as-hier__cell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: 6px 12px;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--as-node-accent) 20%, var(--as-border));
+  border-radius: var(--as-radius-lg);
+  background: color-mix(in srgb, var(--as-node-accent) 6%, var(--as-surface));
+  color: var(--as-text);
+  transition: border-color 120ms, box-shadow 120ms;
+}
+
+/* A cell grown down to the shelf it uses reads from its top, like a column. */
+.as-hier__cell--tall {
+  justify-content: flex-start;
+  padding-top: 16px;
+}
+
+/* The node's own background, at the strength a wash is drawn at here. */
+.as-hier__cell--filled {
+  border-color: color-mix(in srgb, var(--as-hier-fill) 34%, var(--as-border));
+  background: color-mix(in srgb, var(--as-hier-fill) 16%, var(--as-surface));
+}
+
+.as-hier__cell--pressable {
+  cursor: pointer;
+}
+
+.as-hier__cell--pressable:hover {
+  border-color: color-mix(in srgb, var(--as-node-accent) 50%, var(--as-border));
+}
+
+.as-hier__cell:focus-visible,
+.as-hier__actor:focus-visible {
+  outline: none;
+  border-color: var(--as-accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--as-accent) 20%, transparent);
+}
+
+/* What a search or a jump landed on: the selection's ring, until the pane is clicked or Esc. */
+.as-hier__cell--marked,
+.as-hier__actor--marked {
+  border-color: var(--as-accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--as-accent) 22%, transparent);
+}
+
+.as-hier__frame--marked {
+  border-color: var(--as-accent);
+  border-style: solid;
+}
+
+/* The picked cell: the editor's selection, drawn as the canvas draws it. */
+.as-hier__cell--selected,
+.as-hier__actor--selected {
+  border-color: var(--as-accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--as-accent) 35%, transparent);
+}
+
+/* A name being typed in a cell: the editor's field, at the cell's own size. */
+.as-hier__name.as-inline-name {
+  display: block;
+  min-width: 6ch;
+  text-align: center;
+  white-space: nowrap;
+  -webkit-line-clamp: unset;
+}
+
+/* The arrows off a picked cell sit just clear of it, above the lines. */
+.as-hier__add {
+  z-index: 1000;
+}
+
+/* Where a box can be set into a line. The run along the line takes the
+   pointer; the "+" in its middle shows while the pointer is on the line, while
+   a box the line touches is picked, or while it has the focus. */
+.as-hier__spots {
+  position: absolute;
+  top: 0;
+  left: 0;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.as-hier__spothit {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 14;
+  pointer-events: stroke;
+}
+
+.as-hier__insert {
+  cursor: pointer;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 120ms;
+}
+
+.as-hier__insert circle {
+  fill: var(--as-surface);
+  stroke: var(--as-border);
+  stroke-width: 1;
+}
+
+.as-hier__insert path {
+  fill: none;
+  stroke: var(--as-text-dim);
+  stroke-width: 1.8;
+  stroke-linecap: round;
+}
+
+.as-hier__spot:hover .as-hier__insert,
+.as-hier__spot--near .as-hier__insert,
+.as-hier__insert:focus-visible {
+  opacity: 1;
+  pointer-events: all;
+}
+
+.as-hier__insert:hover circle,
+.as-hier__insert:focus-visible circle {
+  fill: var(--as-accent);
+  stroke: var(--as-accent);
+}
+
+.as-hier__insert:hover path,
+.as-hier__insert:focus-visible path {
+  stroke: var(--as-accent-ink);
+}
+
+.as-hier__insert:focus-visible {
+  outline: none;
+}
+
+/* Outside the level, round it: grey whatever its kind — there for where the
+   lines go, not part of what the level is. */
+.as-hier__cell--context {
+  --as-node-accent: var(--as-text-dim);
+  --as-hier-ink: var(--as-text-dim);
+  border-color: color-mix(in srgb, var(--as-text-dim) 22%, var(--as-border));
+  background: color-mix(in srgb, var(--as-text-dim) 5%, var(--as-surface));
+  color: var(--as-text-dim);
+}
+
+.as-hier__cell--context .as-hier__name {
+  font-weight: 500;
+}
+
+/* What nothing connects to, set apart under the hierarchy when everything is shown. */
+.as-hier__cell--loose {
+  border-style: dashed;
+  background: color-mix(in srgb, var(--as-node-accent) 3%, var(--as-surface));
+}
+
+.as-hier__cell--proposed,
+.as-hier__cell--planned,
+.as-hier__cell--stubbed {
+  border-style: dashed;
+}
+
+.as-hier__cell--deprecated,
+.as-hier__cell--retired {
+  opacity: 0.55;
+}
+
+.as-hier__head {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+/* A name wraps onto as many lines as its cell is tall enough for (the cell
+   sets --as-hier-lines; see hierarchyCellLines) and trails off on the last. */
+.as-hier__name {
+  display: -webkit-box;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  line-height: 1.35;
+  text-align: center;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: var(--as-hier-lines, 1);
+}
+
+.as-hier__desc {
+  display: -webkit-box;
+  overflow: hidden;
+  max-width: 100%;
+  color: var(--as-text-dim);
+  font-size: 0.6875rem;
+  line-height: 1.3;
+  text-align: center;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: var(--as-hier-desc-lines, 1);
+}
+
+.as-hier__badge {
+  margin-left: 0;
+  font-size: 0.6875rem;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+/* A group: a frame round its members' own hierarchy, its name in the corner. */
+.as-hier__frame {
+  border: 1px dashed color-mix(in srgb, var(--as-node-accent) 28%, var(--as-border));
+  border-radius: calc(var(--as-radius-lg) + 4px);
+  background: color-mix(in srgb, var(--as-node-accent) 3%, transparent);
+}
+
+.as-hier__framename {
+  overflow: hidden;
+  padding: 8px 14px 0;
+  color: var(--as-text-dim);
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+/* The level the outside lines cross into: a quiet frame, named, round all of it. */
+.as-hier__frame--boundary {
+  border-color: color-mix(in srgb, var(--as-text-dim) 24%, var(--as-border));
+  background: transparent;
+}
+
+/* Someone who uses the system: their icon and their name, beside it. */
+.as-hier__actor {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  border: 1px solid transparent;
+  border-radius: var(--as-radius-lg);
+  color: var(--as-text);
+}
+
+.as-hier__actorname {
+  overflow: hidden;
+  max-width: 100%;
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.3;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The lines: faint, so the eye reads the widths first and the arrows second. */
+.as-hier__links {
+  position: absolute;
+  top: 0;
+  left: 0;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.as-hier__link {
+  fill: none;
+  stroke: var(--as-text-dim);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-opacity: 0.5;
+  stroke-width: 1.25;
+}
+
+.as-hier__link--actor {
+  stroke-opacity: 0.65;
+}
+
+/* Across the level's edge, to or from outside it. */
+.as-hier__link--context {
+  stroke-dasharray: 5 3;
+  stroke-opacity: 0.42;
+}
+
+/* A line no arrow could carry: drawn as what it is, a way round. */
+.as-hier__link--cross {
+  stroke-dasharray: 4 4;
+  stroke-opacity: 0.38;
+}
+
+.as-hier__links marker path {
+  fill: var(--as-text-dim);
+  fill-opacity: 0.75;
+}
+
+/* What this reading of the level left out, and the way to the other one. */
+.as-hier__note {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 12px;
+  padding: 4px 5px 4px 13px;
+  border: 1px solid var(--as-border);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--as-surface) 90%, transparent);
+  color: var(--as-text-dim);
+  font-size: 0.75rem;
+  white-space: nowrap;
+}
+
+.as-hier__notebtn {
+  padding: 2px 10px;
+  border: 1px solid var(--as-border);
+  border-radius: 999px;
+  background: var(--as-surface-2);
+  color: var(--as-text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.as-hier__notebtn:hover {
+  border-color: var(--as-accent);
+}
+
+.as-hier__notebtn:focus-visible {
+  outline: 2px solid var(--as-accent);
+  outline-offset: 1px;
+}
+
+.as-hier__empty {
+  margin-top: 28px;
+  color: var(--as-text-dim);
+  font-size: 0.8125rem;
 }

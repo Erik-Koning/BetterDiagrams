@@ -53,6 +53,7 @@ import {
   isBoundaryNodeId,
   isGhostNodeId,
   type DiagramNode,
+  type DiagramSettings,
   type DiagramTemplate,
 } from "../contract/schema";
 import { zoneChipRadius, zoneCornerRadius, zoneOutline, type DiagramZone } from "../contract/zones";
@@ -101,8 +102,11 @@ import {
   type TaskRollup,
 } from "../contract/tasks";
 import { dayX, isRoadmap, roadmapAxisOf, roadmapTicks, unscheduledEdge, type RoadmapAxis } from "../contract/roadmap";
-import { kindDef, iconPaths, providerDef, relationDef, zoneInk, type ResolvedRegistry } from "./registry-types";
+import { kindDef, iconArt, providerDef, relationDef, zoneInk, type ResolvedRegistry } from "./registry-types";
+import { loadedIconImage } from "./svg-icon";
 import { resolveStudioMode, type StudioMode } from "./theme";
+import { symbolKey, symbolsShown } from "../contract/legend";
+import type { LegendSection } from "./legend-sections";
 import { TASK_DONE_INK, taskStateInk, taskStateLabel, taskStatePill, taskStatesOf } from "../contract/task-states";
 import {
   DEFAULT_RULE_FILL_OPACITY,
@@ -247,6 +251,9 @@ const LIGHT_NODE_ACCENTS: Record<string, string> = {
   gateway: "#047857",
   client: "#0e7490",
   external: "#334155",
+  actor: "#c2410c",
+  icon: "#475569",
+  system: "#1d4ed8",
   table: "#0f766e",
   group: "#475569",
   text: "#475569",
@@ -305,7 +312,7 @@ export const LIGHT_EXPORT_PALETTE: ExportPalette = {
  * colour comes back untouched rather than black: a flat card in the host's own
  * colour is a small loss, a black one is a broken export.
  */
-function mix(a: string, b: string, t: number): string {
+export function mix(a: string, b: string, t: number): string {
   const hex = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i;
   const ma = hex.exec(a.trim());
   const mb = hex.exec(b.trim());
@@ -642,6 +649,21 @@ type RawDrawCmd =
     }
   | { op: "circle"; cx: number; cy: number; r: number; fill: string; stroke?: string; strokeWidth?: number }
   | {
+      /**
+       * A picture icon — an SVG the host registered whole (svg-icon.ts), as
+       * its `data:` URL, fitted in the box. An SVG export carries it as an
+       * `<image>`; a canvas draws it once it has loaded (`loadIconImages`)
+       * and leaves it out otherwise.
+       */
+      op: "image";
+      href: string;
+      x: number;
+      y: number;
+      w: number;
+      h: number;
+      alpha?: number;
+    }
+  | {
       op: "text";
       x: number;
       y: number;
@@ -689,7 +711,7 @@ type RawDrawCmd =
 import { approxTextWidth, ellipsise, wrapText, wrappedLineCount } from "../contract/text";
 import { gatedWork } from "../contract/gates";
 import { metricText } from "../contract/metric";
-import { CAPTION_FONT, CAPTION_GAP, CAPTION_PITCH, captionLines, isGlyphShape, laneBandRect, laneRuns } from "../contract/shapes";
+import { CAPTION_FONT, CAPTION_GAP, CAPTION_PITCH, CAPTION_SIDE_GAP, ICON_SHAPE_FILL, captionLines, isGlyphShape, isIconShape, laneBandRect, laneRuns } from "../contract/shapes";
 import { captionSides } from "../contract/captions";
 
 export { approxTextWidth, ellipsise, wrapText, wrappedLineCount };
@@ -829,6 +851,8 @@ interface Layout {
   byId: Map<string, Placed>;
   zones: DiagramZone[];
   edges: DiagramEdge[];
+  /** The drawn edges that stand in for several lines into a folded group: drawn, but none of them. */
+  bundles: ReadonlySet<string>;
   legend: Array<{ provider: string; count: number }>;
   /** The relationship kinds the drawn edges carry, in document order of first use. */
   relations: Array<{ relation: string; count: number }>;
@@ -861,6 +885,8 @@ function layout(template: DiagramTemplate, containerKinds?: readonly string[]): 
   // Same collapse re-routing as toReactFlow: edges into hidden contents attach
   // to the chip; parallels converge to one; internal wiring disappears.
   const rerouteSeen = new Set<string>();
+  /** Stand-ins for several lines: drawn, but none of them, so the key doesn't count them. */
+  const bundles = new Set<string>();
   const shown = template.edges.filter((e) => visible.edges.has(e.id));
   // …including the rule about which re-routes keep their words: a lone edge
   // summarises nothing. Shared with the canvas so a PNG cannot say less than
@@ -881,6 +907,7 @@ function layout(template: DiagramTemplate, containerKinds?: readonly string[]): 
         if (rerouteSeen.has(key)) return [];
         rerouteSeen.add(key);
         const summarising = !alone(e);
+        if (summarising) bundles.add(e.id);
         // Anchors/waypoints describe the ORIGINAL endpoints' boxes — the
         // canvas drops them on re-route (toReactFlow), so exports must too.
         return [
@@ -910,6 +937,7 @@ function layout(template: DiagramTemplate, containerKinds?: readonly string[]): 
     byId: new Map(placed.map((p) => [p.node.id, p])),
     zones,
     edges,
+    bundles,
     legend: [...counts.entries()].map(([provider, count]) => ({ provider, count })),
     relations: [...relationCounts.entries()].map(([relation, count]) => ({ relation, count })),
   };
@@ -1177,7 +1205,7 @@ export function emitTemplate(
   // Fixed-hex palettes re-resolve per theme: a light export darkens the edge
   // colours the same way the canvas's CSS variables do.
   const edgeHex = { ...EDGE_COLOR_HEX, ...paletteRecord(palette.edgeColors) };
-  const { placed, byId, zones, edges, legend, relations: relationsUsed } = layout(template, registry.containerKinds);
+  const { placed, byId, zones, edges, bundles, legend, relations: relationsUsed } = layout(template, registry.containerKinds);
   // The document's style rules (and a host's), matched exactly as the canvas
   // matches them — against the whole document when this is a part of it —
   // so the picture wears the look the screen did.
@@ -1195,6 +1223,30 @@ export function emitTemplate(
   });
   /** A node's rule look — never a drilled level's stand-ins', as on the canvas. */
   const ruleOf = (id: string) => (isGhostNodeId(id) || isBoundaryNodeId(id) ? undefined : ruled.nodes.get(id));
+  // The key to the notation, when the document asks for it (read from the
+  // whole document: a drilled level's view has no settings of its own). Its
+  // rows are what THIS picture draws, as the canvas legend's are the canvas's.
+  const keySettings = ((opts.wholeDocument ?? template) as { settings?: DiagramSettings }).settings;
+  const symbols = symbolsShown(keySettings)
+    ? symbolKey(
+        {
+          nodes: placed
+            .filter(({ node }) => !isGhostNodeId(node.id) && !isBoundaryNodeId(node.id))
+            .map(({ node }) => ({ kind: node.kind as string })),
+          edges: edges.filter((e) => !bundles.has(e.id)),
+        },
+        keySettings,
+        { kindOrder: registry.kindOrder, annotationKinds: registry.annotationKinds, pointKinds: registry.pointKinds },
+      )
+    : null;
+  const keyKinds = symbols?.kinds ?? [];
+  // One list for the Lines section: the styles in use, then the colours that mean something.
+  const keyLines = symbols
+    ? [
+        ...symbols.styles.map((row) => ({ style: row.style, color: "slate", label: row.label, count: row.count })),
+        ...symbols.colors.map((row) => ({ style: "solid" as const, color: row.color, label: row.label, count: row.count })),
+      ]
+    : [];
   // The assignees' name tabs, unless the document leaves them off (read from
   // the whole document: a drilled level's view has no settings of its own).
   const assigneesShown = (opts.wholeDocument ?? template).settings?.assignees !== "hide";
@@ -1205,6 +1257,31 @@ export function emitTemplate(
     ...relationsUsed.map((r) => r.relation).filter((id) => !registry.relationOrder.includes(id)),
   ].map((id) => ({ relation: id, count: relationsUsed.find((r) => r.relation === id)!.count }));
   const b = templateBounds(template, { onlyVisible: true, containerKinds: registry.containerKinds });
+  // Which side each glyph's name stands on: clear of the lines (`captionSides`).
+  const nameSides = captionSides(template);
+  // The page is the boxes and a margin, and a name beside an icon is neither:
+  // one on the outermost icon's outer side ran off the page. Grow the page
+  // until every name is inside the margin with a little to spare.
+  {
+    const spare = PAD - 12;
+    for (const { node, box, chip } of placed) {
+      if (chip || !isGlyphShape(kindDef(registry, node.kind as string).shape)) continue;
+      const named = captionLines(node.label);
+      if (!named.length) continue;
+      const wide = named.reduce((most, line) => Math.max(most, approxTextWidth(line, CAPTION_FONT, "sans")), 0);
+      const tall = named.length * CAPTION_PITCH;
+      const side = nameSides.get(node.id) ?? "bottom";
+      const midX = box.x + box.width / 2;
+      const midY = box.y + box.height / 2;
+      const left = side === "left" ? box.x - CAPTION_SIDE_GAP - wide : side === "right" ? box.x + box.width + CAPTION_SIDE_GAP : midX - wide / 2;
+      const top =
+        side === "top" ? box.y - CAPTION_GAP - tall : side === "bottom" ? box.y + box.height + CAPTION_GAP : midY - tall / 2;
+      b.minX = Math.min(b.minX, left + spare);
+      b.maxX = Math.max(b.maxX, left + wide - spare);
+      b.minY = Math.min(b.minY, top + spare);
+      b.maxY = Math.max(b.maxY, top + tall - spare);
+    }
+  }
   // The task graph: who waits on whom, and the People key. A picture has no
   // hover, so dependencies are drawn like any line and no person is picked.
   const blocked = blockedTasks(template);
@@ -1266,15 +1343,29 @@ export function emitTemplate(
         (row) =>
           LEGEND_PAD * 2 + (row.target === "edge" ? 30 : 20) + approxTextWidth(row.label, 11, "sans") + approxTextWidth(String(row.count), 10, skin.chipFont) + 18,
       ),
+      // The key's rows are words too — a kind's name, what a line means.
+      ...keyKinds.map(
+        (row) => LEGEND_PAD * 2 + 25 + approxTextWidth(kindDef(registry, row.kind).label, 11, "sans") + approxTextWidth(String(row.count), 10, skin.chipFont) + 18,
+      ),
+      ...keyLines.map(
+        (row) => LEGEND_PAD * 2 + 31 + approxTextWidth(row.label, 11, "sans") + approxTextWidth(String(row.count), 10, skin.chipFont) + 18,
+      ),
     ),
   ));
   const legendSections =
+    (keyKinds.length ? 1 : 0) + (keyLines.length ? 1 : 0) +
     (legend.length ? 1 : 0) + (relations.length ? 1 : 0) + (planRows ? 1 : 0) + (people.length ? 1 : 0) + (ruleRows.length ? 1 : 0);
   const legendH = legendSections
     ? LEGEND_PAD * 2 +
       legendSections * LEGEND_TITLE_H +
-      (legend.length + relations.length + planRows + people.length + ruleRows.length) * LEGEND_ROW_H +
+      (keyKinds.length + keyLines.length + legend.length + relations.length + planRows + people.length + ruleRows.length) * LEGEND_ROW_H +
       Math.max(0, legendSections - 1) * LEGEND_SECTION_GAP
+    : 0;
+  /** How much of that the key to the notation is: its rows, titles and the gap after it. */
+  const keyRows = keyKinds.length + keyLines.length;
+  const keySections = (keyKinds.length ? 1 : 0) + (keyLines.length ? 1 : 0);
+  const keyH = keyRows
+    ? keySections * LEGEND_TITLE_H + keyRows * LEGEND_ROW_H + Math.min(keySections, legendSections - 1) * LEGEND_SECTION_GAP
     : 0;
   // A top-right tag shares the corner with the legend, so it queues below it.
   const tagOffsetY =
@@ -1286,14 +1377,20 @@ export function emitTemplate(
     // 48px pad hung down INTO the drawing — the very thing the comment above
     // says reserving the margin was for — and a five-provider document painted
     // its key over whatever was in the top-right corner.
-    legendH ? LEGEND_INSET * 2 + legendH : 0,
+    //
+    // The key to the notation is left out of it. It is the tall part of a
+    // legend that has one, and the legend already has the right-hand gutter
+    // to itself (`padRight`): given headroom as well, an eleven-row key put
+    // a band of empty page as tall as itself above every picture. It hangs
+    // down its gutter instead, and the page is at least as tall as it is.
+    legendSections > keySections ? LEGEND_INSET * 2 + legendH - keyH : 0,
     tag && tagPos.startsWith("top") ? 10 + tagOffsetY + 20 + 8 : 0,
   ) + (roadmapAxis ? RULER_H + RULER_GAP : 0);
   const padRight =
     Math.max(PAD, tag && tagPos.endsWith("right") ? tagW + 20 : 0) +
     (legendSections ? legendW + LEGEND_INSET : 0);
   const width = Math.max(1, b.maxX - b.minX + PAD + padRight);
-  const height = Math.max(1, b.maxY - b.minY + padTop + PAD);
+  const height = Math.max(1, b.maxY - b.minY + padTop + PAD, keyH ? legendH + LEGEND_INSET * 2 : 0);
   const cmds: DrawCmd[] = [];
 
   // Effective landing days, for tagging: nodes after the containment cascade,
@@ -1585,9 +1682,6 @@ export function emitTemplate(
       for (let i = from; i < cmds.length; i++) cmds[i].tag = tag;
     }
   };
-
-  // Which side each glyph's name stands on: clear of the lines (`captionSides`).
-  const nameSides = captionSides(template);
 
   /**
    * A style rule's marks around a box: its ring just outside (the canvas's
@@ -2220,17 +2314,22 @@ export function emitTemplate(
       radius: skin.radius,
     });
     const glyph = isGlyphShape(def.shape);
+    // An icon on its own has no outline to paint: the icon is the whole mark.
+    const bare = !!sil.bare;
     const paint = skin.card(accent, box, !!node.fields?.length);
+    // Its box is still there, unpainted: what an interactive page rings when
+    // the node is found or lit, and what takes the pointer between its strokes.
+    if (bare) cmds.push({ op: "path", d: sil.body, fill: "transparent" });
     // Base coat first, so a gradient with light stops still sits on the
     // surface rather than on the page. The shadow rides the base coat: it is
     // the SHAPE's shadow, and stacking it under both layers would double it.
-    cmds.push({
+    if (!bare) cmds.push({
       op: "path",
       d: sil.body,
       fill: palette.surface,
       ...(paint.shadow && dim >= 1 ? { shadow: paint.shadow } : {}),
     });
-    cmds.push({
+    if (!bare) cmds.push({
       op: "path",
       d: sil.body,
       // Technical washes the surface with 6% of the accent; marketing lays a
@@ -2276,18 +2375,29 @@ export function emitTemplate(
       // A glyph is its mark and nothing else of a card: an icon in the middle
       // of an event, and the name under the box, centred on it and wrapped as
       // the canvas wraps it (`.as-node__caption`, measured by `captionLines`).
-      const glyphIcon = (rule?.icon ? iconPaths(registry, rule.icon) : null) ?? iconPaths(registry, node.icon);
+      // On its own (`bare`) the icon is as large as the box, in the kind's
+      // colour at full strength, and never missing: a node with no icon of
+      // its own wears its kind's (`ShapeNode` on the canvas does the same).
+      const glyphIcon =
+        (rule?.icon ? iconArt(registry, rule.icon) : undefined) ??
+        iconArt(registry, node.icon) ??
+        (bare ? iconArt(registry, def.icon) : undefined);
       if (glyphIcon) {
-        const size = Math.round(Math.min(box.width, box.height) * 0.5);
-        for (const d of glyphIcon) {
+        const size = Math.round(Math.min(box.width, box.height) * (bare ? ICON_SHAPE_FILL : 0.5));
+        const tx = box.x + (box.width - size) / 2;
+        const ty = box.y + (box.height - size) / 2;
+        if (glyphIcon.image) {
+          cmds.push({ op: "image", href: glyphIcon.image, x: tx, y: ty, w: size, h: size, ...(dim < 1 ? { alpha: dim } : {}) });
+        }
+        for (const d of glyphIcon.paths ?? []) {
           cmds.push({
             op: "path",
             d,
-            stroke: skin.iconInk(accent),
+            stroke: bare ? accent : skin.iconInk(accent),
             strokeAlpha: dim,
-            strokeWidth: 1.8,
+            strokeWidth: bare ? 1.5 : 1.8,
             round: true,
-            transform: { tx: box.x + (box.width - size) / 2, ty: box.y + (box.height - size) / 2, scale: size / 24 },
+            transform: { tx, ty, scale: size / 24 },
           });
         }
       }
@@ -2299,9 +2409,9 @@ export function emitTemplate(
           op: "text",
           x:
             captionSide === "right"
-              ? box.x + box.width + 7
+              ? box.x + box.width + CAPTION_SIDE_GAP
               : captionSide === "left"
-                ? box.x - 7
+                ? box.x - CAPTION_SIDE_GAP
                 : box.x + box.width / 2,
           y:
             captionSide === "bottom"
@@ -2345,7 +2455,7 @@ export function emitTemplate(
       : { top: sil.contentTop, bottom: sil.contentBottom, inline: sil.contentInlinePad, centred: false };
     const cTop = room.top;
     const cBottom = room.bottom;
-    const icon = (rule?.icon ? iconPaths(registry, rule.icon) : null) ?? iconPaths(registry, node.icon);
+    const icon = (rule?.icon ? iconArt(registry, rule.icon) : undefined) ?? iconArt(registry, node.icon);
     // The card's own padding and the flex gap either side of the icon chip —
     // `.as-node` is 6px/12px with a 10px gap, and marketing widens both.
     const chipInset = skin.marketing ? 14 : 12;
@@ -2494,7 +2604,10 @@ export function emitTemplate(
         ...skin.iconChip(accent, chipX, chipY, skin.iconBox),
         ...(skin.marketing ? { strokeWidth: 1 } : {}),
       });
-      for (const d of icon) {
+      if (icon.image) {
+        cmds.push({ op: "image", href: icon.image, x: chipX + (skin.iconBox - glyph) / 2, y: chipY + (skin.iconBox - glyph) / 2, w: glyph, h: glyph });
+      }
+      for (const d of icon.paths ?? []) {
         cmds.push({
           op: "path",
           d,
@@ -2944,9 +3057,91 @@ export function emitTemplate(
     const countAt = (y: number, count: number) =>
       cmds.push({ op: "text", x: lx + boxW - LEGEND_PAD, y: y + 13, text: String(count), size: 10, font: skin.chipFont, color: palette.textFaint, anchor: "end" });
     let cursor = ly + LEGEND_PAD;
-    if (legend.length) {
-      cmds.push({ op: "text", x: lx + LEGEND_PAD, y: cursor + 9, text: "INFRASTRUCTURE", size: 9, font: skin.chipFont, weight: 600, color: palette.textDim });
+    // A section's title. For the page, which folds a section down to it as
+    // the canvas does, the title's row is also a target with a chevron at its
+    // end, and once the rows are drawn the title says how tall they are and
+    // every row says whose it is. Every other picture is as it was.
+    const openSection = (name: LegendSection, title: string) => {
+      const titleStart = cmds.length;
+      if (opts.viewerHooks) {
+        cmds.push({ op: "path", d: roundedRectPath(lx + LEGEND_PAD - 4, cursor - 2, boxW - LEGEND_PAD * 2 + 8, LEGEND_TITLE_H - 2, 4), fill: palette.text, fillAlpha: 0 });
+      }
+      cmds.push({ op: "text", x: lx + LEGEND_PAD, y: cursor + 9, text: title, size: 9, font: skin.chipFont, weight: 600, color: palette.textDim });
+      if (opts.viewerHooks) {
+        const cx = lx + boxW - LEGEND_PAD - 3;
+        const cy = cursor + 5.5;
+        cmds.push({ op: "path", d: `M ${cx - 3} ${cy - 1.5} L ${cx} ${cy + 1.5} L ${cx + 3} ${cy - 1.5}`, stroke: palette.textDim, strokeWidth: 1.3, round: true });
+      }
+      const titleEnd = cmds.length;
       cursor += LEGEND_TITLE_H;
+      const rowsTop = cursor;
+      return () => {
+        if (!opts.viewerHooks) return;
+        const title: DrawTag = { id: `legend:${name}`, attrs: { "data-section": name, "data-title": "", "data-fold": String(cursor - rowsTop) } };
+        for (let i = titleStart; i < titleEnd; i++) cmds[i].tag = title;
+        const rows: DrawTag = { id: `legend:${name}`, attrs: { "data-section": name } };
+        for (let i = titleEnd; i < cmds.length; i++) {
+          // The Plan's and People's rows keep their own tags, the page's handles on them.
+          const own = cmds[i].tag;
+          cmds[i].tag = own ? { ...own, attrs: { ...own.attrs, "data-section": name } } : rows;
+        }
+      };
+    };
+    // The key to the notation leads, as on the canvas. Each kind's sample is
+    // its own silhouette in its own colour, or for a plain card a small card
+    // holding the kind's icon — `KindSwatch` in chrome.tsx, drawn again here.
+    if (keyKinds.length) {
+      const closeElements = openSection("elements", "ELEMENTS");
+      for (const { kind, count } of keyKinds) {
+        const def = kindDef(registry, kind);
+        const ink = accentOf({ kind }, def.accent);
+        const x0 = lx + LEGEND_PAD;
+        const y0 = cursor + 3;
+        const kindIcon = iconArt(registry, def.icon);
+        if (def.container) {
+          cmds.push({ op: "path", d: roundedRectPath(x0, y0 + 0.5, 16, 11, 2.5), stroke: ink, strokeWidth: 1.2, dash: [3, 2] });
+        } else if (isIconShape(def.shape)) {
+          // A kind that is its icon: the icon, with no card round it.
+          if (kindIcon?.image) cmds.push({ op: "image", href: kindIcon.image, x: x0 + 1, y: y0 - 1, w: 14, h: 14 });
+          for (const d of kindIcon?.paths ?? []) {
+            cmds.push({ op: "path", d, stroke: ink, strokeWidth: 1.8, round: true, transform: { tx: x0 + 1, ty: y0 - 1, scale: 14 / 24 } });
+          }
+        } else if (def.shape) {
+          const outline = silhouettePath(def.shape, x0 + 0.5, y0, 15, 12, { radius: 2.5 });
+          cmds.push({ op: "path", d: outline.body, fill: ink, fillAlpha: 0.22, stroke: ink, strokeWidth: Math.min(1.6, outline.weight ?? 1.2), round: true });
+          if (outline.detail) cmds.push({ op: "path", d: outline.detail, stroke: ink, strokeWidth: 1 });
+          if (outline.mark) {
+            cmds.push(outline.mark.fill ? { op: "path", d: outline.mark.d, fill: ink } : { op: "path", d: outline.mark.d, stroke: ink, strokeWidth: 1 });
+          }
+        } else {
+          cmds.push({ op: "path", d: roundedRectPath(x0, y0, 16, 12, 2.5), fill: ink, fillAlpha: 0.14, stroke: ink, strokeWidth: 1.2 });
+          if (kindIcon?.image) cmds.push({ op: "image", href: kindIcon.image, x: x0 + 4, y: y0 + 2, w: 8, h: 8 });
+          for (const d of kindIcon?.paths ?? []) {
+            cmds.push({ op: "path", d, stroke: ink, strokeWidth: 2.4, round: true, transform: { tx: x0 + 4, ty: y0 + 2, scale: 1 / 3 } });
+          }
+        }
+        cmds.push({ op: "text", x: x0 + 25, y: cursor + 13, text: def.label, size: 11, font: "sans", color: palette.text });
+        if (count > 1) countAt(cursor, count);
+        cursor += rowH;
+      }
+      closeElements();
+      if (keyLines.length || legend.length || relations.length || planRows || people.length || ruleRows.length) cursor += LEGEND_SECTION_GAP;
+    }
+    if (keyLines.length) {
+      const closeLines = openSection("lines", "LINES");
+      for (const row of keyLines) {
+        const x0 = lx + LEGEND_PAD;
+        const dash = row.style === "dashed" ? [5, 3] : row.style === "dotted" ? [1, 3.5] : undefined;
+        cmds.push({ op: "path", d: `M ${x0 + 1} ${cursor + 9} H ${x0 + 23}`, stroke: (edgeHex as Record<string, string>)[row.color] ?? edgeHex.slate, strokeWidth: skin.edgeWidth, ...(dash ? { dash } : {}), ...(row.style === "dotted" ? { round: true } : {}) });
+        cmds.push({ op: "text", x: x0 + 31, y: cursor + 13, text: row.label, size: 11, font: "sans", color: palette.text });
+        countAt(cursor, row.count);
+        cursor += rowH;
+      }
+      closeLines();
+      if (legend.length || relations.length || planRows || people.length || ruleRows.length) cursor += LEGEND_SECTION_GAP;
+    }
+    if (legend.length) {
+      const closeInfra = openSection("infrastructure", "INFRASTRUCTURE");
       for (const { provider, count } of legend) {
         const def = providerDef(registry, provider);
         cmds.push({ op: "path", d: roundedRectPath(lx + LEGEND_PAD, cursor + 3.5, 11, 11, skin.marketing ? 3 : 2), fill: def.color, fillAlpha: 0.3, stroke: def.color, strokeAlpha: 0.7, strokeWidth: 1 });
@@ -2954,14 +3149,14 @@ export function emitTemplate(
         if (count > 1) countAt(cursor, count);
         cursor += rowH;
       }
+      closeInfra();
       if (relations.length || planRows || people.length || ruleRows.length) cursor += LEGEND_SECTION_GAP;
     }
     // The relationships key: each kind's line drawn as the sample — its dash,
     // its colour, its end glyphs through the same head-path maths as the
     // real lines — so the PNG's key is the canvas legend's.
     if (relations.length) {
-      cmds.push({ op: "text", x: lx + LEGEND_PAD, y: cursor + 9, text: "RELATIONSHIPS", size: 9, font: skin.chipFont, weight: 600, color: palette.textDim });
-      cursor += LEGEND_TITLE_H;
+      const closeRelations = openSection("relationships", "RELATIONSHIPS");
       for (const { relation, count } of relations) {
         const def = relationDef(registry, relation);
         const ink = edgeHex[def.color] ?? edgeHex.slate;
@@ -2983,14 +3178,14 @@ export function emitTemplate(
         if (relations.length > 1 || count > 1) countAt(cursor, count);
         cursor += rowH;
       }
+      closeRelations();
       if (planRows || people.length || ruleRows.length) cursor += LEGEND_SECTION_GAP;
     }
     // The plan at a glance, as the canvas legend shows it: progress as a bar
     // and a count, and what's ready, blocked and overdue. A live page
     // rewrites both rows as checks change — the bar's geometry rides along.
     if (planRows) {
-      cmds.push({ op: "text", x: lx + LEGEND_PAD, y: cursor + 9, text: "PLAN", size: 9, font: skin.chipFont, weight: 600, color: palette.textDim });
-      cursor += LEGEND_TITLE_H;
+      const closePlan = openSection("plan", "PLAN");
       const planStart = cmds.length;
       let bar = "";
       if (plan.tasks) {
@@ -3012,14 +3207,14 @@ export function emitTemplate(
         const tag: DrawTag = { id: "plan:", attrs: { "data-plan": "", ...(bar ? { "data-bar": bar } : {}) } };
         for (let i = planStart; i < cmds.length; i++) cmds[i].tag = tag;
       }
+      closePlan();
       if (people.length || ruleRows.length) cursor += LEGEND_SECTION_GAP;
     }
     // Everyone on a task: a round swatch in their colour, their name, and
     // the open work they hold — points when the plan estimates, else tasks —
     // against their capacity when one is set (warn past it).
     if (people.length) {
-      cmds.push({ op: "text", x: lx + LEGEND_PAD, y: cursor + 9, text: "PEOPLE", size: 9, font: skin.chipFont, weight: 600, color: palette.textDim });
-      cursor += LEGEND_TITLE_H;
+      const closePeople = openSection("people", "PEOPLE");
       const byPoints = plan.points > 0;
       for (const { name } of people) {
         const c = assigneeInk(name);
@@ -3043,6 +3238,7 @@ export function emitTemplate(
         }
         cursor += rowH;
       }
+      closePeople();
       if (ruleRows.length) cursor += LEGEND_SECTION_GAP;
     }
     // The document's style rules that name themselves, as the canvas's Styles
@@ -3050,8 +3246,7 @@ export function emitTemplate(
     // (or a line in its stroke, or a pill in its badge's colour), the name,
     // and how many it marks.
     if (ruleRows.length) {
-      cmds.push({ op: "text", x: lx + LEGEND_PAD, y: cursor + 9, text: "STYLES", size: 9, font: skin.chipFont, weight: 600, color: palette.textDim });
-      cursor += LEGEND_TITLE_H;
+      const closeStyles = openSection("styles", "STYLES");
       for (const row of ruleRows) {
         const sw = row.swatch;
         const x0 = lx + LEGEND_PAD;
@@ -3086,10 +3281,12 @@ export function emitTemplate(
         countAt(cursor, row.count);
         cursor += rowH;
       }
+      closeStyles();
     }
-    // For the viewer to dock: everything here the Plan bar and People rows
-    // haven't tagged as their own groups under `legend:`, each naming the box.
-    if (opts.viewerHooks) stamp(legendStart, "legend:", undefined, { "data-box": `${lx} ${ly} ${boxW} ${boxH}` });
+    // For the viewer to dock: the box, the one thing no section has tagged,
+    // under `legend:` with its size and corners — the page redraws it shorter
+    // while a section is folded.
+    if (opts.viewerHooks) stamp(legendStart, "legend:", undefined, { "data-box": `${lx} ${ly} ${boxW} ${boxH}`, "data-r": String(skin.radius) });
   }
 
   // Title block — top-left, in the headroom reserved above the content.
@@ -3216,6 +3413,15 @@ export function drawToCanvas(ctx: CanvasRenderingContext2D, cmds: DrawCmd[]): vo
           ctx.setLineDash(cmd.dash ?? []);
           ctx.stroke(path);
         }
+        ctx.restore();
+        break;
+      }
+      case "image": {
+        const picture = loadedIconImage(cmd.href);
+        if (!picture) break;
+        ctx.save();
+        if (cmd.alpha !== undefined) ctx.globalAlpha = cmd.alpha;
+        ctx.drawImage(picture, cmd.x, cmd.y, cmd.w, cmd.h);
         ctx.restore();
         break;
       }
@@ -3372,6 +3578,13 @@ export function drawToSvg(cmds: DrawCmd[], opts: { gridId?: string } = {}): stri
           cmd.transform
             ? `<g transform="translate(${cmd.transform.tx} ${cmd.transform.ty}) scale(${cmd.transform.scale})">${el}</g>`
             : el,
+        );
+        break;
+      }
+      case "image": {
+        // A `data:` URL of percent-encoded SVG: nothing in it closes the attribute.
+        out.push(
+          `<image href="${cmd.href.replace(/&/g, "&amp;").replace(/"/g, "&quot;")}" x="${cmd.x}" y="${cmd.y}" width="${cmd.w}" height="${cmd.h}"${cmd.alpha !== undefined ? ` opacity="${cmd.alpha}"` : ""}/>`,
         );
         break;
       }

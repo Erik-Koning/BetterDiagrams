@@ -22,6 +22,7 @@ import {
   CONTAINER_KINDS,
   KIND_SHAPES,
   LANE_KINDS,
+  captionReach,
   captionRoom,
   hangAbove,
   hangBelow,
@@ -234,17 +235,28 @@ function arrangePool(
     if (lane === undefined) continue;
     const hang = hangBelow(n);
     // An open gate's bubble rises over the box: kept clear like what hangs under it.
+    // So does a glyph's name stood over the mark.
     const rise = hangAbove(n);
-    const name = captionRoom(n).w;
+    // A name beside the mark runs past that side by all of its width; under or
+    // over it, past both when it is wider than the mark.
+    const reach = captionReach(n);
+    const beside = n.captionSide === "left" || n.captionSide === "right";
+    const name = beside ? 0 : captionRoom(n).w;
     members.set(n.id, {
       node: n,
       lane,
       rank: 0,
       row: 0,
-      along: across ? { before: n.w / 2, after: n.w / 2 } : { before: n.h / 2 + rise, after: n.h / 2 + hang },
+      along: across
+        ? beside
+          ? { before: n.w / 2 + reach.left, after: n.w / 2 + reach.right }
+          : { before: n.w / 2, after: n.w / 2 }
+        : { before: n.h / 2 + rise, after: n.h / 2 + hang },
       across: across
         ? { before: n.h / 2 + rise, after: n.h / 2 + hang }
-        : { before: Math.max(n.w, name) / 2, after: Math.max(n.w, name) / 2 },
+        : beside
+          ? { before: n.w / 2 + reach.left, after: n.w / 2 + reach.right }
+          : { before: Math.max(n.w, name) / 2, after: Math.max(n.w, name) / 2 },
       caption: across ? name / 2 : 0,
     });
   }

@@ -43,6 +43,7 @@ import {
   useNodesState,
   useReactFlow,
   type Connection,
+  type FitViewOptions,
   type Edge,
   type EdgeChange,
   type Node,
@@ -90,6 +91,7 @@ import {
   type DiagramEdge,
   type DiagramNode,
   type DiagramNodeData,
+  type C4Level,
   type DiagramTemplate,
   type EdgeRouting,
   type ArrangeMode,
@@ -137,6 +139,7 @@ import { applyHistoryView, HistoryBar } from "./history-view";
 import { titleFitWidth } from "../contract/fit-labels";
 import { isProcessKind, LANE_KINDS } from "../contract/schema";
 import { insertOnLine } from "../contract/insert-on-line";
+import { addConnected } from "../contract/add-connected";
 import { layoutGaps } from "../contract/arrange";
 import { lineInsertChoices } from "./line-insert";
 import { LinkChooser } from "./link-chooser";
@@ -154,7 +157,11 @@ import {
   templateStateAxes,
 } from "../contract/states";
 import { focusPath, liftScopedReactFlow, scopedView } from "../contract/scope";
+import { C4_LEVEL_NAMES, ICON_KIND, ACTOR_KIND, drillDepth, levelLabelAt, setTopLevel, topLevel } from "../contract/c4";
+import { setLegendMeaning, setLegendSymbols, symbolKey, symbolKeySize, symbolsShown } from "../contract/legend";
 import { DiffCanvas } from "./DiffCanvas";
+import { HierarchyCanvas, actorKindsOf, type HierarchyAddPlace, type HierarchyPane, type StudioView } from "./HierarchyCanvas";
+import { hierarchyView } from "../contract/hierarchy";
 import { claimKeyboard, controlOwnsKey, isMac, isTypingTarget, ownsKeyboard as ownsKeyboardOf, releaseKeyboard } from "./keys";
 import {
   FileMenu,
@@ -164,9 +171,12 @@ import {
   InspectorBar,
   InspectorSection,
   RelationSwatch,
+  KindSwatch,
+  LineSwatch,
+  LegendMeaning,
+  LegendTitle,
   RuleSwatch,
   TimelineScrubber,
-  levelLabel,
   ToolbarMenu,
   ToolPicker,
   VersionTagChip,
@@ -193,7 +203,7 @@ import { buildArchitectureLint } from "./schema-lint";
 import { fanOutResize, fittedWrappedBox } from "./resize";
 import { NestingModal } from "./NestingModal";
 import { inlineContents, nestContents } from "../contract/nesting";
-import { removeElements } from "../contract/edit";
+import { removeElements, updateNode } from "../contract/edit";
 import { validateTemplateReport, type ValidationReport } from "../contract/validation-report";
 import { importFolder } from "../contract/folder";
 import { buildFieldIndex, fieldKey, fieldRecords, hasField, keyFields, keyReferences, referencedKey, referencesTo, sameFieldRef, searchFields, type FieldRef, type FieldTarget, type KeyLink, type Pin } from "../contract/fields";
@@ -275,8 +285,9 @@ import { createRegistry } from "./create-registry";
 import { BUILTIN_EXPORTERS, renderTemplateToCanvas, renderTemplateToSvg } from "./exporters";
 import { ExportStatesModal, type ExportStatesChoice } from "./ExportStatesModal";
 import { runStateExport, type StateExportFormat } from "./state-export";
-import type { RegistryExtensions, ResolvedRegistry } from "./registry-types";
-import { kindDef, providerDef, registryValidateOptions, relationDef, zoneInk } from "./registry-types";
+import type { ExportResult, RegistryExtensions, ResolvedRegistry } from "./registry-types";
+import { iconArt, kindDef, providerDef, registryValidateOptions, relationDef, zoneInk } from "./registry-types";
+import { loadIconImages } from "./svg-icon";
 import { relationDressing } from "../contract/relations";
 import { NODE_TYPES } from "./nodes";
 import { QuickAddHandles } from "./QuickAddHandles";
@@ -293,9 +304,13 @@ import {
   resolveStudioMode,
   colorSchemeOf,
   themeToStyle,
+  useResolvedTheme,
+  type ColorSchemeSetting,
   type StudioMode,
-  type Theme,
+  type ThemeInput,
 } from "./theme";
+import { STUDIO_CONTROLS, resolveControls, type StudioControlsInput } from "./controls";
+import { legendSections, type LegendSection } from "./legend-sections";
 import { useHistory, type Snapshot } from "./history";
 import {
   buildRefineMessage,
@@ -349,6 +364,13 @@ const SELECTED_EDGE_ELEVATION = SELECT_ELEVATION * 2;
  * rather than a diagram, and each one fitted at a different scale from the last.
  */
 const FIT_MAX_ZOOM = 1.25;
+/** The margin a fit leaves, as a share of the view; and the same with one side given in pixels. */
+const FIT_PADDING = 0.15;
+/** No folds stepped into: one array, so a level without any keeps its identity. */
+const NO_FOLDS: readonly string[] = [];
+type FitPadding = NonNullable<FitViewOptions["padding"]>;
+/** A canvas narrower than this has no room to give the legend; the fit ignores it. */
+const KEY_RESERVE_MIN_CANVAS = 720;
 /** As far out as the canvas zooms, fitted or by hand. */
 const FIT_MIN_ZOOM = 0.15;
 /** Room kept round a line that reaches past the boxes, when the view is fitted to it. */
@@ -522,6 +544,22 @@ export interface StudioHandle {
   drillTo: (stack: readonly string[]) => void;
   /** Drill to the level that shows a node, then select and centre it. */
   navigateTo: (id: string) => void;
+  /** Which way the level is drawn: `"diagram"`, or `"hierarchy"`. */
+  getView: () => StudioView;
+  /**
+   * Draw the level as the diagram, or as its hierarchy — each element as
+   * wide as everything that is only reached through it. Compare shows its
+   * own view of the canvas either way.
+   */
+  setView: (view: StudioView) => void;
+  /** Whether the hierarchy view shows everything on the level. */
+  getHierarchyShowAll: () => boolean;
+  /** Show everything on the level in the hierarchy view, or only what shapes the hierarchy. */
+  setHierarchyShowAll: (showAll: boolean) => void;
+  /** The legend's sections folded down to their titles, in the legend's order. */
+  getLegendFolded: () => LegendSection[];
+  /** Fold exactly these legend sections, opening the rest (`LEGEND_SECTIONS`). */
+  setLegendFolded: (sections: readonly LegendSection[]) => void;
   /** Ids of the document paths currently lit. */
   getActivePaths: () => string[];
   /**
@@ -576,6 +614,32 @@ export interface StudioHandle {
    * false when the document has no analysis with that id.
    */
   openAnalysis: (id: string) => boolean;
+
+  // ── What the toolbar does, for a host with its own buttons ──
+  /**
+   * Run an exporter by its registry key (`"png"`, `"svg"`, `"json"`…) on what
+   * the screen shows, exactly as its Export menu row does — the level drilled
+   * into, the timeline slice, the theme. By default the file is downloaded;
+   * `{ download: false }` hands it back instead (a blob and a filename), for
+   * a host that uploads or attaches it. Resolves `undefined` when the
+   * exporter delivered the result itself (a clipboard copy). Rejects when
+   * there is no such exporter or it fails. Works whatever `controls` shows.
+   */
+  exportAs: (format: string, options?: { download?: boolean }) => Promise<ExportResult | undefined>;
+  /**
+   * Read a file in, as Import ▸ Open file… does with one picked there: a
+   * diagram JSON, a SQL schema, a dbt manifest, a tracker CSV. It asks before
+   * replacing a diagram that has something in it. Nothing in a read-only editor.
+   */
+  importFile: (file: File) => void;
+  /**
+   * Save now, as the Save button and ⌘S do: `onSave` is called with the
+   * document as it stands — an `update()` made just before is in it — and
+   * its rejection is shown. Resolves `true` once `onSave` has taken it, and
+   * `false` when it rejected or there is no `onSave`. Called while a save is
+   * under way, it resolves with that save.
+   */
+  save: () => Promise<boolean>;
 }
 
 /**
@@ -704,8 +768,29 @@ export interface ArchitectureStudioProps {
   readOnly?: boolean;
   /** Add or override node kinds, icons, and exporters. */
   registry?: RegistryExtensions;
-  /** Override design tokens. */
-  theme?: Theme;
+  /**
+   * Override design tokens: one theme, or one per scheme (`{ light, dark }`)
+   * for `colorScheme` to choose between. See `resolveTheme`.
+   */
+  theme?: ThemeInput;
+  /**
+   * The host's light or dark. With it, the editor is that scheme's complete
+   * look (`LIGHT_THEME` or `DARK_THEME`, image exports included) with `theme`
+   * laid over it, so a host passes its own mode and nothing else:
+   *
+   *   <ArchitectureStudio colorScheme={hostMode} />
+   *
+   * `"system"` follows the operating system's setting, live; the editor never
+   * reads that setting otherwise. Absent, nothing changes: the stylesheet's
+   * dark look, with whatever `theme` overrides. Unknown values count as absent.
+   */
+  colorScheme?: ColorSchemeSetting;
+  /**
+   * Which of the editor's own controls to show: `false` for none (the canvas
+   * alone, driven through the `ref`), or each by name, on unless it says
+   * `false` — `{ import: false, export: false }`. See `StudioControls`.
+   */
+  controls?: StudioControlsInput;
   /**
    * Presentation mode. `"technical"` (the default) is the dense, exact look
    * this shipped with; `"marketing"` restyles the same document for a slide
@@ -768,8 +853,28 @@ export interface ArchitectureStudioProps {
    * `diffBase` is set.
    */
   welcome?: boolean;
-  /** Show the infra legend in the corner. Defaults to true; only renders when zones exist. */
-  legend?: boolean;
+  /**
+   * Show the legend in the corner. Defaults to true: it appears once there is
+   * something to explain (zones, relationship kinds, lit paths, people, style
+   * rules), and carries the key to the notation — each kind of element with
+   * its shape and colour, and what the lines mean — when the document asks
+   * for it (`settings.legend.symbols`, View ▸ Symbol key). `"symbols"` shows
+   * that key whatever the document says; `false` shows no legend at all.
+   */
+  legend?: boolean | "symbols";
+  /**
+   * The legend's sections folded down to their titles (`LEGEND_SECTIONS`):
+   * a click on a section's title folds it or opens it again, for an editor
+   * and a reader alike. Controlled; pair with `onLegendFoldedChange`. Absent,
+   * the editor keeps its own, starting from `defaultLegendFolded`. Only the
+   * screen: a picture exported still has every row, and the interactive HTML
+   * page opens with these folded.
+   */
+  legendFolded?: readonly LegendSection[];
+  /** The sections folded to start with when `legendFolded` is not passed. Defaults to none. */
+  defaultLegendFolded?: readonly LegendSection[];
+  /** A section was folded or opened — the full list now folded, in the legend's order. */
+  onLegendFoldedChange?: (folded: LegendSection[]) => void;
   /**
    * Show the Highlighting strip above the canvas while something is lighting
    * or dimming it — a lit path, routes between pins, a reference, an analysis,
@@ -780,6 +885,40 @@ export interface ArchitectureStudioProps {
   highlightBar?: boolean;
   /** Start with provider-hidden nodes ghosted rather than omitted. Defaults to false. */
   defaultShowHidden?: boolean;
+  /**
+   * Which way the canvas draws the level it shows: `"diagram"`, as it is
+   * laid out, or `"hierarchy"` — the same level as an org chart of what goes
+   * through what, each element as wide as everything that is only reached
+   * through it (`hierarchyView` in the contract). Derived from the document
+   * as it is: nothing is authored for it and switching edits nothing.
+   * Controlled; pair with `onViewChange`. Absent, the editor keeps its own,
+   * starting from `defaultView`.
+   */
+  view?: StudioView;
+  /** The view to start in when `view` is not passed. Defaults to `"diagram"`. */
+  defaultView?: StudioView;
+  /** The reader switched views — the toolbar's Hierarchy button, or the `ref`. */
+  onViewChange?: (view: StudioView) => void;
+  /**
+   * In the hierarchy view, every element and line of the level — notes, what
+   * nothing connects to, what was folded away — rather than only what shapes
+   * the hierarchy. Controlled; pair with `onHierarchyShowAllChange`. Absent,
+   * the editor keeps its own, starting from `defaultHierarchyShowAll`.
+   */
+  hierarchyShowAll?: boolean;
+  /** Show all to start with when `hierarchyShowAll` is not passed. Defaults to false. */
+  defaultHierarchyShowAll?: boolean;
+  /**
+   * Show all was turned on or off — its buttons, a search that found an
+   * element the shorter reading leaves out, or the `ref`.
+   */
+  onHierarchyShowAllChange?: (showAll: boolean) => void;
+  /**
+   * How many boxes a level of the hierarchy view shows before it folds some
+   * away: groups shut first, then what sits under a box goes behind its `▾`.
+   * Defaults to `HIERARCHY_MAX_CELLS` (36). At least 4; `Infinity` never folds.
+   */
+  hierarchyMaxCells?: number;
   /**
    * Baseline to compare against. While set, the canvas becomes a read-only
    * diff view — added / removed / changed vs this template — and the document
@@ -1196,7 +1335,9 @@ function StudioInner({
   onSave,
   readOnly = false,
   registry: registryExtensions,
-  theme,
+  theme: themeInput,
+  colorScheme,
+  controls,
   mode,
   gradients = true,
   generate,
@@ -1207,10 +1348,20 @@ function StudioInner({
   filename = "architecture",
   minimap = true,
   edgesOnHover = false,
-  welcome = true,
+  welcome: welcomeProp = true,
   legend = true,
+  legendFolded: legendFoldedProp,
+  defaultLegendFolded,
+  onLegendFoldedChange,
   highlightBar = true,
   defaultShowHidden = false,
+  view: viewProp,
+  defaultView = "diagram",
+  onViewChange,
+  hierarchyShowAll: hierarchyShowAllProp,
+  defaultHierarchyShowAll = false,
+  onHierarchyShowAllChange,
+  hierarchyMaxCells,
   diffBase,
   files,
   activeFileId,
@@ -1240,6 +1391,17 @@ function StudioInner({
 }: ArchitectureStudioProps & { handleRef: Ref<StudioHandle> }) {
   const registry = useMemo(() => createRegistry(registryExtensions), [registryExtensions]);
   const flow = useReactFlow();
+  // The theme to draw with: the host's scheme, if it gave one, under its tokens.
+  const theme = useResolvedTheme(themeInput, colorScheme);
+  // Which controls this host shows. Keyed by what was decided, so an object
+  // written inline on every render doesn't make a new one of these each time.
+  const decidedControls = resolveControls(controls);
+  const controlsKey = STUDIO_CONTROLS.map((key) => (decidedControls[key] ? "1" : "0")).join("");
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const ui = useMemo(() => decidedControls, [controlsKey]);
+  // The welcome modal is a way in for a pasted or picked document, so a host
+  // that offers no import doesn't open with it.
+  const welcome = welcomeProp && ui.import;
   const studioMode = resolveStudioMode(mode);
   // Read by effects that must NOT re-run on a mode flip (the controlled-value
   // sync would re-adopt a content doc and drop the edits since).
@@ -1464,6 +1626,11 @@ function StudioInner({
   useEffect(() => {
     if (!readOnly) setAssigneesOverride(null);
   }, [readOnly]);
+  // The same for the key to the notation: a viewer's toggle is theirs alone.
+  const [symbolsOverride, setSymbolsOverride] = useState<boolean | null>(null);
+  useEffect(() => {
+    if (!readOnly) setSymbolsOverride(null);
+  }, [readOnly]);
   const [tagFilter, setTagFilter] = useState<string[]>([]);
   /**
    * Which of the document's paths are lit. View state like the tag filter —
@@ -1514,6 +1681,38 @@ function StudioInner({
    * so a new view (other pins, the direction toggled) folds them back.
    */
   const [routesExpandedFor, setRoutesExpandedFor] = useState<RouteView | null>(null);
+  /**
+   * The legend's sections folded down to their titles: the host's
+   * (`legendFolded`) or the editor's own. A view, not the document — nothing
+   * to undo, and every picture exported still has the rows.
+   */
+  const [ownLegendFolded, setOwnLegendFolded] = useState(() => legendSections(defaultLegendFolded));
+  // Keyed by content, so a host passing a fresh array each render changes nothing.
+  const legendFoldedKey = (legendFoldedProp ? legendSections(legendFoldedProp) : ownLegendFolded).join(" ");
+  const legendFoldedList = useMemo(() => (legendFoldedKey ? legendFoldedKey.split(" ") : []) as LegendSection[], [legendFoldedKey]);
+  const legendFolded = useMemo(() => new Set(legendFoldedList) as ReadonlySet<LegendSection>, [legendFoldedList]);
+  const legendFoldedRef = useRef(legendFoldedList);
+  legendFoldedRef.current = legendFoldedList;
+  const onLegendFoldedChangeRef = useRef(onLegendFoldedChange);
+  onLegendFoldedChangeRef.current = onLegendFoldedChange;
+  const setLegendFolded = useCallback((next: LegendSection[]) => {
+    if (next.join(" ") === legendFoldedRef.current.join(" ")) return;
+    setOwnLegendFolded(next);
+    onLegendFoldedChangeRef.current?.(next);
+  }, []);
+  const toggleLegendSection = useCallback(
+    (section: LegendSection) => {
+      const now = legendFoldedRef.current;
+      setLegendFolded(legendSections(now.includes(section) ? now.filter((s) => s !== section) : [...now, section]));
+    },
+    [setLegendFolded],
+  );
+  /** A section's title, which folds it: `legendTitle("plan", "Plan")`. */
+  const legendTitle = (section: LegendSection, title: string) => (
+    <LegendTitle folded={legendFolded.has(section)} onToggle={() => toggleLegendSection(section)}>
+      {title}
+    </LegendTitle>
+  );
   /**
    * The key under the pointer in "Keys most routes use", and the one clicked:
    * every route through it lights. A kept key and a kept route are two
@@ -1627,6 +1826,18 @@ function StudioInner({
   const compareInputRef = useRef<HTMLInputElement>(null);
   const canvasRef = useRef<HTMLDivElement>(null);
   /**
+   * The room every fit leaves round the picture. While the legend carries
+   * the key to the notation it is a tall panel in the top-right corner, and a
+   * picture fitted to the whole canvas ends up under it — so the fit leaves
+   * the legend's width free on that side instead. Without the key this is
+   * the fit it always was: the legend's few rows sit over the margin.
+   */
+  const fitPaddingRef = useRef<FitPadding>(FIT_PADDING);
+  /** The legend's width when last drawn with its key, and the canvas's: what the reserve is worked out from. */
+  const keyedLegendWidth = useRef(0);
+  const canvasWidth = useRef(0);
+
+  /**
    * Fit the picture, its lines included. The canvas's own fit looks only at
    * the boxes, and a line that goes round (an arc past a column, a channel
    * above a row) reaches beyond them: fitted to the boxes alone, it is cut off
@@ -1639,7 +1850,7 @@ function StudioInner({
       const pane = canvasRef.current?.querySelector(".react-flow")?.getBoundingClientRect();
       const boxes = shown.length ? flow.getNodesBounds(shown) : null;
       if (!boxes || !pane || !(pane.width > 0) || !(pane.height > 0)) {
-        return void flow.fitView({ padding: 0.15, maxZoom: FIT_MAX_ZOOM, duration });
+        return void flow.fitView({ padding: fitPaddingRef.current, maxZoom: FIT_MAX_ZOOM, duration });
       }
       let minX = boxes.x;
       let minY = boxes.y;
@@ -1655,9 +1866,9 @@ function StudioInner({
         }
       }
       if (minX >= boxes.x && minY >= boxes.y && maxX <= boxes.x + boxes.width && maxY <= boxes.y + boxes.height) {
-        return void flow.fitView({ padding: 0.15, maxZoom: FIT_MAX_ZOOM, duration });
+        return void flow.fitView({ padding: fitPaddingRef.current, maxZoom: FIT_MAX_ZOOM, duration });
       }
-      const viewport = getViewportForBounds({ x: minX, y: minY, width: maxX - minX, height: maxY - minY }, pane.width, pane.height, FIT_MIN_ZOOM, FIT_MAX_ZOOM, 0.15);
+      const viewport = getViewportForBounds({ x: minX, y: minY, width: maxX - minX, height: maxY - minY }, pane.width, pane.height, FIT_MIN_ZOOM, FIT_MAX_ZOOM, fitPaddingRef.current);
       void flow.setViewport(viewport, { duration });
     },
     [flow],
@@ -1708,6 +1919,48 @@ function StudioInner({
    */
   const [focusStack, setFocusStack] = useState<string[]>([]);
   const focusId = focusStack.at(-1) ?? null;
+
+  // ── The view: the diagram, or the same level as a hierarchy ───────────────
+  // View state, like the drill stack: never in the document, so nothing is
+  // authored for it and a reader switching views edits nothing.
+  const [ownView, setOwnView] = useState<StudioView>(defaultView === "hierarchy" ? "hierarchy" : "diagram");
+  const studioView: StudioView = viewProp === "hierarchy" || viewProp === "diagram" ? viewProp : ownView;
+  const studioViewRef = useRef(studioView);
+  studioViewRef.current = studioView;
+  const onViewChangeRef = useRef(onViewChange);
+  onViewChangeRef.current = onViewChange;
+  const setStudioView = useCallback((next: StudioView) => {
+    if (next === studioViewRef.current) return;
+    setOwnView(next);
+    setHierarchyMark(null);
+    onViewChangeRef.current?.(next);
+  }, []);
+  /** Everything on the level, rather than what shapes the hierarchy. Controlled or the editor's own, as the view is. */
+  const [ownHierarchyAll, setOwnHierarchyAll] = useState(defaultHierarchyShowAll === true);
+  const hierarchyAll = typeof hierarchyShowAllProp === "boolean" ? hierarchyShowAllProp : ownHierarchyAll;
+  const hierarchyAllRef = useRef(hierarchyAll);
+  hierarchyAllRef.current = hierarchyAll;
+  const onHierarchyShowAllChangeRef = useRef(onHierarchyShowAllChange);
+  onHierarchyShowAllChangeRef.current = onHierarchyShowAllChange;
+  const setHierarchyAll = useCallback((next: boolean) => {
+    if (next === hierarchyAllRef.current) return;
+    setOwnHierarchyAll(next);
+    onHierarchyShowAllChangeRef.current?.(next);
+  }, []);
+  /**
+   * Folds stepped into under a level, outermost first, kept with the level
+   * they were stepped into on: a fold is a step below one level, so another
+   * level starts at its own top, however the level changed.
+   */
+  const [hierarchyFold, setHierarchyFold] = useState<{ focus: string | null; ids: readonly string[] }>({ focus: null, ids: [] });
+  const hierarchyBelow = hierarchyFold.focus === focusId ? hierarchyFold.ids : NO_FOLDS;
+  const setHierarchyBelow = useCallback((ids: readonly string[]) => {
+    setHierarchyFold({ focus: focusStackRef.current[focusStackRef.current.length - 1] ?? null, ids: [...ids] });
+  }, []);
+  /** The element a search or a jump landed on, ringed in the hierarchy. */
+  const [hierarchyMark, setHierarchyMark] = useState<string | null>(null);
+  const hierarchyMarkRef = useRef(hierarchyMark);
+  hierarchyMarkRef.current = hierarchyMark;
   const focusStackRef = useRef<string[]>([]);
   const rfFocusRef = useRef<string | null>(null);
 
@@ -2370,7 +2623,8 @@ function StudioInner({
               KIND_DEFAULT_SIZE[kind] ?? { w: 170, h: 76 };
       // Born wide enough for its own name while names fit (fit-labels.ts), so
       // dropping one in never makes the boxes beside it move to make room.
-      if (!def.container && !def.annotation && !def.record && fitNamesRef.current) {
+      // Not a glyph: its name stands beside its mark, and the box is the mark.
+      if (!def.container && !def.annotation && !def.record && !isGlyphShape(def.shape) && fitNamesRef.current) {
         const need = titleFitWidth(
           { label: `New ${def.label}`, kind, icon: def.icon, h: size.h },
           def.shape ?? "card",
@@ -2630,9 +2884,10 @@ function StudioInner({
           window.setTimeout(() => setFieldGrid({ nodeId: match.id, fieldId: match.field.fieldId }), 80);
         }
       };
-      const internal = flow.getInternalNode(match.id);
+      const internal = hierarchyOnRef.current ? undefined : flow.getInternalNode(match.id);
       if (!internal) {
-        // The match lives on another level (or is hidden) — drill to it.
+        // The match lives on another level (or is hidden), or the hierarchy
+        // is up — drill to it.
         navigateToNodeRef.current(match.id);
         land();
         return;
@@ -2797,7 +3052,7 @@ function StudioInner({
   // or export also sets `panelOpen`, and with no generator its error goes to
   // the error bar instead, so closing the reader's panel would buy nothing.
   // The pins stay; Show paths brings the same view back.
-  const generateShows = panelOpen && !!generate && !readOnly;
+  const generateShows = panelOpen && !!generate && !readOnly && ui.ai;
   useEffect(() => {
     if (!generateShows) return;
     setRefPanel(null);
@@ -3491,6 +3746,31 @@ function StudioInner({
       ),
     [template],
   );
+  /**
+   * The C4 level the top canvas shows, and whether the document says so or
+   * its contents do — see c4.ts. Every drill counts on from it.
+   */
+  const top = useMemo(() => topLevel(template, registry), [template, registry]);
+  /**
+   * What the level pill says where the reader is: "C3 · Components". Counted
+   * from the box that is open, not from the steps taken to reach it: opening
+   * a group on the way is not a level, and a jump from search lands on the
+   * same level a double-click does.
+   */
+  const levelFocus = focusStack[focusStack.length - 1];
+  const levelName = useMemo(
+    () => levelLabelAt(template, drillDepth(template, levelFocus, registry), registry),
+    [template, levelFocus, registry],
+  );
+  /** Whether any box has a level inside it — when what the top level is called starts to show. */
+  const anyLevels = useMemo(() => {
+    const frames = new Set(registry.containerKinds);
+    const byId = new Map(template.nodes.map((n) => [n.id, n]));
+    return template.nodes.some((n) => {
+      const parent = n.parentId ? byId.get(n.parentId) : undefined;
+      return !!parent && !frames.has(parent.kind as string);
+    });
+  }, [template, registry]);
   /** Many-to-many spelled as tables — what *Collapse junction tables* folds into one line each. */
   const junctions = useMemo(() => junctionTables(template), [template]);
   // Key coverage scores tables; a document with none has nothing for it to
@@ -3557,6 +3837,55 @@ function StudioInner({
   // JSX only — every editor hook and ref keeps running, so entering and
   // leaving compare mode cannot touch the document.
   const activeDiffBase = diffBase ?? compareTemplate;
+
+  // The hierarchy takes the canvas the way Compare does, and gives way to it.
+  // Derived here rather than in its canvas so the breadcrumbs can name the
+  // folds it resolved.
+  const hierarchyOn = studioView === "hierarchy" && !activeDiffBase;
+  const hierarchyOnRef = useRef(hierarchyOn);
+  hierarchyOnRef.current = hierarchyOn;
+  /** The registry's vocabulary as the hierarchy reads it, and the host's fold threshold. */
+  const hierarchyKinds = useMemo(
+    () => ({
+      containerKinds: registry.containerKinds,
+      annotationKinds: registry.annotationKinds,
+      pointKinds: registry.pointKinds,
+      actorKinds: actorKindsOf(registry),
+      ...(typeof hierarchyMaxCells === "number" ? { maxCells: hierarchyMaxCells } : {}),
+    }),
+    [registry, hierarchyMaxCells],
+  );
+  const hierarchy = useMemo(
+    () =>
+      hierarchyOn
+        ? hierarchyView(template, { ...hierarchyKinds, focusId, below: hierarchyBelow, showAll: hierarchyAll })
+        : null,
+    [hierarchyOn, template, focusId, hierarchyBelow, hierarchyAll, hierarchyKinds],
+  );
+  const hierarchyBelowRef = useRef<readonly string[]>([]);
+  hierarchyBelowRef.current = hierarchy?.below ?? [];
+  // While the hierarchy is up nothing reports the selection but the
+  // hierarchy itself: what an undo took away is dropped from it here, as the
+  // canvas's own report would have dropped it.
+  useEffect(() => {
+    if (!hierarchyOn) return;
+    const nodeIds = new Set(template.nodes.map((n) => n.id));
+    const edgeIds = new Set(template.edges.map((e) => e.id));
+    const { nodes: picked, edges: pickedEdges } = selectionRef.current;
+    const keep = picked.filter((id) => nodeIds.has(id) || isZoneNodeId(id));
+    const keepEdges = pickedEdges.filter((id) => edgeIds.has(id));
+    if (keep.length !== picked.length || keepEdges.length !== pickedEdges.length) setSelection(keep, keepEdges);
+  }, [hierarchyOn, template, setSelection]);
+  /** The cell the hierarchy draws picked: the selection, while it is one box. */
+  const hierarchyPick = selectedNodeIds.length === 1 && !selectedEdgeIds.length ? selectedNodeIds[0]! : null;
+  const clearHierarchyMark = useCallback(() => setHierarchyMark(null), []);
+  /** The hierarchy view's own pan and zoom, for the toolbar's Fit and zoom readout. */
+  const hierarchyPane = useRef<HierarchyPane | null>(null);
+  const onHierarchyZoom = useCallback(
+    (next: number) => setZoom((current) => (Math.round(current * 100) === Math.round(next * 100) ? current : next)),
+    [],
+  );
+
   const diff = useMemo(
     () => (activeDiffBase ? diffTemplates(activeDiffBase, template) : null),
     [activeDiffBase, template],
@@ -3848,6 +4177,48 @@ function StudioInner({
   }, [edgesOnHover, anyDependency, viewEdges, viewNodes, hoveredNodeId, registry]);
 
   /**
+   * The key to the notation (legend.ts): asked for by the document, by a
+   * viewer's own toggle, or by the host (`legend="symbols"`). Its rows are
+   * what THIS canvas draws — the level drilled into, a folded group as its
+   * one chip — never the whole document, and never a level's stand-ins.
+   */
+  const symbolsOn =
+    legend === "symbols" || ((readOnly ? symbolsOverride : null) ?? symbolsShown(template.settings));
+  const symbols = useMemo(() => {
+    if (!legend || !symbolsOn) return null;
+    const key = symbolKey(
+      {
+        nodes: viewNodes
+          .filter((n) => !n.hidden && !isZoneNodeId(n.id) && !isGhostNodeId(n.id) && !isBoundaryNodeId(n.id))
+          .map((n) => ({ kind: (n.data as DiagramNodeData).kind as string })),
+        // A stand-in for several lines is none of them: its style and colour
+        // are its first line's, and say nothing of the rest.
+        edges: viewEdges
+          .filter((e) => !e.hidden && !(e.data as DiagramEdgeData | undefined)?.bundle)
+          .map((e) => (e.data ?? {}) as DiagramEdgeData),
+      },
+      template.settings,
+      { kindOrder: registry.kindOrder, annotationKinds: registry.annotationKinds, pointKinds: registry.pointKinds, unnamedColors: !readOnly },
+    );
+    return symbolKeySize(key) ? key : null;
+  }, [legend, symbolsOn, viewNodes, viewEdges, template.settings, registry, readOnly]);
+  // Leave the keyed legend its side of the canvas (see `fitPaddingRef`). Set
+  // while rendering, so the canvas's very first fit has it; measured after,
+  // so the next fit knows the legend's real width.
+  fitPaddingRef.current =
+    symbols && (canvasWidth.current === 0 || canvasWidth.current >= KEY_RESERVE_MIN_CANVAS)
+      ? { top: FIT_PADDING, bottom: FIT_PADDING, left: FIT_PADDING, right: `${(keyedLegendWidth.current || 200) + 32}px` }
+      : FIT_PADDING;
+  useEffect(() => {
+    // Only while the key is up, the one time these are read: measuring after
+    // every render would be a reflow on every frame of a drag.
+    const canvas = canvasRef.current;
+    if (!canvas || !symbols) return;
+    canvasWidth.current = canvas.clientWidth;
+    keyedLegendWidth.current = canvas.querySelector<HTMLElement>(".as-legend--keyed")?.offsetWidth ?? 0;
+  });
+
+  /**
    * Hover is tracked only while something reads it — the setting, or a
    * dependency to reveal — and, for dependencies alone, only over a node one
    * touches: in a plan every card is hovered constantly, and each hover is a
@@ -4016,6 +4387,24 @@ function StudioInner({
     [applyTemplate],
   );
 
+  /** Show the key to the notation in the legend, or stop: the document's setting, or a viewer's own view. */
+  const setSymbolsShown = useCallback(
+    (show: boolean) => {
+      if (readOnly) setSymbolsOverride(show);
+      else applyTemplate(setLegendSymbols(templateRef.current, show), { fit: false });
+      showToast(show ? "The legend explains this diagram's symbols and lines" : "Symbol key hidden");
+    },
+    [readOnly, applyTemplate, showToast],
+  );
+  /** Say what a line style or colour means here — typed into its row of the key. */
+  const setSymbolMeaning = useCallback(
+    (what: "style" | "color", key: string, meaning: string) => {
+      const next = setLegendMeaning(templateRef.current, what, key, meaning);
+      if (next !== templateRef.current) applyTemplate(next, { fit: false });
+    },
+    [applyTemplate],
+  );
+
   const setAssigneeDisplay = useCallback(
     (next: AssigneeDisplay) => {
       // A viewer's toggle is a view override, never a document edit.
@@ -4059,6 +4448,41 @@ function StudioInner({
       ...(focus ? { frames: { drill: focus } } : {}),
     };
   }, [registry, studioMode]);
+
+  /**
+   * Make icons a size (see `StudioContextValue.resizeIcons`): a document
+   * edit, so it is one undo step and the lines re-meet the new boxes.
+   */
+  const resizeIcons = useCallback(
+    (ids: readonly string[], size: number) => {
+      if (readOnly || !ids.length) return;
+      const targets = new Set(ids);
+      const doc = templateRef.current;
+      const nodes = doc.nodes.map((n) =>
+        targets.has(n.id) && (n.w !== size || n.h !== size)
+          ? { ...n, x: Math.round(n.x + (n.w - size) / 2), y: Math.round(n.y + (n.h - size) / 2), w: size, h: size }
+          : n,
+      );
+      if (nodes.some((n, i) => n !== doc.nodes[i])) applyTemplate({ ...doc, nodes }, { fit: false });
+    },
+    [readOnly, applyTemplate],
+  );
+
+  /** Say which C4 level the top canvas shows, or with `null` leave it to its contents. */
+  const chooseTopLevel = useCallback(
+    (level: C4Level | null) => {
+      if (readOnly) return;
+      const next = setTopLevel(templateRef.current, level);
+      if (next === templateRef.current) return;
+      applyTemplate(next, { fit: false });
+      showToast(
+        level
+          ? `The top level is ${C4_LEVEL_NAMES[level].toLowerCase()}: one drill in is ${levelLabelAt(next, 1, registry)}`
+          : `The top level follows its contents: ${levelLabelAt(next, 0, registry)}`,
+      );
+    },
+    [readOnly, applyTemplate, showToast, registry],
+  );
 
   const setDefaultRouting = useCallback(
     (next: EdgeRouting) => {
@@ -4731,6 +5155,7 @@ function StudioInner({
             "startDate",
             "textAlign",
             "textVAlign",
+            "captionSide",
             "wrap",
             "fill",
             "outline",
@@ -4774,7 +5199,7 @@ function StudioInner({
             "wrap" in own ||
             (!!data.wrap && WRAP_MEASURED_KEYS.some((key) => key in own));
           const grown =
-            affectsHeight && data.wrap && !def.container && !def.annotation
+            affectsHeight && data.wrap && !def.container && !def.annotation && !isGlyphShape(def.shape)
               ? fittedWrappedBox(data, def.shape, {
                   ...n.position,
                   w: firstNumber(n.width, n.style?.width, n.measured?.width) ?? 170,
@@ -5499,7 +5924,7 @@ function StudioInner({
         drillTo([...focusStackRef.current, id]);
         canvasRef.current?.classList.remove("as-canvas--refocus");
         window.setTimeout(
-          () => flow.fitView({ padding: 0.15, maxZoom: FIT_MAX_ZOOM, duration: reduced ? 0 : 250 }),
+          () => flow.fitView({ padding: fitPaddingRef.current, maxZoom: FIT_MAX_ZOOM, duration: reduced ? 0 : 250 }),
           60,
         );
       };
@@ -5530,9 +5955,202 @@ function StudioInner({
     canvasRef.current?.classList.add("as-canvas--refocus");
     window.setTimeout(() => {
       canvasRef.current?.classList.remove("as-canvas--refocus");
-      void flow.fitView({ padding: 0.15, maxZoom: FIT_MAX_ZOOM, duration: 250 });
+      void flow.fitView({ padding: fitPaddingRef.current, maxZoom: FIT_MAX_ZOOM, duration: 250 });
     }, 60);
   }, [drillTo, flow]);
+
+  // ── The hierarchy view's own steps ────────────────────────────────────────
+
+  /** Open the level inside a cell: the drill the canvas makes, without its zoom. */
+  const openHierarchyLevel = useCallback(
+    (id: string) => {
+      if (!templateRef.current.nodes.some((n) => n.id === id)) return;
+      if (focusStackRef.current[focusStackRef.current.length - 1] === id) return;
+      drillTo([...focusStackRef.current, id]);
+    },
+    [drillTo],
+  );
+  /** Step into what was folded away under a cell. */
+  const openHierarchyBelow = useCallback((id: string) => {
+    const at = hierarchyBelowRef.current;
+    if (at[at.length - 1] !== id) setHierarchyBelow([...at, id]);
+  }, []);
+  /**
+   * Show an element in the hierarchy: the level it is on — the inside of the
+   * nearest card round it, groups being frames there — then the fold it was
+   * folded into, and everything on the level if this reading left it out;
+   * and ring it. What search, the Checks menu and `navigateTo` do while the
+   * hierarchy is up.
+   */
+  const revealInHierarchy = useCallback(
+    (id: string) => {
+      const doc = templateRef.current;
+      const kindOf = new Map(doc.nodes.map((n) => [n.id, n.kind as string]));
+      const path = focusPath(doc, id);
+      let end = path.length;
+      while (end > 0 && hierarchyKinds.containerKinds.includes(kindOf.get(path[end - 1]) ?? "")) end -= 1;
+      const stack = path.slice(0, end);
+      drillTo(stack);
+      const focus = stack[stack.length - 1] ?? null;
+      let all = hierarchyAllRef.current;
+      let below: string[] = [];
+      for (let step = 0; step < 12; step++) {
+        const view = hierarchyView(doc, { ...hierarchyKinds, focusId: focus, below, showAll: all });
+        const cell = view.cellOf[id];
+        if (!cell) {
+          if (all) break;
+          all = true;
+          below = [];
+          continue;
+        }
+        // Folded away under another cell: step into that fold, and look again.
+        if (cell === id || !view.cells.find((c) => c.id === cell)?.below) break;
+        below = [...view.below, cell];
+      }
+      if (all !== hierarchyAllRef.current) setHierarchyAll(all);
+      setHierarchyBelow(below);
+      setHierarchyMark(id);
+    },
+    [drillTo, hierarchyKinds, setHierarchyBelow, setHierarchyAll],
+  );
+
+  /** Back to the diagram, at an element the hierarchy showed. */
+  const showInDiagram = useCallback(
+    (id: string) => {
+      setStudioView("diagram");
+      // After the canvas is back and has its nodes — the post-materialize
+      // timer `navigateToNode` waits on, and for the same reason.
+      window.setTimeout(() => {
+        setNodes((current) => current.map((n) => (!!n.selected === (n.id === id) ? n : { ...n, selected: n.id === id })));
+        setEdges((current) => current.map((e) => (e.selected ? { ...e, selected: false } : e)));
+        const internal = flow.getInternalNode(id);
+        if (!internal) return;
+        const abs = internal.internals.positionAbsolute;
+        void flow.setCenter(
+          abs.x + ((internal.measured?.width as number) ?? 170) / 2,
+          abs.y + ((internal.measured?.height as number) ?? 76) / 2,
+          { zoom: Math.max(flow.getViewport().zoom, 0.9), duration: 300 },
+        );
+      }, 120);
+    },
+    [setStudioView, setNodes, setEdges, flow],
+  );
+
+  // ── Editing from the hierarchy ────────────────────────────────────────────
+  // The hierarchy is derived from the document, so an edit made from it is
+  // an edit to the document — one step of history each — and the view is
+  // derived again from what it makes. A box added there gets its place on the
+  // canvas as it is added (add-connected.ts, insert-on-line.ts), so the
+  // diagram has it where the line says it is when the canvas comes back.
+
+  /**
+   * A press on a cell picks it: the editor's selection, so Escape drops it,
+   * ⌘Z keeps it and the diagram has it selected when it comes back. Said to
+   * the selection directly as well as to the canvas's nodes, because the
+   * canvas that would report it is not mounted while the hierarchy is up.
+   */
+  const pickInHierarchy = useCallback(
+    (id: string | null) => {
+      setNodes((current) => current.map((n) => (!!n.selected === (n.id === id) ? n : { ...n, selected: n.id === id })));
+      setEdges((current) => (current.some((e) => e.selected) ? current.map((e) => (e.selected ? { ...e, selected: false } : e)) : current));
+      setSelection(id ? [id] : [], []);
+    },
+    [setNodes, setEdges, setSelection],
+  );
+
+  /**
+   * The kind a box added from the hierarchy is: the kind of the box it is
+   * added beside, as the canvas's quick-add arrows make — unless that is a
+   * mark rather than a step (a gateway, an event, a dot, a person, a frame, a
+   * note), when it is the kind most of the document's steps are.
+   */
+  const kindToAdd = useCallback(
+    (...beside: Array<string | undefined>): string => {
+      const people = new Set(actorKindsOf(registry));
+      const step = (kind: string) => {
+        const def = kindDef(registry, kind);
+        return !def.container && !def.annotation && !isGlyphShape(def.shape) && !registry.pointKinds.includes(kind) && !people.has(kind);
+      };
+      for (const kind of beside) if (kind && step(kind)) return kind;
+      const counts = new Map<string, number>();
+      for (const n of templateRef.current.nodes) {
+        const kind = n.kind as string;
+        if (step(kind)) counts.set(kind, (counts.get(kind) ?? 0) + 1);
+      }
+      let best = "service";
+      let most = 0;
+      for (const [kind, count] of counts) {
+        if (count > most) {
+          best = kind;
+          most = count;
+        }
+      }
+      return best;
+    },
+    [registry],
+  );
+
+  /**
+   * Add a box above a cell of the hierarchy (one that leads into it) or below
+   * it (one it leads to): wired to it, placed at the best fit beside it on the
+   * canvas, picked, and open for its name.
+   */
+  const addFromHierarchy = useCallback(
+    (id: string, place: HierarchyAddPlace) => {
+      if (readOnly) return;
+      const current = templateRef.current;
+      const anchor = current.nodes.find((n) => n.id === id);
+      if (!anchor) return;
+      const kind = kindToAdd(anchor.kind as string);
+      const fresh = freshNode(kind);
+      const data = fresh.data as DiagramNodeData;
+      const result = addConnected(current, id, {
+        direction: place === "above" ? "before" : "after",
+        node: {
+          id: fresh.id,
+          kind,
+          label: data.label,
+          icon: data.icon,
+          description: "",
+          ...(data.fields ? { fields: data.fields } : {}),
+          ...(data.date ? { date: data.date } : {}),
+          w: fresh.width!,
+          h: fresh.height!,
+        },
+        containerKinds: registry.containerKinds,
+        ...layoutGaps(current, modeLayoutOptions(studioModeRef.current)),
+      });
+      if (!result) return;
+      if (!applyTemplate(result.template, { fit: false, select: { nodes: [result.nodeId] } })) return;
+      setRenamingId(result.nodeId);
+      const mod = isMac() ? "⌘" : "Ctrl+";
+      showToast(`Added ${place} · ${mod}Z to undo`);
+    },
+    [readOnly, kindToAdd, freshNode, registry, applyTemplate, showToast],
+  );
+
+  /** Set a box into a line of the hierarchy, of the kind its source is (else its target), as the line's own menu does. */
+  const insertFromHierarchy = useCallback(
+    (edgeId: string) => {
+      const current = templateRef.current;
+      const edge = current.edges.find((e) => e.id === edgeId);
+      if (!edge) return;
+      const kindOf = (nodeId: string) => current.nodes.find((n) => n.id === nodeId)?.kind as string | undefined;
+      insertIntoLine(edgeId, kindToAdd(kindOf(edge.source), kindOf(edge.target)));
+    },
+    [kindToAdd, insertIntoLine],
+  );
+
+  /** A name typed into a cell of the hierarchy. */
+  const renameFromHierarchy = useCallback(
+    (id: string, label: string) => {
+      if (readOnly) return;
+      const current = templateRef.current;
+      if (!current.nodes.some((n) => n.id === id)) return;
+      applyTemplate(updateNode(current, id, { label }), { fit: false });
+    },
+    [readOnly, applyTemplate],
+  );
 
   /**
    * Jump to the level that shows a node, then select and centre it — the
@@ -5548,6 +6166,13 @@ function StudioInner({
     (id: string, select?: { nodes?: readonly string[]; edges?: readonly string[] }) => {
       const doc = templateRef.current;
       if (!doc.nodes.some((n) => n.id === id)) return;
+      // The hierarchy is the picture on screen: the element is found there.
+      // It never draws what the provider selection hides, so that is said.
+      if (hierarchyOnRef.current) {
+        if (visibleElements(doc).nodes.has(id)) revealInHierarchy(id);
+        else showToast(`"${doc.nodes.find((n) => n.id === id)?.label ?? id}" is hidden by the current provider`);
+        return;
+      }
       const selectNodes = new Set(select?.nodes ?? [id]);
       const selectEdges = select?.edges ? new Set(select.edges) : null;
       // A node the provider selection hides has no box to land on however far
@@ -5587,11 +6212,11 @@ function StudioInner({
             { zoom: Math.max(flow.getViewport().zoom, 0.9), duration: 300 },
           );
         } else {
-          void flow.fitView({ padding: 0.15, maxZoom: FIT_MAX_ZOOM, duration: 250 });
+          void flow.fitView({ padding: fitPaddingRef.current, maxZoom: FIT_MAX_ZOOM, duration: 250 });
         }
       }, 80);
     },
-    [drillTo, flow, setNodes, setEdges, readOnly, showToast],
+    [drillTo, flow, setNodes, setEdges, readOnly, showToast, revealInHierarchy],
   );
 
   useEffect(() => {
@@ -5621,7 +6246,7 @@ function StudioInner({
       canvasRef.current?.classList.add("as-canvas--refocus");
       window.setTimeout(() => {
         canvasRef.current?.classList.remove("as-canvas--refocus");
-        void flow.fitView({ padding: 0.15, maxZoom: FIT_MAX_ZOOM, duration: 250 });
+        void flow.fitView({ padding: fitPaddingRef.current, maxZoom: FIT_MAX_ZOOM, duration: 250 });
       }, 60);
     },
     [activeDiffBase, drillTo, flow],
@@ -6278,7 +6903,7 @@ function StudioInner({
       const frame = () => {
         const boxes = [...new Set(standIns())].flatMap((id) => (id === undefined ? [] : (flow.getInternalNode(id) ?? [])));
         if (!boxes.length) {
-          void flow.fitView({ padding: 0.15, maxZoom: FIT_MAX_ZOOM, duration: 250 });
+          void flow.fitView({ padding: fitPaddingRef.current, maxZoom: FIT_MAX_ZOOM, duration: 250 });
           return;
         }
         let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
@@ -6365,9 +6990,18 @@ function StudioInner({
     [setNodes, setEdges, setSelection, flow],
   );
 
+  // The three toolbar actions the handle offers are defined further down;
+  // these carry the latest of each up to it.
+  const exportAsRef = useRef<StudioHandle["exportAs"]>(async () => undefined);
+  const importFileRef = useRef<StudioHandle["importFile"]>(() => {});
+  const saveRef = useRef<StudioHandle["save"]>(async () => false);
+
   useImperativeHandle(
     handleRef,
     () => ({
+      exportAs: (format, options) => exportAsRef.current(format, options),
+      importFile: (file) => importFileRef.current(file),
+      save: () => saveRef.current(),
       getTemplate: () => templateRef.current,
       update: updateDocument,
       getTaskState: (nodeId: string) => taskState(templateRef.current, nodeId),
@@ -6410,6 +7044,12 @@ function StudioInner({
       getFocus: () => focusStackRef.current,
       drillTo: drillToLevel,
       navigateTo: navigateToNode,
+      getView: () => studioViewRef.current,
+      setView: (next: StudioView) => setStudioView(next === "hierarchy" ? "hierarchy" : "diagram"),
+      getHierarchyShowAll: () => hierarchyAllRef.current,
+      setHierarchyShowAll: (next: boolean) => setHierarchyAll(next === true),
+      getLegendFolded: () => [...legendFoldedRef.current],
+      setLegendFolded: (sections: readonly LegendSection[]) => setLegendFolded(legendSections(sections)),
       getActivePaths: () => activePathIdsRef.current,
       setActivePaths,
       getPins: () => pinsRef.current,
@@ -6441,6 +7081,9 @@ function StudioInner({
       flow,
       drillToLevel,
       navigateToNode,
+      setStudioView,
+      setHierarchyAll,
+      setLegendFolded,
       setActivePaths,
       setPins,
       navigateToField,
@@ -6503,8 +7146,12 @@ function StudioInner({
   // (The keyboard handler lives further down — it binds every command in this
   //  component, so it has to be declared after all of them.)
 
-  /** Where `error` has a home. Anything else has to say so for itself. */
-  const aiPanelVisible = panelOpen && !!generate && !readOnly;
+  /**
+   * Where `error` has a home. Anything else has to say so for itself. A host
+   * that switched the AI off (`controls.ai`) never sees its panel: a failed
+   * save or export says so in the error bar instead.
+   */
+  const aiPanelVisible = panelOpen && !!generate && !readOnly && ui.ai;
   const pickedModel = pickedAiModel(aiModels, aiModel);
   const pickedModelId = pickedModel?.id;
   // A picker names the model itself; with none to show, the footnote does.
@@ -6540,7 +7187,8 @@ function StudioInner({
    */
   const openContextMenu = useCallback(
     (event: React.MouseEvent, nodeId?: string, edgeId?: string) => {
-      if (readOnly || activeDiffBase) return;
+      // Without the editor's menu the right-click is left to the browser.
+      if (readOnly || activeDiffBase || !ui.contextMenu) return;
       event.preventDefault();
       setOpenMenu(null);
       if (nodeId && !selectionRef.current.nodes.includes(nodeId)) {
@@ -6557,7 +7205,7 @@ function StudioInner({
         ...(edgeId ? { edgeId, at: flow.screenToFlowPosition({ x: event.clientX, y: event.clientY }) } : {}),
       });
     },
-    [readOnly, activeDiffBase, setNodes, setEdges, flow],
+    [readOnly, activeDiffBase, setNodes, setEdges, flow, ui.contextMenu],
   );
 
   /**
@@ -6568,7 +7216,7 @@ function StudioInner({
    */
   const openFieldMenu = useCallback(
     (ref: FieldRef, at: { clientX: number; clientY: number }) => {
-      if (activeDiffBase) return;
+      if (activeDiffBase || !ui.contextMenu) return;
       setOpenMenu(null);
       if (!selectionRef.current.nodes.includes(ref.nodeId)) {
         setNodes((current) => current.map((n) => ({ ...n, selected: n.id === ref.nodeId })));
@@ -6576,7 +7224,7 @@ function StudioInner({
       }
       setContextMenu({ ...clampMenu(at.clientX, at.clientY), kind: "field", ref });
     },
-    [activeDiffBase, setNodes, setEdges],
+    [activeDiffBase, setNodes, setEdges, ui.contextMenu],
   );
 
   // Any click or Escape dismisses it, like every other menu here.
@@ -6675,75 +7323,108 @@ function StudioInner({
   // Derived in the theme workstream; dark until a light theme is passed.
   const exportPalette = useMemo(() => paletteFromTheme(theme), [theme]);
 
+  /**
+   * Run one exporter on what the screen shows and hand back what it made —
+   * the menu's export and the `ref`'s `exportAs` are both this. Throws what
+   * the exporter throws.
+   */
+  /**
+   * The document a picture export starts from: the one given, dressed as the
+   * screen shows it. A read-only viewer's own say on the assignees, and the
+   * key to the notation: on screen by the host's say (`legend="symbols"`) or
+   * a viewer's own toggle, it is in the picture; with no legend on screen at
+   * all, the picture keeps the document's.
+   */
+  const pictureSource = useCallback(
+    (doc: DiagramTemplate): DiagramTemplate => {
+      const viewed = readOnly && assigneesOverride ? { ...doc, settings: { ...doc.settings, assignees: assigneesOverride } } : doc;
+      return legend && symbolsOn !== symbolsShown(viewed.settings) ? setLegendSymbols(viewed, symbolsOn) : viewed;
+    },
+    [readOnly, assigneesOverride, legend, symbolsOn],
+  );
+
+  const produceExport = useCallback(
+    async (key: string): Promise<ExportResult | void> => {
+      const exporter = registry.exporters[key];
+      if (!exporter) throw new Error(`There is no "${key}" exporter`);
+      // Export what is on screen. While scrubbing, that is the slice — asking
+      // for a PNG of the March view and getting the finished architecture
+      // would be the one thing nobody means. Ghost mode exports the whole
+      // document because that is what it is showing — and so does an
+      // exporter that carries its own timeline (`fullDocument`), which needs
+      // the elements a hide-mode slice would strip.
+      //
+      // A picture draws what the screen shows, a read-only viewer's own say
+      // on the assignees included; a document export never takes a view.
+      // The document as it stands: `exportAs` straight after an `update()`
+      // exports that edit, before the next render has seen it.
+      const live = templateRef.current;
+      const shown = exporter.fullDocument && !exporter.dressed ? live : pictureSource(live);
+      let subject =
+        timelineActive && timelineFuture === "hide" && !exporter.fullDocument
+          ? timelineView(shown, timelineAt, "hide").template
+          : shown;
+      // Same rule for drill focus: a picture exporter renders the level on
+      // screen. Document exporters stay untouched — the drill never leaks
+      // into a saved file. (A slice can have removed the focus node; fall
+      // back to the whole picture rather than throwing mid-export.)
+      if (focusId && !exporter.fullDocument && subject.nodes.some((n) => n.id === focusId)) {
+        subject = scopedView(subject, focusId, { containerKinds: registry.containerKinds });
+      }
+      // A selection narrows a PICTURE export to what is selected — the
+      // usual reason to select a subgraph and then reach for Export is to
+      // put that part in a document. Descendants and internal wiring come
+      // along, the same rule Copy uses, so a group exports as a group.
+      // Document formats never narrow: "export → save to your database"
+      // must not quietly become "save only what I had highlighted".
+      if (exportSelectionOnly && !exporter.fullDocument && selectedDocNodeIds.length) {
+        const fragment = copyFragment(subject, selectedDocNodeIds, { zones: selectedZoneIds });
+        if (fragment.nodes.length) {
+          subject = validateTemplate(
+            {
+              ...subject,
+              // The zones the fragment actually references, so the backdrop
+              // a selected node sits on comes with it and the regions it
+              // has nothing to do with do not.
+              zones: fragment.zones ?? [],
+              nodes: fragment.nodes,
+              edges: fragment.edges,
+              meta: subject.meta,
+            },
+            registryValidateOptions(registry),
+          );
+        }
+      }
+      // The mode goes with it, and its gradient setting: a picture exported
+      // out of marketing mode has to come back dressed the way the screen
+      // was dressing it.
+      return await exporter.run({
+        template: subject,
+        registry,
+        filename,
+        palette: exportPalette,
+        mode: studioMode,
+        gradients,
+        // Style rules are judged on the whole document, as on screen — a
+        // level, slice or selection has lost parents, lines and settings.
+        ...(hostRules.length ? { styleRules: hostRules } : {}),
+        ...(subject !== shown ? { wholeDocument: shown } : {}),
+        ...(activeDiffBase ? { diffBase: activeDiffBase } : {}),
+        // The way the screen draws the level, for a page that draws both —
+        // and none of the hierarchy where the host has switched it off.
+        view: hierarchyOn ? "hierarchy" : "diagram",
+        ...(ui.hierarchy ? {} : { hierarchy: false }),
+        ...(legendFoldedList.length ? { legendFolded: legendFoldedList } : {}),
+      });
+    },
+    [registry, template, filename, exportPalette, studioMode, gradients, timelineActive, timelineAt, timelineFuture, focusId, exportSelectionOnly, selectedDocNodeIds, selectedZoneIds, activeDiffBase, hostRules, pictureSource, hierarchyOn, ui.hierarchy, legendFoldedList],
+  );
+
   const runDirectExport = useCallback(
     async (key: string) => {
-      const exporter = registry.exporters[key];
-      if (!exporter) return;
+      if (!registry.exporters[key]) return;
       try {
-        // Export what is on screen. While scrubbing, that is the slice — asking
-        // for a PNG of the March view and getting the finished architecture
-        // would be the one thing nobody means. Ghost mode exports the whole
-        // document because that is what it is showing — and so does an
-        // exporter that carries its own timeline (`fullDocument`), which needs
-        // the elements a hide-mode slice would strip.
-        //
-        // A picture draws what the screen shows, a read-only viewer's own say
-        // on the assignees included; a document export never takes a view.
-        const shown =
-          readOnly && assigneesOverride && !exporter.fullDocument
-            ? { ...template, settings: { ...template.settings, assignees: assigneesOverride } }
-            : template;
-        let subject =
-          timelineActive && timelineFuture === "hide" && !exporter.fullDocument
-            ? timelineView(shown, timelineAt, "hide").template
-            : shown;
-        // Same rule for drill focus: a picture exporter renders the level on
-        // screen. Document exporters stay untouched — the drill never leaks
-        // into a saved file. (A slice can have removed the focus node; fall
-        // back to the whole picture rather than throwing mid-export.)
-        if (focusId && !exporter.fullDocument && subject.nodes.some((n) => n.id === focusId)) {
-          subject = scopedView(subject, focusId, { containerKinds: registry.containerKinds });
-        }
-        // A selection narrows a PICTURE export to what is selected — the
-        // usual reason to select a subgraph and then reach for Export is to
-        // put that part in a document. Descendants and internal wiring come
-        // along, the same rule Copy uses, so a group exports as a group.
-        // Document formats never narrow: "export → save to your database"
-        // must not quietly become "save only what I had highlighted".
-        if (exportSelectionOnly && !exporter.fullDocument && selectedDocNodeIds.length) {
-          const fragment = copyFragment(subject, selectedDocNodeIds, { zones: selectedZoneIds });
-          if (fragment.nodes.length) {
-            subject = validateTemplate(
-              {
-                ...subject,
-                // The zones the fragment actually references, so the backdrop
-                // a selected node sits on comes with it and the regions it
-                // has nothing to do with do not.
-                zones: fragment.zones ?? [],
-                nodes: fragment.nodes,
-                edges: fragment.edges,
-                meta: subject.meta,
-              },
-              registryValidateOptions(registry),
-            );
-          }
-        }
-        // The mode goes with it, and its gradient setting: a picture exported
-        // out of marketing mode has to come back dressed the way the screen
-        // was dressing it.
-        const result = await exporter.run({
-          template: subject,
-          registry,
-          filename,
-          palette: exportPalette,
-          mode: studioMode,
-          gradients,
-          // Style rules are judged on the whole document, as on screen — a
-          // level, slice or selection has lost parents, lines and settings.
-          ...(hostRules.length ? { styleRules: hostRules } : {}),
-          ...(subject !== shown ? { wholeDocument: shown } : {}),
-          ...(activeDiffBase ? { diffBase: activeDiffBase } : {}),
-        });
+        const result = await produceExport(key);
         if (result) {
           download(result.blob, result.filename);
           showToast(`Exported ${result.filename}`);
@@ -6753,8 +7434,13 @@ function StudioInner({
         setPanelOpen(true);
       }
     },
-    [registry, template, filename, exportPalette, studioMode, gradients, showToast, timelineActive, timelineAt, timelineFuture, focusId, exportSelectionOnly, selectedDocNodeIds, selectedZoneIds, activeDiffBase, hostRules, readOnly, assigneesOverride],
+    [registry, produceExport, showToast],
   );
+  exportAsRef.current = async (format, options) => {
+    const result = (await produceExport(format)) || undefined;
+    if (result && options?.download !== false) download(result.blob, result.filename);
+    return result;
+  };
 
   const stateAxes = useMemo(() => templateStateAxes(template), [template]);
 
@@ -6788,8 +7474,21 @@ function StudioInner({
         return;
       }
       try {
+        // A canvas draws only pictures that have loaded: a host's SVG icons first.
+        await loadIconImages(registry);
         // Combos materialize from copies — the live document, its undo
         // history, and onChange never see the forced providers or slices.
+        // Each starts from what the screen shows, as a single picture does:
+        // the key to the notation included.
+        const source = pictureSource(templateRef.current);
+        // The dress, and the whole state a drilled level belongs to: a view
+        // carries no settings, so the key and the style rules are read from it.
+        const dress = (view: DiagramTemplate, whole: DiagramTemplate) => ({
+          mode: studioMode,
+          gradients,
+          ...(hostRules.length ? { styleRules: hostRules } : {}),
+          ...(view !== whole ? { wholeDocument: whole } : {}),
+        });
         const result = await runStateExport({
           format,
           filename,
@@ -6797,16 +7496,18 @@ function StudioInner({
           combos: choice.combos,
           pdfLayout: choice.pdfLayout,
           materialize: (combo) => {
-            const doc = materializeCombo(template, combo);
+            const whole = materializeCombo(source, combo);
             // While drilled in, each state pictures the focused level — but a
             // slice can have removed the focus node; fall back to the whole
             // picture rather than throwing mid-run.
-            return focusId && doc.nodes.some((n) => n.id === focusId)
-              ? scopedView(doc, focusId, { containerKinds: registry.containerKinds })
-              : doc;
+            const view =
+              focusId && whole.nodes.some((n) => n.id === focusId)
+                ? scopedView(whole, focusId, { containerKinds: registry.containerKinds })
+                : whole;
+            return { view, whole };
           },
-          renderSvg: (doc) => renderTemplateToSvg(doc, registry, exportPalette, { mode: studioMode, gradients }),
-          renderCanvas: (doc) => renderTemplateToCanvas(doc, registry, 2, exportPalette, { mode: studioMode, gradients }),
+          renderSvg: ({ view, whole }) => renderTemplateToSvg(view, registry, exportPalette, dress(view, whole)),
+          renderCanvas: ({ view, whole }) => renderTemplateToCanvas(view, registry, 2, exportPalette, dress(view, whole)),
         });
         download(result.blob, result.filename);
         showToast(
@@ -6819,7 +7520,7 @@ function StudioInner({
         setPanelOpen(true);
       }
     },
-    [pendingExport, runDirectExport, filename, stateAxes, template, registry, exportPalette, studioMode, gradients, showToast, focusId],
+    [pendingExport, runDirectExport, filename, stateAxes, registry, exportPalette, studioMode, gradients, showToast, focusId, pictureSource, hostRules],
   );
 
   /**
@@ -7103,28 +7804,32 @@ function StudioInner({
     );
   }, [onOpenFile, runImport, loadFile, showToast]);
 
+  importFileRef.current = (file) => {
+    if (!readOnly) runImport(file.name, (into) => void loadFile(file, into));
+  };
+
   const onDrop = useCallback(
     (event: DragEvent) => {
       event.preventDefault();
       setDropActive(false);
-      if (readOnly) return;
+      if (readOnly || !ui.import) return;
       const file = event.dataTransfer?.files?.[0];
       if (!file) return;
       runImport(file.name, (into) => void loadFile(file, into));
     },
-    [readOnly, loadFile, runImport],
+    [readOnly, loadFile, runImport, ui.import],
   );
 
   const onDragOver = useCallback(
     (event: DragEvent) => {
-      if (readOnly) return;
+      if (readOnly || !ui.import) return;
       // Only react to an actual file drag, not to React Flow's internal drags.
       if (!Array.from(event.dataTransfer?.types ?? []).includes("Files")) return;
       event.preventDefault();
       event.dataTransfer.dropEffect = "copy";
       setDropActive(true);
     },
-    [readOnly],
+    [readOnly, ui.import],
   );
 
   // ── Save ──────────────────────────────────────────────────────────────────
@@ -7137,7 +7842,8 @@ function StudioInner({
    * be last. A ref rather than the `saving` state because two presses in the
    * same tick both read the pre-render value.
    */
-  const savingRef = useRef(false);
+  /** The save under way, if there is one: a second ask joins it rather than starting another. */
+  const savingRef = useRef<Promise<boolean> | null>(null);
   /**
    * The document as it was when it was last saved, so the button can say
    * whether there is anything to save. Without it Save looks identical
@@ -7155,23 +7861,39 @@ function StudioInner({
    * away with the button never having said otherwise.
    */
   const [savedJson, setSavedJson] = useState<string>(() => JSON.stringify(template));
-  const handleSave = useCallback(async () => {
-    if (!onSave || savingRef.current) return;
-    savingRef.current = true;
+  const handleSave = useCallback((): Promise<boolean> => {
+    if (!onSave) return Promise.resolve(false);
+    if (savingRef.current) return savingRef.current;
     setSaving(true);
     setError("");
-    try {
-      await onSave(template);
-      setSavedJson(JSON.stringify(template));
-      showToast("Saved");
-    } catch (err) {
-      setError(`Save failed: ${(err as Error).message}`);
-      setPanelOpen(true);
-    } finally {
-      savingRef.current = false;
-      setSaving(false);
-    }
-  }, [onSave, template, showToast]);
+    // The document as it stands, not as the last render saw it: a host that
+    // calls `update()` and then `save()` means the edit it just made.
+    const doc = templateRef.current;
+    const run = (async () => {
+      try {
+        await onSave(doc);
+        setSavedJson(JSON.stringify(doc));
+        showToast("Saved");
+        return true;
+      } catch (err) {
+        setError(`Save failed: ${(err as Error).message}`);
+        setPanelOpen(true);
+        return false;
+      } finally {
+        setSaving(false);
+      }
+    })();
+    savingRef.current = run;
+    // Let the next save through once this one is over: after it is stored,
+    // because an `onSave` that throws at once settles `run` before the line
+    // above, and clearing the ref inside it would leave a finished save there
+    // to answer every later call.
+    void run.then(() => {
+      if (savingRef.current === run) savingRef.current = null;
+    });
+    return run;
+  }, [onSave, showToast]);
+  saveRef.current = handleSave;
 
   /** Whether the document differs from what was last handed to `onSave` (or, before any save, to us). */
   const dirty = savedJson !== JSON.stringify(template);
@@ -7244,8 +7966,8 @@ function StudioInner({
   // Close as soon as there is content (insert, AI generate, controlled swap);
   // dismissal is sticky per mount, so undoing back to blank doesn't re-open.
   useEffect(() => {
-    if (!isBlankDoc(template) || readOnly || diffBase) setWelcomeOpen(false);
-  }, [template, readOnly, diffBase]);
+    if (!isBlankDoc(template) || readOnly || diffBase || !welcome) setWelcomeOpen(false);
+  }, [template, readOnly, diffBase, welcome]);
 
   // Re-open when the workspace empties out, or when the host switches to a
   // NEW blank file, under a host that doesn't remount per file. The initial
@@ -8019,7 +8741,10 @@ function StudioInner({
   const clearSelection = useCallback(() => {
     setNodes((current) => (current.some((n) => n.selected) ? current.map((n) => ({ ...n, selected: false })) : current));
     setEdges((current) => (current.some((e) => e.selected) ? current.map((e) => ({ ...e, selected: false })) : current));
-  }, [setNodes, setEdges]);
+    // Said here too, not left to the canvas's report of it: while the
+    // hierarchy is up there is no canvas to report it.
+    setSelection([], []);
+  }, [setNodes, setEdges, setSelection]);
 
   const cutSelection = useCallback(async () => {
     if (readOnly) return;
@@ -8319,7 +9044,9 @@ function StudioInner({
       // the key to the browser's Save-Page dialog.
       // (Excalidraw spends ⌘K on links; here search is both older and more
       //  valuable, so links take ⌘⇧K instead.)
-      if (mod && key === "k" && !event.shiftKey) {
+      // Only while there is a search box to go to: with it hidden
+      // (`controls.search`), ⌘K is the host page's key.
+      if (mod && key === "k" && !event.shiftKey && searchInputRef.current) {
         event.preventDefault();
         searchInputRef.current?.focus();
         searchInputRef.current?.select();
@@ -8356,9 +9083,11 @@ function StudioInner({
       // Compare shows a diff rather than the document, so shortcuts that would
       // edit what the user cannot see are blocked. Timeline mode is NOT in
       // this list: it shows the real canvas, and editing it is the point.
-      const editing = !readOnly && !activeDiffBase;
+      // The hierarchy view is the same: a picture of the level, with the
+      // selection the canvas had still held behind it.
+      const editing = !readOnly && !activeDiffBase && !hierarchyOnRef.current;
       if (
-        activeDiffBase &&
+        (activeDiffBase || hierarchyOnRef.current) &&
         (event.key === "Delete" ||
           event.key === "Backspace" ||
           (mod && ["c", "v", "d", "x", "g", "a"].includes(key)))
@@ -8431,7 +9160,7 @@ function StudioInner({
         if (editing) toggleLockSelection();
         return;
       }
-      if (mod && event.shiftKey && key === "e") {
+      if (mod && event.shiftKey && key === "e" && ui.export) {
         event.preventDefault();
         void runExport("png");
         return;
@@ -8481,7 +9210,7 @@ function StudioInner({
         if (nodes.length) void flow.fitView({ nodes, padding: 0.3, duration: 300 });
         return;
       }
-      if (event.key === "?") {
+      if (event.key === "?" && ui.hints) {
         event.preventDefault();
         setShortcutsOpen(true);
         return;
@@ -8499,9 +9228,9 @@ function StudioInner({
         }
       }
 
-      // ── Rename the selection in place ──
+      // ── Rename the selection in place — on the hierarchy's cell, too ──
       if (
-        editing &&
+        (editing || (hierarchyOnRef.current && !readOnly && !activeDiffBase)) &&
         !mod &&
         (event.key === "F2" || event.key === "Enter") &&
         selectedNodeIds.length === 1 &&
@@ -8650,13 +9379,22 @@ function StudioInner({
           setTimelineCursor(null);
           return;
         }
+        // In the hierarchy view: the ring a search left, then a fold, then the level.
+        if (hierarchyOnRef.current && hierarchyMarkRef.current) {
+          setHierarchyMark(null);
+          return;
+        }
+        if (hierarchyOnRef.current && hierarchyBelowRef.current.length) {
+          setHierarchyBelow(hierarchyBelowRef.current.slice(0, -1));
+          return;
+        }
         if (focusStackRef.current.length) drillOut();
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [undoStep, redoStep, deleteSelection, onSave, onSaveFileAs, template, copySelection, pasteClipboard, duplicateSelection, cutSelection, selectAll, clearSelection, nudgeSelection, alignSelection, groupSelection, ungroupSelection, toggleLockSelection, restackZones, runExport, addNode, addZone, flow, readOnly, shortcutsOpen, activeDiffBase, timelineActive, stepTimelineStop, selectedNodeIds, selectedEdgeIds, openMenu, panelOpen, pathPanelOpen, refPanel, closeRefPanel, coverageOpen, usageOpen, analysis.state, closeAnalysis, timelineCursor, drillOut, modalOpen, ownsKeyboard, handleSave, tool, toolsOpen]);
+  }, [ui.hints, undoStep, redoStep, deleteSelection, onSave, onSaveFileAs, template, copySelection, pasteClipboard, duplicateSelection, cutSelection, selectAll, clearSelection, nudgeSelection, alignSelection, groupSelection, ungroupSelection, toggleLockSelection, restackZones, runExport, addNode, addZone, flow, readOnly, shortcutsOpen, activeDiffBase, timelineActive, stepTimelineStop, selectedNodeIds, selectedEdgeIds, openMenu, panelOpen, pathPanelOpen, refPanel, closeRefPanel, coverageOpen, usageOpen, analysis.state, closeAnalysis, timelineCursor, drillOut, modalOpen, ownsKeyboard, handleSave, tool, toolsOpen, ui.export]);
 
   // ── Zone resize gesture ───────────────────────────────────────────────────
   //
@@ -8865,7 +9603,9 @@ function StudioInner({
       renamingId,
       setRenamingId,
       showToast,
-      onFieldClick: openFieldMenu,
+      // No menu to open leaves a row inert: a click selects its table and a
+      // right-click is the browser's, as on any other part of the card.
+      onFieldClick: ui.contextMenu ? openFieldMenu : undefined,
       pinnedFields,
       highlightFields: shownHighlights,
       dimmedIds,
@@ -8885,8 +9625,9 @@ function StudioInner({
       notation,
       ruleStyles: ruleMatches.nodes,
       ruleEdgeStyles: ruleMatches.edges,
+      resizeIcons,
     }),
-    [registry, readOnly, studioMode, tagFilter, showTeams, assigneesShown, fitNames, showLinks, commitLater, beginZoneResize, endZoneResize, onNavigateFile, focusContext, drillInto, navigateToNode, childCounts, captionSideOf, renamingId, showToast, openFieldMenu, pinnedFields, shownHighlights, dimmedIds, analysis.tint, blockedIds, sharedTaskStates, nodeDecorations, taskLabelOf, assigneeColorOf, personPreview, personFocus, taskGraph, taskFilterIds, today, notation, ruleMatches, currentUser, fieldLabelOf],
+    [resizeIcons, registry, readOnly, studioMode, tagFilter, showTeams, assigneesShown, fitNames, showLinks, commitLater, beginZoneResize, endZoneResize, onNavigateFile, focusContext, drillInto, navigateToNode, childCounts, captionSideOf, renamingId, showToast, openFieldMenu, pinnedFields, shownHighlights, dimmedIds, analysis.tint, blockedIds, sharedTaskStates, nodeDecorations, taskLabelOf, assigneeColorOf, personPreview, personFocus, taskGraph, taskFilterIds, today, notation, ruleMatches, currentUser, fieldLabelOf],
   );
   const rootStyle = { ...themeToStyle(theme), ...style };
   const modeClass = modeClassName(studioMode, gradients);
@@ -8933,8 +9674,9 @@ function StudioInner({
         style={rootStyle}
         onPointerDownCapture={() => claimKeyboard(studioId)}
       >
+        {ui.toolbar ? (
         <div className="as-toolbar">
-          {files?.length ? (
+          {!ui.brand ? null : files?.length ? (
             <FileMenu
               files={files}
               activeFileId={activeFileId}
@@ -8955,7 +9697,7 @@ function StudioInner({
             <div className="as-brand">arch·studio</div>
           )}
 
-          {generate && !readOnly ? (
+          {generate && !readOnly && ui.ai ? (
             <button
               type="button"
               className={`as-btn ${panelOpen ? "as-btn--on" : "as-btn--primary"}`}
@@ -8969,6 +9711,7 @@ function StudioInner({
           {/* Left of Insert, and outside the read-only guard: picking a tool
               changes how you LOOK at the canvas, which a read-only viewer
               needs as much as an editor does. */}
+          {ui.tools ? (
           <div className="as-toolbar__group">
             <ToolPicker
               active={tool}
@@ -8977,9 +9720,11 @@ function StudioInner({
               onSelect={setTool}
             />
           </div>
+          ) : null}
 
-          {!readOnly ? (
+          {!readOnly && (ui.insert || ui.arrange) ? (
             <div className="as-toolbar__group">
+              {ui.insert ? (
               <ToolbarMenu
                 label="Insert"
                 title="Add elements to the diagram"
@@ -9000,6 +9745,30 @@ function StudioInner({
                 >
                   <div className="as-menu__label">Node</div>
                   <div className="as-menu__hint">A service box — retype it in the inspector</div>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="as-menu__item"
+                  onClick={() => {
+                    addNode(ACTOR_KIND);
+                    setOpenMenu(null);
+                  }}
+                >
+                  <div className="as-menu__label">Actor</div>
+                  <div className="as-menu__hint">Someone who uses the system — a figure with their name beside it</div>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="as-menu__item"
+                  onClick={() => {
+                    addNode(ICON_KIND);
+                    setOpenMenu(null);
+                  }}
+                >
+                  <div className="as-menu__label">Icon</div>
+                  <div className="as-menu__hint">A device, a building, anything that isn't a box — its icon alone, at any size</div>
                 </button>
                 <button
                   type="button"
@@ -9118,7 +9887,9 @@ function StudioInner({
                   <div className="as-menu__hint">A shaped infra background region</div>
                 </button>
               </ToolbarMenu>
+              ) : null}
 
+              {ui.arrange ? (
               <ToolbarMenu
                 label="Arrange"
                 title="Layout, alignment, routing, and snapping"
@@ -9464,6 +10235,7 @@ function StudioInner({
                   Snap to grid
                 </label>
               </ToolbarMenu>
+              ) : null}
             </div>
           ) : null}
 
@@ -9471,7 +10243,7 @@ function StudioInner({
               tag- or team-shaped to say, which meant a diagram with a version
               tag and no tags lost the menu — taking Keyboard shortcuts, the
               only route to the `?` sheet from the UI, with it. */}
-          {true ? (
+          {ui.view ? (
             <div className="as-toolbar__group">
               <ToolbarMenu
                 label={`View${tagFilter.length + (taskFilter ? 1 : 0) ? ` (${tagFilter.length + (taskFilter ? 1 : 0)})` : ""}`}
@@ -9527,6 +10299,43 @@ function StudioInner({
                     <div className="as-menu__sep" role="separator" />
                   </>
                 ) : null}
+                {/* Which C4 level the top canvas shows — what every drill
+                    counts on from. Offered to an architecture that has a
+                    level inside a box, or already says. Unnamed radios,
+                    checked from the document, like the notation above. */}
+                {!readOnly && top.level && (anyLevels || top.stated) ? (
+                  <div role="group" aria-label="Top level">
+                    <div className="as-menu__caption">Top level</div>
+                    <label
+                      className="as-menu__check"
+                      title="Decided by what the top canvas holds: a database, a queue or a gateway makes it the container level; people, systems and plain boxes, the context level"
+                    >
+                      <input type="radio" checked={!top.stated} onChange={() => chooseTopLevel(null)} />
+                      Automatic{top.stated ? "" : ` (${C4_LEVEL_NAMES[top.level].toLowerCase()})`}
+                    </label>
+                    {(["context", "container", "component"] as const).map((level) => (
+                      <label
+                        key={level}
+                        className="as-menu__check"
+                        title={
+                          level === "context"
+                            ? "C1: a system among the people who use it and the systems it talks to"
+                            : level === "container"
+                              ? "C2: the applications and data stores inside one system"
+                              : "C3: the parts of one application"
+                        }
+                      >
+                        <input
+                          type="radio"
+                          checked={top.stated && top.level === level}
+                          onChange={() => chooseTopLevel(level)}
+                        />
+                        {C4_LEVEL_NAMES[level]}
+                      </label>
+                    ))}
+                    <div className="as-menu__sep" role="separator" />
+                  </div>
+                ) : null}
                 {anyTeams ? (
                   <label className="as-menu__check" title="Show each node's owning-team tag">
                     <input
@@ -9557,6 +10366,19 @@ function StudioInner({
                     tick is their view alone. Offered while some task names
                     its people, and while they are hidden, so there is a way
                     back. */}
+                {/* The key to the notation. The document's setting for an
+                    editor, so it is in every picture exported; a viewer's
+                    own view otherwise. Not offered where the host already
+                    decided (no legend at all, or always with its key). */}
+                {legend === true ? (
+                  <label
+                    className="as-menu__check"
+                    title="Add a key to the legend: each kind of element with its shape and colour, and what the lines' styles and colours mean — on screen and in every picture exported"
+                  >
+                    <input type="checkbox" checked={symbolsOn} onChange={() => setSymbolsShown(!symbolsOn)} />
+                    Symbol key
+                  </label>
+                ) : null}
                 {anyAssignees || !assigneesShown ? (
                   <label
                     className="as-menu__check"
@@ -9595,7 +10417,7 @@ function StudioInner({
                   }}
                 >
                   <div className="as-menu__label">Keyboard shortcuts</div>
-                  <div className="as-menu__hint">Or press ?</div>
+                  {ui.hints ? <div className="as-menu__hint">Or press ?</div> : null}
                 </button>
                 {!readOnly && !versionTag ? (
                   <button
@@ -9748,7 +10570,7 @@ function StudioInner({
           {/* The document-wide fold. A pressed button means every group with
               contents is drawn as a chip; pressing it again shows the
               contents. See `showGroupsToggle` for when it is offered. */}
-          {showGroupsToggle ? (
+          {showGroupsToggle && ui.view ? (
             <div className="as-toolbar__group">
               <button
                 type="button"
@@ -9768,13 +10590,52 @@ function StudioInner({
             </div>
           ) : null}
 
+          {/* The level as a hierarchy: each element as wide as everything that
+              is only reached through it. A view, like Fold groups beside it —
+              the document is not touched — and not offered while Compare has
+              the canvas. The second button is the hierarchy's own: everything
+              on the level, or only what shapes it. */}
+          {ui.hierarchy && !activeDiffBase ? (
+            <div className="as-toolbar__group">
+              <button
+                type="button"
+                className={`as-btn${hierarchyOn ? " as-btn--on" : ""}`}
+                onClick={() => setStudioView(hierarchyOn ? "diagram" : "hierarchy")}
+                aria-pressed={hierarchyOn}
+                title={
+                  hierarchyOn
+                    ? "Back to the diagram"
+                    : "Draw this level as a hierarchy: each element as wide as everything that is only reached through it"
+                }
+              >
+                <UiIcon name="hierarchy" />
+                Hierarchy
+              </button>
+              {hierarchyOn ? (
+                <button
+                  type="button"
+                  className={`as-btn${hierarchyAll ? " as-btn--on" : ""}`}
+                  onClick={() => setHierarchyAll(!hierarchyAll)}
+                  aria-pressed={hierarchyAll}
+                  title={
+                    hierarchyAll
+                      ? "Every element and every line of this level is shown — click to show only what shapes the hierarchy"
+                      : "Show every element and every line of this level: notes, what nothing connects to, and what was folded away"
+                  }
+                >
+                  Show all
+                </button>
+              ) : null}
+            </div>
+          ) : null}
+
           {/* Paths: light up a named flow. Offered only when the document
               names one — and not while comparing, when the diff overlay
               stands in for the canvas the glow would land on. The count says
               how many are lit. The rows are the same shape as the tag
               filter's, with the path's colour in front of its title so the
               menu doubles as a key. */}
-          {paths.length && !activeDiffBase ? (
+          {paths.length && !activeDiffBase && !hierarchyOn && ui.paths ? (
             <div className="as-toolbar__group">
               <ToolbarMenu
                 label={`Paths${activePaths.length ? ` (${activePaths.length})` : ""}`}
@@ -9837,7 +10698,7 @@ function StudioInner({
 
           {/* Saved analyses: questions kept with the model. Offered once there
               is one, or something to ask one about — not while comparing. */}
-          {!activeDiffBase && (savedAnalyses.length || (!readOnly && anyTables)) ? (
+          {!activeDiffBase && !hierarchyOn && ui.analyses && (savedAnalyses.length || (!readOnly && anyTables)) ? (
             <div className="as-toolbar__group">
               <ToolbarMenu
                 label={`Analyses${savedAnalyses.length ? ` (${savedAnalyses.length})` : ""}`}
@@ -9908,7 +10769,7 @@ function StudioInner({
 
           {/* Global scenario control — drives every zone that offers the
               provider, for the "show me the all-AWS build" case. */}
-          {scenarioProviders.length > 1 && !readOnly ? (
+          {scenarioProviders.length > 1 && !readOnly && ui.scenario ? (
             <div className="as-toolbar__group">
               <label className="as-scenario">
                 <span className="as-scenario__label">Scenario</span>
@@ -9932,7 +10793,7 @@ function StudioInner({
             </div>
           ) : null}
 
-          {!readOnly ? (
+          {!readOnly && ui.history ? (
             <div className="as-toolbar__group">
               <button
                 type="button"
@@ -9957,6 +10818,7 @@ function StudioInner({
             </div>
           ) : null}
 
+          {ui.checks ? (
           <div className="as-toolbar__group">
             <ToolbarMenu
               label={findings.length ? `Checks (${findings.length})` : "Checks"}
@@ -10013,10 +10875,13 @@ function StudioInner({
               )}
             </ToolbarMenu>
           </div>
+          ) : null}
 
           {renderSlot(toolbarExtras)}
 
           <div className="as-toolbar__group as-toolbar__spacer">
+            {ui.search ? (
+            <>
             <input
               ref={searchInputRef}
               className="as-input as-search"
@@ -10071,13 +10936,17 @@ function StudioInner({
                 {currentMatch.field.row ? "" : " (not a row)"}
               </span>
             ) : null}
+            </>
+            ) : null}
+            {ui.zoom ? (
+            <>
             {/* A readout you can act on: click resets to 100%, which is the
                 one thing a percentage makes you want to do. ⌘0 does the same
                 but is only discoverable from the shortcut sheet. */}
             <button
               type="button"
               className="as-zoom"
-              onClick={() => flow.zoomTo(1, { duration: 120 })}
+              onClick={() => (hierarchyOn ? hierarchyPane.current?.zoomTo(1) : void flow.zoomTo(1, { duration: 120 }))}
               title={`Reset zoom to 100% (${modKey}0)`}
               aria-label={`Zoom ${Math.round(zoom * 100)} percent — click to reset`}
             >
@@ -10086,12 +10955,25 @@ function StudioInner({
             <button
               type="button"
               className="as-btn"
-              onClick={() => fitPicture(300)}
+              onClick={() => (hierarchyOn ? hierarchyPane.current?.fit() : fitPicture(300))}
             >
               Fit
             </button>
+            </>
+            ) : null}
 
+            {ui.export ? (
             <ToolbarMenu label="Export" open={openMenu === "export"} onToggle={() => toggleMenu("export")}>
+              {/* The hierarchy is a way of looking at the level, not a second
+                  document: every picture here is still of the diagram, and the
+                  menu says so rather than hand back a picture nobody was
+                  looking at. The interactive page draws both, and opens on
+                  the hierarchy. */}
+              {hierarchyOn ? (
+                <div className="as-menu__caption">
+                  {registry.exporters.html ? "Pictures of the diagram — Interactive HTML opens on the hierarchy" : "Of the diagram, not the hierarchy view"}
+                </div>
+              ) : null}
               {selectedDocNodeIds.length ? (
                 <label className="as-menu__check" title="Picture formats only — a saved document is never narrowed">
                   <input
@@ -10139,8 +11021,9 @@ function StudioInner({
                 );
               })}
             </ToolbarMenu>
+            ) : null}
 
-            {!readOnly ? (
+            {!readOnly && ui.import ? (
               <>
                 <ToolbarMenu label="Import" open={openMenu === "import"} onToggle={() => toggleMenu("import")}>
                   <button
@@ -10242,7 +11125,7 @@ function StudioInner({
 
             {/* Offered only once something is dated — with no dates there is
                 no timeline to scrub, and the button would be a dead end. */}
-            {timeline.stops.length && !activeDiffBase ? (
+            {timeline.stops.length && !activeDiffBase && !hierarchyOn && ui.timeline ? (
               <button
                 type="button"
                 className={`as-btn${timelineActive ? " as-btn--on" : ""}`}
@@ -10258,7 +11141,7 @@ function StudioInner({
             ) : null}
 
             {/* The run history (events): offered once something recorded a change. */}
-            {historyMoments.length && !activeDiffBase ? (
+            {historyMoments.length && !activeDiffBase && !hierarchyOn && ui.timeline ? (
               <button
                 type="button"
                 className={`as-btn${historyAt !== null ? " as-btn--on" : ""}`}
@@ -10275,7 +11158,7 @@ function StudioInner({
               </button>
             ) : null}
 
-            {!diffBase ? (
+            {!diffBase && ui.compare ? (
               <>
                 <button
                   type="button"
@@ -10299,7 +11182,7 @@ function StudioInner({
               </>
             ) : null}
 
-            {onSave && !readOnly ? (
+            {onSave && !readOnly && ui.save ? (
               <button
                 type="button"
                 className={`as-btn as-btn--primary${dirty ? " as-btn--dirty" : ""}`}
@@ -10318,6 +11201,7 @@ function StudioInner({
             ) : null}
           </div>
         </div>
+        ) : null}
 
         {activeDiffBase && diff ? (
           <div className="as-diffbar" role="status">
@@ -10363,7 +11247,7 @@ function StudioInner({
           </div>
         ) : null}
 
-        {timelineActive ? (
+        {timelineActive && !hierarchyOn ? (
           <TimelineScrubber
             timeline={timeline}
             at={timelineAt!}
@@ -10401,7 +11285,7 @@ function StudioInner({
 
         {highlightBar ? <HighlightBar items={highlightItems} onClearAll={clearHighlights} /> : null}
 
-        {focusStack.length > 0 && !activeDiffBase ? (
+        {(focusStack.length > 0 || (hierarchy?.below.length ?? 0) > 0) && !activeDiffBase ? (
           <Breadcrumbs
             path={[
               { id: null, label: String(template.meta?.title ?? "Overview") },
@@ -10409,19 +11293,35 @@ function StudioInner({
                 id,
                 label: template.nodes.find((n) => n.id === id)?.label ?? id,
               })),
+              // The hierarchy view's folds: steps under the level, not levels.
+              ...(hierarchy?.below ?? []).map((id) => ({
+                id,
+                label: `Under ${template.nodes.find((n) => n.id === id)?.label ?? id}`,
+              })),
             ]}
+            level={levelName}
             // Through `drillToLevel`, not the raw setter: every other way of
             // changing level fits the view to it, and on a big model a
             // breadcrumb that kept the previous zoom left you staring at a
             // handful of chips the size of a full stop.
-            onNavigate={(index) => drillToLevel(focusStack.slice(0, index))}
-            onExit={() => drillToLevel([])}
+            onNavigate={(index) => {
+              if (index > focusStack.length) {
+                setHierarchyBelow((hierarchy?.below ?? []).slice(0, index - focusStack.length));
+                return;
+              }
+              setHierarchyBelow([]);
+              drillToLevel(focusStack.slice(0, index));
+            }}
+            onExit={() => {
+              setHierarchyBelow([]);
+              drillToLevel([]);
+            }}
           />
         ) : null}
 
         <div
           ref={canvasRef}
-          className={`as-canvas as-canvas--tool-${tool}${dropActive ? " as-canvas--dropping" : ""}${activeDiffBase ? " as-canvas--diff" : ""}${roadmapAxis ? " as-canvas--roadmap" : ""}`}
+          className={`as-canvas as-canvas--tool-${tool}${dropActive ? " as-canvas--dropping" : ""}${activeDiffBase ? " as-canvas--diff" : ""}${hierarchyOn ? " as-canvas--hierarchy" : ""}${roadmapAxis ? " as-canvas--roadmap" : ""}`}
           onDrop={onDrop}
           onDragOver={onDragOver}
           onDragLeave={() => setDropActive(false)}
@@ -10501,7 +11401,7 @@ function StudioInner({
                 <p className="as-panel__scopechip">
                   Adjusting inside: “
                   {template.nodes.find((n) => n.id === focusId)?.label ?? focusId}” ·{" "}
-                  {levelLabel(focusStack.length)}
+                  {levelName}
                 </p>
               ) : null}
 
@@ -10649,7 +11549,27 @@ function StudioInner({
           {banding ? <div ref={bandRef} className="as-marquee" hidden /> : null}
 
           {activeDiffBase && diff ? (
-            <DiffCanvas base={activeDiffBase} current={template} diff={diff} />
+            <DiffCanvas base={activeDiffBase} current={template} diff={diff} controls={ui.canvasControls} />
+          ) : hierarchyOn && hierarchy ? (
+            <HierarchyCanvas
+              view={hierarchy}
+              {...(ui.hierarchy ? { onShowAllChange: setHierarchyAll } : {})}
+              onInside={openHierarchyLevel}
+              onBelow={openHierarchyBelow}
+              {...(ui.hierarchy ? { onOpen: showInDiagram } : {})}
+              onOutside={navigateToNode}
+              {...(onHostNodeClick ? { onCellClick: onHostNodeClick } : {})}
+              controls={ui.canvasControls}
+              paneRef={hierarchyPane}
+              onZoomChange={onHierarchyZoom}
+              markedId={hierarchyMark ? (hierarchy.cellOf[hierarchyMark] ?? null) : null}
+              onPaneClick={clearHierarchyMark}
+              selectedId={hierarchyPick}
+              onSelect={pickInHierarchy}
+              {...(!readOnly
+                ? { onAdd: addFromHierarchy, onInsert: insertFromHierarchy, onRename: renameFromHierarchy }
+                : {})}
+            />
           ) : (
           <ReactFlow
             nodes={viewNodes}
@@ -10791,7 +11711,7 @@ function StudioInner({
             snapGrid={[12, 12]}
             selectNodesOnDrag={false}
             fitView
-            fitViewOptions={{ padding: 0.15, maxZoom: FIT_MAX_ZOOM }}
+            fitViewOptions={{ padding: fitPaddingRef.current, maxZoom: FIT_MAX_ZOOM }}
             minZoom={FIT_MIN_ZOOM}
             maxZoom={2.5}
             proOptions={{ hideAttribution: false }}
@@ -10843,6 +11763,7 @@ function StudioInner({
             {/* The canvas's own fit button fits the boxes alone, and asks for it in a
                 way that lands after anything set here. This one, in its place, fits
                 the lines too. */}
+            {ui.canvasControls ? (
             <Controls showInteractive={false} showFitView={false}>
               <ControlButton className="react-flow__controls-fitview" onClick={() => fitPicture(250)} title="Fit View" aria-label="Fit View">
                 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 30" aria-hidden="true">
@@ -10850,6 +11771,7 @@ function StudioInner({
                 </svg>
               </ControlButton>
             </Controls>
+            ) : null}
             {minimap ? (
               <MiniMap
                 pannable
@@ -10868,12 +11790,64 @@ function StudioInner({
                 both — React Flow stacks nothing, so a second top-right panel
                 would sit on top of the first. Corner-anchored so it reads as
                 a map key. */}
-            {legend && (legendRows.length || relationRows.length || activePaths.length || transientPaths.length || criticalPaths.length || anyTasks || ruleLegend.length) ? (
-              <Panel position="top-right" className="as-legend">
+            {legend && (symbols || legendRows.length || relationRows.length || activePaths.length || transientPaths.length || criticalPaths.length || anyTasks || ruleLegend.length) ? (
+              <Panel position="top-right" className={`as-legend${symbols ? " as-legend--keyed" : ""}`}>
+                {/* The key to the notation leads: what each shape and colour
+                    is, then what the lines mean. Its rows are this canvas's. */}
+                {symbols ? (
+                  <div className="as-legend__key">
+                    {symbols.kinds.length ? (
+                      <div role="list" aria-label="Elements">
+                        {legendTitle("elements", "Elements")}
+                        {legendFolded.has("elements") ? null : symbols.kinds.map((row) => {
+                          const def = kindDef(registry, row.kind);
+                          return (
+                            <div key={row.kind} className="as-legend__row" role="listitem">
+                              <KindSwatch kind={row.kind} def={def} iconPaths={iconArt(registry, def.icon)?.paths} iconImage={iconArt(registry, def.icon)?.image} />
+                              <span className="as-legend__label">{def.label}</span>
+                              {row.count > 1 ? <span className="as-legend__count">{row.count}</span> : null}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    ) : null}
+                    {symbols.styles.length || symbols.colors.length ? (
+                      <div className={symbols.kinds.length ? "as-legend__section" : undefined} role="list" aria-label="Lines">
+                        {legendTitle("lines", "Lines")}
+                        {legendFolded.has("lines") ? null : symbols.styles.map((row) => (
+                          <div key={`style-${row.style}`} className="as-legend__row" role="listitem">
+                            <LineSwatch style={row.style} />
+                            <LegendMeaning
+                              value={row.label}
+                              stated={row.stated}
+                              placeholder={`What ${row.style} means`}
+                              label={`Meaning of ${row.style} lines`}
+                              {...(readOnly ? {} : { onCommit: (next: string) => setSymbolMeaning("style", row.style, next) })}
+                            />
+                            <span className="as-legend__count">{row.count}</span>
+                          </div>
+                        ))}
+                        {legendFolded.has("lines") ? null : symbols.colors.map((row) => (
+                          <div key={`color-${row.color}`} className="as-legend__row" role="listitem">
+                            <LineSwatch color={row.color} />
+                            <LegendMeaning
+                              value={row.label}
+                              stated={!!row.label}
+                              placeholder={`What ${row.color} means`}
+                              label={`Meaning of ${row.color} lines`}
+                              {...(readOnly ? {} : { onCommit: (next: string) => setSymbolMeaning("color", row.color, next) })}
+                            />
+                            <span className="as-legend__count">{row.count}</span>
+                          </div>
+                        ))}
+                      </div>
+                    ) : null}
+                  </div>
+                ) : null}
                 {legendRows.length ? (
                   <>
-                    <p className="as-legend__title">Infrastructure</p>
-                    {legendRows.map((row) => (
+                    {legendTitle("infrastructure", "Infrastructure")}
+                    {legendFolded.has("infrastructure") ? null : legendRows.map((row) => (
                       <div key={row.id} className="as-legend__row">
                         <span
                           className="as-legend__swatch"
@@ -10885,7 +11859,7 @@ function StudioInner({
                         ) : null}
                       </div>
                     ))}
-                    {template.nodes.length - visibility.nodes.size > 0 ? (
+                    {template.nodes.length - visibility.nodes.size > 0 && !legendFolded.has("infrastructure") ? (
                       <p className="as-legend__hidden">
                         {template.nodes.length - visibility.nodes.size} node
                         {template.nodes.length - visibility.nodes.size === 1 ? "" : "s"} hidden by this
@@ -10896,8 +11870,8 @@ function StudioInner({
                 ) : null}
                 {relationRows.length ? (
                   <div className={legendRows.length ? "as-legend__section" : undefined} role="list" aria-label="Relationships">
-                    <p className="as-legend__title">Relationships</p>
-                    {relationRows.map((row) => (
+                    {legendTitle("relationships", "Relationships")}
+                    {legendFolded.has("relationships") ? null : relationRows.map((row) => (
                       <div key={row.id} className="as-legend__row" role="listitem" title={row.def.description || undefined}>
                         <RelationSwatch def={row.def} />
                         {row.def.label}
@@ -10910,8 +11884,8 @@ function StudioInner({
                 ) : null}
                 {activePaths.length ? (
                   <div className={legendRows.length || relationRows.length ? "as-legend__section" : undefined}>
-                    <p className="as-legend__title">Paths</p>
-                    {activePaths.map((path) => (
+                    {legendTitle("paths", "Paths")}
+                    {legendFolded.has("paths") ? null : activePaths.map((path) => (
                       <div key={path.id} className="as-legend__row">
                         <span
                           className="as-legend__swatch"
@@ -10924,8 +11898,8 @@ function StudioInner({
                 ) : null}
                 {transientPaths.length ? (
                   <div className={legendRows.length || relationRows.length || activePaths.length ? "as-legend__section" : undefined}>
-                    <p className="as-legend__title">Routes</p>
-                    {transientPaths.map((path) => (
+                    {legendTitle("routes", "Routes")}
+                    {legendFolded.has("routes") ? null : transientPaths.map((path) => (
                       <div key={path.id} className="as-legend__row">
                         <span
                           className="as-legend__swatch"
@@ -10934,7 +11908,7 @@ function StudioInner({
                         <span className="as-legend__label">{path.title}</span>
                       </div>
                     ))}
-                    {routeView && routeView.routes.length > ROUTE_CAP ? (
+                    {routeView && routeView.routes.length > ROUTE_CAP && !legendFolded.has("routes") ? (
                       <button
                         type="button"
                         className="as-legend__expand"
@@ -10952,13 +11926,15 @@ function StudioInner({
                     role="group"
                     aria-label="Critical path"
                   >
-                    <p className="as-legend__title">Critical path</p>
-                    <div className="as-legend__row" title="The chain of prerequisites with the most work left — what decides when the plan can finish">
-                      <span className="as-legend__swatch" style={{ "--as-legend-color": "var(--as-edge-amber)" } as CSSProperties} />
-                      <span className="as-legend__label">
-                        {criticalWalk.weight} pts left · {criticalWalk.nodes.length} steps
-                      </span>
-                    </div>
+                    {legendTitle("critical", "Critical path")}
+                    {legendFolded.has("critical") ? null : (
+                      <div className="as-legend__row" title="The chain of prerequisites with the most work left — what decides when the plan can finish">
+                        <span className="as-legend__swatch" style={{ "--as-legend-color": "var(--as-edge-amber)" } as CSSProperties} />
+                        <span className="as-legend__label">
+                          {criticalWalk.weight} pts left · {criticalWalk.nodes.length} steps
+                        </span>
+                      </div>
+                    )}
                   </div>
                 ) : null}
                 {taskGraph ? (
@@ -10973,8 +11949,8 @@ function StudioInner({
                     role="group"
                     aria-label="Plan"
                   >
-                    <p className="as-legend__title">Plan</p>
-                    {taskGraph.plan.tasks ? (
+                    {legendTitle("plan", "Plan")}
+                    {taskGraph.plan.tasks && !legendFolded.has("plan") ? (
                       <div className="as-legend__plan" title={`${taskGraph.plan.done} of ${taskGraph.plan.tasks} tasks done`}>
                         <span className="as-legend__bar" aria-hidden="true">
                           <span style={{ width: `${Math.round(rollupFraction(taskGraph.plan) * 100)}%` }} />
@@ -10984,8 +11960,9 @@ function StudioInner({
                     ) : null}
                     <div className="as-legend__states">
                       {/* The worth-a-look counts, and whichever filter is on —
-                          kept here even at 0, or picked from the View menu, so
-                          the receded canvas always has its way back. */}
+                          kept here even at 0, or picked from the View menu, or
+                          with the section folded, so the receded canvas always
+                          has its way back. */}
                       {(
                         [
                           ["open", taskGraph.plan.tasks - taskGraph.plan.done, "open"],
@@ -10995,7 +11972,10 @@ function StudioInner({
                           ["overdue", [...taskGraph.overdue].filter((id) => taskGraph.doc.nodes.some((n) => n.id === id && n.kind === TASK_KIND)).length, "overdue"],
                         ] as const
                       )
-                        .filter(([kind, count]) => taskFilter === kind || (count > 0 && kind !== "open" && kind !== "started"))
+                        .filter(
+                          ([kind, count]) =>
+                            taskFilter === kind || (!legendFolded.has("plan") && count > 0 && kind !== "open" && kind !== "started"),
+                        )
                         .map(([kind, count, label]) => (
                           <button
                             key={kind}
@@ -11021,8 +12001,9 @@ function StudioInner({
                   // stay bright while the rest recede. A view, so it works for
                   // a reader as well as an editor.
                   <div className="as-legend__section" role="group" aria-label="People">
-                    <p className="as-legend__title">People</p>
-                    {peopleRows.map((row) => {
+                    {legendTitle("people", "People")}
+                    {/* Folded, the person in focus stays: the way back to everyone. */}
+                    {peopleRows.filter((row) => !legendFolded.has("people") || assigneeFilter === row.name).map((row) => {
                       const on = assigneeFilter === row.name;
                       // What they hold now: open points when the plan estimates,
                       // else open tasks — against their capacity, when set.
@@ -11075,8 +12056,8 @@ function StudioInner({
                     role="group"
                     aria-label="Styles"
                   >
-                    <p className="as-legend__title">Styles</p>
-                    {ruleLegend.map((row) => {
+                    {legendTitle("styles", "Styles")}
+                    {ruleLegend.filter((row) => !legendFolded.has("styles") || ruleFocus === row.id).map((row) => {
                       const on = ruleFocus === row.id;
                       return (
                         <button
@@ -11121,7 +12102,7 @@ function StudioInner({
               nothing to show, and hiding the bar altogether took Delete and
               Duplicate with it — so selecting five nodes left the user with
               fewer controls than selecting one. */}
-          {multiSelected && !readOnly && !activeDiffBase ? (
+          {multiSelected && !readOnly && !activeDiffBase && !hierarchyOn && ui.inspector ? (
             <InspectorBar
               collapsed={inspectorCollapsed}
               onToggle={toggleInspector}
@@ -11158,7 +12139,7 @@ function StudioInner({
             </InspectorBar>
           ) : null}
 
-          {(selectedNode || selectedEdge || selectedZoneNode) && !multiSelected && !readOnly && !activeDiffBase ? (
+          {(selectedNode || selectedEdge || selectedZoneNode) && !multiSelected && !readOnly && !activeDiffBase && !hierarchyOn && ui.inspector ? (
             <InspectorBar
               collapsed={inspectorCollapsed}
               onToggle={toggleInspector}
@@ -11296,7 +12277,7 @@ function StudioInner({
                     it — "its next C4 level" read as C4 · Code one level down. */}
                 <p className="as-focus-empty__hint">
                   Anything you add here sits inside it, at{" "}
-                  <span className="as-focus-empty__level">{levelLabel(focusStack.length)}</span>.
+                  <span className="as-focus-empty__level">{levelName}</span>.
                 </p>
                 {!readOnly ? (
                   <div className="as-focus-empty__actions">
@@ -11308,7 +12289,7 @@ function StudioInner({
                       <UiIcon name="plus" />
                       Add node
                     </button>
-                    {generate ? (
+                    {generate && ui.ai ? (
                       <button
                         type="button"
                         className="as-btn as-btn--primary"
@@ -11398,7 +12379,13 @@ function StudioInner({
                 {toast.message}
               </div>
             ) : null}
-            {!readOnly ? (
+            {hierarchyOn && ui.hints ? (
+              <div className="as-hint">
+                {!readOnly ? "click a box, then its arrows add one above or below · + on a line sets one into it · " : ""}
+                ⊞ opens the level inside · ▾ shows what was folded away ·{" "}
+                {ui.hierarchy ? "double-click a box to see it in the diagram · " : ""}Esc steps back
+              </div>
+            ) : !readOnly && ui.hints ? (
               <div className="as-hint">
                 drag from a node edge to connect · drop nodes into groups to nest · drag an edge label
                 to slide it · {modKey}Z undo

@@ -130,6 +130,12 @@ export interface StudioContextValue {
    */
   captionSides?: ReadonlyMap<string, CaptionSide>;
   /**
+   * Make icons a size — nodes that are their icon alone (a person, a
+   * device), by document id — as one edit, each kept on its centre. What the
+   * inspector's size buttons call; dragging a corner does the same freely.
+   */
+  resizeIcons?: (ids: readonly string[], size: number) => void;
+  /**
    * The element whose NAME is open for editing on the canvas, or null.
    *
    * Renaming needed a gesture of its own: double-click is the drill gesture

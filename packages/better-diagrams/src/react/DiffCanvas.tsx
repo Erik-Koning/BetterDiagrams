@@ -106,10 +106,13 @@ export const DiffCanvas = memo(function DiffCanvas({
   base,
   current,
   diff,
+  controls = true,
 }: {
   base: DiagramTemplate;
   current: DiagramTemplate;
   diff: TemplateDiff;
+  /** The zoom buttons in the corner: the host's `controls.canvasControls`. */
+  controls?: boolean;
 }) {
   // The studio's context, re-provided read-only. `elementsSelectable={false}`
   // already hides the selection affordances, but the edge's shaping gestures
@@ -179,7 +182,7 @@ export const DiffCanvas = memo(function DiffCanvas({
           proOptions={{ hideAttribution: false }}
         >
           <Background variant={BackgroundVariant.Dots} gap={24} size={1.2} color="var(--as-grid-dot)" />
-          <Controls showInteractive={false} />
+          {controls ? <Controls showInteractive={false} /> : null}
         </ReactFlow>
       </ReactFlowProvider>
       </StudioContext.Provider>

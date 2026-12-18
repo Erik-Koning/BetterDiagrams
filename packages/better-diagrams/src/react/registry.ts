@@ -38,6 +38,7 @@ import {
   type ExporterDef,
 } from "./registry-types";
 import type { IconPaths } from "./icons";
+import { svgIconDataUrl } from "./svg-icon";
 
 export type {
   NodeKindDef,
@@ -52,6 +53,7 @@ export type {
 export {
   kindDef,
   iconPaths,
+  iconArt,
   providerDef,
   relationDef,
   zoneInk,
@@ -97,6 +99,18 @@ export const BUILTIN_NODE_KINDS: Record<string, NodeKindDef> = {
   // registry that wants it.
   client: { label: "Client", fill: "#1e293b", accent: "#94a3b8", text: "#e2e8f0", icon: "user" },
   external: { label: "External", fill: "#0f172a", accent: "#64748b", text: "#cbd5e1", icon: "globe" },
+  // What is on a diagram without being a box of software: its icon alone,
+  // as large as the node's box, with the name beside it. An actor is one
+  // with a figure for its icon, so who uses the system reads at a glance,
+  // apart from every box; `icon` is the same for anything else — a device,
+  // a building, a vehicle — and wears whichever icon the node names. The
+  // `person` SHAPE (a head on a card, as C4 draws one) stays for a registry
+  // that prefers it.
+  actor: { label: "Actor", fill: "transparent", accent: "#fb923c", text: "#fed7aa", icon: "user", shape: "icon" },
+  icon: { label: "Icon", fill: "transparent", accent: "#94a3b8", text: "#e2e8f0", icon: "image", shape: "icon" },
+  // A whole software system: a card like a service, in a deeper blue, so the
+  // thing a context diagram is ABOUT stands out from the grey externals.
+  system: { label: "System", fill: "#172554", accent: "#60a5fa", text: "#bfdbfe", icon: "window" },
   table: { label: "Table", fill: "#042f2e", accent: "#2dd4bf", text: "#99f6e4", icon: "none", record: true },
   // UML's «enumeration»: a record whose rows are the allowed values. Lime,
   // so a picklist never reads as one more table.
@@ -151,6 +165,9 @@ const BUILTIN_KIND_ORDER = [
   "gateway",
   "client",
   "external",
+  "actor",
+  "icon",
+  "system",
   "table",
   "enum",
   "group",
@@ -221,13 +238,30 @@ export function resolveRegistry(
   ];
 
   // -- icons -----------------------------------------------------------------
+  // An icon is stroke paths, or a whole SVG picture (svg-icon.ts). A name
+  // holds one or the other: registering either way replaces what was there.
   const icons: Record<string, IconPaths> = { ...BUILTIN_ICON_PATHS };
+  const iconImages: Record<string, string> = {};
   for (const [key, value] of Object.entries(extensions.icons ?? {})) {
-    if (value === null) delete icons[key];
-    else icons[key] = value;
+    if (value === null) {
+      delete icons[key];
+      delete iconImages[key];
+    } else if (typeof value === "string") {
+      // An SVG that isn't taken registers nothing: a new name stays unknown,
+      // and a node that asks for it draws without an icon; a built-in's name
+      // keeps the built-in, as if it had not been asked to replace it.
+      const image = svgIconDataUrl(value);
+      if (image) {
+        iconImages[key] = image;
+        delete icons[key];
+      }
+    } else {
+      icons[key] = value;
+      delete iconImages[key];
+    }
   }
   // "none" is always offered and always renders nothing.
-  const iconNames = ["none", ...Object.keys(icons)];
+  const iconNames = ["none", ...Object.keys(icons), ...Object.keys(iconImages)];
 
   // -- exporters -------------------------------------------------------------
   const exporters = { ...builtinExporters };
@@ -282,6 +316,7 @@ export function resolveRegistry(
     nodeKinds,
     kindOrder,
     icons,
+    iconImages,
     iconNames,
     exporters,
     exporterOrder,
@@ -293,6 +328,7 @@ export function resolveRegistry(
     containerKinds: kindOrder.filter((k) => nodeKinds[k]?.container),
     annotationKinds: kindOrder.filter((k) => nodeKinds[k]?.annotation),
     pointKinds: kindOrder.filter((k) => nodeKinds[k]?.point),
+    recordKinds: kindOrder.filter((k) => nodeKinds[k]?.record),
     promptExtraRules: extensions.promptExtraRules,
   };
 }

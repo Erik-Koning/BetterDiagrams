@@ -8,16 +8,16 @@
  * then right, then left. With a line on every side it stays under the mark.
  *
  * Worked out from the lines as they are drawn and never stored: a line moved
- * to another side takes the name's place, and the name moves off it.
+ * to another side takes the name's place, and the name moves off it. A node
+ * that states a side (`captionSide`) keeps it, whatever the lines do.
  */
 import { endSides, type Box } from "./geometry";
-import { isGlyphKind, type DiagramEdge, type DiagramNode, type DiagramTemplate } from "./schema";
+import { CAPTION_SIDES, isGlyphKind, type CaptionSide, type DiagramEdge, type DiagramNode, type DiagramTemplate } from "./schema";
 
-/** The side of a glyph its name stands on. */
-export type CaptionSide = "bottom" | "top" | "right" | "left";
+export type { CaptionSide } from "./schema";
 
 /** The sides a name is tried on, in order. */
-const CAPTION_ORDER: readonly CaptionSide[] = ["bottom", "top", "right", "left"];
+const CAPTION_ORDER: readonly CaptionSide[] = CAPTION_SIDES;
 
 /**
  * The side each glyph's name is drawn on, for the glyphs that are not simply
@@ -73,6 +73,12 @@ export function captionSides(
   for (const [id, sides] of used) {
     const free = CAPTION_ORDER.find((side) => !sides.has(side));
     if (free && free !== "bottom") out.set(id, free);
+  }
+  // A side the document states wins over the one the lines leave free.
+  for (const node of glyphs) {
+    if (!node.captionSide) continue;
+    if (node.captionSide === "bottom") out.delete(node.id);
+    else out.set(node.id, node.captionSide);
   }
   return out;
 }

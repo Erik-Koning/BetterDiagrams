@@ -3,6 +3,176 @@
 All notable changes to `@mosphere/better-diagrams`. The public API is pinned in
 `packages/better-diagrams/etc/*.api.md`; a change there is listed here.
 
+## Unreleased
+
+### Added
+
+- **The legend folds, a section at a time.** A click on a section's title (the key's
+  **Elements** or **Lines**, **Plan**, **People**, **Styles** and the rest) folds it down to that
+  title, and another opens it. Editors and readers can both fold, and the document isn't
+  changed. A filter that is on stays in view in a folded section. Hosts hold it with
+  `legendFolded`, `defaultLegendFolded` and `onLegendFoldedChange`, or `getLegendFolded()` /
+  `setLegendFolded()` on the `ref`. `LEGEND_SECTIONS` names the sections, and `legendSections`
+  keeps the ones a list names that the legend has. Exporters are told what is folded
+  (`legendFolded` in their context). The interactive HTML page opens folded the same way, and
+  its docked legend folds on a click or Enter on a title, every level's at once, its box
+  shrinking to fit (`legendFolded` on `buildTimelineHtml` and `buildMultiViewHtml`). Picture
+  exports keep every row.
+- **The host's light or dark: `colorScheme`.** `"light"` or `"dark"` is the whole look for that
+  scheme — `LIGHT_THEME` or `DARK_THEME`, image exports included — with `theme` laid over it, so
+  a host passes its own mode and nothing else. `"system"` follows the operating system's
+  setting, live; the editor never reads that setting otherwise. Absent, nothing changes. Both
+  editors take it. `resolveTheme`, `useColorScheme` and `useResolvedTheme` are the same logic for
+  a host's own surfaces.
+- **A theme per scheme, and a theme from JSON.** `theme` takes `{ light, dark }` as well as one
+  theme, each half laid over its scheme's preset (the three colour records merge per entry:
+  `mergeThemes`). `parseTheme` reads a theme, or a pair, from JSON text or an object: only theme
+  tokens are kept, each only when its value is what the token takes, and what was left out is
+  listed. `themeJsonSchema()` describes the same for a settings file; `THEME_TOKENS` lists the
+  tokens.
+- **Theme tokens for the controls**: `buttonBg`, `buttonText`, `buttonBorder` (a button at rest;
+  absent, the ghost it was), `controlRadius` and `controlHeight`.
+- **`controls`: which of the editor's own controls a host shows.** `false` for none, or each by
+  name, on unless it says `false`: `toolbar`, `brand`, `ai`, `tools`, `insert`, `arrange`, `view`,
+  `paths`, `analyses`, `scenario`, `history`, `checks`, `search`, `zoom`, `export`, `import`,
+  `timeline`, `compare`, `save`, `inspector`, `contextMenu`, `canvasControls`, `hints`. A hidden
+  control's action stays on the keyboard and the `ref`, except where hiding it means the
+  capability: `export: false` also switches off `⇧⌘E`, `import: false` also refuses a dropped
+  file and doesn't open the welcome modal, `ai: false` never opens the AI panel, `search: false`
+  leaves `⌘K` to the page, `contextMenu: false` leaves every right-click to the browser, and
+  `hints: false` leaves `?` to the page (View ▸ Keyboard shortcuts still opens the sheet).
+  Both editors take it. `STUDIO_CONTROLS` and `resolveControls` are exported.
+- **The toolbar's actions on the `ref`**, of both editors: `exportAs(format, { download? })`
+  (the file handed back instead of downloaded, when asked), `importFile(file)` and `save()`,
+  which resolves `true` once `onSave` has taken the document — for a host with its own buttons.
+  Each acts on the document as it stands, an `update()` made just before included.
+- **Actors and icons: what is not a box.** Two kinds, `actor` (someone who uses the system) and
+  `icon` (a device, a building, anything else), draw as their icon alone — no card — at the size
+  of the node's box, with the name beside it. The inspector has S, M, L and XL for the size and
+  a corner drag scales freely. Both are on the Insert menu, in the system prompt and in every
+  export; an actor is a `Person` in C4-PlantUML and an actor in a derived sequence diagram, and
+  an icon a plain `rectangle`. Auto-layout leaves room for a name wider than its icon, or stood
+  beside or over it (`captionReach`), a picture export grows to hold a name on an outer side,
+  and icons resized together or inside a resized zone keep their proportions.
+- **`captionSide`** (`"bottom"` | `"top"` | `"right"` | `"left"`) on a node: the side a glyph's
+  name stands on — an actor's, an icon's, an event's, a gateway's — kept whatever the lines do.
+  Absent, the name goes under the mark or on the first side no line uses, as before.
+- **Forty-four more icons**, for what stands on a diagram without being a box: people (`actor`,
+  `admin`, `headset`, `developer`, `guest`, `badge`), places (`building`, `bank`, `factory`,
+  `store`, `hospital`, `school`, `home`, `warehouse`), devices (`laptop`, `desktop`, `tablet`,
+  `watch`, `printer`, `camera`, `microphone`, `router`, `sensor`, `disk`), things that move
+  (`truck`, `car`, `plane`, `ship`), the network (`wifi`, `antenna`, `satellite`, `firewall`,
+  `plug`) and everyday things (`chat`, `phone`, `coin`, `wrench`, `bug`, `lightbulb`, `tag`,
+  `flag`, `star`, `receipt`, `briefcase`). Each has search words, so the picker finds `truck`
+  for "delivery".
+- **Six more icons for software**: `brain`, `braces` (an API, a schema), `function` (a
+  serverless one), `webhook`, `puzzle` (a plugin, an integration) and `workflow`.
+- **A host's own icon as a whole SVG.** `registry.icons` takes an SVG string as well as path
+  data, for a logo or a mark with its own colours. It is checked (`svgIconDataUrl`: well-formed
+  SVG up to 64 kB, parsed strictly and rebuilt from what a picture is made of, so nothing that
+  could run or fetch is left in it) and only ever shown as a picture, on the canvas and in
+  every export; `iconArt` looks an icon up either way, and `loadIconImages` loads
+  the pictures a canvas export needs (the PNG and PDF exporters call it).
+- **The key to the notation: `settings.legend`.** `symbols: "show"` (View → Symbol key) leads
+  the legend with every kind of element on the canvas — its own shape, colour and icon — and
+  what the lines' styles and colours mean, on screen and in every picture export.
+  `lineStyles` and `lineColors` hold what a style or colour means in this document, typed into
+  its row of the key; the rest is derived from what is drawn. `legend="symbols"` shows it
+  whatever the document says. While the key is shown, fitting the view leaves the legend's
+  side of the canvas free. The HTML page carries the key a host or a viewer turned on, as the picture
+  exports already did: an exporter of the whole document that draws it says `dressed: true`. `symbolKey`, `setLegendSymbols` and `setLegendMeaning` are exported.
+- **Which C4 level a canvas is: `meta.level`.** `"context"`, `"container"`, `"component"` or
+  `"code"` names what the top canvas shows, and each drill counts on from it (View → Top
+  level). A `system` kind is a whole software system as one box. A document that states its
+  level is checked against it (`c4-level` in Checks: an application or a data store on a
+  context canvas) and exported to C4-PlantUML as the diagram on screen, a drilled level
+  included. `topLevel`, `levelAt`, `levelLabelAt`, `drillDepth` and `setTopLevel` are exported.
+- `example/embed.html`: the editor inside a host page, in one file.
+- **The hierarchy view: a level as what goes through what.** **Hierarchy** on the toolbar draws
+  the level the canvas shows as an org chart: each element a quiet rounded area as wide as
+  everything that can only be reached through it, a faint arrow down to what is under it, what
+  branches share on a shelf under exactly those branches, groups as frames, and the people who
+  use the system beside it. Derived from the document as it is — nothing is authored for it,
+  the system prompt is unchanged, and switching views edits nothing. An arrow is drawn only
+  where it has a clear run. By default the view keeps what shapes the hierarchy and says what
+  it left out; **Show all** leaves nothing out. A level past 36 cells folds its groups shut, then
+  folds what sits under a cell into it (`▾ n`), a step away on the same breadcrumbs. For a
+  host: `view` / `defaultView` / `onViewChange` and `hierarchyShowAll` /
+  `defaultHierarchyShowAll` / `onHierarchyShowAllChange` on the component, `hierarchyMaxCells`
+  for where folding starts, `getView()` / `setView()` and `getHierarchyShowAll()` /
+  `setHierarchyShowAll()` on the `ref`, and a `hierarchy` control for the toolbar's buttons.
+  Drilled into a card or stepped into a fold, the level is framed and what it sits between
+  stands round it in grey — what sends into it above, what it sends to below, the elements the
+  drilled diagram draws as ghosts — with each line run straight in to its cell where it can.
+  Search, a Checks finding and `navigateTo` find an element in the hierarchy — into its fold,
+  or with Show all on if it was left out — and ring it; Paths, Analyses and the Timeline stand
+  down while the hierarchy is up.
+  A box is picked with one click (the editor's selection), and two arrows off it add a box
+  above it — one that leads into it — or below it, one it leads to; a **+** on a line sets a
+  box into it. The new box is picked and open for its name (`F2` or `Enter` renames the picked
+  one), one `⌘Z` takes it back, and it is placed on the canvas as it is added: beside the box
+  it is wired to, on the side the flow runs — along the lane, in the same lane, in a swimlane
+  chart — at the nearest free spot, its frame grown to hold it and every lane of the pool with
+  it. `HierarchyCanvas` takes `selectedId` / `onSelect`, `onAdd`, `onInsert` and `onRename` for
+  a host drawing it on its own.
+  A line from above a frame to a member under the frame's first cell runs straight down to that
+  member, past the cell, rather than stopping at the frame — the swimlane chart's last gateway
+  into the worker's join — and a line that skips a step on one level is drawn the same way.
+  A name too long for its box wraps onto as many lines as the box is tall enough for — two in
+  a plain box, more in one grown down beside a longer branch — and trails off only on the
+  last; a description takes the lines the name leaves.
+  **In the interactive HTML page too.** Each level the view has something to say about is drawn
+  that way beside its diagram, and a **Hierarchy** button in the page's bar switches every level
+  between the two, with **Show all** beside it where the plain reading leaves something out.
+  The page opens on the view the editor was showing; nothing is folded away. Every element
+  carries the diagram's tag, so a click into a level, back out through its frame or an outside
+  element, search, pins, paths, routes and the timeline all work on it. `controls={{
+  hierarchy: false }}` leaves it out of the page as well. Exporters are told which view is on
+  screen (`view`) and whether the hierarchy is offered (`hierarchy`) in their context.
+  In the contract: `hierarchyView`, `hasHierarchy`, `HIERARCHY_METRICS` and
+  `HIERARCHY_MAX_CELLS`; `HierarchyCanvas` draws a view on its own.
+
+### Changed
+
+- **The level pill counts from the level the top canvas shows.** It was the drill depth alone,
+  so the inside of a service on an ordinary diagram of services and databases read "C2 ·
+  Containers". Now a top canvas that holds a container — a database, a queue, a gateway, a
+  language model, a cloud service — is the container level, and the inside of one of its boxes
+  is "C3 · Components". A top canvas of plain boxes is still the context, as before, and a
+  plan, a process or a data model, which has no C4 level, reads "Level 2". The interactive HTML
+  export names its levels the same way.
+- **Opening a group is not a level.** A group draws what it holds on the canvas it sits on, so
+  the pill no longer counts it: inside a group that is inside a service reads the service's
+  level, where it read one deeper. The pill, the interactive HTML export, the `c4-level` check
+  and a level's own export all count a drill the same way now (`drillDepth`).
+- The system prompt teaches `meta.level` (each of C1 to C4 by number, and one flat canvas at
+  whichever level fits when none is asked for), the `actor`, `icon` and `system` kinds,
+  `captionSide` and `settings.legend`, and tells a model that `client` is a client application,
+  not its user.
+- **C4-PlantUML**: a `client` is written as a `Container` in a document that has actors or
+  states its level, and as the `Person` it always was in one that has neither.
+- **Picture exports work out every theme colour to `#rrggbb`** (`themeColorToHex`), so a theme
+  written with `#fff`, `rgb()` or `hsl()` exports as it looks on screen; a `var()` the page
+  doesn't define at its root exports as the preset's colour. `theme={DARK_THEME}` exports the
+  built-in dark's faint text tier, as no theme does.
+- A zone resize moves the events, gateways and icons in it without stretching them, and a
+  resize shared across a selection no longer passes a card's size to a mark or a mark's to a
+  card. Auto-layout spaces a mark by its name as well as its box.
+- The dependency-cycle check ignores a loop through a person, and the owning-team check a
+  thing that is not software.
+- **A name stood beside or over its mark is laid out there.** `hangBelow` and `hangAbove` read
+  `captionSide`, so lanes, Tidy and inserting on a line keep a name on the right, the left or
+  the top clear of its neighbours, as they did one under the mark. A locked mark's room
+  starts where its name does, and a group or zone fitted to what it holds holds its members'
+  names, tabs and bubbles too, not only their boxes. `hasOpenGate` is the gate test
+  `hangAbove` used to be.
+- `wrap: true` on an event, a gateway, a start, an end, an actor or an icon no longer grows it
+  into a tall strip: its name is beside the mark, not in its box.
+- A new `start`, `end`, `event` or gateway from the Insert menu arrives at its own size: it was
+  widened to fit its name, which a glyph carries beside it.
+- `Breadcrumbs` takes the level pill's text as `level`; `levelLabel(depth)` stays, for a host
+  that has only a depth.
+
 ## 0.6.0 — 2026-12-14
 
 ### Changed

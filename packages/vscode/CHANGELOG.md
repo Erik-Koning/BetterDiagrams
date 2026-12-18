@@ -2,6 +2,32 @@
 
 ## Unreleased
 
+The library's unreleased changes in the editor.
+
+- **People and things that are not boxes.** An **Actor** and an **Icon**, on the Insert menu,
+  are drawn as the icon alone with the name beside it, at any size (S, M, L and XL in the
+  inspector, or a corner drag), with the name on the side you choose. Fifty more icons to
+  choose from: people, places, devices, vehicles, the network, and six for software (`brain`,
+  `braces`, `function`, `webhook`, `puzzle`, `workflow`).
+- **A key to the notation.** **View → Symbol key** leads the legend with every kind of element
+  on the canvas and what the lines' styles and colours mean, on screen and in picture exports.
+  What a style or colour means is typed into its row.
+- **The hierarchy view.** **Hierarchy** on the toolbar draws the level as what goes through
+  what: each element as wide as everything only reached through it, with the people who use
+  it beside it. Click a box to add one above or below it, or **+** on a line to set one into
+  it; each lands in its best spot on the diagram. Long names wrap. The interactive HTML export
+  draws it too, with its own **Hierarchy** button, and opens on it when exported from it.
+- **A legend that folds.** Click a section's title in the legend (**Plan**, **People**, the
+  symbol key's **Elements** and **Lines**, and the rest) to fold it down to the title, and again
+  to open it. A filter that is on stays in view. An interactive HTML export opens folded the
+  same way, and its legend folds too.
+- **C4 levels that are right.** The level pill counts from the level the top canvas shows
+  (**View → Top level**, or the canvas's own contents), so the inside of a service on a diagram
+  of services and databases reads "C3 · Components". Opening a group is not a level. The
+  schema and prompt this extension hands an agent say the same, C1 to C4 by number.
+- The editor still follows VS Code's light or dark, with its own accent; nothing about its
+  look changes.
+
 - **The prompt, from the chat.** Ask for `#betterDiagramsPrompt` in VS Code's chat and the
   prompt Better Diagrams gives its own AI opens in a read-only tab and goes on your clipboard,
   to paste into another AI. It is what **Copy Schema & System Prompt** copies, and takes the

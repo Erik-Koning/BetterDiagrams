@@ -44,6 +44,9 @@ import {
   HTML_TIMELINE_DATES,
   HTML_LATER,
   HTML_LEGENDS,
+  CAPTION_SIDES,
+  LEGEND_SYMBOLS,
+  C4_LEVELS,
   NODE_LABEL_MODES,
   ASSIGNEE_DISPLAYS,
   LINK_KINDS,
@@ -57,6 +60,7 @@ import {
 import { ZONE_OUTLINES, ZONE_SHAPES } from "./zones";
 import { MAX_GATES, MAX_GATE_LABEL } from "./gates";
 import { MAX_EVENTS } from "./events";
+import { MAX_LEGEND_MEANING } from "./legend";
 import { ALL_CLOUD_KIND_IDS } from "./cloud";
 import { ANALYSIS_KINDS } from "./analyses";
 import {
@@ -121,6 +125,7 @@ export function diagramJsonSchema(options: JsonSchemaOptions = {}): JsonSchema {
       fontSize: num("Title size in px. Default 13.", { exclusiveMinimum: 0 }),
       textAlign: oneOf(NODE_TEXT_ALIGNS, "Horizontal text alignment. Default left; center on a decision or milestone, which draw as diamonds."),
       textVAlign: oneOf(NODE_TEXT_VALIGNS, "Vertical text alignment. Default middle; a wrapped card reads from the top."),
+      captionSide: oneOf(CAPTION_SIDES, "Which side of a glyph its name stands on (a person, an icon, an event, a gateway). Absent, under the mark or wherever no line is."),
       wrap: bool("Show all the text: the title wraps and the card grows to fit — a diamond in proportion, about its middle."),
       fill: bool("Containers: false draws the frame without its tint."),
       outline: oneOf(NODE_OUTLINES, "Containers: the frame's line. Default dashed."),
@@ -289,6 +294,7 @@ export function diagramJsonSchema(options: JsonSchemaOptions = {}): JsonSchema {
           routing: oneOf(EDGE_ROUTINGS, "The routing edges inherit. Default curved."),
           versionTag: str("A revision label shown in a corner."),
           versionTagPosition: oneOf(VERSION_TAG_POSITIONS, "Which corner. Default top-left."),
+          level: oneOf(C4_LEVELS, "Which C4 level the top canvas shows; each drill-in is the next one down. Absent, the canvas's contents decide."),
           views: { type: "object", additionalProperties: ref("viewRecord"), description: "Per-level layout for drill-in views." },
         },
         additionalProperties: true,
@@ -345,6 +351,25 @@ export function diagramJsonSchema(options: JsonSchemaOptions = {}): JsonSchema {
           htmlTimelineDate: oneOf(HTML_TIMELINE_DATES, "The date the interactive HTML export's timeline opens on: today (held to the document's dates), or its first or last date. Default today."),
           htmlLater: oneOf(HTML_LATER, "What the interactive HTML export does with what is dated after its timeline's date: ghost draws it faint, hide leaves it out. Default ghost."),
           htmlLegend: oneOf(HTML_LEGENDS, "Whether the interactive HTML export opens with its legend shown. Default show."),
+          legend: object(
+            {
+              symbols: oneOf(LEGEND_SYMBOLS, "show adds a key to the legend: each kind of element drawn, with its shape, colour and icon, and what the lines' styles and colours mean. Default hide."),
+              lineStyles: {
+                type: "object",
+                properties: Object.fromEntries(EDGE_STYLES.map((style) => [style, { type: "string", maxLength: MAX_LEGEND_MEANING }])),
+                additionalProperties: false,
+                description: "What a line style means in this diagram, in a few words. Absent, the usual convention is named: solid synchronous, dashed asynchronous, dotted optional.",
+              },
+              lineColors: {
+                type: "object",
+                properties: Object.fromEntries(EDGE_COLORS.map((color) => [color, { type: "string", maxLength: MAX_LEGEND_MEANING }])),
+                additionalProperties: false,
+                description: "What a line colour means in this diagram, in a few words. A colour with no meaning isn't in the key.",
+              },
+            },
+            [],
+            "The key to the diagram's own notation, and what its lines mean.",
+          ),
           nodeLabels: oneOf(NODE_LABEL_MODES, "fit grows each box until its whole name shows, moving what is beside and below it along; truncate keeps the sizes given, and a long name ends in an ellipsis. Default fit."),
           assignees: oneOf(ASSIGNEE_DISPLAYS, "Whether task cards show the names of the people assigned to them. Default show."),
           capacity: { type: "object", additionalProperties: { type: "number", minimum: 0 }, description: "Story points per person, by name." },
