@@ -29,6 +29,7 @@ import {
 import { kindOf, validateDoc } from "@app/documents.js";
 import { schemaPrompt } from "./agent";
 import { registerAgentTools } from "./agent-tools";
+import { FileRecords } from "./history";
 import { DiagramEditorProvider, EditorProbe, VIEW_TYPE, readView, writeView } from "./editor";
 import { createDiagramFile, diagramText, fileName, folderNear } from "./files";
 import { readPastedPath } from "./paths";
@@ -293,7 +294,8 @@ export function activate(context: vscode.ExtensionContext): void {
       }),
     );
   }
-  const provider = new DiagramEditorProvider(context.extensionUri, log, probe);
+  const records = new FileRecords(context.workspaceState);
+  const provider = new DiagramEditorProvider(context.extensionUri, log, probe, records);
   context.subscriptions.push(
     log,
     vscode.window.registerCustomEditorProvider(VIEW_TYPE, provider, {
@@ -322,7 +324,16 @@ export function activate(context: vscode.ExtensionContext): void {
     // already did with them. See package.json's keybindings; ⌘A in a text
     // field is the field's (leaveHistoryToVsCode in src/webview/shims.ts).
     vscode.commands.registerCommand("betterDiagrams.canvasKey", () => undefined),
-    registerAgentTools(),
+    registerAgentTools(records),
+    // A diagram renamed or moved keeps what's known of who arranged it.
+    vscode.workspace.onDidRenameFiles((event) => {
+      for (const { oldUri, newUri } of event.files) {
+        records.moved(oldUri.toString(), newUri.toString()).catch((error) => log.error(`Couldn't follow ${oldUri.path} to its new name: ${error}`));
+      }
+    }),
+    vscode.workspace.onDidDeleteFiles((event) => {
+      for (const uri of event.files) records.deleted(uri.toString()).catch((error) => log.error(`Couldn't forget ${uri.path}: ${error}`));
+    }),
     trackActiveDiagram(),
   );
 }

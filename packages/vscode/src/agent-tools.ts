@@ -2,35 +2,47 @@
  * agent-tools.ts — agent.ts in VS Code. Language model tools, which
  * Copilot's agent mode (and any extension calling vscode.lm.invokeTool) uses
  * when it needs them, or when a person names them with #: the format, the
- * same prompt handed to the person to copy, a check of a file, and progress
- * reported on one. And the Add Agent Instructions command, for agents that
+ * same prompt handed to the person to copy, a check of a file, progress
+ * reported on one, and its layout arranged as far as the arrangement is the
+ * agent's (history.ts says whose it is). And the Add Agent Instructions command, for agents that
  * read files instead of calling tools (Claude Code, Codex, Cursor): the
  * format written into the repo, with a pointer to it from the files those
  * agents read first.
  */
 import { isAbsolute, posix } from "node:path";
 import * as vscode from "vscode";
+import type { ArrangeMode, LayoutDirection } from "@mosphere/better-diagrams";
 import {
   CLOUDS,
   DIAGRAM_KINDS,
   INSTRUCTIONS_MARK,
+  arrangeDiagram,
+  arrangePlan,
   checkDiagram,
   instructionsMarkdown,
   promptKindOf,
   schemaAnswer,
   schemaPrompt,
   withPointer,
+  type ArrangeRequest,
+  type ArrangeScope,
+  type DiagramHistory,
   type DiagramKind,
   type SchemaRequest,
   updateDiagramState,
   fixDiagram,
 } from "./agent";
+import { buildDiagram } from "./build";
+import { readView } from "./editor";
 import { diagramText } from "./files";
+import { committedAt, type FileRecords } from "./history";
 
 export const SCHEMA_TOOL = "get_better_diagrams_schema";
 export const PROMPT_TOOL = "show_better_diagrams_prompt";
 export const VALIDATE_TOOL = "validate_better_diagram";
 export const STATE_TOOL = "update_better_diagram_state";
+export const ARRANGE_TOOL = "arrange_better_diagram";
+export const BUILD_TOOL = "build_better_diagram";
 
 /** The files agents read on their own, where the command can leave a pointer. */
 const AGENT_FILES = ["AGENTS.md", "CLAUDE.md", ".github/copilot-instructions.md"];
@@ -49,6 +61,21 @@ interface ValidateInput {
   json?: string;
   /** Write the repaired file back, in the editor's formatting. */
   fix?: boolean;
+}
+
+interface ArrangeInput {
+  file?: string;
+  scope?: ArrangeScope;
+  /** The boxes to place, for scope "new": an array, or their ids in a string, comma-separated. */
+  ids?: unknown;
+  mode?: ArrangeMode;
+  direction?: LayoutDirection;
+}
+
+interface BuildInput {
+  file?: string;
+  /** The operations, in order (see build.ts): an array, or its JSON text. */
+  ops?: unknown;
 }
 
 interface StateInput {
@@ -210,7 +237,15 @@ class PromptTool implements vscode.LanguageModelTool<SchemaInput> {
   }
 }
 
+/** What's known of what has happened to the diagram at `uri`: a person's edits and arrangements this VS Code saw, and git's last commit. */
+async function historyOf(records: FileRecords, uri: vscode.Uri): Promise<DiagramHistory> {
+  const committed = uri.scheme === "file" ? await committedAt(uri.fsPath) : undefined;
+  return { ...records.of(uri.toString()), ...(committed ? { committedAt: committed } : {}) };
+}
+
 class ValidateTool implements vscode.LanguageModelTool<ValidateInput> {
+  constructor(private readonly records: FileRecords) {}
+
   prepareInvocation(options: vscode.LanguageModelToolInvocationPrepareOptions<ValidateInput>) {
     const name = options.input.file ? vscode.workspace.asRelativePath(options.input.file) : "the diagram";
     return { invocationMessage: `Checking ${name} as Better Diagrams reads it`, ...askToReadOutside(options.input.file) };
@@ -223,11 +258,85 @@ class ValidateTool implements vscode.LanguageModelTool<ValidateInput> {
     const uri = await resolveFile(file);
     const name = vscode.workspace.asRelativePath(uri);
     const text = await textOf(uri);
-    if (!fix) return answer(checkDiagram(name, text));
+    const history = await historyOf(this.records, uri);
+    if (!fix) return answer(checkDiagram(name, text, history));
     // Repair it, as the editor would read it, and say what changed.
     const repaired = await fixDiagram(name, text, (doc) => diagramText(uri, doc));
     if (repaired.text !== undefined) await writeText(uri, repaired.text);
-    return answer(`${repaired.report}\n\n${checkDiagram(name, repaired.text ?? text)}`);
+    return answer(`${repaired.report}\n\n${checkDiagram(name, repaired.text ?? text, history)}`);
+  }
+}
+
+/** The ids an agent gave: an array, or a comma-separated string. */
+const idsOf = (ids: unknown): string[] | undefined =>
+  Array.isArray(ids)
+    ? ids.filter((id): id is string => typeof id === "string")
+    : typeof ids === "string"
+      ? ids.split(",").map((id) => id.trim()).filter(Boolean)
+      : undefined;
+
+/**
+ * Lay out a diagram with the editor's own arrangements, written back as one
+ * edit (one Undo): all of it, only the boxes an agent added, or a polish.
+ * How much an agent should arrange depends on how settled the diagram is;
+ * before all of one a person has edited or committed is laid out again, the
+ * person is asked.
+ */
+class ArrangeTool implements vscode.LanguageModelTool<ArrangeInput> {
+  constructor(private readonly records: FileRecords) {}
+
+  private async request(uri: vscode.Uri, input: ArrangeInput): Promise<ArrangeRequest> {
+    const { scope, mode, direction } = input;
+    const ids = idsOf(input.ids);
+    return {
+      ...(scope ? { scope } : {}),
+      ...(mode ? { mode } : {}),
+      ...(direction ? { direction } : {}),
+      ...(ids ? { ids } : {}),
+      history: await historyOf(this.records, uri),
+      presentation: readView().presentation,
+    };
+  }
+
+  async prepareInvocation(options: vscode.LanguageModelToolInvocationPrepareOptions<ArrangeInput>) {
+    const path = options.input.file;
+    const name = path ? vscode.workspace.asRelativePath(path) : "the diagram";
+    let plan: ReturnType<typeof arrangePlan>;
+    try {
+      const uri = await resolveFile(path ?? "");
+      plan = arrangePlan(await textOf(uri), await this.request(uri, options.input));
+    } catch {
+      // No such file, or one that can't be read: invoking says so.
+    }
+    const invocationMessage =
+      plan?.scope === "new" ? `Placing what was added to ${name}` : plan?.scope === "polish" ? `Polishing the layout of ${name}` : `Arranging ${name}`;
+    const uri = path ? fixedUri(path) : undefined;
+    const outside = !!uri && !vscode.workspace.getWorkspaceFolder(uri);
+    if (!plan?.ask && !outside) return { invocationMessage };
+    const said = [
+      outside ? `Better Diagrams will change \`${path}\`, outside the workspace, for the agent.` : "",
+      plan?.ask ? `The agent wants to lay out all of \`${name}\` again. ${plan.ask} Undo takes it back.` : "",
+    ].filter(Boolean);
+    return {
+      invocationMessage,
+      confirmationMessages: {
+        title: plan?.ask ? "Rearrange the whole diagram?" : "Change a file outside the workspace?",
+        message: new vscode.MarkdownString(said.join("\n\n")),
+      },
+    };
+  }
+
+  async invoke(options: vscode.LanguageModelToolInvocationOptions<ArrangeInput>) {
+    const { file } = options.input;
+    if (!file) throw new Error("Give the diagram's path as file.");
+    const uri = await resolveFile(file);
+    const name = vscode.workspace.asRelativePath(uri);
+    const result = await arrangeDiagram(name, await textOf(uri), await this.request(uri, options.input), (doc) => diagramText(uri, doc));
+    if (result.text !== undefined) {
+      await writeText(uri, result.text);
+      await this.records.arranged(uri.toString());
+    }
+    return answer(result.report);
   }
 }
 
@@ -270,6 +379,43 @@ class StateTool implements vscode.LanguageModelTool<StateInput> {
     }
     const uri = await resolveFile(file);
     const result = updateDiagramState(vscode.workspace.asRelativePath(uri), await textOf(uri), parsed);
+    if (result.text !== undefined) await writeText(uri, result.text);
+    return answer(result.report);
+  }
+}
+
+/**
+ * Build a diagram up by box id, the way a person does in the hierarchy view:
+ * a box beside or below another, a box hung under another, siblings in order,
+ * a line, a group, an indented outline — each given a place on the canvas
+ * beside what it hangs from. All of them go in as one edit (one Undo), or,
+ * when one can't, none, with why.
+ */
+class BuildTool implements vscode.LanguageModelTool<BuildInput> {
+  prepareInvocation(options: vscode.LanguageModelToolInvocationPrepareOptions<BuildInput>) {
+    const path = options.input.file;
+    const name = path ? vscode.workspace.asRelativePath(path) : "the diagram";
+    const uri = path ? fixedUri(path) : undefined;
+    return {
+      invocationMessage: `Building ${name}`,
+      ...(uri && !vscode.workspace.getWorkspaceFolder(uri)
+        ? {
+            confirmationMessages: {
+              title: "Change a file outside the workspace?",
+              message: new vscode.MarkdownString(`Better Diagrams will change \`${path}\` for the agent.`),
+            },
+          }
+        : {}),
+    };
+  }
+
+  async invoke(options: vscode.LanguageModelToolInvocationOptions<BuildInput>) {
+    const { file, ops } = options.input;
+    if (!file) throw new Error("Give the diagram's path as file.");
+    if (ops === undefined) throw new Error('Give the operations as ops: [{ "op": "add_below", "id": "<box>", "label": "<name>" }, …].');
+    const uri = await resolveFile(file);
+    const name = vscode.workspace.asRelativePath(uri);
+    const result = await buildDiagram(name, await textOf(uri), { ops, presentation: readView().presentation }, (doc) => diagramText(uri, doc));
     if (result.text !== undefined) await writeText(uri, result.text);
     return answer(result.report);
   }
@@ -388,15 +534,17 @@ async function addAgentInstructions(choices: InstructionsChoices = {}): Promise<
   return target;
 }
 
-export function registerAgentTools(): vscode.Disposable {
+export function registerAgentTools(records: FileRecords): vscode.Disposable {
   const tabs = new PromptTabs();
   return vscode.Disposable.from(
     tabs,
     vscode.workspace.registerTextDocumentContentProvider(PROMPT_SCHEME, tabs),
     vscode.lm.registerTool(SCHEMA_TOOL, new SchemaTool()),
     vscode.lm.registerTool(PROMPT_TOOL, new PromptTool(tabs)),
-    vscode.lm.registerTool(VALIDATE_TOOL, new ValidateTool()),
+    vscode.lm.registerTool(VALIDATE_TOOL, new ValidateTool(records)),
     vscode.lm.registerTool(STATE_TOOL, new StateTool()),
+    vscode.lm.registerTool(ARRANGE_TOOL, new ArrangeTool(records)),
+    vscode.lm.registerTool(BUILD_TOOL, new BuildTool()),
     vscode.commands.registerCommand("betterDiagrams.addAgentInstructions", addAgentInstructions),
   );
 }

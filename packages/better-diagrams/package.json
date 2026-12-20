@@ -1,6 +1,6 @@
 {
   "name": "@mosphere/better-diagrams",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "Embeddable React architecture and sequence diagram editors with an LLM-authorable JSON schema.",
   "keywords": [
     "diagram",
@@ -80,6 +80,16 @@
         "default": "./dist/disk.cjs"
       }
     },
+    "./pptx": {
+      "import": {
+        "types": "./dist/pptx.d.ts",
+        "default": "./dist/pptx.js"
+      },
+      "require": {
+        "types": "./dist/pptx.d.cts",
+        "default": "./dist/pptx.cjs"
+      }
+    },
     "./styles.css": "./dist/better-diagrams.css",
     "./schema.json": "./dist/schema.json",
     "./package.json": "./package.json"
@@ -97,6 +107,9 @@
       ],
       "disk": [
         "./dist/disk.d.ts"
+      ],
+      "pptx": [
+        "./dist/pptx.d.ts"
       ]
     }
   },
@@ -117,7 +130,7 @@
   },
   "scripts": {
     "build": "tsc -p tsconfig.build.json && vite build && npm run build:dts-cts && npm run build:schema",
-    "build:dts-cts": "node -e \"for (const f of ['better-diagrams','contract','contract-folder-node','server','disk']) require('fs').copyFileSync('dist/'+f+'.d.ts','dist/'+f+'.d.cts')\"",
+    "build:dts-cts": "node -e \"for (const f of ['better-diagrams','contract','contract-folder-node','server','disk','pptx']) require('fs').copyFileSync('dist/'+f+'.d.ts','dist/'+f+'.d.cts')\"",
     "build:schema": "node scripts/write-json-schema.mjs",
     "build:explorer": "node scripts/build-explorer-runtime.mjs",
     "api:check": "node scripts/api-report.mjs --check",

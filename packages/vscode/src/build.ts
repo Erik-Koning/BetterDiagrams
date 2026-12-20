@@ -1,0 +1,422 @@
+/**
+ * build.ts — a diagram built up by an agent the way a person builds one in
+ * the hierarchy view: by box id, a box beside another, a box below one, a
+ * box hung under another, siblings put in order, a line, a group, an
+ * indented outline. Each is the library's own edit (addSibling, addConnected,
+ * moveUnder, reorderSiblings, connectBoxes, groupBoxes, addOutline), so what
+ * is added or moved gets a place on the canvas beside what it hangs from, and
+ * nothing else moves but to make room.
+ *
+ * The operations go in all together or not at all: one that can't be done
+ * leaves the file as it was, and the answer says which and why, so an agent
+ * fixes it and sends the list again rather than finding half of it done.
+ *
+ * Pure. The build tool (agent-tools.ts) wraps it.
+ */
+import {
+  LAYOUT_RULES,
+  addConnected,
+  addOutline,
+  addSibling,
+  connectBoxes,
+  groupBoxes,
+  isGlyphShape,
+  kindDef,
+  lintLayout,
+  modeLayoutOptions,
+  moveUnder,
+  parseOutline,
+  reorderSiblings,
+  resolveRegistry,
+  type DiagramTemplate,
+  type LayoutReport,
+  type StudioMode,
+} from "@mosphere/better-diagrams";
+import { isDiagram, plainJson } from "@mosphere/better-diagrams/disk";
+import { kindOf, lossOf, registry, validateDoc } from "@app/documents.js";
+import { checkDiagram } from "./agent";
+
+/** What the build tool can do, each by box id. */
+export const BUILD_OPS = ["add_beside", "add_below", "move_under", "reorder", "connect", "group", "add_outline"] as const;
+export type BuildOpName = (typeof BUILD_OPS)[number];
+
+export interface BuildRequest {
+  /** The operations, in order: an array of them, or its JSON text. */
+  ops: unknown;
+  /** The editor's presentation, whose gaps new boxes keep, as its own adds do. */
+  presentation?: StudioMode;
+}
+
+export interface BuildRefusal {
+  /** Where it was in the list, from 1. */
+  index: number;
+  /** The operation, in a few words. */
+  op: string;
+  reason: string;
+}
+
+export interface BuildResult {
+  /** The new text, when everything applied and something changed. */
+  text?: string;
+  report: string;
+  /** The boxes made, in the order they were. Empty when nothing was written. */
+  created: string[];
+  /** The boxes that were there and moved: placed beside what they now hang from, or moved along to make room. */
+  moved: string[];
+  refused: BuildRefusal[];
+}
+
+/** One operation's outcome: the document after it, what it did in words, and what it made and moved. */
+interface Step {
+  doc: DiagramTemplate;
+  said: string;
+  created: string[];
+  moved: string[];
+}
+
+/** An operation the agent can fix: why it can't be done. */
+class Refused extends Error {}
+
+const listed = (ids: readonly string[], most = 8) => (ids.length > most ? `${ids.slice(0, most).join(", ")} and ${ids.length - most} more` : ids.join(", "));
+const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+/** The registry's reading of kinds: what is a frame, a note, a point, a person, a glyph. */
+function kindsOf() {
+  const resolved = resolveRegistry(registry);
+  const people = new Set(["actor", ...Object.entries(resolved.nodeKinds).filter(([, def]) => def.shape === "person").map(([kind]) => kind)]);
+  /** A box a person adds as a step of the hierarchy: not a frame, a note, a point, a person or a glyph. */
+  const plain = (kind: string) => {
+    const def = kindDef(resolved, kind);
+    return !def.container && !def.annotation && !isGlyphShape(def.shape) && !resolved.pointKinds.includes(kind) && !people.has(kind);
+  };
+  return { resolved, people: [...people], plain, known: new Set(Object.keys(resolved.nodeKinds)) };
+}
+
+/** The diagram in `text`, read as the editor reads it; a report instead when it can't be built on. */
+function readForBuilding(name: string, text: string): { doc: DiagramTemplate } | { report: string } {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch (error) {
+    return { report: `${name} isn't valid JSON (${(error as Error).message}). Repair it first: validate_better_diagram with fix: true.` };
+  }
+  if (!isDiagram(raw)) return { report: checkDiagram(name, text) };
+  const kind = kindOf(raw);
+  if (kind === "sequence") return { report: `${name} is a sequence diagram: it has no boxes to build a hierarchy of.` };
+  let doc: DiagramTemplate;
+  try {
+    doc = validateDoc("architecture", raw) as DiagramTemplate;
+  } catch (error) {
+    return { report: `${name} couldn't be read as a diagram: ${(error as Error).message}` };
+  }
+  const loss = lossOf(kind, raw, doc);
+  if (loss.length) {
+    // Building writes the document as it was read: what reading dropped would go from the file with it.
+    return {
+      report: [
+        `Nothing was built in ${name}: the editor would repair or drop ${count(loss.length, "thing")} as it reads it, and writing it would make that permanent:`,
+        ...loss.slice(0, 12).map((line) => `- ${line}`),
+        "Fix them first (validate_better_diagram with fix: true repairs what it can), then build.",
+      ].join("\n"),
+    };
+  }
+  return { doc };
+}
+
+/** The operations as given: an array, or its JSON text. */
+function opsOf(ops: unknown): unknown[] {
+  let list = ops;
+  if (typeof ops === "string") {
+    try {
+      list = JSON.parse(ops);
+    } catch (error) {
+      throw new Refused(`ops isn't valid JSON: ${(error as Error).message}`);
+    }
+  }
+  if (!Array.isArray(list) || !list.length) {
+    throw new Refused('Give the operations as ops, a list: [{ "op": "add_below", "id": "<box>", "label": "<name>" }, …].');
+  }
+  return list;
+}
+
+/** Each operation, applied to the document as the ones before it left it. */
+function applyOp(doc: DiagramTemplate, input: unknown, options: { kinds: ReturnType<typeof kindsOf>; gaps: { rankGap?: number; nodeGap?: number } }): Step {
+  if (!input || typeof input !== "object" || Array.isArray(input)) throw new Refused('each operation is an object with an "op"');
+  const op = input as Record<string, unknown>;
+  const name = op.op;
+  if (typeof name !== "string" || !(BUILD_OPS as readonly string[]).includes(name)) {
+    throw new Refused(`op is one of ${BUILD_OPS.join(", ")}, not ${JSON.stringify(name)}`);
+  }
+  const byId = new Map(doc.nodes.map((n) => [n.id, n]));
+  const text = (key: string, required = false): string | undefined => {
+    const value = op[key];
+    if (value === undefined || value === null || value === "") {
+      if (required) throw new Refused(`give ${key}`);
+      return undefined;
+    }
+    if (typeof value !== "string") throw new Refused(`${key} is text, not ${JSON.stringify(value)}`);
+    return value;
+  };
+  const box = (key: string): string => {
+    const id = text(key, true)!;
+    if (!byId.has(id)) throw new Refused(`no box has the id ${JSON.stringify(id)}`);
+    return id;
+  };
+  const boxes = (key: string, least: number): string[] => {
+    const value = op[key];
+    const ids = Array.isArray(value)
+      ? value
+      : typeof value === "string"
+        ? value.split(",").map((id) => id.trim()).filter(Boolean)
+        : undefined;
+    if (!ids || ids.some((id) => typeof id !== "string")) throw new Refused(`give ${key}, a list of box ids`);
+    if (ids.length < least) throw new Refused(`give at least ${least} box ids as ${key}`);
+    const missing = (ids as string[]).filter((id) => !byId.has(id));
+    if (missing.length) throw new Refused(`no box has the id ${missing.map((id) => JSON.stringify(id)).join(", ")}`);
+    if (new Set(ids).size !== ids.length) throw new Refused(`${key} names a box twice`);
+    return ids as string[];
+  };
+  const freshId = (): string | undefined => {
+    const id = text("newId");
+    if (id !== undefined && byId.has(id)) throw new Refused(`the id ${JSON.stringify(id)} is taken`);
+    if (id !== undefined && doc.edges.some((e) => e.id === id)) throw new Refused(`the id ${JSON.stringify(id)} is a line's`);
+    return id;
+  };
+  const kindFor = (beside?: string): string => {
+    const asked = text("kind");
+    if (asked !== undefined) {
+      if (!options.kinds.known.has(asked)) throw new Refused(`kind ${JSON.stringify(asked)} isn't one of the diagram's kinds (get_better_diagrams_schema lists them)`);
+      return asked;
+    }
+    return usualKind(doc, options.kinds.plain, beside);
+  };
+  const { containerKinds } = options.kinds.resolved;
+  const actorKinds = options.kinds.people;
+  const gaps = options.gaps;
+  const placedOf = (before: DiagramTemplate, after: DiagramTemplate) => {
+    const was = new Map(before.nodes.map((n) => [n.id, n]));
+    return after.nodes.filter((n) => {
+      const b = was.get(n.id);
+      return b && (b.x !== n.x || b.y !== n.y || b.w !== n.w || b.h !== n.h);
+    }).map((n) => n.id);
+  };
+  const along = (moved: readonly string[]) => (moved.length ? `; ${listed(moved)} moved along to make room` : "");
+
+  switch (name as BuildOpName) {
+    case "add_beside":
+    case "add_below": {
+      const at = box("id");
+      const label = text("label", true)!;
+      const side = text("side");
+      if (name === "add_beside" && side !== undefined && side !== "before" && side !== "after") throw new Refused(`side is before or after, not ${JSON.stringify(side)}`);
+      const id = freshId();
+      const node = { label, kind: kindFor(byId.get(at)!.kind as string), ...(id ? { id } : {}) };
+      if (name === "add_beside") {
+        const result = addSibling(doc, at, { side: (side as "before" | "after" | undefined) ?? "after", node, containerKinds, ...(gaps.nodeGap ? { nodeGap: gaps.nodeGap } : {}) });
+        if (!result) throw new Refused(`no box has the id ${JSON.stringify(at)}`);
+        const fed = result.edgeIds.map((id) => result.template.edges.find((e) => e.id === id)!.source);
+        const how = fed.length ? `, fed by ${listed(fed)}` : ", another top box";
+        return { doc: result.template, said: `added ${result.nodeId} ${result.side} ${at}${how}${along(result.moved)}`, created: [result.nodeId], moved: result.moved };
+      }
+      const result = addConnected(doc, at, { direction: "after", node, containerKinds, ...gaps });
+      if (!result) throw new Refused(`no box has the id ${JSON.stringify(at)}`);
+      return { doc: result.template, said: `added ${result.nodeId} under ${at}${along(result.moved)}`, created: [result.nodeId], moved: result.moved };
+    }
+    case "move_under": {
+      const id = box("id");
+      const parent = box("parent");
+      const result = moveUnder(doc, id, parent, { containerKinds, actorKinds, ...gaps });
+      if (!result) {
+        if (id === parent) throw new Refused("a box can't hang under itself");
+        const branch = new Set<string>([id]);
+        for (let grew = true; grew; ) {
+          grew = false;
+          for (const e of doc.edges) {
+            if (e.secondary !== true && branch.has(e.source) && !branch.has(e.target)) {
+              branch.add(e.target);
+              grew = true;
+            }
+          }
+        }
+        if (branch.has(parent)) throw new Refused(`${parent} is under ${id} already, so ${id} can't hang under it: that would hang it under its own branch`);
+        throw new Refused(`${id} hangs under ${parent} already, and under nothing else`);
+      }
+      const replaced = result.removed.length ? `, in place of ${listed(result.removed)}` : "";
+      const placed = result.placed.length ? `; placed ${listed(result.placed)} with what else hangs under ${parent} on the canvas` : "; left where it is on the canvas";
+      return { doc: result.template, said: `hung ${id} under ${parent} (line ${result.edgeId}${replaced})${placed}${along(result.moved)}`, created: [], moved: [...result.placed, ...result.moved] };
+    }
+    case "reorder": {
+      const ids = boxes("ids", 2);
+      const result = reorderSiblings(doc, ids, { containerKinds });
+      if (!result) throw new Refused("they aren't all in the same frame: only boxes side by side in one frame can be put in order");
+      return { doc: result.template, said: result.moved.length ? `put ${listed(ids)} in that order` : `${listed(ids)} stood in that order already`, created: [], moved: result.moved };
+    }
+    case "connect": {
+      const from = box("from");
+      const to = box("to");
+      const label = text("label");
+      const result = connectBoxes(doc, from, to);
+      if (!result) throw new Refused(from === to ? "a box can't be connected to itself" : `a line runs from ${from} to ${to} already`);
+      const next = label ? { ...result.template, edges: result.template.edges.map((e) => (e.id === result.edgeId ? { ...e, label } : e)) } : result.template;
+      return { doc: next, said: `connected ${from} → ${to} (line ${result.edgeId})`, created: [], moved: [] };
+    }
+    case "group": {
+      const ids = boxes("ids", 1);
+      const label = text("label");
+      const id = freshId();
+      const result = groupBoxes(doc, ids, { containerKinds, ...(id ? { id } : {}), ...(label ? { label } : {}) });
+      if (!result) throw new Refused("they aren't all in the same frame: only boxes in one frame can be grouped");
+      const moved = placedOf(doc, result.template).filter((m) => !ids.includes(m));
+      return { doc: result.template, said: `grouped ${listed(ids)} in ${result.groupId}${along(moved)}`, created: [result.groupId], moved };
+    }
+    case "add_outline": {
+      const outline = text("text", true)!;
+      const items = parseOutline(outline);
+      if (!items.length) throw new Refused("the outline has no items: one line per box, indented under the box it hangs from");
+      const under = op.under === undefined || op.under === null || op.under === "" ? undefined : box("under");
+      const frame = op.frame === undefined || op.frame === null || op.frame === "" ? undefined : box("frame");
+      if (under && frame) throw new Refused("give under or frame, not both: the boxes go on the level of the box they hang under");
+      const kind = text("kind");
+      if (kind !== undefined && !options.kinds.known.has(kind)) throw new Refused(`kind ${JSON.stringify(kind)} isn't one of the diagram's kinds (get_better_diagrams_schema lists them)`);
+      const result = addOutline(doc, items, { under, frame, containerKinds, actorKinds, ...(kind ? { kind } : {}), ...gaps });
+      if (!result) throw new Refused("no place could be made for it without moving a locked box");
+      const where = under ? ` under ${under}` : frame ? ` in ${frame}` : " at the top";
+      return {
+        doc: result.template,
+        said: `added ${count(result.nodeIds.length, "box", "boxes")}${where} (${listed(result.nodeIds)}) and ${count(result.edgeIds.length, "line")}${along(result.moved)}`,
+        created: result.nodeIds,
+        moved: result.moved,
+      };
+    }
+  }
+}
+
+/**
+ * The kind a new box takes: the box it is added at's own, when that is a
+ * plain box, else the kind the document's boxes mostly are — as the
+ * hierarchy view's own adds choose it.
+ */
+function usualKind(doc: DiagramTemplate, plain: (kind: string) => boolean, beside?: string): string {
+  if (beside && plain(beside)) return beside;
+  const counts = new Map<string, number>();
+  for (const n of doc.nodes) if (plain(n.kind as string)) counts.set(n.kind as string, (counts.get(n.kind as string) ?? 0) + 1);
+  let best = "service";
+  let most = 0;
+  for (const [kind, n] of counts) {
+    if (n > most) {
+      best = kind;
+      most = n;
+    }
+  }
+  return best;
+}
+
+/** An operation in a few words, for the answer. */
+function opName(input: unknown): string {
+  if (!input || typeof input !== "object") return JSON.stringify(input);
+  const op = input as Record<string, unknown>;
+  const s = (key: string) => (typeof op[key] === "string" ? (op[key] as string) : "?");
+  switch (op.op) {
+    case "add_beside":
+      return `add_beside ${s("id")}`;
+    case "add_below":
+      return `add_below ${s("id")}`;
+    case "move_under":
+      return `move_under ${s("id")} → ${s("parent")}`;
+    case "connect":
+      return `connect ${s("from")} → ${s("to")}`;
+    case "reorder":
+    case "group":
+      return `${op.op} ${Array.isArray(op.ids) ? op.ids.join(", ") : s("ids")}`;
+    case "add_outline":
+      return `add_outline${typeof op.under === "string" ? ` under ${op.under}` : typeof op.frame === "string" ? ` in ${op.frame}` : ""}`;
+    default:
+      return typeof op.op === "string" ? op.op : "an operation with no op";
+  }
+}
+
+const measure = (doc: DiagramTemplate): LayoutReport => lintLayout(doc, { frames: "all", containerKinds: resolveRegistry(registry).containerKinds });
+const errorsIn = (report: LayoutReport) => report.findings.filter((finding) => finding.severity === "error");
+
+/**
+ * Apply `request.ops` to the diagram in `text`, the file `name`, all of them
+ * or none, and write it in the repo's formatting (`format`). Answers what
+ * each did — or, when any can't be done, which and why, with the file left
+ * as it was — and the new text when anything changed.
+ */
+export async function buildDiagram(
+  name: string,
+  text: string,
+  request: BuildRequest,
+  format: (doc: unknown) => string | Promise<string> = plainJson,
+): Promise<BuildResult> {
+  const none = (report: string, refused: BuildRefusal[] = []): BuildResult => ({ report, created: [], moved: [], refused });
+  let ops: unknown[];
+  try {
+    ops = opsOf(request.ops);
+  } catch (error) {
+    return none(`Nothing was built in ${name}: ${(error as Error).message}`);
+  }
+  const read = readForBuilding(name, text);
+  if ("report" in read) return none(read.report);
+  const original = read.doc;
+  const kinds = kindsOf();
+  const { rankGap, nodeGap } = modeLayoutOptions(request.presentation);
+  const gaps = { ...(rankGap ? { rankGap } : {}), ...(nodeGap ? { nodeGap } : {}) };
+
+  let doc = original;
+  const done: string[] = [];
+  const refused: BuildRefusal[] = [];
+  const created: string[] = [];
+  const moved = new Set<string>();
+  ops.forEach((input, i) => {
+    try {
+      const step = applyOp(doc, input, { kinds, gaps });
+      doc = step.doc;
+      done.push(`${i + 1}. ${opName(input)}: ${step.said}.`);
+      created.push(...step.created);
+      for (const id of step.moved) moved.add(id);
+    } catch (error) {
+      // An id taken, or anything else an edit throws on, is the agent's to fix too.
+      refused.push({ index: i + 1, op: opName(input), reason: (error as Error).message });
+    }
+  });
+
+  if (refused.length) {
+    const lines = [
+      `Nothing was changed in ${name}: the operations go in all together or not at all, and ${refused.length} of ${ops.length} ${refused.length === 1 ? "was" : "were"} refused. ` +
+        `Fix ${refused.length === 1 ? "it" : "them"} and send the whole list again:`,
+      ...refused.map((r) => `- ${r.index} (${r.op}): ${r.reason}.`),
+    ];
+    const fine = done.map((line) => line.replace(/:.*$/, ""));
+    if (fine.length) lines.push(`The others would have gone in: ${fine.join("; ")}. A refusal can follow from one before it, when a later operation names a box an earlier one would have made.`);
+    return none(lines.join("\n"), refused);
+  }
+
+  // As the editor reads it: a new box grown to show its whole name, and the room it takes made.
+  const result = validateDoc("architecture", doc) as DiagramTemplate;
+  const fresh = new Set(created);
+  const was = new Map(original.nodes.map((n) => [n.id, n]));
+  for (const n of result.nodes) {
+    const before = was.get(n.id);
+    if (before && !fresh.has(n.id) && (before.x !== n.x || before.y !== n.y)) moved.add(n.id);
+  }
+  const movedIds = [...moved].filter((id) => !fresh.has(id) && result.nodes.some((n) => n.id === id));
+  const before = measure(original);
+  const after = measure(result);
+  const lines = [`Built in ${name}:`, ...done];
+  if (created.length) lines.push(`New boxes: ${listed(created, 24)}.`);
+  lines.push(movedIds.length ? `Moved on the canvas: ${listed(movedIds, 24)}.` : "Nothing that was there moved.");
+  lines.push(`Layout score ${before.score} → ${after.score}.`);
+  const left = errorsIn(after).filter((f) => !errorsIn(before).some((b) => b.message === f.message));
+  if (left.length) {
+    lines.push("Wrong in the picture since:");
+    for (const finding of left.slice(0, 6)) lines.push(`- ${LAYOUT_RULES[finding.rule]?.label ?? finding.rule}: ${finding.message}`);
+    if (left.length > 6) lines.push(`- …and ${left.length - 6} more`);
+    lines.push('arrange_better_diagram with scope "polish" clears that by the smallest moves, keeping the arrangement.');
+  }
+  const written = await format(result);
+  if (written === text) return { report: lines.join("\n"), created, moved: movedIds, refused };
+  lines.push("The person can take it all back with one Undo.");
+  return { text: written, report: lines.join("\n"), created, moved: movedIds, refused };
+}

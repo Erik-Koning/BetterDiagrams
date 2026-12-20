@@ -137,6 +137,19 @@ export interface HierarchyOptions {
    */
   context?: boolean;
   metrics?: Partial<HierarchyMetrics>;
+  /**
+   * Elements to draw even when nothing connects them, which the default
+   * reading would leave out: a box just added in the hierarchy, not wired to
+   * anything yet, stays where it was made. Without `showAll`, it is a cell
+   * of the level like any other, ordered with the cells at the top.
+   */
+  keep?: readonly string[];
+  /**
+   * Keep `focusId` as the level even when nothing is inside it yet: a box
+   * whose inside is being started, shown empty and ready for its first box.
+   * Otherwise a focus with nothing inside shows the level it sits on.
+   */
+  openEmpty?: boolean;
 }
 
 // ─── What comes back ─────────────────────────────────────────────────────────
@@ -542,7 +555,7 @@ export function hierarchyView(template: DiagramTemplate, opts: HierarchyOptions 
 
   // A focus with nothing inside has no level of its own: the level it sits on.
   let focusId: string | null = opts.focusId && shown.nodes.has(opts.focusId) ? opts.focusId : null;
-  for (const guard = new Set<string>(); focusId && !childrenOf.get(focusId)?.length && !guard.has(focusId); ) {
+  for (const guard = new Set<string>(); focusId && !opts.openEmpty && !childrenOf.get(focusId)?.length && !guard.has(focusId); ) {
     guard.add(focusId);
     const parent = byId.get(focusId)?.parentId ?? null;
     focusId = parent && shown.nodes.has(parent) ? parent : null;
@@ -747,8 +760,10 @@ export function hierarchyView(template: DiagramTemplate, opts: HierarchyOptions 
   let loose: Unit[] = [];
   let main = top.filter((u) => !actorIds.has(u.id));
   if (joined.size) {
-    // What has a level or members of its own has a hierarchy to show, joined or not.
-    const isLoose = (u: Unit) => !u.open && !u.inside && !joined.has(u.id);
+    // What has a level or members of its own has a hierarchy to show, joined
+    // or not; and so does what the caller keeps (a box just added).
+    const kept = new Set(opts.keep ?? []);
+    const isLoose = (u: Unit) => !u.open && !u.inside && !joined.has(u.id) && !kept.has(u.id);
     loose = main.filter(isLoose);
     main = main.filter((u) => !isLoose(u));
   }

@@ -111,7 +111,8 @@ shadow.
 | `minimap` | `boolean` | Default `true`. |
 | `edgesOnHover` | `boolean \| "structure"` | Default `false`. Hide every connection until the pointer is over a node it touches. Hovering a group draws its members' lines; a selected node, or a selected connection, keeps its lines while the pointer moves on. `"structure"` does the same but always draws a connection that touches a group, or joins two nodes outside every group. A view setting only — the document, the inspector and every export still carry every connection. Task **dependency** lines hide this way whatever the setting says (see [Task graphs](#task-graphs)). |
 | `welcome` | `boolean` | Default `true`. Shows the **welcome modal** over a brand-new document — see below. |
-| `legend` | `boolean \| "symbols"` | Show the corner legend: the infra key when zones exist, the relationship kinds, the lit paths — and the [key to the notation](#the-key-to-the-notation) when the document asks for it. Defaults to `true`. `"symbols"` shows that key whatever the document says; `false` shows no legend. |
+| `legend` | `boolean \| "symbols"` | Show the corner legend: the infra key when zones exist, the relationship kinds, the lit paths — and the [key to the notation](#the-key-to-the-notation) when the document asks for it. Defaults to `true`. `"symbols"` shows that key whatever the document says; `false` shows no legend, and takes **View → Legend** away with it. |
+| `legendShown` / `defaultLegendShown` / `onLegendShownChange` | `boolean`, callback | Whether the legend is on show. **View → Legend** hides it and brings it back, for an editor and a reader alike; the check is offered while the canvas has a legend to hide, and while it is hidden. Controlled the same way as `view`: the callback fires for the check and for the `ref`. Turning **Symbol key** on brings a hidden legend back. Only the screen: the document is not touched, a picture exported keeps its legend, and the interactive HTML page has a setting of its own (`settings.htmlLegend`). `legend={false}` shows none whatever this says. Default `true`. |
 | `legendFolded` / `defaultLegendFolded` / `onLegendFoldedChange` | `LegendSection[]`, callback | The legend's sections folded down to their titles. A click on a section's title folds it, and another opens it, for an editor and a reader alike. The sections are `LEGEND_SECTIONS`, top to bottom: `elements`, `lines` (the key to the notation), `infrastructure`, `relationships`, `paths`, `routes`, `critical`, `plan`, `people`, `styles`. A filter that is on (a Plan count, a person, a style) stays in view in a folded section, so there is always a way back. Controlled the same way as `view`: the callback fires for a click on a title and for the `ref`, with the whole list in the legend's order, and names a section can't have are dropped (`legendSections`). Only the screen: a picture exported keeps every row, and the interactive HTML page opens with the same sections folded and folds the same way. Default none. |
 | `highlightBar` | `boolean` | Show the **Highlighting** strip above the canvas while something is lighting or dimming it, with a way off for each ([What is highlighted, and the way out](#what-is-highlighted-and-the-way-out)). Defaults to `true`; pass `false` when the host lights the canvas itself and draws its own label. `Esc` and `clearHighlights()` on the ref work either way. |
 | `defaultShowHidden` | `boolean` | Start with provider-hidden nodes ghosted rather than omitted. Default `false`. |
@@ -148,7 +149,7 @@ shadow.
 | `onCoverageChange` | `(keys: FieldRef[]) => void` | The keys the **Key coverage** panel is scoring, mirrored like the pins. View state; pruned when a key's table leaves the document. |
 | `onKeyUsageChange` | `(names: string[]) => void` | The field names the **Key usage** panel has picked, lowercased, mirrored like the pins. View state; a name no table carries is kept and scores nothing. |
 | `onFocusChange` / `onActivePathsChange` | `(ids: string[]) => void` | The two pieces of **view state** the editor keeps outside the document, mirrored to the host: the drill-in stack (root first, `[]` at the top) and the ids of the lit paths. Both fire on mount and on every change, keyed by content, so a host can render its own breadcrumbs or path list. Neither is content — a drill never enters undo or `onChange`. |
-| `ref` | `Ref<StudioHandle>` | **The document:** `getTemplate()`, `update(docOrFn, { fit? })` — one undo step, validated against the registry, reported through `onChange`, returning `{ template, issues }` — `undo()`, `redo()`, `canUndo()`, `canRedo()`, `getSelection()`, `select({ nodes, edges, zones })` and `fitView(nodeIds?)`; see [Editing the document from code](#editing-the-document-from-code). **The view:** imperative access to the same view state: `getFocus()`, `drillTo(stack)`, `navigateTo(nodeId)`, `getView()`, `setView("diagram" | "hierarchy")`, `getHierarchyShowAll()`, `setHierarchyShowAll(on)`, `getLegendFolded()`, `setLegendFolded(sections)`, `getActivePaths()`, `setActivePaths(ids)`, `clearHighlights()` (back to the plain diagram — everything the Highlighting strip lists goes; `false` when nothing was highlighted). `drillTo` fits the view to the new level; the deepest id the document knows names the level and its real ancestry becomes the stack; `navigateTo` drills to whichever level shows a node, then selects and centres it. Fields: `getPins()`, `setPins(refs)` (a pin is `{ nodeId, fieldId? }` — a whole table when `fieldId` is absent), `navigateToField(ref)` (drill, select, mark the row), `openFieldGrid(nodeId, fieldId?)`, for the coverage panel `getCoverageKeys()`, `setCoverageKeys(refs)`, `openCoverage()`, and for the key-usage panel `getUsageKeys()`, `setUsageKeys(names)` (names are lowercased and deduped), `openKeyUsage()`. The slot context (`toolbarExtras` / `inspectorExtras`) carries the same reads and writes as `focus`, `drillTo`, `activePaths`, `setActivePaths`, `pins`, `setPins`, `coverageKeys`, `setCoverageKeys`, `usageKeys`, `setUsageKeys`. |
+| `ref` | `Ref<StudioHandle>` | **The document:** `getTemplate()`, `update(docOrFn, { fit? })` — one undo step, validated against the registry, reported through `onChange`, returning `{ template, issues }` — `undo()`, `redo()`, `canUndo()`, `canRedo()`, `getSelection()`, `select({ nodes, edges, zones })` and `fitView(nodeIds?)`; see [Editing the document from code](#editing-the-document-from-code). **The view:** imperative access to the same view state: `getFocus()`, `drillTo(stack)`, `navigateTo(nodeId)`, `getView()`, `setView("diagram" | "hierarchy")`, `getHierarchyShowAll()`, `setHierarchyShowAll(on)`, `getLegendShown()`, `setLegendShown(shown)`, `getLegendFolded()`, `setLegendFolded(sections)`, `getActivePaths()`, `setActivePaths(ids)`, `clearHighlights()` (back to the plain diagram — everything the Highlighting strip lists goes; `false` when nothing was highlighted). `drillTo` fits the view to the new level; the deepest id the document knows names the level and its real ancestry becomes the stack; `navigateTo` drills to whichever level shows a node, then selects and centres it. Fields: `getPins()`, `setPins(refs)` (a pin is `{ nodeId, fieldId? }` — a whole table when `fieldId` is absent), `navigateToField(ref)` (drill, select, mark the row), `openFieldGrid(nodeId, fieldId?)`, for the coverage panel `getCoverageKeys()`, `setCoverageKeys(refs)`, `openCoverage()`, and for the key-usage panel `getUsageKeys()`, `setUsageKeys(names)` (names are lowercased and deduped), `openKeyUsage()`. The slot context (`toolbarExtras` / `inspectorExtras`) carries the same reads and writes as `focus`, `drillTo`, `activePaths`, `setActivePaths`, `pins`, `setPins`, `coverageKeys`, `setCoverageKeys`, `usageKeys`, `setUsageKeys`. |
 | `toolbarExtras` / `inspectorExtras` | `ReactNode \| (ctx) => ReactNode` | Slots for your own controls. |
 
 ### In a host product
@@ -721,8 +722,9 @@ app, the npm component, the VS Code extension), each a document edit like the fo
 ### The key to the notation
 
 The legend explains what a document adds to the picture — its providers, its relationship kinds,
-its lit paths, its people. `settings.legend` adds the part that explains the picture itself, for
-a reader who was never told what a cylinder or a dashed line is:
+its lit paths, its people. **View → Legend** puts it away and brings it back (on screen only: a
+picture exported keeps it; `legendShown` for a host). `settings.legend` adds the part that
+explains the picture itself, for a reader who was never told what a cylinder or a dashed line is:
 
 ```json
 {
@@ -1067,10 +1069,16 @@ into the fold it was folded under, and with Show all turned on if this reading l
 is ringed until the canvas is clicked or `Esc` is pressed. Double-click any other box to go back
 to the diagram at that element.
 
-**Adding from the hierarchy.** Click a box to pick it — the editor's selection, so `Esc` drops
-it and the diagram has it selected when you go back — and two arrows stand off it: **above** adds
-a box that leads into it, **below** a box it leads to. Hover a line, or pick a box it touches,
-and a **+** in its middle sets a new box into it: A → B becomes A → new → B. Either way the new
+**Building in the hierarchy.** Point at a box, or click it to pick it — the editor's selection,
+so `Esc` drops it and the diagram has it selected when you go back — and its handles come up:
+**above** adds a box that leads into it, **below** a box it leads to, and the box-and-plus on
+each **side** adds a box **beside** it: a sibling, led into by whatever leads into it, so the box
+above them both widens to span the two. While a beside handle is pointed at, a dashed outline
+(or, where a neighbour stands, a bar in the gap) shows where the box will go and the box it will
+hang from is lit. Beside a box nothing leads into, at the top, is another top box, with no lines
+yet. With a box picked, `⌥↑`, `⌥↓`, `⌥←` and `⌥→` do the same from the keyboard. Hover a line,
+or pick a box it touches, and a **+** in its middle sets a new box into it: A → B becomes
+A → new → B. Either way the new
 box is the kind of the one beside it (or, beside a gateway, an event or a person, the kind most
 of the document's steps are), it is picked and open for its name, `F2` or `Enter` renames the
 picked box, and one `⌘Z` takes an add back. The new box also gets its place on the canvas as it
@@ -1078,12 +1086,54 @@ is added, so going back to the diagram finds it where the line says it is — be
 wired to, on the side the flow already runs (along the lane, in a swimlane chart, and in the
 same lane), in the nearest free spot at the document's own spacing; its frame grows to hold it,
 and every lane of a pool grows with it so the lanes stay one length. A box set into a line goes
-between its two ends, the way **Insert on this line** in the line's right-click menu places one. None of this is
-offered read-only.
+between its two ends, the way **Insert on this line** in the line's right-click menu places one.
+A box added beside another goes across the flow from it, level with it, one gap off its side:
+into free room where there is some, else the boxes past it move along to make room, its frame
+grows and the rows stay lined up, so it is next to the box in the hierarchy rather than past its
+other siblings.
 
-The view is otherwise a picture of the level: the inspector stands down and the other keys that
-edit do nothing while it is up, and so do Paths, Analyses and the Timeline, which light the diagram's own canvas
-— as in Compare, which takes the canvas from it when both are on. Picture exports are still of
+**From nothing, and the rest of the editing.** An empty level draws its first box, ready to
+press, where the box would go; it is in the document only once pressed. A box made in the
+hierarchy that nothing connects yet stays drawn for the session, though the default reading
+leaves unconnected boxes out. With a box picked, the inspector opens small — its name, kind
+and status, icon, description and colour — with **Start inside** (or **Open inside**: the box's
+own level, empty and ready for its first box), **Duplicate** and **Delete**; **More** opens every
+setting, plus **Add a user** (someone who uses it, beside the hierarchy) and **Group the row**
+(it and its siblings framed in a new group), and the choice holds from box to box until
+**Less**. Drag a box onto the middle of another to hang it under that one — its lines in from
+the level go, one from the new parent comes, and its branch comes with it — or along its row to
+put it in another place among its siblings (they are re-spaced on the canvas in that order). A
+box can't hang under its own branch; on the canvas it moves too, beside its new parent's other
+children. Drag the above or below handle onto another box to wire the two instead of adding one.
+A press on a line picks it — every connection it stands for, where it stands for several.
+`⇧` or `⌘` with a press picks several boxes: the inspector then offers **Group them** and
+**Delete**, and dragging one of them takes the others along (under a box, or to a place in their
+row). `Delete` removes what is picked; `⌘D` duplicates the box beside it; the arrow keys walk
+the hierarchy — up to what leads in, down to what it leads to, along the row, scrolling to keep
+the box in sight — and `⌥` with an arrow adds. Each edit is one `⌘Z`, and its toast has an
+**Undo** button too. Only what the view draws is deleted: a selection carried over from the
+diagram that this reading leaves out is not. None of this is offered read-only.
+
+**Typing an outline.** Name a box just added and press `Enter`: the next box waits beside it,
+its name field open — a dashed box, not in the document until it is named and `Enter` pressed.
+`Tab` takes it a level in (under the box it was beside), `⇧Tab` a level out, and `Esc`, or
+`Enter` with no name, stops without making anything. Renaming a box that was already there,
+`Enter` only names it. With a box picked, `Tab` hangs it under the box before it on its row
+and `⇧Tab` takes it a level out — beside the box it was under, or to the top. (`Esc`, then
+`Tab`, moves the keyboard focus on as usual.)
+
+**The clipboard.** `⌘C` in the hierarchy is the editor's own copy, so what is copied there
+pastes in the diagram and the other way round. `⌘V` pastes under the picked box — copies of the
+boxes, wired from it and placed beside it — or on the level with none picked. Text pastes as an
+outline: an indented or bulleted list (Markdown bullets, numbers, checkboxes, `#` headings) is a
+box per line, each under the line it is indented under, all under the picked box; one line is
+one box, named by it. The same is in code as `parseOutline` and `addOutline`, with the other
+building edits — `addSibling`, `moveUnder`, `reorderSiblings`, `connectBoxes`, `groupBoxes` —
+from `@mosphere/better-diagrams/contract`; with the editor's ref, `ref.current.update((doc) =>
+moveUnder(doc, "orders", "api")?.template ?? doc)` makes one of them one step of history.
+
+Paths, Analyses and the Timeline, which light the diagram's own canvas, stand down while the
+view is up, and Compare takes the canvas from it when both are on. Picture exports are still of
 the diagram, and the Export menu says so; the interactive HTML page draws both, and opens on the
 hierarchy when it is exported from it (see **Interactive HTML** under [Timeline](#timeline-dates-and-the-scrubber)).
 
@@ -1123,7 +1173,14 @@ and `hasHierarchy(template)` says whether a level has anything to stack. `contex
 out what is round a level; with it, the `context` cells are the outside elements (`side` says
 above or below), the `boundary` cell is the frame they cross (`labelSpan` says where its name
 fits between the lines), `context` links are the lines across, and `hidden.outside` lists any
-past the eight a side shows. `HierarchyCanvas` takes `onOutside(id)` for a double-click on one.
+past the eight a side shows. `HierarchyCanvas` takes `onOutside(id)` for a double-click on one,
+and for editing `onAdd(id, place)` (`place` is `"above"`, `"below"`, `"left"` or `"right"`), with
+`canAdd(id, place)` to leave some out, `onInsert(edgeId)` with `canInsert(edgeId)`, `onSelect`,
+`onRename` with `renamingId` / `onRenamingChange`, `onAddFirst()` for an empty level's first box,
+`onConnect(sourceId, targetId)`, `onMoveUnder(id, parentId)`, `onReorder(orderedIds)`, and
+`selectedEdgeIds` / `onSelectLine(edgeIds)`; each is offered only where it is given.
+`hierarchyView` takes `keep` (boxes to draw though nothing connects them) and `openEmpty` (a
+focus with nothing inside is its own, empty level, rather than the level it sits on).
 
 ## Folder format: a directory tree in, a document out
 
@@ -2269,14 +2326,41 @@ Six examples use all of it, in `templates/examples/` by use: `software-factory/a
 
 ## Exports
 
-PNG, PDF, SVG, template JSON, Content/Layout JSON (the split — see above), React Flow JSON,
-Mermaid, and C4-PlantUML ship built in. The
+PNG, PDF, SVG, PowerPoint, template JSON, Content/Layout JSON (the split — see above), React
+Flow JSON, Mermaid, and C4-PlantUML ship built in. The
 image formats render from one emitter: `emitTemplate(template, registry, palette, { mode })`
 produces a backend-neutral command list that `renderTemplateToCanvas` and `renderTemplateToSvg`
 both replay — through the **same** edge geometry the screen uses — so PNG, PDF, and SVG can never
 disagree with each other or the editor. The `palette` (see `ExportPalette`, `DARK_EXPORT_PALETTE`,
 `LIGHT_EXPORT_PALETTE`) recolours an export without touching its layout; the editor passes one
 derived from the active `theme`, so a light-mode app exports light images automatically.
+
+**PowerPoint (.pptx)** is a deck of native, editable shapes rather than a picture: one slide per
+level — the top canvas, then the inside of every card that has one — with each card linking to
+its inside's slide and back. Every box is one PowerPoint shape holding its own name (a cylinder
+for a database, a diamond for a decision, the flowchart shapes for a process), every line a
+connector glued to the two boxes it joins, so PowerPoint re-routes it when a box is moved;
+groups are real groups, and icons are vector shapes. It is dressed in the same palette and look
+as the PNG and SVG. The slide is 16:9 and grows rather than set text under 8pt. The writer is
+hand-written OOXML with no dependency, loaded only when a deck is exported. The deck opens on a
+title slide — the title, `meta.description`, and a contents list linking to every level — and
+each slide carries speaker notes: the level's own description, and every box on it that has
+one. **PowerPoint, as a hierarchy (.pptx)** exports the levels as the hierarchy view reads them:
+cells as rounded rectangles holding their names, elbow connectors glued between them, and a
+slide for each level and fold the view drills into, linked as the view drills. Sequence diagrams
+export to PowerPoint too: participants, dashed lifelines, messages styled sync, async or reply,
+activations, fragments and notes, on one slide. Headless:
+
+```ts
+import { renderSequenceToPptx, renderTemplateToPptx } from "@mosphere/better-diagrams/pptx";
+renderTemplateToPptx(doc, registry, palette, { view: "hierarchy", hierarchy: { showAll: true }, titleSlide: false });
+renderSequenceToPptx(sequence, palette, { mode: "marketing" });
+```
+
+Each returns the file's bytes. With the title slide, a deck's first level is slide 2. Hollow
+arrowheads become PowerPoint's filled ones, crow's feet stand beside their line rather than on
+it, and registered picture icons are left out. A host that hides the hierarchy view can leave
+its deck out of the menu with `exporters: { "pptx-hierarchy": null }`.
 
 `mode` is the other half of that: it is the same `"technical" | "marketing"` the editor takes, and
 it dresses the drawing rather than recolouring it — 12px corners, per-kind gradient cards under an
@@ -2422,6 +2506,7 @@ The schema and editor cover C4's notational essentials:
 | **Actors and systems** — `actor` (C4's Person), `system` (a whole software system as one box), `icon` (anything else that isn't a box) | Insert, or the kind picker; see [Actors and icons](#actors-and-icons-what-is-not-a-box) |
 | **Levels** — which of C1–C4 each canvas is | `meta.level` for the top canvas, else its contents; View → Top level. See [Drill-down](#drill-down-c1c4-levels-in-one-document) |
 | **Key to the notation** — every kind's shape and colour, and what the lines mean | `settings.legend`; View → Symbol key. See [The key to the notation](#the-key-to-the-notation) |
+| **Legend** — hidden and shown, and folded a section at a time | View → Legend, and a click on a section's title; `legendShown` and `legendFolded` for a host. On screen only |
 | **Edge tech label** — C4's `[JSON/HTTPS]` | `edge.tech`, second line under the label |
 | **Numbered dynamic flows** | `edge.seq` renders a circled step badge; C4-PlantUML export prefixes `1.` |
 | **Direction** — `forward` / `both` / `none` arrowheads | `edge.direction` |
@@ -3287,13 +3372,20 @@ A good picture shouldn't depend on an author placing every box perfectly, and it
 forced into one shape either. Two tools work together, in `@mosphere/better-diagrams/contract`:
 
 ```ts
-import { arrangeBest, autoPlace, lintLayout, polishLayout } from "@mosphere/better-diagrams/contract";
+import { arrangeBest, autoPlace, lintLayout, placeAdded, polishLayout } from "@mosphere/better-diagrams/contract";
 
 autoPlace(doc);          // Place everything from the graph.
 polishLayout(doc);       // Keep the arrangement; fix what lint finds.
 arrangeBest(doc);        // Keep the author's arrangement unless the algorithm's is clearly better.
+placeAdded(doc, ids);    // Place just these boxes, beside what they're wired to; nothing else moves.
 lintLayout(doc);         // { score, cost, findings, counts, metrics }. Changes nothing.
 ```
+
+`placeAdded` is for boxes added to an arrangement somebody made, by an agent or a script: each
+goes where the editor's quick-add would put a box added beside the one it's wired to, a chain of
+new boxes running out one after another, and a box wired to nothing in place is stacked below
+what its frame holds. What a new group holds is placed inside it first. It answers which boxes
+went `beside` something and which were `stacked`.
 
 **No shape is forced, and no size.** Nothing aims at an aspect ratio unless someone asks for one
 (`shape`). A chain comes out long, a tree as wide as it branches, a hub round. The system prompt no
@@ -3550,9 +3642,15 @@ un-nest — the frame you are about to land in lights up while you drag, and dro
 COLLAPSED frame opens it so you can see the node arrive. Dragging a node also shows **alignment
 guides** against its neighbours' edges and centres, and snaps softly to them (off while
 snap-to-grid is on, and only for a single dragged node). Drag an edge label along its curve to
-slide it, or away from the curve to bend the line itself. Shift- or ⌘-click extends a selection;
-a rubber band takes everything it touches, plus the lines those elements are wired to, and holding
-the same modifier adds that catch to the selection instead of replacing it (see **Canvas tools**). A group
+slide it, or away from the curve to bend the line itself. ⌘-click adds to a selection or takes
+out. **Shift-click takes in a run:** on an element of the kind last clicked — a line, box,
+frame, note or region — it adds every one of that kind that the straight line from that click
+to this one crosses, so a click on one line and a Shift-click on another selects every line
+between them. Each Shift-click carries the run on from where it landed. On an element of
+another kind it adds that element alone and starts a run of its kind, as a ⌘-click does of
+whatever it hits. A Shift-click never takes anything out, and with Shift or ⌘ held a click on
+bare canvas changes nothing. A rubber band takes everything it touches,
+plus the lines those elements are wired to, and holding Shift or ⌘ adds that catch to the selection instead of replacing it (see **Canvas tools**). A group
 is dragged by its label bar — its name, where the pointer turns to a grab hand — so the space
 between its children is free for a rubber band.
 **Right-click** anything for the actions that apply to it. Drop a `.json` template file on the
@@ -3583,8 +3681,10 @@ VS Code's chat there are language model tools: `#betterDiagramsSchema` (the prom
 copy-schema button copies, with the app's registry, tailored to a kind, clouds or an existing
 file), `#betterDiagramsPrompt` (the same prompt handed to the person instead, in a read-only tab
 and on the clipboard, since the chat never shows an extension tool's answer) and
-`#betterDiagramsValidate` (what the editor would repair or drop in a file, and its
-Checks). For agents that read files instead, **Better Diagrams: Add Agent Instructions…** writes
+`#betterDiagramsValidate` (what the editor would repair or drop in a file, its Checks, how its
+layout measures and how new it is) and `#betterDiagramsArrange` (the editor's arrangements,
+applied to the file: all of a diagram the agent has just made, only the boxes it added to one a
+person has edited or committed, with `placeAdded`). For agents that read files instead, **Better Diagrams: Add Agent Instructions…** writes
 the same format into the repo and points `AGENTS.md`, `CLAUDE.md` or
 `.github/copilot-instructions.md` at it.
 

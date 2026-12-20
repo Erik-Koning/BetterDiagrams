@@ -1,5 +1,44 @@
 # Changelog
 
+## 0.8.0 — 2026-12-20
+
+The library's 0.8.0 in the editor.
+
+- **View → Legend hides the legend.** A check in the View menu puts the corner legend away and
+  brings it back. Only the screen: the file is not changed, and a picture exported keeps its
+  legend.
+- **Agents build by box id: `#betterDiagramsBuild`.** A new tool adds to a diagram's hierarchy the
+  way the hierarchy view does — a box beside or below another, a box moved under another,
+  siblings reordered, boxes connected or grouped, an indented outline added under a box — each
+  placed beside what it hangs from, the rest left where it is. One Undo, all or none.
+- **Type a hierarchy as an outline.** In the hierarchy view, `Enter` after naming a new box
+  brings up the next one, `Tab`/`⇧Tab` move it a level in or out, and pasting an indented list
+  under a box builds its branch. `⇧`-click picks several boxes to group, delete or drag together;
+  toasts have an Undo button.
+- **Export → PowerPoint (.pptx).** A deck of native, editable shapes: a title slide, a slide per
+  level, boxes holding their own text, lines glued to their boxes, groups as groups, and speaker
+  notes from the descriptions. **PowerPoint, as a hierarchy** exports the hierarchy view's
+  levels; sequence diagrams export to PowerPoint too.
+- **Agents arrange what they draw, and leave yours alone.** A new tool, `#betterDiagramsArrange`,
+  lays a diagram out with the editor's own arrangements: all of it (Best fit, or Flow, Untangle,
+  Directed or Roadmap), only the boxes an agent added (beside what they're wired to; nothing
+  else moves), or a polish. `#betterDiagramsValidate` now measures the layout too, says how new
+  the diagram is, and what of it to arrange. A diagram an agent has just made is its own to lay
+  out whole; one you have edited in the diagram editor, or committed, keeps your arrangement,
+  and VS Code asks you before an agent lays it all out again. **Add Agent Instructions** gives
+  agents that read files the same rule, and `bd-layout` to arrange with.
+- **Shift-click takes in a run.** Click a line and Shift-click another, and every line between
+  them is selected; ⌘-click a box and Shift-click another for every box on the way. ⌘-click
+  is now the one that takes something out of the selection. A Shift-click whose pointer drifts
+  a pixel or two no longer replaces the selection, and a Shift- or ⌘-click on bare canvas no
+  longer empties it.
+- **Build in the hierarchy view.** Point at a box and its handles come up: an arrow above and
+  below, and on each side a box-and-plus that adds a box beside it — fed by what feeds it, so
+  the box above widens to span both. A dashed outline shows where it will go first. With a box
+  picked, `⌥` and an arrow key does the same. An empty level draws its first box ready to press, a
+  box can be dragged under another or along its row, an arrow dragged onto a box connects the
+  two, and a picked box has a small inspector with Start inside, Duplicate and Delete.
+
 ## 0.7.0 — 2026-12-17
 
 The library's 0.7.0 in the editor.

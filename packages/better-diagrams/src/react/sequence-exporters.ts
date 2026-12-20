@@ -259,6 +259,21 @@ export const BUILTIN_SEQUENCE_EXPORTERS: Record<string, ExporterDef<SequenceTemp
       return { blob: new Blob([svg], { type: "image/svg+xml" }), filename: `${filename}.svg` };
     },
   },
+  pptx: {
+    label: "PowerPoint (.pptx)",
+    hint: "Participants, lifelines and messages as native shapes, editable in PowerPoint",
+    // The deck writer loads when a deck is asked for — see the architecture
+    // editor's PowerPoint export.
+    async run({ template, filename, palette, mode, gradients }) {
+      const { renderSequenceToPptx } = await import("../pptx");
+      return {
+        blob: new Blob([renderSequenceToPptx(template, palette, { mode, gradients })], {
+          type: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        }),
+        filename: `${filename}.pptx`,
+      };
+    },
+  },
   html: {
     label: "Interactive HTML",
     hint: "Self-contained page with a timeline scrubber",

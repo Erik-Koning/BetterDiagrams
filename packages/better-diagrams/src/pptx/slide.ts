@@ -1,0 +1,585 @@
+/**
+ * slide.ts — one level of the diagram as one slide of native shapes.
+ *
+ * The slide is built FROM the picture export, not beside it. `emitTemplate`
+ * has already decided every colour (palette, per-kind accent, marketing or
+ * technical dress, style rules, lifecycle dimming), every position and every
+ * route; its commands are tagged with the element they belong to
+ * (`node:<id>`, `edge:<id>`, `zone:<id>`). So each element's commands are
+ * read back and split in two:
+ *
+ *   - its BODY becomes the native thing PowerPoint understands: a node is one
+ *     preset shape with its name as its own text, an icon is custom geometry
+ *     from the icon's strokes, a line is a connector glued to its two shapes,
+ *     a group is a frame inside a real group with what it holds;
+ *   - everything else it drew — an eyebrow, a date chip, a team pill, a
+ *     record's rows, a gateway's cross — is converted command by command
+ *     (a rectangle, chip, ellipse or straight line to PowerPoint's own
+ *     preset, any other path to custom geometry, a circle to an ellipse, a
+ *     text to a text box) and grouped with the body, so it lands exactly
+ *     where the picture put it and moves with it.
+ *
+ * What the picture would have rasterised or that PowerPoint has no place for
+ * — the dot grid, a picture icon's image, an interactive page's hit targets —
+ * is left out.
+ */
+import type { DiagramEdge, DiagramNode, DiagramTemplate } from "../contract/schema";
+import { CAPTION_FONT, isGlyphShape, isIconShape, laneBandRect, laneRuns, shapeInsets } from "../contract/shapes";
+import { endNotation, type Box } from "../contract/geometry";
+import { LANE_KINDS } from "../contract/schema";
+import { zoneCornerRadius, zoneOutline } from "../contract/zones";
+import type { DrawCmd, Emitted } from "../react/draw";
+import { kindDef, type ResolvedRegistry } from "../react/registry-types";
+import { connectorFor } from "./connector";
+import { ASCENT, createKit, LINE, pieceOf, slideXml, titleEl, type CircleCmd, type El, type LevelTitle, type PathCmd, type SlideFit, type SlideLink, type TextCmd } from "./kit";
+import { mapSegs, parsePath, segsBounds, type Pt, type Seg } from "./path";
+import { nearestSite, nodePreset, presetSites, presetTextRect, prstGeomXml, roundRectAdj, type Preset } from "./presets";
+import { txBody, type Para } from "./text";
+import { angle, EMU_PER_PT, esc, parseColor } from "./xml";
+import type { Relationship } from "./package";
+
+export type { SlideFit, SlideLink } from "./kit";
+
+/** One level, drawn: the view, the picture's commands, and its layout. */
+export interface LevelPicture {
+  view: DiagramTemplate;
+  emitted: Emitted;
+  geometry: {
+    nodes: Array<{ node: DiagramNode; box: Box; chip: boolean }>;
+    edges: Array<{ edge: DiagramEdge; geo: { path: string } }>;
+  };
+}
+
+export interface SlideInput {
+  picture: LevelPicture;
+  fit: SlideFit;
+  /** The slide's size, EMU. */
+  size: { cx: number; cy: number };
+  /** The small title naming the level: the path down to it, then itself. */
+  title: LevelTitle;
+  /** Node id → the slide it opens (a card's inside, a ghost's home level). */
+  links: ReadonlyMap<string, SlideLink>;
+  registry: ResolvedRegistry;
+  palette: { bg: string; text: string; textDim: string; surface: string };
+  marketing: boolean;
+  /** The card corner and frame corner of this mode. */
+  radius: number;
+  groupRadius: number;
+}
+
+export interface BuiltSlide {
+  xml: string;
+  rels: Relationship[];
+  /** Node id → the id of its one body shape: what connectors glue to. */
+  nodeShapes: Map<string, number>;
+  /** Edge id → its connector's shape id. */
+  edgeShapes: Map<string, number>;
+}
+
+interface Body {
+  id: number;
+  preset: Preset;
+  box: Box;
+}
+
+export function buildSlide(input: SlideInput): BuiltSlide {
+  const { picture, fit, registry, palette } = input;
+  const { emitted, geometry } = picture;
+  const kit = createKit(fit, palette);
+  const { rels, newId, X, Y, P, len, textPx, pt, rectOf, fillOf, lineOf, shadowOf, sp, group, custGeom, runOf, alignOf, textBox, decor, ellipse, iconEl } = kit;
+
+  // ── The commands, by the element they belong to ──
+  const byTag = new Map<string, DrawCmd[]>();
+  const chromeBefore: DrawCmd[] = [];
+  const chromeAfter: DrawCmd[] = [];
+  let tagged = false;
+  emitted.cmds.forEach((cmd, i) => {
+    if (cmd.tag) {
+      tagged = true;
+      const list = byTag.get(cmd.tag.id);
+      if (list) list.push(cmd);
+      else byTag.set(cmd.tag.id, [cmd]);
+    } else if (i > 0 && cmd.op !== "grid") {
+      // The first command is the page's background: the slide's own.
+      (tagged ? chromeAfter : chromeBefore).push(cmd);
+    }
+  });
+
+  const nodeShapes = new Map<string, number>();
+  const edgeShapes = new Map<string, number>();
+  const bodies = new Map<string, Body>();
+  // Every body's id, preset and box first: a connector is written before the
+  // cards of its level (lines run under cards), and it has to know the shape
+  // it glues to — and which of that shape's sites is nearest its end.
+  for (const { node, box, chip } of geometry.nodes) {
+    const id = newId();
+    nodeShapes.set(node.id, id);
+    const def = kindDef(registry, node.kind);
+    let preset: Preset;
+    let glueBox: Box = box;
+    if (def.point) {
+      const dot = (byTag.get(`node:${node.id}`) ?? []).find((c): c is CircleCmd => c.op === "circle");
+      preset = { prst: "ellipse" };
+      if (dot) glueBox = { x: dot.cx - dot.r, y: dot.cy - dot.r, width: dot.r * 2, height: dot.r * 2 };
+    } else if (def.annotation) {
+      preset = node.plain ? { prst: "rect" } : { prst: "roundRect", adj: { adj: roundRectAdj(input.radius, box.width, box.height) } };
+    } else if (def.container) {
+      preset = chip
+        ? { prst: "roundRect", adj: { adj: roundRectAdj(input.marketing ? input.radius : 9, box.width, box.height) } }
+        : LANE_KINDS.includes(node.kind as string)
+          ? { prst: "rect" }
+          : { prst: "roundRect", adj: { adj: roundRectAdj(input.groupRadius, box.width, box.height) } };
+    } else {
+      preset = nodePreset(node.kind as string, def.shape, box.width, box.height, input.radius);
+    }
+    bodies.set(node.id, { id, preset, box: glueBox });
+  }
+
+  // ── Nodes ──
+  const nodeEl = (node: DiagramNode, boxPx: Box, chip: boolean): { body: El | null; extras: Array<El | null> } => {
+    const def = kindDef(registry, node.kind);
+    const cmds = byTag.get(`node:${node.id}`) ?? [];
+    const used = new Set<number>();
+    const id = nodeShapes.get(node.id)!;
+    const link = input.links.get(node.id);
+    const box = rectOf(boxPx);
+    const name = node.label.trim() || def.label;
+    const descr = node.description?.trim() || undefined;
+    const take = (i: number) => {
+      used.add(i);
+      return cmds[i];
+    };
+    const rest = (): Array<El | null> =>
+      cmds.map((c, i) => (used.has(i) ? null : decor(c, `${name}: ${c.op === "text" ? c.text : "detail"}`, link)));
+
+    // Base coat, then the paint on it — both on the same outline.
+    const bodyPaint = () => {
+      const base = cmds[0]?.op === "path" ? (take(0) as PathCmd) : undefined;
+      const paint = base && cmds[1]?.op === "path" && (cmds[1] as PathCmd).d === base.d ? (take(1) as PathCmd) : undefined;
+      const coat = base ? (base.gradient ? null : parseColor(base.fill)) : null;
+      const opaque = coat && coat.alpha * (base?.fillAlpha ?? 1) >= 1 ? coat : null;
+      return {
+        fill: paint ? fillOf(paint, box, opaque) : fillOf(base, box),
+        line: lineOf(paint ?? base),
+        effect: shadowOf(base),
+      };
+    };
+    /** The icon: its strokes (and the chip behind them, on a card). */
+    const icon = (withChip: boolean): Array<El | null> => {
+      const strokes: PathCmd[] = [];
+      let firstAt = -1;
+      cmds.forEach((c, i) => {
+        if (used.has(i)) return;
+        if ((c.op === "path" && c.transform) || c.op === "image") {
+          if (firstAt < 0) firstAt = i;
+          used.add(i);
+          if (c.op === "path") strokes.push(c);
+        }
+      });
+      const out: Array<El | null> = [];
+      if (withChip && firstAt > 0 && !used.has(firstAt - 1) && cmds[firstAt - 1]?.op === "path") {
+        const chipCmd = take(firstAt - 1) as PathCmd;
+        const world = segsBounds(parsePath(chipCmd.d));
+        if (world) {
+          const chipBox = { x: X(world.x), y: Y(world.y), w: len(world.w), h: len(world.h) };
+          out.push(
+            sp({
+              name: `${name}: icon tile`,
+              link,
+              box: chipBox,
+              geom: prstGeomXml({ prst: "roundRect", adj: { adj: roundRectAdj(input.marketing ? 11 : 7, world.w, world.h) } }),
+              fill: fillOf(chipCmd, chipBox),
+              line: chipCmd.stroke ? lineOf({ ...chipCmd, strokeWidth: chipCmd.strokeWidth ?? 1 }) : "<a:ln><a:noFill/></a:ln>",
+            }),
+          );
+        }
+      }
+      out.push(iconEl(strokes, `${name}: icon`, link));
+      return out;
+    };
+    const preset = bodies.get(node.id)!.preset;
+    /**
+     * The node's one shape. `text` insets are px from the BOX; the preset's
+     * own text rectangle is taken off them, since that is what PowerPoint
+     * measures a body's insets from.
+     */
+    const bodySp = (
+      paint: { fill: string; line: string; effect?: string },
+      text: { paras: Para[]; inset: { l: number; t: number; r: number; b: number }; anchor: "t" | "ctr" },
+      txBox = false,
+    ): El => {
+      const rect = presetTextRect(preset, boxPx.width, boxPx.height);
+      const inset = {
+        l: len(Math.max(0, text.inset.l - rect.l)),
+        t: len(Math.max(0, text.inset.t - rect.t)),
+        r: len(Math.max(0, text.inset.r - rect.r)),
+        b: len(Math.max(0, text.inset.b - rect.b)),
+      };
+      return sp({
+        id,
+        name,
+        descr,
+        link,
+        txBox,
+        box,
+        geom: prstGeomXml(preset),
+        ...paint,
+        text: txBody(text.paras, { wrap: true, inset, anchor: text.anchor, autofit: "norm" }),
+      });
+    };
+
+    // A dangling arrow's free end: the dot.
+    if (def.point) {
+      const dot = cmds.findIndex((c) => c.op === "circle");
+      const c = dot >= 0 ? (take(dot) as CircleCmd) : { op: "circle" as const, cx: boxPx.x + boxPx.width / 2, cy: boxPx.y + boxPx.height / 2, r: 3.5, fill: palette.textDim };
+      return { body: ellipse(c, name, link, id), extras: rest() };
+    }
+
+    // A note: a text box, boxed or plain, holding its sentence.
+    if (def.annotation) {
+      const paints = cmds.flatMap((c, i) => (c.op === "path" && i < 3 && !cmds.slice(0, i).some((p) => p.op === "text") ? [i] : []));
+      const fills = paints.map((i) => take(i) as PathCmd);
+      const coat = fills.find((f) => f.fill && !f.stroke);
+      const tint = fills.find((f) => f !== coat && f.fill && !f.stroke) ?? fills.find((f) => f.fill && f.stroke);
+      const outline = fills.find((f) => f.stroke);
+      const under = coat ? parseColor(coat.fill) : null;
+      const fill = tint ? fillOf(tint, box, under && (coat?.fillAlpha ?? 1) >= 1 ? under : null) : coat ? fillOf(coat, box) : "<a:noFill/>";
+      const lines = cmds.flatMap((c, i) => (c.op === "text" && !used.has(i) && pieceOf(c.text, node.label) ? [i] : []));
+      const descLines = cmds.flatMap((c, i) => (c.op === "text" && !used.has(i) && !lines.includes(i) && node.description && pieceOf(c.text, node.description) ? [i] : []));
+      const head = lines.length ? (cmds[lines[0]!] as TextCmd) : null;
+      const sub = descLines.length ? (cmds[descLines[0]!] as TextCmd) : null;
+      [...lines, ...descLines].forEach((i) => used.add(i));
+      const paras: Para[] = [];
+      if (head) paras.push({ runs: [runOf(head, node.label)] });
+      if (sub && node.description) paras.push({ runs: [runOf(sub, node.description)], spaceBefore: 2 });
+      const pad = node.plain ? 4 : 9;
+      const top = head ? head.y - textPx(head.size) * ASCENT - boxPx.y : node.plain ? 0 : 6;
+      const body = bodySp(
+        { fill, line: outline ? lineOf(outline) : "<a:ln><a:noFill/></a:ln>", effect: shadowOf(coat ?? fills[0]) },
+        { paras, inset: { l: pad, t: Math.max(0, top), r: pad, b: 2 }, anchor: "t" },
+        true,
+      );
+      return { body, extras: rest() };
+    }
+
+    const shape = def.shape;
+    // A folded group: a small card saying so.
+    if (def.container && chip) {
+      const paint = bodyPaint();
+      const labelAt = cmds.findIndex((c, i) => !used.has(i) && c.op === "text" && c.weight === 600 && pieceOf(c.text.replace(/^▸\s*/, ""), node.label));
+      const label = labelAt >= 0 ? (take(labelAt) as TextCmd) : null;
+      const paras: Para[] = label ? [{ runs: [runOf(label, `▸ ${node.label}`)] }] : [];
+      const body = bodySp(
+        paint,
+        { paras, inset: { l: 10, t: 0, r: 8, b: 0 }, anchor: "ctr" },
+      );
+      return { body, extras: rest() };
+    }
+
+    // A glyph: the mark, its icon, and its name hung beside it.
+    if (isGlyphShape(shape)) {
+      let paint: { fill: string; line: string; effect?: string };
+      if (isIconShape(shape)) {
+        // Unpainted: the icon is the mark. Its box stays, to be glued to.
+        if (cmds[0]?.op === "path") take(0);
+        paint = { fill: "<a:noFill/>", line: "<a:ln><a:noFill/></a:ln>" };
+      } else {
+        paint = bodyPaint();
+      }
+      const iconEls = icon(false);
+      const caption = cmds.flatMap((c, i) => (!used.has(i) && c.op === "text" && c.weight === 500 && c.size === CAPTION_FONT && pieceOf(c.text, node.label) ? [i] : []));
+      caption.forEach((i) => used.add(i));
+      const captionEl = textBox(caption.map((i) => cmds[i] as TextCmd).map((c) => ({ ...c, halo: undefined })), `${name}: name`, link);
+      const body = bodySp(paint, { paras: [], inset: { l: 0, t: 0, r: 0, b: 0 }, anchor: "ctr" });
+      return { body, extras: [...rest(), ...iconEls, captionEl] };
+    }
+
+    // A card: one shape, its name and description its own text.
+    const paint = bodyPaint();
+    const iconEls = icon(true);
+    const titleAt = cmds.flatMap((c, i) => (!used.has(i) && c.op === "text" && c.weight === 600 && pieceOf(c.text, node.label) ? [i] : []));
+    const titleCmds = titleAt.map((i) => cmds[i] as TextCmd).filter((c, _i, all) => c.size === all[0]!.size);
+    titleCmds.forEach((c) => used.add(cmds.indexOf(c)));
+    const afterTitle = titleAt.length ? Math.max(...titleAt) : -1;
+    const descAt = node.description
+      ? cmds.flatMap((c, i) => (i > afterTitle && !used.has(i) && c.op === "text" && !c.weight && pieceOf(c.text, node.description!) ? [i] : []))
+      : [];
+    descAt.forEach((i) => used.add(i));
+    const title = titleCmds[0];
+    const desc = descAt.length ? (cmds[descAt[0]!] as TextCmd) : undefined;
+    const lastTitle = titleCmds[titleCmds.length - 1];
+
+    // The text column the picture set the words in: past the icon tile, in
+    // from the far side, clear of the silhouette's own insets.
+    const inline = shapeInsets(shape ?? "card", Math.max(0, boxPx.width - 1.5), Math.max(0, boxPx.height - 1.5)).inline;
+    const chipEl = iconEls.length > 1 ? iconEls[0] : null;
+    const chipRight = chipEl?.box ? fit.px0 + (chipEl.box.x + chipEl.box.w - fit.ox) / fit.k : null;
+    const textLeft = chipRight !== null ? chipRight + (input.marketing ? 12 : 10) : boxPx.x + inline + 14;
+    const textRight = boxPx.x + boxPx.width - 10 - inline;
+    const paras: Para[] = [];
+    const align = title ? alignOf(title) : desc ? alignOf(desc) : "l";
+    if (node.label.trim()) {
+      paras.push({
+        runs: [title ? runOf(title, node.label) : { text: node.label, size: pt(13), bold: true, color: parseColor(palette.text), font: "sans" }],
+        align,
+      });
+    }
+    if (desc && node.description) {
+      // The gap the picture left from the title's last baseline to the
+      // description's first, less what PowerPoint's own line pitch gives.
+      const titlePx = lastTitle ? textPx(lastTitle.size) : 0;
+      const want = lastTitle ? desc.y - lastTitle.y : 0;
+      const natural = titlePx * (LINE - ASCENT) + textPx(desc.size) * ASCENT;
+      paras.push({ runs: [runOf(desc, node.description)], align, spaceBefore: lastTitle ? len(Math.max(0, want - natural)) / EMU_PER_PT : 0 });
+    }
+    const firstText = title ?? desc;
+    const top = firstText ? firstText.y - textPx(firstText.size) * ASCENT - boxPx.y : 0;
+    const body = bodySp(
+      paint,
+      {
+        paras,
+        inset: { l: textLeft - boxPx.x, t: Math.max(0, top), r: boxPx.x + boxPx.width - textRight, b: 2 },
+        anchor: firstText ? "t" : "ctr",
+      },
+    );
+    return { body, extras: [...iconEls, ...rest()] };
+  };
+
+  // ── Frames: a container, its furniture, and what it holds ──
+  const frameEl = (node: DiagramNode, boxPx: Box): { frame: Array<El | null> } => {
+    const cmds = byTag.get(`node:${node.id}`) ?? [];
+    const id = nodeShapes.get(node.id)!;
+    const link = input.links.get(node.id);
+    const box = rectOf(boxPx);
+    const name = node.label.trim() || kindDef(registry, node.kind).label;
+    const used = new Set<number>();
+    const out: Array<El | null> = [];
+    if (LANE_KINDS.includes(node.kind as string)) {
+      // A swimlane: the band, its name read along the band, and the outline.
+      const [wash, bandCmd, outline] = [0, 1, 2].map((i) => (cmds[i]?.op === "path" ? (used.add(i), cmds[i] as PathCmd) : undefined));
+      out.push(sp({ id, name, link, box, geom: prstGeomXml(bodies.get(node.id)!.preset), fill: fillOf(wash, box), line: lineOf(outline) }));
+      const band = laneBandRect({ x: boxPx.x, y: boxPx.y, w: boxPx.width, h: boxPx.height });
+      const bandBox = rectOf({ x: band.x, y: band.y, width: band.w, height: band.h });
+      const labelAt = cmds.findIndex((c, i) => !used.has(i) && c.op === "text" && pieceOf(c.text, node.label));
+      const label = labelAt >= 0 ? (used.add(labelAt), cmds[labelAt] as TextCmd) : null;
+      const across = laneRuns({ w: boxPx.width, h: boxPx.height }) === "across";
+      out.push(
+        sp({
+          name: `${name}: name band`,
+          link,
+          box: bandBox,
+          geom: prstGeomXml({ prst: "rect" }),
+          fill: fillOf(bandCmd, bandBox),
+          line: lineOf(bandCmd),
+          text: txBody(label ? [{ runs: [runOf(label, node.label)], align: "ctr" }] : [], {
+            wrap: true,
+            inset: { l: len(2), t: len(2), r: len(2), b: len(2) },
+            anchor: "ctr",
+            autofit: "norm",
+            ...(across ? { vert: "vert270" as const } : {}),
+          }),
+        }),
+      );
+    } else {
+      const frameCmd = cmds[0]?.op === "path" ? (used.add(0), cmds[0] as PathCmd) : undefined;
+      out.push(
+        sp({
+          id,
+          name,
+          descr: node.description?.trim() || undefined,
+          link,
+          box,
+          geom: prstGeomXml(bodies.get(node.id)!.preset),
+          fill: fillOf(frameCmd, box),
+          line: lineOf(frameCmd),
+        }),
+      );
+    }
+    cmds.forEach((c, i) => {
+      if (!used.has(i)) out.push(decor(c, `${name}: ${c.op === "text" ? c.text : "detail"}`, link));
+    });
+    return { frame: out };
+  };
+
+  // ── Connectors ──
+  const HEAD_TYPE: Record<string, { type: string; size: "med" | "lg" }> = {
+    arrow: { type: "triangle", size: "lg" },
+    open: { type: "arrow", size: "lg" },
+    triangle: { type: "triangle", size: "lg" },
+    diamond: { type: "diamond", size: "lg" },
+    "diamond-filled": { type: "diamond", size: "lg" },
+    circle: { type: "oval", size: "med" },
+  };
+  const labelLayer: Array<El | null> = [];
+  const edgeEl = (edge: DiagramEdge, geo: { path: string }): Array<El | null> => {
+    const cmds = byTag.get(`edge:${edge.id}`) ?? [];
+    const used = new Set<number>();
+    const strokeAt = cmds.findIndex((c) => c.op === "path");
+    const stroke = strokeAt >= 0 ? (used.add(strokeAt), cmds[strokeAt] as PathCmd) : undefined;
+    // The end glyphs follow the stroke, end first: the ones PowerPoint draws
+    // itself are taken; a crow's foot or a tee stays as drawn.
+    const notation = picture.view.settings?.notation;
+    const startMarker = endNotation(edge.startLabel, notation).marker;
+    const endMarker = endNotation(edge.endLabel, notation).marker;
+    const direction = edge.direction ?? "forward";
+    const endHead = edge.endHead ?? (direction !== "none" ? "arrow" : undefined);
+    const startHead = edge.startHead ?? (direction === "both" ? "arrow" : undefined);
+    // The emitter draws the end's glyph first, then the start's; each one
+    // PowerPoint can draw as a line end is taken, the rest stay as drawn.
+    let cursor = strokeAt + 1;
+    const lineEnd = (tag: "headEnd" | "tailEnd", head: string | undefined, marker: unknown): string => {
+      if (!head || marker) return `<a:${tag} type="none"/>`;
+      const at = cursor++;
+      const mapped = HEAD_TYPE[head];
+      if (!mapped) return `<a:${tag} type="none"/>`;
+      if (cmds[at]?.op === "path") used.add(at);
+      return `<a:${tag} type="${mapped.type}" w="${mapped.size}" len="${mapped.size}"/>`;
+    };
+    // PowerPoint's head is the line's START, its tail the end.
+    const tailXml = lineEnd("tailEnd", endHead, endMarker);
+    const headXml = lineEnd("headEnd", startHead, startMarker);
+
+    const route = mapSegs(parsePath(geo.path), P);
+    const g = connectorFor(route);
+    const glue = (nodeId: string, at: Pt | undefined, tag: "stCxn" | "endCxn") => {
+      const body = bodies.get(nodeId);
+      if (!body || !at) return "";
+      const { box } = body;
+      const fx = box.width ? (at.x - X(box.x)) / len(box.width) : 0.5;
+      const fy = box.height ? (at.y - Y(box.y)) / len(box.height) : 0.5;
+      const sites = presetSites(body.preset.prst, box.width, box.height, body.preset.adj);
+      return `<a:${tag} id="${body.id}" idx="${nearestSite(sites, fx, fy, box.height ? box.width / box.height : 1)}"/>`;
+    };
+    const first = route.find((s) => s.op === "M") as Extract<Seg, { op: "M" }> | undefined;
+    const lastSeg = [...route].reverse().find((s) => s.op !== "Z") as Exclude<Seg, { op: "Z" }> | undefined;
+    const id = newId();
+    edgeShapes.set(edge.id, id);
+    const label = (nid: string) => geometry.nodes.find((n) => n.node.id === nid)?.node.label.trim() || nid;
+    const geom =
+      g.prst === null
+        ? custGeom([{ segs: g.custom!, fill: false }], { x: g.x, y: g.y, w: g.w, h: g.h })
+        : prstGeomXml({ prst: g.prst, ...(g.adj ? { adj: g.adj } : {}) });
+    const xml =
+      `<p:cxnSp><p:nvCxnSpPr><p:cNvPr id="${id}" name="${esc(`${label(edge.source)} → ${label(edge.target)}`)}"${edge.label ? ` descr="${esc(edge.label)}"` : ""}/>` +
+      `<p:cNvCxnSpPr>${glue(edge.source, first?.p, "stCxn")}${glue(edge.target, lastSeg?.p, "endCxn")}</p:cNvCxnSpPr><p:nvPr/></p:nvCxnSpPr>` +
+      `<p:spPr><a:xfrm${g.rot ? ` rot="${angle(g.rot)}"` : ""}${g.flipH ? ' flipH="1"' : ""}${g.flipV ? ' flipV="1"' : ""}>` +
+      `<a:off x="${g.x}" y="${g.y}"/><a:ext cx="${Math.max(0, g.w)}" cy="${Math.max(0, g.h)}"/></a:xfrm>` +
+      geom +
+      lineOf(stroke ?? { stroke: "#64748b", strokeWidth: 1.8 }, 1, headXml + tailXml) +
+      "</p:spPr></p:cxnSp>";
+    const routeBox = segsBounds(route);
+    const els: Array<El | null> = [{ xml, box: routeBox }];
+
+    // The words: the label's lines as one box, everything else as drawn.
+    const labelLines = edge.label
+      ? cmds.flatMap((c, i) => (!used.has(i) && c.op === "text" && pieceOf(c.text, edge.label) ? [i] : []))
+      : [];
+    const sameRun = labelLines.filter((i) => {
+      const c = cmds[i] as TextCmd;
+      const head = cmds[labelLines[0]!] as TextCmd;
+      return c.x === head.x && c.size === head.size;
+    });
+    sameRun.forEach((i) => used.add(i));
+    labelLayer.push(textBox(sameRun.map((i) => cmds[i] as TextCmd), `Label: ${edge.label}`));
+    cmds.forEach((c, i) => {
+      if (used.has(i)) return;
+      const el = decor(c, c.op === "text" ? `Label: ${c.text}` : "Line end", undefined);
+      if (c.op === "text" || c.op === "circle") labelLayer.push(el);
+      else els.push(el);
+    });
+    return els;
+  };
+
+  // ── The tree: zones, frames with their members, connectors, cards, words ──
+  const placed = new Map(geometry.nodes.map((n) => [n.node.id, n]));
+  const isOpenFrame = (n: { node: DiagramNode; chip: boolean }) => !!kindDef(registry, n.node.kind).container && !n.chip;
+  /** The open frames holding a node on this slide, outermost first. */
+  const framesOf = (id: string): string[] => {
+    const chain: string[] = [];
+    const guard = new Set<string>();
+    let cursor = placed.get(id)?.node.parentId ?? null;
+    while (cursor && !guard.has(cursor)) {
+      guard.add(cursor);
+      const p = placed.get(cursor);
+      if (p && isOpenFrame(p)) chain.unshift(cursor);
+      cursor = p?.node.parentId ?? null;
+    }
+    return chain;
+  };
+  /** Where a line belongs: inside the innermost frame holding both its ends, or on the slide. */
+  const homeOf = (edge: DiagramEdge): string | null => {
+    const a = framesOf(edge.source);
+    const b = framesOf(edge.target);
+    let home: string | null = null;
+    for (let i = 0; i < Math.min(a.length, b.length) && a[i] === b[i]; i++) home = a[i]!;
+    return home;
+  };
+  const edgesByHome = new Map<string | null, Array<{ edge: DiagramEdge; geo: { path: string } }>>();
+  for (const e of geometry.edges) {
+    const home = homeOf(e.edge);
+    const list = edgesByHome.get(home);
+    if (list) list.push(e);
+    else edgesByHome.set(home, [e]);
+  }
+  const childrenOf = new Map<string | null, Array<{ node: DiagramNode; box: Box; chip: boolean }>>();
+  for (const n of geometry.nodes) {
+    const frames = framesOf(n.node.id);
+    const parent = frames.length ? frames[frames.length - 1]! : null;
+    const list = childrenOf.get(parent);
+    if (list) list.push(n);
+    else childrenOf.set(parent, [n]);
+  }
+
+  /** The contents of one level of nesting: frames (each a group), its lines, then its cards. */
+  const level = (frameId: string | null): Array<El | null> => {
+    const members = childrenOf.get(frameId) ?? [];
+    const out: Array<El | null> = [];
+    for (const m of members.filter(isOpenFrame)) {
+      const { frame } = frameEl(m.node, m.box);
+      out.push(group(m.node.label.trim() || "Group", [...frame, ...level(m.node.id)]));
+    }
+    for (const e of edgesByHome.get(frameId) ?? []) out.push(...edgeEl(e.edge, e.geo));
+    for (const m of members.filter((n) => !isOpenFrame(n))) {
+      const { body, extras } = nodeEl(m.node, m.box, m.chip);
+      out.push(group(m.node.label.trim() || kindDef(registry, m.node.kind).label, [body, ...extras]));
+    }
+    return out;
+  };
+
+  const zones: Array<El | null> = [];
+  for (const zone of picture.view.zones ?? []) {
+    const cmds = byTag.get(`zone:${zone.id}`) ?? [];
+    const hasRegion = zone.outline !== "none" || zone.fill !== false;
+    const region = hasRegion && cmds[0]?.op === "path" ? (cmds[0] as PathCmd) : undefined;
+    const parts: Array<El | null> = [];
+    if (region) {
+      const box = rectOf({ x: zone.x, y: zone.y, width: zone.w, height: zone.h });
+      // The zone's own outline: an ellipse, a polygon traced as drawn, or a
+      // rectangle at its shape's corner.
+      const geom =
+        zone.shape === "ellipse"
+          ? prstGeomXml({ prst: "ellipse" })
+          : zoneOutline(zone)
+            ? custGeom([{ segs: mapSegs(parsePath(region.d), P), fill: true }], box)
+            : prstGeomXml({ prst: "roundRect", adj: { adj: roundRectAdj(zoneCornerRadius(zone.shape), zone.w, zone.h) } });
+      parts.push(sp({ name: zone.label || "Zone", box, geom, fill: fillOf(region, box), line: lineOf(region) }));
+    }
+    cmds.forEach((c, i) => {
+      if (c === region && i === 0) return;
+      parts.push(decor(c, `${zone.label}: ${c.op === "text" ? "label" : "header"}`));
+    });
+    zones.push(group(`Zone: ${zone.label}`, parts));
+  }
+
+  const tree: Array<El | null> = [
+    group("Calendar", chromeBefore.map((c) => decor(c, "Calendar"))),
+    ...zones,
+    ...level(null),
+    ...labelLayer,
+    group("Legend", chromeAfter.map((c) => decor(c, c.op === "text" ? `Legend: ${c.text}` : "Legend"))),
+    titleEl(kit, input.title, input.size, palette),
+  ];
+
+  const name = [...input.title.crumbs, input.title.current].join(" › ");
+  return { xml: slideXml(name, kit.bg, tree), rels, nodeShapes, edgeShapes };
+}

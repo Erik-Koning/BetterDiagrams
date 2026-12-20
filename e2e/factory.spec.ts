@@ -36,8 +36,8 @@ test.describe("software-factory examples", () => {
       }
       try {
         await studio.goto();
-        await page.getByRole("button", { name: "Settings" }).click();
-        const menu = page.getByRole("menu", { name: "Settings" });
+        await page.getByRole("button", { name: "Settings", exact: true }).click();
+        const menu = page.getByRole("menu", { name: "Settings", exact: true });
         await expect(
           menu.locator(".app__dropdown-subcaption", {
             hasText: /^e2e software factory$/i,

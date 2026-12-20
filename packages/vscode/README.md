@@ -130,7 +130,27 @@ plus the diagram's **Checks**.
     `kind`, `clouds`, `geometry` and `file`. The agent hears only that you have it.
   - `#betterDiagramsValidate`: a check of a `file` (as VS Code has it, unsaved edits included)
     or of `json` text. It says whether the file opens, what the editor would repair or drop
-    (unknown keys, values outside the vocabulary, edges to nothing) and lists the Checks.
+    (unknown keys, values outside the vocabulary, edges to nothing) and lists the Checks. For a
+    file it also measures the layout (a score out of 100, overlapping boxes, lines through boxes,
+    boxes with no position), says how new the diagram is, and what of it to arrange.
+  - `#betterDiagramsArrange`: lays a `file` out with the editor's own arrangements, as one edit
+    Undo takes back. `scope: "all"` arranges the whole diagram: Best fit, which keeps a
+    placement that already measures well, or the `mode` named (`flow`, `untangle`, `directed`,
+    `roadmap`), which is recorded so Tidy keeps it. `scope: "new"` places only the boxes in `ids`,
+    and any with no position, beside what they're wired to; nothing else moves. `scope: "polish"`
+    keeps the arrangement and fixes it by the smallest moves.
+  - `#betterDiagramsBuild`: builds up a `file`'s hierarchy by box id, the way the hierarchy view
+    does: add a box beside another or below it, move a box under another, reorder siblings,
+    connect two boxes, group some, or add an indented outline under a box. Each new or moved box
+    is placed beside what it hangs from and nothing else moves. The steps apply as one edit, all
+    or none, and a step that can't be done says why.
+
+  How much an agent arranges depends on how settled the diagram is. A diagram it has just made
+  is its own to lay out whole. Once the arrange tool has laid one out, a change is most likely a
+  follow-up, and the agent places only what it added. Once you have edited one in the diagram
+  editor, or it is committed to git, the arrangement is yours: the agent places what it added,
+  and before it lays out the whole diagram again, VS Code asks you. The extension remembers your
+  edits per workspace; edits made on another machine count once they're committed.
 - **Agents that read files** (Claude Code, Codex, Cursor): **Better Diagrams: Add Agent
   Instructions…** writes the format into the repo (`docs/better-diagrams.md` to begin with,
   with the clouds you pick) and adds a short pointer to it to `AGENTS.md`, `CLAUDE.md` or

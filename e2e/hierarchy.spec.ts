@@ -219,6 +219,240 @@ test.describe("editing from the hierarchy view", () => {
     }
     expect(before.nodes.length + 2).toBe(after.nodes.length);
   });
+
+  test("builds beside a box from its hover handles: a sibling under the box above, which spans both", async ({ page, studio }, testInfo) => {
+    const file = testInfo.outputPath("siblings.json");
+    const box = (id: string, label: string, x: number, y: number) => ({ id, label, kind: "service", x, y, w: 170, h: 76 });
+    await writeFile(
+      file,
+      JSON.stringify({
+        version: 1,
+        meta: { title: "Siblings" },
+        nodes: [box("api", "Public API", 0, 120), box("orders", "Orders", 300, 0), box("billing", "Billing", 300, 240)],
+        edges: [
+          { id: "a-o", source: "api", target: "orders", label: "", style: "solid", color: "slate" },
+          { id: "a-b", source: "api", target: "billing", label: "", style: "solid", color: "slate" },
+        ],
+      }),
+    );
+    await studio.goto();
+    await studio.importFile(file);
+    await expect(studio.nodeTitled("Orders")).toBeVisible();
+    await studio.root.getByRole("button", { name: "Hierarchy" }).click();
+    const canvas = page.getByTestId("hierarchy-canvas");
+    const cell = (name: string) => canvas.locator(".as-hier__cell", { hasText: name });
+
+    // Pointed at, not picked: its handles come up, and stay up while the
+    // pointer crosses to one.
+    await cell("Orders").hover();
+    const right = page.getByRole("button", { name: /Add a box beside Orders, on its right/ });
+    await expect(right).toBeVisible();
+    await expect(page.getByRole("button", { name: /Add a box (above|below) Orders/ })).toHaveCount(2);
+    await right.hover();
+    // Where it will go, and what it will hang from.
+    await expect(canvas.locator(".as-hier__ghostbar, .as-hier__ghost")).toBeVisible();
+    await expect(canvas.locator(".as-hier__cell--feeding")).toHaveText(/Public API/);
+    await right.click();
+
+    const name = canvas.getByRole("textbox", { name: "Name" });
+    await name.fill("Shipping");
+    await name.press("Enter");
+    const shipping = cell("Shipping");
+    await expect(shipping).toBeVisible();
+    // Between the two, on their row, under Public API spanning all three.
+    const [api, orders, ship, billing] = await Promise.all(["Public API", "Orders", "Shipping", "Billing"].map((n) => cell(n).boundingBox()));
+    expect(ship!.y).toBeCloseTo(orders!.y, 0);
+    expect(orders!.x).toBeLessThan(ship!.x);
+    expect(ship!.x).toBeLessThan(billing!.x);
+    expect(api!.x).toBeLessThanOrEqual(orders!.x + 1);
+    expect(api!.x + api!.width).toBeGreaterThanOrEqual(billing!.x + billing!.width - 1);
+
+    // In the document: fed by what feeds Orders, and clear of every box.
+    const doc = await studio.liveDoc();
+    const fresh = doc.nodes.find((n) => n.label === "Shipping")!;
+    expect(doc.edges.filter((e) => e.target === fresh.id).map((e) => e.source)).toEqual(["api"]);
+    for (const a of doc.nodes) {
+      for (const b of doc.nodes) {
+        if (a.id >= b.id) continue;
+        const apart = a.x + Number(a.w) <= b.x || b.x + Number(b.w) <= a.x || a.y + Number(a.h) <= b.y || b.y + Number(b.h) <= a.y;
+        expect(apart, `${a.label} overlaps ${b.label}`).toBe(true);
+      }
+    }
+  });
+});
+
+test.describe("building the hierarchy by dragging", () => {
+  const box = (id: string, label: string, x: number, y: number) => ({ id, label, kind: "service", x, y, w: 170, h: 76 });
+  const line = (source: string, target: string) => ({ id: `${source}-${target}`, source, target, label: "", style: "solid", color: "slate" });
+  /** An API over three services, the first with a database; left to right. */
+  const DOC = {
+    version: 1,
+    meta: { title: "Drag to build" },
+    nodes: [box("api", "Public API", 0, 120), box("orders", "Orders", 300, 0), box("ship", "Shipping", 300, 120), box("bill", "Billing", 300, 240), box("db", "Orders DB", 600, 0)],
+    edges: [line("api", "orders"), line("api", "ship"), line("api", "bill"), line("orders", "db")],
+  };
+  const open = async (page: import("@playwright/test").Page, studio: import("./fixtures").Studio, file: string) => {
+    await writeFile(file, JSON.stringify(DOC));
+    await studio.goto();
+    await studio.importFile(file);
+    await expect(studio.nodeTitled("Orders")).toBeVisible();
+    await studio.root.getByRole("button", { name: "Hierarchy" }).click();
+    const canvas = page.getByTestId("hierarchy-canvas");
+    await expect(canvas.locator(".as-hier__cell", { hasText: "Billing" })).toBeVisible();
+    return canvas;
+  };
+  /** Press at the middle of `from`, move in steps to (x, y) inside `to`'s box, and let go. */
+  const dragTo = async (page: import("@playwright/test").Page, from: { x: number; y: number }, to: { x: number; y: number }) => {
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(from.x + 12, from.y + 6, { steps: 3 });
+    await page.mouse.move(to.x, to.y, { steps: 12 });
+    await page.mouse.up();
+  };
+  const middle = (b: { x: number; y: number; width: number; height: number }) => ({ x: b.x + b.width / 2, y: b.y + b.height / 2 });
+
+  test("a box dropped on the middle of another hangs under it, its branch with it", async ({ page, studio }, testInfo) => {
+    const canvas = await open(page, studio, testInfo.outputPath("move.json"));
+    const orders = (await canvas.locator(".as-hier__cell", { hasText: /^Orders$/ }).boundingBox())!;
+    const ship = (await canvas.locator(".as-hier__cell", { hasText: "Shipping" }).boundingBox())!;
+    await dragTo(page, middle(orders), middle(ship));
+    await expect.poll(async () => (await studio.liveDoc()).edges.map((e) => `${e.source}>${e.target}`).sort()).toEqual(
+      ["api>bill", "api>ship", "orders>db", "ship>orders"],
+    );
+    // Drawn under Shipping now, and the database under it.
+    const after = async (name: string | RegExp) => (await canvas.locator(".as-hier__cell", { hasText: name }).boundingBox())!;
+    expect((await after(/^Orders$/)).y).toBeGreaterThan((await after("Shipping")).y);
+    expect((await after("Orders DB")).y).toBeGreaterThan((await after(/^Orders$/)).y);
+  });
+
+  test("a box dragged along its row takes another place among its siblings", async ({ page, studio }, testInfo) => {
+    const canvas = await open(page, studio, testInfo.outputPath("reorder.json"));
+    const bill = (await canvas.locator(".as-hier__cell", { hasText: "Billing" }).boundingBox())!;
+    const orders = (await canvas.locator(".as-hier__cell", { hasText: /^Orders$/ }).boundingBox())!;
+    // Billing, from the end of the row to before Orders: just left of Orders' edge.
+    await dragTo(page, middle(bill), { x: orders.x + 4, y: orders.y + orders.height / 2 });
+    await expect.poll(async () => {
+      const xs = await Promise.all(["Billing", "Orders", "Shipping"].map(async (n) => (await canvas.locator(".as-hier__cell", { hasText: new RegExp(`^${n}$`) }).boundingBox())!.x));
+      return xs[0]! < xs[1]! && xs[1]! < xs[2]!;
+    }).toBe(true);
+    // The canvas reads them in that order too: down the column they share.
+    const doc = await studio.liveDoc();
+    const y = (id: string) => doc.nodes.find((n) => n.id === id)!.y;
+    expect(y("bill")).toBeLessThan(y("orders"));
+    expect(y("orders")).toBeLessThan(y("ship"));
+  });
+
+  test("a below handle dragged onto another box wires the two, rather than adding one", async ({ page, studio }, testInfo) => {
+    const canvas = await open(page, studio, testInfo.outputPath("connect.json"));
+    const ship = canvas.locator(".as-hier__cell", { hasText: "Shipping" });
+    await ship.hover();
+    const below = page.getByRole("button", { name: /Add a box below Shipping/ });
+    await expect(below).toBeVisible();
+    const db = (await canvas.locator(".as-hier__cell", { hasText: "Orders DB" }).boundingBox())!;
+    const handle = (await below.boundingBox())!;
+    const before = (await studio.liveDoc()).nodes.length;
+    await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(handle.x + 20, handle.y + 30, { steps: 4 });
+    // The line follows the pointer; the box it would reach is ringed.
+    await page.mouse.move(db.x + db.width / 2, db.y + db.height / 2, { steps: 12 });
+    await expect(canvas.locator(".as-hier__dragline")).toBeVisible();
+    await expect(canvas.locator(".as-hier__cell--droptarget")).toHaveText(/Orders DB/);
+    await page.mouse.up();
+    await expect.poll(async () => (await studio.liveDoc()).edges.some((e) => e.source === "ship" && e.target === "db")).toBe(true);
+    expect((await studio.liveDoc()).nodes.length).toBe(before);
+  });
+});
+
+test.describe("typing, pasting and picking several in the hierarchy", () => {
+  const box = (id: string, label: string, x: number, y: number) => ({ id, label, kind: "service", x, y, w: 170, h: 76 });
+  const line = (source: string, target: string) => ({ id: `${source}-${target}`, source, target, label: "", style: "solid", color: "slate" });
+  const DOC = {
+    version: 1,
+    meta: { title: "Type to build" },
+    nodes: [box("api", "Public API", 0, 120), box("orders", "Orders", 300, 0), box("ship", "Shipping", 300, 120), box("bill", "Billing", 300, 240)],
+    edges: [line("api", "orders"), line("api", "ship"), line("api", "bill")],
+  };
+  const open = async (page: import("@playwright/test").Page, studio: import("./fixtures").Studio, file: string) => {
+    await writeFile(file, JSON.stringify(DOC));
+    await studio.goto();
+    await studio.importFile(file);
+    await expect(studio.nodeTitled("Orders")).toBeVisible();
+    await studio.root.getByRole("button", { name: "Hierarchy" }).click();
+    const canvas = page.getByTestId("hierarchy-canvas");
+    await expect(canvas.locator(".as-hier__cell", { hasText: "Billing" })).toBeVisible();
+    return canvas;
+  };
+  const cell = (canvas: import("@playwright/test").Locator, name: string) => canvas.locator(".as-hier__cell", { hasText: new RegExp(`^${name}$`) });
+  const idOf = async (studio: import("./fixtures").Studio, label: string) => (await studio.liveDoc()).nodes.find((n) => n.label === label)?.id;
+  const feeds = async (studio: import("./fixtures").Studio, label: string) => {
+    const doc = await studio.liveDoc();
+    const id = doc.nodes.find((n) => n.label === label)?.id;
+    return doc.edges.filter((e) => e.target === id).map((e) => doc.nodes.find((n) => n.id === e.source)?.label);
+  };
+
+  test("an outline typed box by box: Enter for the next, Tab a level in, Esc to stop", async ({ page, studio }, testInfo) => {
+    const canvas = await open(page, studio, testInfo.outputPath("outline.json"));
+    await cell(canvas, "Billing").click();
+    await page.keyboard.press("Alt+ArrowRight");
+    const name = page.getByRole("textbox", { name: "Name" });
+    await expect(name).toBeFocused();
+    await name.fill("Payments");
+    await page.keyboard.press("Enter");
+    // The next box waits, named before it is made.
+    const next = page.getByRole("textbox", { name: /^Name of the next box/ });
+    await expect(next).toBeFocused();
+    await expect(next).toHaveAttribute("aria-label", "Name of the next box, beside Payments");
+    await next.fill("Refunds");
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Tab");
+    await expect(next).toHaveAttribute("aria-label", "Name of the next box, under Refunds");
+    await next.fill("Chargebacks");
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Escape");
+    await expect(next).toHaveCount(0);
+    await expect.poll(() => feeds(studio, "Chargebacks")).toEqual(["Refunds"]);
+    expect(await feeds(studio, "Payments")).toEqual(["Public API"]);
+    expect(await feeds(studio, "Refunds")).toEqual(["Public API"]);
+    await expect(cell(canvas, "Chargebacks")).toBeVisible();
+  });
+
+  test("an indented list pasted under a picked box becomes its branch", async ({ page, studio }, testInfo) => {
+    const canvas = await open(page, studio, testInfo.outputPath("paste.json"));
+    await cell(canvas, "Shipping").click();
+    // The paste event ⌘V fires, with the list on the clipboard.
+    await page.evaluate(() => {
+      const data = new DataTransfer();
+      data.setData("text/plain", "- Carriers\n  - UPS\n  - DHL\n- Tracking");
+      window.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true }));
+    });
+    await expect.poll(() => feeds(studio, "UPS")).toEqual(["Carriers"]);
+    expect(await feeds(studio, "DHL")).toEqual(["Carriers"]);
+    expect(await feeds(studio, "Carriers")).toEqual(["Shipping"]);
+    expect(await feeds(studio, "Tracking")).toEqual(["Shipping"]);
+    await expect(cell(canvas, "DHL")).toBeVisible();
+  });
+
+  test("boxes picked with ⇧ drag together under another, and the toast takes it back", async ({ page, studio }, testInfo) => {
+    const canvas = await open(page, studio, testInfo.outputPath("several.json"));
+    await cell(canvas, "Orders").click();
+    await cell(canvas, "Billing").click({ modifiers: ["Shift"] });
+    await expect(canvas.locator(".as-hier__cell--selected")).toHaveCount(2);
+    const from = (await cell(canvas, "Orders").boundingBox())!;
+    const to = (await cell(canvas, "Shipping").boundingBox())!;
+    await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(from.x + from.width / 2 + 12, from.y + from.height / 2 + 6, { steps: 3 });
+    await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 12 });
+    await expect(canvas.locator(".as-hier__dragmore")).toHaveText(/and 1 more/);
+    await page.mouse.up();
+    await expect.poll(() => feeds(studio, "Orders")).toEqual(["Shipping"]);
+    expect(await feeds(studio, "Billing")).toEqual(["Shipping"]);
+    // On the canvas too: both now stand beside Shipping's other children, none overlapping.
+    await studio.root.getByRole("button", { name: /^Undo: Moved 2 boxes under Shipping/ }).click();
+    await expect.poll(() => feeds(studio, "Orders")).toEqual(["Public API"]);
+    expect(await idOf(studio, "Billing")).toBe("bill");
+  });
 });
 
 test.describe("the hierarchy in the interactive HTML page", () => {

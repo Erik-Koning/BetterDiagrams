@@ -3,6 +3,108 @@
 All notable changes to `@mosphere/better-diagrams`. The public API is pinned in
 `packages/better-diagrams/etc/*.api.md`; a change there is listed here.
 
+## 0.8.0 — 2026-12-20
+
+### Added
+
+- **The legend can be hidden: View → Legend.** A check in the View menu puts the corner legend
+  away and brings it back, for an editor and a reader alike. It is offered while the canvas has
+  a legend to hide, and while it is hidden, so there is always a way back; turning **Symbol key**
+  on brings a hidden legend back with it. Only the screen: the document is not touched and a
+  picture exported keeps its legend. A host holds it with `legendShown`, `defaultLegendShown`
+  and `onLegendShownChange`, or `getLegendShown()` / `setLegendShown()` on the `ref`;
+  `legend={false}` still means no legend at all, and no check for one.
+
+- **Type a hierarchy as an outline.** In the hierarchy view, naming a box just added and pressing
+  `Enter` brings up the next box beside it — dashed, its name field open, not in the document
+  until it is named. `Tab` takes it a level in, `⇧Tab` out, `Esc` stops without making anything.
+  With a box picked, `Tab` and `⇧Tab` move it a level in or out. Pasted text becomes a branch:
+  an indented or bulleted list (Markdown bullets, numbers, checkboxes, headings) is a box per
+  line, under the picked box. In code: `parseOutline` and `addOutline`.
+
+- **More building in the hierarchy.** `⇧`/`⌘` with a press picks several boxes — grouped or
+  deleted together from the inspector, and dragged together under a box or along their row. A
+  line that stands for several connections can be picked (and deleted) too. `⌘C`/`⌘V` there is
+  the editor's own clipboard, shared with the diagram. Moving a box under another moves it on
+  the canvas as well, beside its new parent's other children, and the line keeps its label. The
+  arrow keys scroll to keep the box they walk to in sight. A toast for an edit that can be taken
+  back has an **Undo** button. The building edits are public from the contract entry:
+  `addSibling`, `moveUnder`, `reorderSiblings`, `connectBoxes`, `groupBoxes`, `parseOutline`,
+  `addOutline`. `HierarchyCanvas` takes `selectedIds`, `onNameKey`, `nextBox`/`onNext`, and
+  `onSelect`/`onReorder` say whether a press extended the pick and which box was dragged.
+
+- **PowerPoint (.pptx) export.** A built-in exporter writes a deck of native, editable shapes: a
+  slide per level with links between them, boxes as PowerPoint's own shapes holding their text,
+  lines as connectors glued to their boxes (they follow a box that is moved), groups as real
+  groups and icons as vector shapes, dressed like the picture exports. Hand-written OOXML in its
+  own folder (`src/pptx`), no new dependency, loaded only when a deck is exported (the main
+  bundle grows by about 1 KB); headless as `@mosphere/better-diagrams/pptx`
+  (`renderTemplateToPptx`). The deck opens on a title slide with a linked contents list
+  (`titleSlide: false` leaves it out) and carries speaker notes from the level's and the boxes'
+  descriptions. **PowerPoint, as a hierarchy (.pptx)** (`pptx-hierarchy`, or `view: "hierarchy"`)
+  exports the hierarchy view's levels and folds as slides of cells and glued elbow connectors.
+  Sequence diagrams export to PowerPoint too (`renderSequenceToPptx`, and in the sequence
+  editor's Export menu).
+
+- **Build straight in the hierarchy view: a box beside a box.** Each box has a box-and-plus on
+  its left and right sides that adds a sibling: a box led into by whatever leads into it, so the
+  box above the two widens to span them both — its width split between them. On the canvas the
+  new box goes across the flow from the box, level with it and one gap off its side: into free
+  room where there is some, else the boxes past it move along (frames grow, rows stay lined up),
+  so it lands next to the box in the hierarchy rather than past its other siblings. While the
+  handle is pointed at, a dashed outline (or a bar in the gap, where a neighbour stands) shows
+  where it will go, and the box it will hang from is lit. Beside a top box is another top box.
+- **Handles on hover.** A box's handles — above, below and beside — come up while the pointer is
+  on it, not only once it is picked, and stay up while the pointer crosses to one. With a box
+  picked, `⌥↑`, `⌥↓`, `⌥←` and `⌥→` add above, below and beside from the keyboard.
+- **Build a diagram from nothing in the hierarchy.** An empty level draws its first box ready to
+  press, put in the document only once pressed; **Start inside** gives a box a level of its own,
+  empty and ready the same way. A box made there that nothing connects yet stays drawn.
+- **Drag to hang, reorder and connect.** A box dropped on the middle of another hangs under it
+  (its lines in are replaced by one from the new parent; its branch comes with it), dropped
+  along its row it takes another place among its siblings, and an above or below handle
+  dropped on a box wires the two. A ghost beside the pointer says what letting go will do.
+- **Delete, copy, paste, duplicate and the arrows in the hierarchy.** `Delete` removes the
+  picked box or line (a press on a line picks it), `⌘D` duplicates the box beside it, `⌘C` /
+  `⌘V` makes it again under another box, and the arrow keys walk up, down and along the rows.
+  Only what the view draws is deleted.
+- **A small inspector in the hierarchy.** A picked box's name, kind, status, icon, description
+  and colour, with Start inside, Duplicate and Delete; **More** for every setting plus Add a user
+  and Group the row, held from box to box until **Less**.
+- `HierarchyCanvas` takes `canAdd(id, place)`, `onAddFirst`, `onConnect`, `onMoveUnder`,
+  `onReorder`, `selectedEdgeIds` and `onSelectLine`; `HierarchyAddPlace` is `"above"`, `"below"`,
+  `"left"` or `"right"`. `hierarchyView` takes `keep` and `openEmpty`.
+- **`placeAdded(doc, ids)`: boxes added to a laid-out diagram, placed without laying it out
+  again.** Each goes where the editor's quick-add would put a box beside the one it's wired to,
+  a chain of new boxes runs out one after another, and a box wired to nothing in place is
+  stacked below what its frame holds. Nothing else moves but what a grown frame pushes along.
+  For an agent or script adding to an arrangement a person made; the VS Code extension's
+  arrange tool uses it.
+
+### Changed
+
+- **Shift-click takes in a run.** On an element of the kind last clicked (a line, box, frame,
+  note or region) it adds every one of that kind that the straight line from the last click to
+  this one crosses, and carries the run on from there. On an element of another kind it adds
+  that element alone, and the next run starts from it; a ⌘/Ctrl-click starts a new run too, of
+  whatever it hits. Shift-click no longer takes an element out of the selection: ⌘/Ctrl-click
+  does that. Under the Cursor tool, a Shift-click whose pointer drifts up to 4px is still a
+  click; it used to start a rubber band that replaced the selection, and a Shift-press on a
+  box no longer drops it.
+- **A click may wobble.** A press that moves up to 4px before it lets go is a click, on a box
+  and on bare canvas alike: it picks what it is on, where it used to count as a drag that went
+  nowhere and pick nothing. A box starts to move once the pointer has gone further than that.
+- The above and below arrows in the hierarchy stand just off the middle of the box, beside the
+  line that runs into it rather than on its arrowhead.
+
+### Fixed
+
+- **A Shift- or ⌘/Ctrl-click on bare canvas changes nothing.** Under the Select and Pan tools
+  it emptied the selection. Under the Cursor tool the boxes stayed lit while the editor held
+  nothing selected, so the inspector closed and the next Shift-click could take a selected
+  element out. It lifted the row marks of a followed reference too; those stay now, and only
+  an open menu closes.
+
 ## 0.7.0 — 2026-12-17
 
 ### Added

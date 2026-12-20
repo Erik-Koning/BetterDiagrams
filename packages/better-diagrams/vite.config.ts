@@ -50,6 +50,10 @@ export default defineConfig({
         // standalone server `better-diagrams` runs. Node only; Prettier, an
         // optional peer, is imported only to format what it writes.
         disk: `${here}src/disk/index.ts`,
+        // The PowerPoint writer, for a script that builds decks headless. The
+        // editor's own "PowerPoint (.pptx)" export reaches the same module
+        // through a dynamic `import()`, so the main entry never carries it.
+        pptx: `${here}src/pptx/index.ts`,
       },
       name: "ArchitectureStudio",
       formats: ["es", "cjs"],

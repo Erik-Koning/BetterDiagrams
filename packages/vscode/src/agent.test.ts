@@ -3,7 +3,11 @@ import { EMPTY_TEMPLATE, buildSequencePrompt, templatePromptContext } from "@mos
 import { registry } from "@app/documents.js";
 import {
   INSTRUCTIONS_MARK,
+  arrangeDiagram,
+  arrangePlan,
   checkDiagram,
+  standingOf,
+  unplacedIds,
   fixDiagram,
   instructionsMarkdown,
   promptKindOf,
@@ -72,6 +76,8 @@ describe("checkDiagram", () => {
         "The editor reads it exactly as written: nothing is repaired or dropped.",
         "",
         "Checks: none.",
+        "",
+        "Layout: score 100/100 (diagrams arranged by hand score 90 and up).",
       ].join("\n"),
     );
   });
@@ -196,5 +202,209 @@ describe("fixDiagram", () => {
     const { text, report } = await fixDiagram("shop.json", json(withBadEdge));
     expect(JSON.parse(text!).edges).toHaveLength(1);
     expect(report).toContain("What was repaired or dropped:");
+  });
+});
+
+// Three boxes piled on one another: what a model's guessed coordinates can come to.
+const piled = {
+  version: 1,
+  nodes: [
+    { id: "web", label: "Storefront", kind: "service", x: 0, y: 0 },
+    { id: "api", label: "Orders API", kind: "service", x: 40, y: 10 },
+    { id: "db", label: "Orders DB", kind: "database", x: 80, y: 20 },
+  ],
+  edges: [
+    { id: "e1", source: "web", target: "api" },
+    { id: "e2", source: "api", target: "db" },
+  ],
+};
+// The shop with a cache an agent added and gave no position.
+const withCache = {
+  ...shop,
+  nodes: [...shop.nodes, { id: "cache", label: "Cache", kind: "service" }],
+  edges: [...shop.edges, { id: "e2", source: "api", target: "cache" }],
+};
+const unplaced = {
+  version: 1,
+  nodes: [
+    { id: "a", label: "A", kind: "service" },
+    { id: "b", label: "B", kind: "service" },
+  ],
+  edges: [{ id: "e1", source: "a", target: "b" }],
+};
+const person = { personEditedAt: "2026-12-01T10:00:00.000Z" };
+const committed = { committedAt: "2026-11-20T09:00:00+01:00" };
+const arranged = { arrangedAt: "2026-12-02T10:00:00.000Z" };
+
+describe("standingOf", () => {
+  it("is established once a person has edited or committed it, arranged once the tool laid it out, else new", () => {
+    expect(standingOf()).toBe("new");
+    expect(standingOf(arranged)).toBe("arranged");
+    expect(standingOf({ ...arranged, ...person })).toBe("established");
+    expect(standingOf(committed)).toBe("established");
+  });
+});
+
+describe("unplacedIds", () => {
+  it("is the boxes the file gives no x or no y", () => {
+    expect(unplacedIds(withCache)).toEqual(["cache"]);
+    expect(unplacedIds({ nodes: [{ id: "a", x: 1 }, { id: "b", x: 0, y: 0 }] })).toEqual(["a"]);
+    expect(unplacedIds({ participants: [] })).toEqual([]);
+  });
+});
+
+describe("checkDiagram's layout", () => {
+  it("measures a messy new diagram and says to arrange all of it if the agent made it", () => {
+    const report = checkDiagram("piled.json", json(piled), {});
+    expect(report).toMatch(/Layout: score \d+\/100 \(diagrams arranged by hand score 90 and up\); errors: boxes overlap ×\d/);
+    expect(report).toContain("How new: new.");
+    expect(report).toContain('if you created this diagram for this request, arrange it: arrange_better_diagram with scope "all"');
+    expect(report).toContain('If it was there before this request, keep its arrangement');
+  });
+
+  it("keeps a person's arrangement: place what was added, rearrange it all only on request", () => {
+    const report = checkDiagram("piled.json", json(piled), { ...person, ...committed });
+    expect(report).toContain(
+      "How new: established: a person changed it in the diagram editor on 2026-12-01, and it was committed to git on 2026-11-20.",
+    );
+    expect(report).toContain('scope "new" and the ids of the boxes you added');
+    expect(report).toContain("Arrange all of it only if the person asks; VS Code asks them to confirm.");
+  });
+
+  it("reads a diagram the tool arranged as a follow-up", () => {
+    const report = checkDiagram("piled.json", json(piled), arranged);
+    expect(report).toContain("How new: arranged by the arrange tool on 2026-12-02.");
+    expect(report).toContain("it has been arranged once already, so keep that arrangement");
+  });
+
+  it("names the boxes without a position", () => {
+    expect(checkDiagram("shop.json", json(withCache), person)).toContain("1 box without a position (cache): it opens at the top left, over whatever is there.");
+  });
+
+  it("says to lay out a diagram with nothing placed, however settled it is", () => {
+    const report = checkDiagram("new.json", json(unplaced), person);
+    expect(report).toContain("Layout: nothing in it has a position yet.");
+    expect(report).toContain('Next: arrange it. arrange_better_diagram with scope "all" lays out the whole diagram.');
+  });
+
+  it("measures JSON text, which has no history to go by", () => {
+    const report = checkDiagram("The JSON", json(piled));
+    expect(report).toContain("Layout: score");
+    expect(report).not.toContain("How new");
+  });
+});
+
+describe("arrangePlan", () => {
+  it("lays out all of a new diagram, and asks no one", () => {
+    expect(arrangePlan(json(piled))).toEqual({ scope: "all" });
+  });
+
+  it("places what was added to a settled diagram, else polishes it", () => {
+    expect(arrangePlan(json(withCache), { history: person })).toEqual({ scope: "new" });
+    expect(arrangePlan(json(piled), { history: arranged, ids: ["db"] })).toEqual({ scope: "new" });
+    expect(arrangePlan(json(piled), { history: arranged })).toEqual({ scope: "polish" });
+    expect(arrangePlan(json(piled), { history: arranged, mode: "flow" })).toEqual({ scope: "all" });
+    // "auto" is what leaving them out means: a model filling in every field doesn't widen a follow-up.
+    expect(arrangePlan(json(withCache), { history: arranged, mode: "auto", direction: "auto" })).toEqual({ scope: "new" });
+    expect(arrangePlan(json(piled), { history: person, mode: "auto" })).toEqual({ scope: "polish" });
+  });
+
+  it("asks the person before all of an established diagram is laid out again", () => {
+    expect(arrangePlan(json(piled), { history: arranged, scope: "all" })).toEqual({ scope: "all" });
+    expect(arrangePlan(json(piled), { history: { ...person, ...committed }, scope: "all" })).toEqual({
+      scope: "all",
+      ask: "A person changed it in the diagram editor on 2026-12-01, and it's committed to git (2026-11-20). Arranging all of it may move every box in it.",
+    });
+    // Nothing placed is nothing to lose.
+    expect(arrangePlan(json(unplaced), { history: person, scope: "new" })).toEqual({ scope: "all" });
+  });
+
+  it("has nothing to plan for what can't be arranged", () => {
+    expect(arrangePlan("{")).toBeUndefined();
+    expect(arrangePlan(json({ version: 1, participants: [], messages: [] }))).toBeUndefined();
+  });
+});
+
+describe("arrangeDiagram", () => {
+  const at = (text: string, id: string) => {
+    const n = JSON.parse(text).nodes.find((m: { id: string }) => m.id === id);
+    return [n.x, n.y];
+  };
+
+  it("lays out all of a new diagram, and says how the layout measures before and after", async () => {
+    const { text, report, scope } = await arrangeDiagram("piled.json", json(piled));
+    expect(scope).toBe("all");
+    // Best fit: the boxes' own arrangement, polished, when that measures about as well as placing them afresh.
+    expect(report).toMatch(/^(Arranged all of piled\.json: placed from the graph \(Best fit\)|Kept piled\.json's arrangement, which measures about as well as Best fit's, and polished it)\. Layout score (\d+) → (\d+) \(boxes overlap 3 → 0, line runs through a box 2 → 0\)\./);
+    const [, before, after] = report.match(/Layout score (\d+) → (\d+)/)!;
+    expect(Number(after)).toBeGreaterThan(Number(before));
+    expect(report).toContain("The person can take it back with Undo.");
+    expect(checkDiagram("piled.json", text!, {})).toContain("Nothing to arrange.");
+  });
+
+  it("uses the arrangement asked for, and records it for the editor's next Tidy", async () => {
+    const { text, report } = await arrangeDiagram("piled.json", json(piled), { mode: "flow" });
+    expect(JSON.parse(text!).settings.arrange).toBe("flow");
+    expect(report).toMatch(/^Arranged all of piled\.json: placed left to right \(Flow\), and set it to arrange that way at its next Tidy\./);
+  });
+
+  it("places only what was added, beside what it's wired to, and moves nothing else", async () => {
+    const { text, report, scope } = await arrangeDiagram("shop.json", json(withCache), { history: person });
+    expect(scope).toBe("new");
+    expect(report).toMatch(/^Placed cache in shop\.json beside what it's wired to\. Nothing else moved\. Layout score/);
+    expect(at(text!, "web")).toEqual([0, 0]);
+    expect(at(text!, "api")).toEqual([320, 0]);
+    expect(at(text!, "cache")[0]).toBeGreaterThan(320);
+  });
+
+  it("says when there's nothing to place, or no such box", async () => {
+    expect((await arrangeDiagram("shop.json", json(shop), { history: person, scope: "new" })).report).toBe(
+      "Nothing to place in shop.json: give the ids of the boxes you added as ids.",
+    );
+    const { report } = await arrangeDiagram("shop.json", json(withCache), { history: person, ids: ["ghost"] });
+    expect(report).toMatch(/^Placed cache in shop\.json beside what it's wired to\. Nothing else moved\. No box has the id ghost\. Layout score/);
+  });
+
+  it("takes \"auto\" for what leaving mode and direction out means, unless the diagram is set otherwise", async () => {
+    // A follow-up with every field filled in places what was added, and moves nothing else.
+    const filled = await arrangeDiagram("shop.json", json(withCache), { history: arranged, mode: "auto", direction: "auto" });
+    expect(filled.report).toMatch(/^Placed cache in shop\.json beside what it's wired to\. Nothing else moved\./);
+    // Best fit, which keeps an arrangement that measures well, as with no mode at all.
+    const best = await arrangeDiagram("shop.json", json(shop), { scope: "all", mode: "auto", direction: "auto" });
+    expect(best.text).toBeUndefined();
+    expect(best.report).toMatch(/^Kept shop\.json's arrangement/);
+    // A diagram set to Flow, and to read downward, is set back to Best fit and no set direction.
+    const set = { ...piled, settings: { arrange: "flow", layout: { direction: "down" } } };
+    const back = await arrangeDiagram("piled.json", json(set), { scope: "all", mode: "auto", direction: "auto" });
+    expect(JSON.parse(back.text!).settings).toEqual({ arrange: "auto" });
+    expect(back.report).toMatch(/^Arranged all of piled\.json: placed from the graph \(Best fit\), and set it to arrange that way/);
+  });
+
+  it("places a box with no position before it polishes", async () => {
+    const { text, report } = await arrangeDiagram("shop.json", json(withCache), { history: person, scope: "polish" });
+    expect(report).toMatch(/^Placed cache, which had no position, then polished shop\.json/);
+    expect(at(text!, "cache")[0]).toBeGreaterThan(320);
+  });
+
+  it("keeps mode and direction to laying out the whole diagram", async () => {
+    expect((await arrangeDiagram("shop.json", json(withCache), { scope: "new", mode: "flow" })).report).toBe(
+      'mode and direction lay out the whole diagram: they go with scope "all", not "new".',
+    );
+    expect((await arrangeDiagram("shop.json", json(shop), { mode: "sideways" as never })).report).toMatch(/^mode is one of auto, flow/);
+  });
+
+  it("leaves a diagram a polish can't improve as it was", async () => {
+    const result = await arrangeDiagram("shop.json", json(shop), { scope: "polish" });
+    expect(result.text).toBeUndefined();
+    expect(result.report).toBe("Left shop.json as it was: a polish wouldn't improve its arrangement. Layout score 100 → 100.");
+  });
+
+  it("won't write a diagram that reading would change, nor arrange what has no layout", async () => {
+    const odd = { ...piled, nodes: [{ ...piled.nodes[0], colour: "red" }, ...piled.nodes.slice(1)] };
+    const refused = await arrangeDiagram("odd.json", json(odd));
+    expect(refused.text).toBeUndefined();
+    expect(refused.report).toMatch(/^odd\.json wasn't arranged: the editor would repair or drop 1 thing as it reads it/);
+    expect((await arrangeDiagram("seq.json", json({ version: 1, participants: [], messages: [] }))).report).toMatch(/is a sequence diagram/);
+    expect((await arrangeDiagram("bad.json", "{")).report).toMatch(/^bad\.json isn't valid JSON .* validate_better_diagram with fix: true\.$/);
   });
 });

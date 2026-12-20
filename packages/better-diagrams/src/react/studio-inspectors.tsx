@@ -892,7 +892,14 @@ export function NodeInspector({
   currentUser,
   history,
   onShowMoment,
+  compact = false,
 }: {
+  /**
+   * Just the settings a box is mostly given: its name, kind and status, its
+   * icon and description, and its colour — the hierarchy view's small form,
+   * which the reader expands for the rest.
+   */
+  compact?: boolean;
   /** The names of the document's style rules that style this node, in order — shown, not edited. */
   styledBy?: readonly string[];
   /** Who is editing: the name an approval records. */
@@ -1189,6 +1196,8 @@ export function NodeInspector({
         </InspectorSection>
       ) : null}
 
+      {!compact ? (
+      <>
       {allTasks ? (
         <InspectorSection caption="Task">
           <span className="as-statesanchor">
@@ -1525,6 +1534,9 @@ export function NodeInspector({
         </InspectorSection>
       ) : null}
 
+      </>
+      ) : null}
+
       {/* A box's own colour, for grouping by hue: the six inks a line can
           take, so a cluster's boxes and lines can match, or any colour.
           Groups set theirs in the Frame section above. */}
@@ -1570,6 +1582,8 @@ export function NodeInspector({
         </InspectorSection>
       ) : null}
 
+      {!compact ? (
+      <>
       {/* A box's background, set the same way as a frame's fill: hex and
           opacity. Without one the card keeps its kind's faint wash. */}
       {!allContainers ? (
@@ -1894,6 +1908,8 @@ export function NodeInspector({
         >
           <UiIcon name={locked.value && !locked.mixed ? "lock" : "unlock"} />
         </button>
+      ) : null}
+      </>
       ) : null}
     </>
   );

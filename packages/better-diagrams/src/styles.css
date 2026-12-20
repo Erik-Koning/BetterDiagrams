@@ -7099,6 +7099,28 @@ input.as-lane__name {
 
 /* Tinted like its subject — the same 1.5px outline + low-opacity fill recipe
    the zone itself is drawn with, so "Now on Azure" looks like Azure. */
+/* What the toast reports, undone: the status row lets presses through, so the
+   button takes them itself. */
+.as-toast__undo {
+  pointer-events: auto;
+  margin-left: 10px;
+  padding: 1px 8px;
+  border: 1px solid color-mix(in srgb, currentColor 45%, transparent);
+  border-radius: var(--as-radius-sm);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.as-toast__undo:hover {
+  background: color-mix(in srgb, currentColor 12%, transparent);
+}
+.as-toast__undo:focus-visible {
+  outline: 2px solid var(--as-accent);
+  outline-offset: 1px;
+}
+
 .as-toast--tinted {
   border: 1.5px solid var(--as-toast-color);
   background: color-mix(in srgb, var(--as-toast-color) 14%, var(--as-surface));
@@ -9840,6 +9862,7 @@ button.as-gatepanel__task:hover {
    down — the picture is the widths, and the colour only says what kind of
    thing each is. */
 .as-hier {
+  position: relative;
   width: 100%;
   height: 100%;
 }
@@ -9938,9 +9961,121 @@ button.as-gatepanel__task:hover {
   -webkit-line-clamp: unset;
 }
 
-/* The arrows off a picked cell sit just clear of it, above the lines. */
+/* The handles round a cell sit just clear of it, above the lines. They come
+   up on the cell the pointer is on, and on the picked one, with a short grow
+   from the cell's edge so they read as the cell's own. */
 .as-hier__add {
   z-index: 1000;
+}
+
+.as-hier__add .as-quick-add__btn {
+  animation: as-hier-add-in 140ms ease-out;
+}
+
+/* Above and below stand just off the middle: beside the line that runs into
+   the cell there rather than on its arrowhead, and clear of the line's own
+   "+" for setting a box into it. */
+.as-hier__add .as-quick-add__btn--top,
+.as-hier__add .as-quick-add__btn--bottom {
+  translate: 32px 0;
+}
+
+/* The cell the pointer is on, while its handles are up: a quiet ring, so
+   the handles plainly belong to it — the pick's own ring stays stronger. */
+.as-hier__cell--active {
+  border-color: color-mix(in srgb, var(--as-accent) 55%, var(--as-border));
+}
+
+@keyframes as-hier-add-in {
+  from {
+    opacity: 0;
+    scale: 0.7;
+  }
+}
+
+/* A box beside, not a line out: the glyph is the box there now with a new
+   one beside it, the same button otherwise, so the four read as one set. */
+.as-hier__beside svg rect {
+  stroke-width: 1.5;
+}
+
+/* What a box added beside a cell will hang from: the cells that lead into
+   it, lit while the handle is pointed at — the one above, about to span
+   both. Lighter than the pick's ring, so the pick still reads as the pick. */
+.as-hier__cell--feeding,
+.as-hier__actor--feeding {
+  border-color: color-mix(in srgb, var(--as-accent) 70%, var(--as-border));
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--as-accent) 14%, transparent);
+}
+
+/* The next box of an outline: the dashed outline of where it will stand,
+   holding its name field. Takes presses, unlike the preview it looks like. */
+.as-hier__next {
+  pointer-events: auto;
+  padding: 0 10px;
+  z-index: 5;
+}
+.as-hier__nextname {
+  width: 100%;
+  min-width: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--as-text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  text-align: center;
+}
+.as-hier__nextname::placeholder {
+  color: color-mix(in srgb, var(--as-accent) 70%, var(--as-text-dim));
+  font-weight: 500;
+}
+.as-hier__next:focus-within {
+  border-style: solid;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--as-accent) 18%, transparent);
+}
+
+/* Where the box will stand: a dashed outline in the room beside the cell,
+   or, where a neighbour is there and will move along, a bar in the gap. */
+.as-hier__ghost,
+.as-hier__ghostbar {
+  position: absolute;
+  pointer-events: none;
+  animation: as-hier-ghost-in 120ms ease-out;
+}
+
+.as-hier__ghost {
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  border: 1.5px dashed color-mix(in srgb, var(--as-accent) 75%, transparent);
+  border-radius: var(--as-radius-lg);
+  background: color-mix(in srgb, var(--as-accent) 7%, transparent);
+  color: color-mix(in srgb, var(--as-accent) 80%, var(--as-text));
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.as-hier__ghostbar {
+  width: 4px;
+  border-radius: 2px;
+  background: var(--as-accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--as-accent) 20%, transparent);
+}
+
+@keyframes as-hier-ghost-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .as-hier__add .as-quick-add__btn,
+  .as-hier__ghost,
+  .as-hier__ghostbar {
+    animation: none;
+  }
 }
 
 /* Where a box can be set into a line. The run along the line takes the
@@ -10204,4 +10339,163 @@ button.as-gatepanel__task:hover {
   margin-top: 28px;
   color: var(--as-text-dim);
   font-size: 0.8125rem;
+}
+
+/* ── Building by dragging ───────────────────────────────────────────────────
+   A box can be picked up: dropped on the middle of another it hangs under
+   that one, dropped along its row it takes another place among its siblings.
+   An above or below handle dragged onto a box wires the two. */
+.as-hier .react-flow__node .as-hier__cell--draggable {
+  cursor: grab;
+}
+
+.as-hier__cell--dragging {
+  opacity: 0.35;
+}
+
+/* Where the drag would land: the box it would hang under, or that a line would reach. */
+.as-hier__cell--droptarget,
+.as-hier__actor--droptarget {
+  border-color: var(--as-accent);
+  box-shadow:
+    0 0 0 3px color-mix(in srgb, var(--as-accent) 28%, transparent),
+    0 0 0 1px var(--as-accent) inset;
+}
+
+/* The box being dragged: beside the pointer, screen-sized whatever the zoom,
+   saying what letting go would do. */
+.as-hier__dragghost {
+  position: absolute;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 2px;
+  box-sizing: border-box;
+  width: max-content;
+  min-width: 120px;
+  max-width: 280px;
+  padding: 10px 14px;
+  overflow: hidden;
+  border: 1.5px dashed color-mix(in srgb, var(--as-accent) 60%, var(--as-border));
+  border-radius: var(--as-radius-lg);
+  background: color-mix(in srgb, var(--as-surface) 92%, var(--as-accent));
+  box-shadow: var(--as-elev-2, 0 8px 24px rgb(0 0 0 / 0.18));
+  color: var(--as-text);
+  opacity: 0.92;
+  pointer-events: none;
+  cursor: grabbing;
+}
+
+.as-hier__dragghost--lands {
+  border-style: solid;
+  border-color: var(--as-accent);
+}
+
+.as-hier__dragname,
+.as-hier__dragsays {
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.as-hier__dragname {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.as-hier__dragsays {
+  color: var(--as-text-dim);
+  font-size: 11px;
+}
+
+.as-hier__dragmore {
+  font-weight: 400;
+  opacity: 0.75;
+}
+
+.as-hier__dragghost--lands .as-hier__dragsays {
+  color: color-mix(in srgb, var(--as-accent) 80%, var(--as-text));
+}
+
+/* The line a handle is being dragged out as. */
+.as-hier__dragline {
+  position: absolute;
+  top: 0;
+  left: 0;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.as-hier__dragline line {
+  stroke: var(--as-accent);
+  stroke-dasharray: 6 4;
+  stroke-linecap: round;
+}
+
+.as-hier__dragline marker path {
+  fill: var(--as-accent);
+}
+
+/* A picked line: Delete removes it. */
+.as-hier__link--selected {
+  stroke: var(--as-accent);
+  stroke-opacity: 1;
+  stroke-width: 2.25;
+}
+
+.as-hier__spot .as-hier__spothit {
+  cursor: pointer;
+}
+
+/* An empty level, ready to build: the first box, drawn where it would go and
+   not in the document until it is pressed. */
+.as-hier__first {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 12px;
+  pointer-events: none;
+}
+
+.as-hier__firstbox {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 200px;
+  height: 64px;
+  border: 1.5px dashed color-mix(in srgb, var(--as-accent) 70%, var(--as-border));
+  border-radius: var(--as-radius-lg);
+  background: color-mix(in srgb, var(--as-accent) 6%, var(--as-surface));
+  color: color-mix(in srgb, var(--as-accent) 80%, var(--as-text));
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  pointer-events: auto;
+  transition: background 120ms, border-color 120ms, box-shadow 120ms;
+}
+
+.as-hier__firstbox:hover,
+.as-hier__firstbox:focus-visible {
+  outline: none;
+  border-style: solid;
+  border-color: var(--as-accent);
+  background: color-mix(in srgb, var(--as-accent) 12%, var(--as-surface));
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--as-accent) 20%, transparent);
+}
+
+.as-hier__firstplus {
+  font-size: 18px;
+  line-height: 1;
+}
+
+.as-hier__firsthint {
+  max-width: 32ch;
+  color: var(--as-text-dim);
+  font-size: 0.8125rem;
+  text-align: center;
 }

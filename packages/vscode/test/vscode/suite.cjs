@@ -323,6 +323,57 @@ const tests = {
     assert.equal(JSON.parse(await read(broken)).nodes.length, 2);
   },
 
+  async "arranges what an agent made, and places only what it added to a person's diagram"(folder) {
+    assert.ok(vscode.lm.tools.some((tool) => tool.name === "arrange_better_diagram"), "the arrange tool is registered");
+    const text = (result) => result.content.map((part) => part.value).join("");
+    const invoke = async (name, input) => text(await vscode.lm.invokeTool(name, { input, toolInvocationToken: undefined }));
+    const write = (uri, doc) => vscode.workspace.fs.writeFile(uri, new TextEncoder().encode(JSON.stringify(doc, null, 2) + "\n"));
+    const service = (id, x, y) => ({ id, label: id, kind: "service", x, y });
+
+    // A diagram an agent just wrote, its boxes piled up: validate says to arrange it all, and arranging does.
+    const piled = vscode.Uri.joinPath(folder, "piled.json");
+    await write(piled, {
+      version: 1,
+      nodes: [service("web", 0, 0), service("api", 40, 10), service("db", 80, 20)],
+      edges: [{ id: "e1", source: "web", target: "api" }, { id: "e2", source: "api", target: "db" }],
+    });
+    const checked = await invoke("validate_better_diagram", { file: "piled.json" });
+    assert.match(checked, /errors: boxes overlap ×3/);
+    assert.match(checked, /How new: new\./);
+    const arranged = await invoke("arrange_better_diagram", { file: "piled.json", scope: "all" });
+    assert.match(arranged, /Layout score \d+ → \d+ \(boxes overlap 3 → 0/);
+    assert.match(await invoke("validate_better_diagram", { file: "piled.json" }), /How new: arranged by the arrange tool on \d{4}-\d{2}-\d{2}\./);
+
+    // A person edits a diagram in the editor: its arrangement is theirs now.
+    const kept = vscode.Uri.joinPath(folder, "kept.json");
+    const doc = { version: 1, nodes: [service("web", 0, 0), service("api", 320, 0)], edges: [{ id: "e1", source: "web", target: "api" }] };
+    await write(kept, doc);
+    try {
+      await vscode.commands.executeCommand("vscode.openWith", kept, "betterDiagrams.editor");
+      await until("the webview to start", async () => (await webview(kept)).some((m) => m.type === "ready"));
+      const document = await vscode.workspace.openTextDocument(kept);
+      await webview(kept, { type: "edit", doc: { ...doc, nodes: [doc.nodes[0], { ...doc.nodes[1], label: "Orders" }] } });
+      await until("the person's edit to land", () => document.getText().includes('"Orders"'));
+      assert.match(await invoke("validate_better_diagram", { file: "kept.json" }), /How new: established: a person changed it in the diagram editor on/);
+
+      // An agent adds a cache and gives it no position: it's placed beside the API, and nothing else moves.
+      const added = JSON.parse(document.getText());
+      added.nodes.push({ id: "cache", label: "Cache", kind: "service" });
+      added.edges.push({ id: "e2", source: "api", target: "cache" });
+      const edit = new vscode.WorkspaceEdit();
+      edit.replace(kept, new vscode.Range(0, 0, document.lineCount, 0), JSON.stringify(added, null, 2));
+      await vscode.workspace.applyEdit(edit);
+      const placed = await invoke("arrange_better_diagram", { file: "kept.json" });
+      assert.match(placed, /^Placed cache in kept\.json beside what it's wired to\. Nothing else moved\./);
+      const now = JSON.parse(document.getText());
+      assert.deepEqual(now.nodes.slice(0, 2).map((n) => [n.x, n.y]), [[0, 0], [320, 0]]);
+      assert.ok(now.nodes[2].x > 320, "the cache is out past the API");
+    } finally {
+      await vscode.commands.executeCommand("workbench.action.revertAndCloseActiveEditor").then(undefined, () => {});
+      await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+    }
+  },
+
   async "writes agent instructions, and points agents' own files at them"(folder) {
     const read = async (uri) => new TextDecoder().decode(await vscode.workspace.fs.readFile(uri));
     const write = (uri, text) => vscode.workspace.fs.writeFile(uri, new TextEncoder().encode(text));

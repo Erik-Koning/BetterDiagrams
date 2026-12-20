@@ -69,6 +69,7 @@ import {
   strokePath,
   tAtDistance,
   type Box,
+  type EdgeGeometry,
 } from "../contract/geometry";
 import {
   ASSIGNEE_FONT,
@@ -960,6 +961,71 @@ export function drawnElements(
     nodes: placed.map((p) => p.node.id),
     edges: edges.map((e) => ({ id: e.id, source: e.source, target: e.target })),
   };
+}
+
+/**
+ * What a format that draws its OWN shapes reads (the PowerPoint export): each
+ * box an export places, and each line it draws with the route it takes — the
+ * picture's own layout and routing, so a native connector runs exactly where
+ * the PNG's line does rather than through a second router.
+ */
+export function drawnGeometry(
+  template: DiagramTemplate,
+  registry: ResolvedRegistry,
+): {
+  nodes: Array<{ node: DiagramNode; box: Box; chip: boolean }>;
+  edges: Array<{ edge: DiagramEdge; geo: EdgeGeometry }>;
+} {
+  const laid = layout(template, registry.containerKinds);
+  const routes = routeEdges(template, registry, laid);
+  return {
+    nodes: laid.placed.map(({ node, box, chip }) => ({ node, box, chip })),
+    edges: laid.edges.flatMap((edge, i) => {
+      const geo = routes[i];
+      return geo ? [{ edge, geo }] : [];
+    }),
+  };
+}
+
+/**
+ * Every drawn line's route, in `laid.edges` order (null where an end isn't
+ * placed). Field references resolve to row anchors exactly as they do on the
+ * canvas — same functions, so a foreign-key line lands on the same column in
+ * the PNG as it does on screen, the same pairs of lines trade rows to keep
+ * from crossing, and the lines sharing a side bundle the same way. One
+ * function for the emitter and `drawnGeometry`, so they cannot disagree.
+ */
+function routeEdges(
+  template: DiagramTemplate,
+  registry: ResolvedRegistry,
+  laid: Pick<Layout, "edges" | "byId">,
+): Array<EdgeGeometry | null> {
+  const defaultRouting = defaultRoutingOf(template);
+  const anchorNode = ({ node, box }: Placed) => ({
+    fields: node.fields,
+    description: node.description,
+    h: box.height,
+    centerX: box.x + box.width / 2,
+  });
+  const endSlots = lineEndSlots(
+    laid.edges,
+    (id) => {
+      const p = laid.byId.get(id);
+      return p && { fields: p.node.fields, description: p.node.description, box: p.box };
+    },
+    template.settings?.notation,
+  );
+  return laid.edges.map((edge) => {
+    const s = laid.byId.get(edge.source);
+    const t = laid.byId.get(edge.target);
+    if (!s || !t) return null;
+    return edgeGeometryFor(edge.routing ?? defaultRouting, s.box, t.box, edge.labelT ?? 0.5, {
+      ...withEndSlots(fieldAnchors(edge, anchorNode(s), anchorNode(t)), endSlots.get(edge.id)),
+      points: edge.points,
+      startShape: kindDef(registry, s.node.kind).shape,
+      endShape: kindDef(registry, t.node.kind).shape,
+    });
+  });
 }
 
 const defaultRoutingOf = (template: DiagramTemplate) => resolveRouting(template.meta?.routing);
@@ -1930,26 +1996,8 @@ export function emitTemplate(
     stamp(nodeStart, `node:${node.id}`, dayOf(nodeDates.get(node.id)));
   }
 
-  // Edges.
-  const defaultRouting = defaultRoutingOf(template);
-  // Field references resolve to row anchors here exactly as they do on the
-  // canvas — same functions, so a foreign-key line lands on the same column
-  // in the PNG as it does on screen, the same pairs of lines trade rows to
-  // keep from crossing, and the lines sharing a side bundle the same way.
-  const anchorNode = ({ node, box }: Placed) => ({
-    fields: node.fields,
-    description: node.description,
-    h: box.height,
-    centerX: box.x + box.width / 2,
-  });
-  const endSlots = lineEndSlots(
-    edges,
-    (id) => {
-      const p = byId.get(id);
-      return p && { fields: p.node.fields, description: p.node.description, box: p.box };
-    },
-    template.settings?.notation,
-  );
+  // Edges, routed by the one function `drawnGeometry` shares.
+  const routes = routeEdges(template, registry, { edges, byId });
   // For the viewer, the lines that are the picture's structure and stay
   // drawn whatever the page's setting: one touching a group, or joining two
   // boxes outside every group. "Inside" is as drawn — within an open frame's
@@ -1960,17 +2008,12 @@ export function emitTemplate(
   const framed = ({ box }: Placed) =>
     frames.some((f) => f !== box && f.x <= box.x && f.y <= box.y && f.x + f.width >= box.x + box.width && f.y + f.height >= box.y + box.height);
   const keepsLine = (s: Placed, t: Placed) => isGroup(s) || isGroup(t) || (!framed(s) && !framed(t));
-  for (const edge of edges) {
+  for (const [edgeIndex, edge] of edges.entries()) {
     const edgeStart = cmds.length;
     const s = byId.get(edge.source);
     const t = byId.get(edge.target);
-    if (!s || !t) continue;
-    const geo = edgeGeometryFor(edge.routing ?? defaultRouting, s.box, t.box, edge.labelT ?? 0.5, {
-      ...withEndSlots(fieldAnchors(edge, anchorNode(s), anchorNode(t)), endSlots.get(edge.id)),
-      points: edge.points,
-      startShape: kindDef(registry, s.node.kind).shape,
-      endShape: kindDef(registry, t.node.kind).shape,
-    });
+    const geo = routes[edgeIndex];
+    if (!s || !t || !geo) continue;
     // A style rule's stroke wins over the line's own, as on the canvas.
     const edgeRule = ruled.edges.get(edge.id);
     const color = edgeRule?.color ?? edgeHex[edge.color] ?? edgeHex.slate;

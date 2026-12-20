@@ -1,0 +1,152 @@
+import { describe, expect, it } from "vitest";
+import { hierarchyView } from "@mosphere/better-diagrams";
+import { BUILD_OPS, buildDiagram } from "./build";
+
+const json = (doc: unknown) => `${JSON.stringify(doc, null, 2)}\n`;
+const box = (id: string, label: string, x: number, y: number, extra: Record<string, unknown> = {}) => ({ id, label, kind: "service", x, y, w: 170, h: 76, ...extra });
+const line = (source: string, target: string, extra: Record<string, unknown> = {}) => ({ id: `${source}-${target}`, source, target, ...extra });
+/** An API over three services, Orders with a database under it; laid out left to right. */
+const shop = {
+  version: 1,
+  nodes: [box("api", "Public API", 0, 120), box("orders", "Orders", 300, 0), box("ship", "Shipping", 300, 120), box("bill", "Billing", 300, 240), box("db", "Orders DB", 600, 0, { kind: "database" })],
+  edges: [line("api", "orders", { label: "calls" }), line("api", "ship"), line("api", "bill"), line("orders", "db")],
+};
+type Doc = { nodes: Array<{ id: string; label: string; kind: string; x: number; y: number; w: number; h: number; parentId?: string | null }>; edges: Array<{ id: string; source: string; target: string; label?: string }> };
+const parsed = (text: string | undefined): Doc => JSON.parse(text!);
+const ends = (doc: Doc) => doc.edges.map((e) => `${e.source}>${e.target}`).sort();
+const at = (doc: Doc, id: string) => doc.nodes.find((n) => n.id === id)!;
+const apart = (a: Doc["nodes"][number], b: Doc["nodes"][number]) => a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y;
+const noOverlaps = (doc: Doc) => {
+  for (const a of doc.nodes) for (const b of doc.nodes) if (a.id < b.id && (a.parentId ?? null) === (b.parentId ?? null)) expect(apart(a, b), `${a.id} overlaps ${b.id}`).toBe(true);
+};
+
+describe("buildDiagram", () => {
+  it("applies each operation by box id, in order, and says what each did", async () => {
+    const { text, report, created, moved, refused } = await buildDiagram("shop.json", json(shop), {
+      ops: [
+        { op: "add_below", id: "ship", label: "Carriers", newId: "carriers" },
+        { op: "add_beside", id: "bill", label: "Refunds" },
+        { op: "move_under", id: "db", parent: "carriers" },
+        { op: "connect", from: "bill", to: "refunds", label: "issues" },
+        { op: "reorder", ids: ["bill", "orders", "ship", "refunds"] },
+        { op: "add_outline", under: "orders", text: "- Cart\n  - Pricing\n- Checkout" },
+        { op: "group", ids: ["cart", "checkout"], label: "Storefront" },
+      ],
+    });
+    expect(refused).toEqual([]);
+    const doc = parsed(text);
+    expect(created).toEqual(["carriers", "refunds", "cart", "pricing", "checkout", "storefront"]);
+    expect(at(doc, "carriers")).toMatchObject({ label: "Carriers", kind: "service" });
+    expect(ends(doc)).toEqual(
+      expect.arrayContaining(["ship>carriers", "api>refunds", "carriers>db", "bill>refunds", "orders>cart", "cart>pricing", "orders>checkout"]),
+    );
+    expect(ends(doc)).not.toContain("orders>db");
+    // The database's line from Orders said "nothing"; the connect's says what it was given.
+    expect(doc.edges.find((e) => e.source === "bill" && e.target === "refunds")!.label).toBe("issues");
+    expect(at(doc, "cart").parentId).toBe("storefront");
+    expect(moved).toEqual(expect.arrayContaining(["db"]));
+    expect(report).toMatch(/^Built in shop\.json:\n1\. add_below ship: added carriers under ship\.\n2\. add_beside bill: added refunds after bill, fed by api/);
+    expect(report).toContain("3. move_under db → carriers: hung db under carriers");
+    expect(report).toContain("6. add_outline under orders: added 3 boxes under orders (cart, pricing, checkout) and 3 lines");
+    expect(report).toContain("New boxes: carriers, refunds, cart, pricing, checkout, storefront.");
+    expect(report).toMatch(/Layout score \d+ → \d+\./);
+    expect(report).toContain("The person can take it all back with one Undo.");
+    noOverlaps(doc);
+  });
+
+  it("places a moved box and its branch beside its new parent's children, and an outline in the outline's order", async () => {
+    const { text } = await buildDiagram("shop.json", json(shop), {
+      ops: [
+        { op: "move_under", id: "orders", parent: "ship" },
+        { op: "add_outline", under: "api", text: "Search\n\tIndex\n\tQuery" },
+      ],
+    });
+    const doc = parsed(text);
+    noOverlaps(doc);
+    // Out from Shipping along the flow, Orders DB where it was from Orders.
+    expect(at(doc, "orders").x).toBeGreaterThan(at(doc, "ship").x + 170);
+    expect(at(doc, "db").x - at(doc, "orders").x).toBe(300);
+    const view = hierarchyView(doc as never);
+    const cell = (id: string) => view.cells.find((c) => c.id === id)!;
+    expect(cell("orders").y).toBeGreaterThan(cell("ship").y);
+    expect(cell("index").x).toBeLessThan(cell("query").x);
+    expect(cell("search").x).toBeGreaterThan(cell("bill").x);
+  });
+
+  it("lets a later operation name a box an earlier one made", async () => {
+    const { text, refused } = await buildDiagram("shop.json", json(shop), {
+      ops: [
+        { op: "add_below", id: "bill", label: "Ledger", newId: "ledger" },
+        { op: "add_below", id: "ledger", label: "Ledger DB", kind: "database" },
+      ],
+    });
+    expect(refused).toEqual([]);
+    const doc = parsed(text);
+    expect(at(doc, "ledger-db")).toMatchObject({ kind: "database" });
+    expect(ends(doc)).toEqual(expect.arrayContaining(["bill>ledger", "ledger>ledger-db"]));
+  });
+
+  it("is all or nothing: one operation that can't be done leaves the file as it was, and says which and why", async () => {
+    const result = await buildDiagram("shop.json", json(shop), {
+      ops: [
+        { op: "add_below", id: "ship", label: "Carriers" },
+        { op: "move_under", id: "orders", parent: "db" },
+        { op: "connect", from: "api", to: "nope" },
+      ],
+    });
+    expect(result.text).toBeUndefined();
+    expect(result.created).toEqual([]);
+    expect(result.refused.map((r) => r.index)).toEqual([2, 3]);
+    expect(result.report).toMatch(/^Nothing was changed in shop\.json: the operations go in all together or not at all, and 2 of 3 were refused\./);
+    expect(result.report).toContain("- 2 (move_under orders → db): db is under orders already, so orders can't hang under it");
+    expect(result.report).toContain('- 3 (connect api → nope): no box has the id "nope".');
+    expect(result.report).toContain("The others would have gone in: 1. add_below ship.");
+  });
+
+  it("checks every operation's input", async () => {
+    const reasons = async (op: unknown) => (await buildDiagram("shop.json", json(shop), { ops: [op] })).refused[0]?.reason;
+    expect(await reasons({ op: "explode" })).toBe(`op is one of ${BUILD_OPS.join(", ")}, not "explode"`);
+    expect(await reasons("add_below")).toBe('each operation is an object with an "op"');
+    expect(await reasons({ op: "add_below", id: "ship" })).toBe("give label");
+    expect(await reasons({ op: "add_below", label: "X" })).toBe("give id");
+    expect(await reasons({ op: "add_beside", id: "ship", label: "X", side: "above" })).toBe('side is before or after, not "above"');
+    expect(await reasons({ op: "add_beside", id: "ship", label: "X", newId: "bill" })).toBe('the id "bill" is taken');
+    expect(await reasons({ op: "add_below", id: "ship", label: "X", kind: "spaceship" })).toMatch(/^kind "spaceship" isn't one of the diagram's kinds/);
+    expect(await reasons({ op: "move_under", id: "orders", parent: "orders" })).toBe("a box can't hang under itself");
+    expect(await reasons({ op: "move_under", id: "orders", parent: "api" })).toBe("orders hangs under api already, and under nothing else");
+    expect(await reasons({ op: "reorder", ids: ["orders"] })).toBe("give at least 2 box ids as ids");
+    expect(await reasons({ op: "reorder", ids: ["orders", "orders"] })).toBe("ids names a box twice");
+    expect(await reasons({ op: "connect", from: "api", to: "orders" })).toBe("a line runs from api to orders already");
+    expect(await reasons({ op: "group", ids: "ship, nope" })).toBe('no box has the id "nope"');
+    expect(await reasons({ op: "add_outline", text: "\n\n" })).toMatch(/^the outline has no items/);
+    expect(await reasons({ op: "add_outline", text: "A", under: "api", frame: "ship" })).toMatch(/^give under or frame, not both/);
+    expect(await reasons({ op: "label", id: 3 })).toMatch(/^op is one of/);
+    expect(await reasons({ op: "add_below", id: 3, label: "X" })).toBe("id is text, not 3");
+  });
+
+  it("takes the operations as JSON text too, and says what's wrong with a list that isn't one", async () => {
+    const asText = await buildDiagram("shop.json", json(shop), { ops: JSON.stringify([{ op: "add_below", id: "ship", label: "Carriers" }]) });
+    expect(asText.created).toEqual(["carriers"]);
+    expect((await buildDiagram("shop.json", json(shop), { ops: [] })).report).toMatch(/^Nothing was built in shop\.json: Give the operations as ops, a list/);
+    expect((await buildDiagram("shop.json", json(shop), { ops: "[{" })).report).toMatch(/^Nothing was built in shop\.json: ops isn't valid JSON/);
+  });
+
+  it("won't build on what isn't an architecture diagram, or a file reading would change", async () => {
+    expect((await buildDiagram("seq.json", json({ version: 1, participants: [], messages: [] }), { ops: [{ op: "add_outline", text: "A" }] })).report).toMatch(/is a sequence diagram/);
+    expect((await buildDiagram("bad.json", "{", { ops: [{ op: "add_outline", text: "A" }] })).report).toMatch(/^bad\.json isn't valid JSON .* validate_better_diagram with fix: true\.$/);
+    const odd = { ...shop, nodes: [{ ...shop.nodes[0], colour: "red" }, ...shop.nodes.slice(1)] };
+    const refused = await buildDiagram("odd.json", json(odd), { ops: [{ op: "add_outline", text: "A" }] });
+    expect(refused.text).toBeUndefined();
+    expect(refused.report).toMatch(/^Nothing was built in odd\.json: the editor would repair or drop 1 thing as it reads it/);
+  });
+
+  it("builds an outline at the top of an empty diagram", async () => {
+    const { text, created } = await buildDiagram("new.json", json({ version: 1, nodes: [], edges: [] }), {
+      ops: [{ op: "add_outline", text: "# Platform\n- Web\n- API\n  - Orders\n  - Billing" }],
+    });
+    expect(created).toEqual(["platform", "web", "api", "orders", "billing"]);
+    const doc = parsed(text);
+    noOverlaps(doc);
+    expect(ends(doc)).toEqual(["api>billing", "api>orders", "platform>api", "platform>web"]);
+  });
+});

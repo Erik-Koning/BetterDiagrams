@@ -74,12 +74,13 @@ test.describe("roadmap", () => {
     // Screen pixels per canvas pixel, from the card itself.
     const zoom = box.width / doc.nodes.find((n) => n.id === "build")!.w;
 
-    // React Flow starts a drag once the pointer has moved, and the card follows
-    // from there: a nudge first, so the card travels (all but) the full week.
+    // A drag starts once the pointer has moved past click range (4px), and the
+    // card follows from there: a nudge first, so the card travels (all but)
+    // the full week.
     const at = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
     await page.mouse.move(at.x, at.y);
     await page.mouse.down();
-    await page.mouse.move(at.x + 2, at.y);
+    await page.mouse.move(at.x + 5, at.y);
     await page.mouse.move(at.x + 7 * dayWidth * zoom, at.y, { steps: 12 });
     await page.mouse.up();
     await expect

@@ -146,7 +146,7 @@ describe("the tool tray", () => {
     expect(container.querySelector(".as-canvas")).toHaveClass("as-canvas--tool-select");
   });
 
-  it("⇧/⌘ + click adds a box to the selection — and the same chord takes it out", async () => {
+  it("⇧ + click adds a box to the selection, and ⌘ + click takes it out", async () => {
     const { container } = mount(<ArchitectureStudio defaultValue={TWO} />);
     const box = (id: string) =>
       container.querySelector<HTMLElement>(`.react-flow__node[data-id="${id}"]`)!;
@@ -155,9 +155,11 @@ describe("the tool tray", () => {
         n.getAttribute("data-id"),
       );
     // The whole gesture: d3-drag (under React Flow) listens for mousedown, and
-    // the selection itself lands on the click.
+    // the selection itself lands on the click. A primary-button press, as a
+    // mouse makes — the ⇧+click run (line-sweep.ts) reads it.
     const click = (el: HTMLElement, init: Record<string, unknown> = {}) => {
-      fireEvent.pointerDown(el, init);
+      const press = { button: 0, isPrimary: true, pointerId: 1, ...init };
+      fireEvent.pointerDown(el, press);
       fireEvent.mouseDown(el, init);
       fireEvent.mouseUp(el, init);
       fireEvent.click(el, init);
@@ -170,12 +172,62 @@ describe("the tool tray", () => {
     click(box("db"), { shiftKey: true });
     await waitFor(() => expect(selected()).toEqual(["api", "db"]));
 
-    // …and out again. A modifier-click is a TOGGLE, so the pre-drag snapshot
-    // that makes an additive BAND work must not be armed by one — restoring
-    // it here would undo every remove.
+    // ⇧ extends and never takes out: React Flow's own toggle drops "db", and
+    // the run from "api" puts it back.
     click(box("db"), { shiftKey: true });
-    await waitFor(() => expect(selected()).toEqual(["api"]));
+    await waitFor(() => expect(selected()).toEqual(["api", "db"]));
     fireEvent.keyUp(window, { key: "Shift" });
+
+    // ⌘ is the toggle. The pre-drag snapshot that makes an additive BAND work
+    // must not be armed by a modifier-click — restoring it here would undo
+    // every remove.
+    fireEvent.keyDown(window, { key: "Meta", metaKey: true });
+    click(box("db"), { metaKey: true });
+    await waitFor(() => expect(selected()).toEqual(["api"]));
+    fireEvent.keyUp(window, { key: "Meta" });
+  });
+
+  it("⇧ or ⌘ + click on bare canvas leaves the selection alone, and the editor's record of it", async () => {
+    const { container } = mount(<ArchitectureStudio defaultValue={TWO} />);
+    const selected = () =>
+      [...container.querySelectorAll(".react-flow__node.selected")].map((n) =>
+        n.getAttribute("data-id"),
+      );
+    // Press, release and the click they make. Under the Cursor tool React
+    // Flow's pane answers the RELEASE; under Select and Pan, the click.
+    const click = (el: HTMLElement, init: Record<string, unknown> = {}) => {
+      const press = { button: 0, isPrimary: true, pointerId: 1, clientX: 700, clientY: 600, ...init };
+      fireEvent.pointerDown(el, press);
+      fireEvent.mouseDown(el, press);
+      fireEvent.pointerUp(el, press);
+      fireEvent.mouseUp(el, press);
+      fireEvent.click(el, press);
+    };
+
+    click(container.querySelector<HTMLElement>('.react-flow__node[data-id="api"]')!);
+    await waitFor(() => expect(selected()).toEqual(["api"]));
+    // The inspector reads the editor's own record of the selection, not the
+    // canvas: it is how a record emptied behind a lit box shows.
+    await waitFor(() => expect(container.querySelector(".as-inspector")).toBeInTheDocument());
+
+    for (const tool of ["v", "m", "h"]) {
+      fireEvent.keyDown(window, { key: tool });
+      for (const [key, held] of [
+        ["Shift", { shiftKey: true }],
+        ["Meta", { metaKey: true }],
+      ] as const) {
+        fireEvent.keyDown(window, { key, ...held });
+        const pane = container.querySelector<HTMLElement>(".react-flow__pane")!;
+        click(pane, held);
+        // Twice, as a double-click is.
+        click(pane, held);
+        fireEvent.keyUp(window, { key });
+        // Past the tick in which React Flow would report a selection it had emptied.
+        await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+        expect([tool, key, selected()]).toEqual([tool, key, ["api"]]);
+        expect(container.querySelector(".as-inspector")).toBeInTheDocument();
+      }
+    }
   });
 
   it("stands the band down while Compare owns the canvas", async () => {

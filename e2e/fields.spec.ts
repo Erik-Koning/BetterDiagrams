@@ -167,6 +167,15 @@ test.describe("fields", () => {
       return null;
     });
     expect(spot).not.toBeNull();
+    // With ⇧ or ⌘ held that click is a miss while picking things, not "done
+    // looking": it changes nothing, the marks included.
+    for (const key of ["Shift", "Meta"]) {
+      await studio.page.keyboard.down(key);
+      await studio.page.mouse.click(spot!.x, spot!.y);
+      await studio.page.keyboard.up(key);
+    }
+    await expect(card("orders")).toHaveClass(/as-node--match/);
+    await expect(card("items")).toHaveClass(/as-node--unmarked/);
     await studio.page.mouse.click(spot!.x, spot!.y);
     await expect(card("orders")).not.toHaveClass(/as-node--match/);
     await expect(card("items")).not.toHaveClass(/as-node--unmarked/);

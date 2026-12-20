@@ -253,8 +253,8 @@ test("a linked folder lists its diagrams at any depth and leaves other JSON out;
   // Listed under its own caption, the nested diagram by its path; the
   // package.json is counted under the caption rather than listed.
   await studio.goto();
-  await page.getByRole("button", { name: "Settings" }).click();
-  const menu = page.getByRole("menu", { name: "Settings" });
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  const menu = page.getByRole("menu", { name: "Settings", exact: true });
   await expect(menu.getByText("Linked / better-diagrams-e2e-linked")).toBeVisible();
   await expect(menu.getByRole("menuitem").filter({ hasText: diagram }).first()).toBeEnabled();
   await expect(menu.getByRole("menuitem").filter({ hasText: nested })).toBeEnabled();
@@ -387,8 +387,8 @@ const strandedToast = (page: Page) => page.locator("[data-sonner-toast]").filter
 test("a folder linked from the menu lists its diagrams live, is kept for the next run, and unlinks", async ({ studio, page }) => {
   const { dir, file } = planFolder(base);
   await studio.goto();
-  await page.getByRole("button", { name: "Settings" }).click();
-  const menu = page.getByRole("menu", { name: "Settings" });
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  const menu = page.getByRole("menu", { name: "Settings", exact: true });
   await menu.getByRole("menuitem").filter({ hasText: "Link a folder…" }).click();
   await menu.getByLabel("Folder path").fill(dir);
   await menu.getByRole("button", { name: "Link", exact: true }).click();
@@ -401,7 +401,7 @@ test("a folder linked from the menu lists its diagrams live, is kept for the nex
   await expect.poll(() => (nodeOf(read(join(dir, file)), "design") as { done?: boolean }).done).toBe(true);
 
   // Unlinking stops the sync; the file it was bound to stays where it is.
-  await page.getByRole("button", { name: "Settings" }).click();
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
   await menu.getByRole("menuitem").filter({ hasText: `Unlink ${base}` }).click();
   await expect.poll(savedLinks).not.toContain(dir);
   await expect
@@ -551,8 +551,8 @@ test.describe("linked files", () => {
     }
 
     // Unlinking takes the link away and leaves the file; the open copy carries on unbound.
-    await page.getByRole("button", { name: "Settings" }).click();
-    await page.getByRole("menu", { name: "Settings" }).getByRole("menuitem", { name: `Unlink ${basename(E2E_PICK_FILE)}` }).click();
+    await page.getByRole("button", { name: "Settings", exact: true }).click();
+    await page.getByRole("menu", { name: "Settings", exact: true }).getByRole("menuitem", { name: `Unlink ${basename(E2E_PICK_FILE)}` }).click();
     await expect.poll(isLink).toBe(false);
     expect(existsSync(E2E_PICK_FILE)).toBe(true);
     await expect
@@ -727,11 +727,11 @@ test.describe("linked files", () => {
     const warning = page.locator("[data-sonner-toast]").filter({ hasText: `Couldn't save Linked ${base}` });
     await expect(warning).toBeVisible();
     expect(existsSync(E2E_PICK_FILE)).toBe(false);
-    await page.getByRole("button", { name: "Settings" }).click();
-    const menu = page.getByRole("menu", { name: "Settings" });
+    await page.getByRole("button", { name: "Settings", exact: true }).click();
+    const menu = page.getByRole("menu", { name: "Settings", exact: true });
     await expect(menu.getByRole("menuitem").filter({ hasText: "which is missing" })).toBeVisible();
     await expect(menu.getByRole("menuitem", { name: `Re-link ${basename(E2E_PICK_FILE)}` })).toBeVisible();
-    await page.getByRole("button", { name: "Settings" }).click();
+    await page.getByRole("button", { name: "Settings", exact: true }).click();
 
     // Re-link… from the warning; the dialog answers where the file is now.
     writeFileSync(E2E_PICK_ANSWER, moved);
@@ -787,8 +787,8 @@ test.describe("linked files", () => {
 
     // Re-link… from the menu; the dialog answers where the file is now.
     writeFileSync(E2E_PICK_ANSWER, moved);
-    await page.getByRole("button", { name: "Settings" }).click();
-    await page.getByRole("menu", { name: "Settings" }).getByRole("menuitem", { name: `Re-link ${basename(E2E_PICK_FILE)}` }).click();
+    await page.getByRole("button", { name: "Settings", exact: true }).click();
+    await page.getByRole("menu", { name: "Settings", exact: true }).getByRole("menuitem", { name: `Re-link ${basename(E2E_PICK_FILE)}` }).click();
     await expect.poll(() => repointed).toBe(true);
     expect(realpathSync(link)).toBe(realpathSync(moved));
     // The watcher reports the file under the link in that window. Linux's sees
@@ -980,9 +980,9 @@ test.describe("save as", () => {
     await expect(title(page, "s")).toHaveText("Seed, edited there");
 
     // From the Settings menu this time, onto the diagram that's there: Replace writes over it.
-    await page.getByRole("button", { name: "Settings" }).click();
+    await page.getByRole("button", { name: "Settings", exact: true }).click();
     await page
-      .getByRole("menu", { name: "Settings" })
+      .getByRole("menu", { name: "Settings", exact: true })
       .getByRole("menuitem", { name: /^Save .* as…/ })
       .click();
     // It starts beside the file this one is open from, under its name.

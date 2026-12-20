@@ -13,6 +13,7 @@ import { formatDiagram, plainJson } from "@mosphere/better-diagrams/disk";
 import { templateFile } from "@app/documents.js";
 import { aiChoices, generate } from "./ai";
 import { createDiagramFile, fileName } from "./files";
+import type { FileRecords } from "./history";
 import { webviewHtml } from "./html";
 import { VIEW_TYPE, type HostMessage, type ViewSettings, type WebviewMessage } from "./protocol";
 import { selectedSpans } from "./json-ranges";
@@ -150,6 +151,8 @@ export class DiagramEditorProvider implements vscode.CustomTextEditorProvider {
     private readonly extensionUri: vscode.Uri,
     private readonly log: vscode.LogOutputChannel,
     private readonly probe?: EditorProbe,
+    /** Where a person's edit is noted, for the agent tools to know whose arrangement a diagram is. */
+    private readonly records?: FileRecords,
   ) {}
 
   /** Once every edit the diagram editors on `uri` have sent is in its text (or refused). */
@@ -184,7 +187,11 @@ export class DiagramEditorProvider implements vscode.CustomTextEditorProvider {
         if (span.start === span.end && !span.text) return Promise.resolve(true);
         const edit = new vscode.WorkspaceEdit();
         edit.replace(document.uri, new vscode.Range(document.positionAt(span.start), document.positionAt(span.end)), span.text);
-        return Promise.resolve(vscode.workspace.applyEdit(edit));
+        return Promise.resolve(vscode.workspace.applyEdit(edit)).then((written) => {
+          // Only a person's input sends an edit (watchForInput in the webview): the diagram is now theirs too.
+          if (written) this.records?.personEdited(document.uri.toString()).catch(report("Couldn't note the edit"));
+          return written;
+        });
       },
       format: (doc) => this.format(document, doc),
       post,

@@ -313,6 +313,7 @@ const CONTRACT_EXPORTS = [
   "autoLayout",
   "hasOverlaps",
   "placeUnpositioned",
+  "placeAdded",
   // auto-placement and layout lint
   "arrangeBest",
   "arrangeSelection",
@@ -491,6 +492,16 @@ const CONTRACT_EXPORTS = [
   "HIERARCHY_MAX_CELLS",
   "hierarchyView",
   "hasHierarchy",
+  // building the hierarchy: the view's edits, as pure functions
+  "addConnected",
+  "addSibling",
+  "siblingFeeds",
+  "connectBoxes",
+  "moveUnder",
+  "reorderSiblings",
+  "groupBoxes",
+  "parseOutline",
+  "addOutline",
   // icons standing on their own, and the side a glyph's name stands on
   "CAPTION_SIDES",
   "ICON_SHAPE_FILL",
@@ -622,6 +633,10 @@ const DISK_EXPORTS = [
   "startStandalone",
 ];
 
+// The PowerPoint entry (`@mosphere/better-diagrams/pptx`): the deck writer
+// for a headless script — the editor reaches it through a dynamic import.
+const PPTX_EXPORTS = ["renderTemplateToPptx", "renderSequenceToPptx"];
+
 describe("public API surface", () => {
   it("contract entry exports exactly the curated list", async () => {
     const actual = Object.keys(await import("./contract/index")).sort();
@@ -641,6 +656,12 @@ describe("public API surface", () => {
   it("disk entry exports exactly the curated list", async () => {
     const actual = Object.keys(await import("./disk/index")).sort();
     expect(actual).toEqual([...DISK_EXPORTS].sort());
+  });
+
+  it("pptx entry exports exactly the curated list, and the root entry none of it", async () => {
+    const actual = Object.keys(await import("./pptx/index")).sort();
+    expect(actual).toEqual([...PPTX_EXPORTS].sort());
+    expect(Object.keys(await import("./index")).filter((n) => PPTX_EXPORTS.includes(n))).toEqual([]);
   });
 
   // The root barrel is a double `export *`; a name collision between the

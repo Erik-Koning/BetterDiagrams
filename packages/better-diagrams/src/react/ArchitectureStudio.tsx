@@ -42,6 +42,7 @@ import {
   useEdgesState,
   useNodesState,
   useReactFlow,
+  useStoreApi,
   type Connection,
   type FitViewOptions,
   type Edge,
@@ -138,8 +139,7 @@ import { styleMatchesKey } from "./rule-style";
 import { applyHistoryView, HistoryBar } from "./history-view";
 import { titleFitWidth } from "../contract/fit-labels";
 import { isProcessKind, LANE_KINDS } from "../contract/schema";
-import { insertOnLine, lineTakesABox } from "../contract/insert-on-line";
-import { addConnected } from "../contract/add-connected";
+import { insertOnLine } from "../contract/insert-on-line";
 import { layoutGaps } from "../contract/arrange";
 import { lineInsertChoices } from "./line-insert";
 import { LinkChooser } from "./link-chooser";
@@ -160,8 +160,10 @@ import { focusPath, liftScopedReactFlow, scopedView } from "../contract/scope";
 import { C4_LEVEL_NAMES, ICON_KIND, ACTOR_KIND, drillDepth, levelLabelAt, setTopLevel, topLevel } from "../contract/c4";
 import { setLegendMeaning, setLegendSymbols, symbolKey, symbolKeySize, symbolsShown } from "../contract/legend";
 import { DiffCanvas } from "./DiffCanvas";
-import { HierarchyCanvas, actorKindsOf, type HierarchyAddPlace, type HierarchyPane, type StudioView } from "./HierarchyCanvas";
+import { HierarchyCanvas, actorKindsOf, hierarchyRowSiblings, type HierarchyAddPlace, type HierarchyPane, type StudioView } from "./HierarchyCanvas";
 import { hierarchyView } from "../contract/hierarchy";
+import { useHierarchyBuilding } from "./use-hierarchy-building";
+import { HierarchyBuildSection, HierarchyInspectorSize, HierarchyMultiSection } from "./HierarchyInspector";
 import { claimKeyboard, controlOwnsKey, isMac, isTypingTarget, ownsKeyboard as ownsKeyboardOf, releaseKeyboard } from "./keys";
 import {
   FileMenu,
@@ -192,7 +194,8 @@ import {
   type StudioFileInit,
 } from "./chrome";
 import { UiIcon } from "./ui-icons";
-import { useMarqueeSelect, useZonesWholeInBand } from "./marquee";
+import { DRAG_THRESHOLD, useMarqueeSelect, useZonesWholeInBand } from "./marquee";
+import { useLineSweep } from "./line-sweep";
 import {
   WelcomeModal,
   clearWelcomeSuppression,
@@ -203,7 +206,7 @@ import { buildArchitectureLint } from "./schema-lint";
 import { fanOutResize, fittedWrappedBox } from "./resize";
 import { NestingModal } from "./NestingModal";
 import { inlineContents, nestContents } from "../contract/nesting";
-import { removeElements, updateNode } from "../contract/edit";
+import { removeElements } from "../contract/edit";
 import { validateTemplateReport, type ValidationReport } from "../contract/validation-report";
 import { importFolder } from "../contract/folder";
 import { buildFieldIndex, fieldKey, fieldRecords, hasField, keyFields, keyReferences, referencedKey, referencesTo, sameFieldRef, searchFields, type FieldRef, type FieldTarget, type KeyLink, type Pin } from "../contract/fields";
@@ -348,6 +351,9 @@ const DEFAULT_EDGE_OPTIONS = { zIndex: EDGE_Z_INDEX };
  * — a lift of one band would only reach the things nested on top of it.
  */
 const SELECT_ELEVATION = 100_000;
+
+/** The words a toast ends with when what it reports can be undone: an Undo button stands for them. */
+const UNDO_HINT = /\s*·\s*(?:⌘Z|Ctrl\+Z) to undo$/;
 /** A stable empty list, so a path-less document does not re-run every memo keyed on it. */
 const EMPTY_PATHS: readonly DiagramPath[] = [];
 const EMPTY_ANALYSES: readonly SavedAnalysis[] = [];
@@ -556,6 +562,13 @@ export interface StudioHandle {
   getHierarchyShowAll: () => boolean;
   /** Show everything on the level in the hierarchy view, or only what shapes the hierarchy. */
   setHierarchyShowAll: (showAll: boolean) => void;
+  /** Whether the corner legend is on show: the View menu's Legend check. */
+  getLegendShown: () => boolean;
+  /**
+   * Show the corner legend, or hide it. Only the screen, as its folds are;
+   * `legend={false}` shows none whatever this says.
+   */
+  setLegendShown: (shown: boolean) => void;
   /** The legend's sections folded down to their titles, in the legend's order. */
   getLegendFolded: () => LegendSection[];
   /** Fold exactly these legend sections, opening the rest (`LEGEND_SECTIONS`). */
@@ -859,9 +872,23 @@ export interface ArchitectureStudioProps {
    * rules), and carries the key to the notation — each kind of element with
    * its shape and colour, and what the lines mean — when the document asks
    * for it (`settings.legend.symbols`, View ▸ Symbol key). `"symbols"` shows
-   * that key whatever the document says; `false` shows no legend at all.
+   * that key whatever the document says; `false` shows no legend at all, and
+   * takes View ▸ Legend away with it.
    */
   legend?: boolean | "symbols";
+  /**
+   * Whether the legend is on show. View ▸ Legend hides it and brings it back,
+   * for an editor and a reader alike. Controlled; pair with
+   * `onLegendShownChange`. Absent, the editor keeps its own, starting from
+   * `defaultLegendShown`. Only the screen: a picture exported still has its
+   * legend, and the interactive HTML page has a setting of its own
+   * (`settings.htmlLegend`). `legend={false}` shows none whatever this says.
+   */
+  legendShown?: boolean;
+  /** Whether the legend is on show to start with when `legendShown` is not passed. Defaults to true. */
+  defaultLegendShown?: boolean;
+  /** The legend was hidden or shown — View ▸ Legend, or the `ref`. */
+  onLegendShownChange?: (shown: boolean) => void;
   /**
    * The legend's sections folded down to their titles (`LEGEND_SECTIONS`):
    * a click on a section's title folds it or opens it again, for an editor
@@ -1350,6 +1377,9 @@ function StudioInner({
   edgesOnHover = false,
   welcome: welcomeProp = true,
   legend = true,
+  legendShown: legendShownProp,
+  defaultLegendShown = true,
+  onLegendShownChange,
   legendFolded: legendFoldedProp,
   defaultLegendFolded,
   onLegendFoldedChange,
@@ -1512,8 +1542,12 @@ function StudioInner({
       // The selection this click (or key) just made, taken NOW — see
       // `setSelection` for why the canvas's own report is too late.
       const next = applyNodeChanges(changes, flow.getNodes());
-      setSelection(next.filter((n) => n.selected).map((n) => n.id), selectionRef.current.edges);
       const base = mergeBase.current;
+      // With what a ⇧/⌘ band — or a ⇧/⌘+click on bare canvas — keeps counted
+      // in: it is put back just below, and React Flow never sees it leave, so
+      // its own report would not come to correct a record that said it had.
+      // The boxes stayed lit while the editor held nothing selected.
+      setSelection(next.filter((n) => n.selected || base?.nodes.has(n.id)).map((n) => n.id), selectionRef.current.edges);
       if (!base?.nodes.size) return;
       setNodes((current) =>
         current.some((n) => !n.selected && base.nodes.has(n.id))
@@ -1529,8 +1563,8 @@ function StudioInner({
       flowEdgesChange(changes);
       if (!changes.some((change) => change.type === "select")) return;
       const next = applyEdgeChanges(changes, flow.getEdges());
-      setSelection(selectionRef.current.nodes, next.filter((e) => e.selected).map((e) => e.id));
       const base = mergeBase.current;
+      setSelection(selectionRef.current.nodes, next.filter((e) => e.selected || base?.edges.has(e.id)).map((e) => e.id));
       if (!base?.edges.size) return;
       setEdges((current) =>
         current.some((e) => !e.selected && base.edges.has(e.id))
@@ -1580,7 +1614,7 @@ function StudioInner({
   /** The node whose links the chooser is open for (more than one link). */
   const [linksFor, setLinksFor] = useState<string | null>(null);
   const [dropActive, setDropActive] = useState(false);
-  const [toast, setToast] = useState<{ message: string; color?: string } | null>(null);
+  const [toast, setToast] = useState<{ message: string; color?: string; undo?: boolean } | null>(null);
   const [error, setError] = useState("");
   const onErrorRef = useRef(onError);
   onErrorRef.current = onError;
@@ -1663,6 +1697,12 @@ function StudioInner({
    * once and it stays collapsed from node to node until it is opened again.
    */
   const [inspectorCollapsed, setInspectorCollapsed] = useState(false);
+  /**
+   * The hierarchy's inspector: its small form (false) or every setting.
+   * Held here, so it follows the reader from box to box — small until they
+   * ask for all, then all until they ask for fewer.
+   */
+  const [hierarchyInspectorFull, setHierarchyInspectorFull] = useState(false);
   const toggleInspector = useCallback(() => setInspectorCollapsed((c) => !c), []);
   /** The paths panel: routes between the pins. Opens from the pin strip. */
   const [pathPanelOpen, setPathPanelOpen] = useState(false);
@@ -1681,6 +1721,26 @@ function StudioInner({
    * so a new view (other pins, the direction toggled) folds them back.
    */
   const [routesExpandedFor, setRoutesExpandedFor] = useState<RouteView | null>(null);
+  /**
+   * Whether the legend is on show: the host's (`legendShown`) or the editor's
+   * own, from the View menu. A view, as its folds are: nothing to undo, and
+   * every picture exported still has its legend.
+   */
+  const [ownLegendShown, setOwnLegendShown] = useState(defaultLegendShown !== false);
+  const legendShown = typeof legendShownProp === "boolean" ? legendShownProp : ownLegendShown;
+  const legendShownRef = useRef(legendShown);
+  legendShownRef.current = legendShown;
+  const onLegendShownChangeRef = useRef(onLegendShownChange);
+  onLegendShownChangeRef.current = onLegendShownChange;
+  const setLegendShown = useCallback((next: boolean) => {
+    if (next === legendShownRef.current) return;
+    // Held at once, as the folds are: a get straight after reads this.
+    legendShownRef.current = next;
+    setOwnLegendShown(next);
+    onLegendShownChangeRef.current?.(next);
+  }, []);
+  /** A legend is drawn at all: the host allows one, and nobody has hidden it. */
+  const legendOn = !!legend && legendShown;
   /**
    * The legend's sections folded down to their titles: the host's
    * (`legendFolded`) or the editor's own. A view, not the document — nothing
@@ -1989,11 +2049,17 @@ function StudioInner({
   const showToast = useCallback((message: string, color?: string) => {
     if (refusalHold.current) return;
     if (toastTimer.current !== null) window.clearTimeout(toastTimer.current);
-    setToast({ message, color });
-    toastTimer.current = window.setTimeout(() => {
-      toastTimer.current = null;
-      setToast(null);
-    }, 2200);
+    // A toast that says how to undo what it reports has an Undo button in
+    // place of the words, and stays long enough to reach it.
+    const undo = UNDO_HINT.test(message);
+    setToast({ message: undo ? message.replace(UNDO_HINT, "") : message, color, ...(undo ? { undo } : {}) });
+    toastTimer.current = window.setTimeout(
+      () => {
+        toastTimer.current = null;
+        setToast(null);
+      },
+      undo ? 6000 : 2200,
+    );
   }, []);
   useEffect(
     () => () => {
@@ -3860,6 +3926,13 @@ function StudioInner({
   const hierarchyOnRef = useRef(hierarchyOn);
   hierarchyOnRef.current = hierarchyOn;
   /** The registry's vocabulary as the hierarchy reads it, and the host's fold threshold. */
+  /**
+   * Boxes made in the hierarchy that nothing connects yet — a first box, a
+   * second one at the top. The view's default reading leaves such boxes out;
+   * these stay where they were made, for the editing session.
+   */
+  const [hierarchyKeep, setHierarchyKeep] = useState<readonly string[]>([]);
+  const keepInHierarchy = useCallback((id: string) => setHierarchyKeep((current) => (current.includes(id) ? current : [...current, id])), []);
   const hierarchyKinds = useMemo(
     () => ({
       containerKinds: registry.containerKinds,
@@ -3867,8 +3940,11 @@ function StudioInner({
       pointKinds: registry.pointKinds,
       actorKinds: actorKindsOf(registry),
       ...(typeof hierarchyMaxCells === "number" ? { maxCells: hierarchyMaxCells } : {}),
+      ...(hierarchyKeep.length ? { keep: hierarchyKeep } : {}),
+      // A box whose inside is being started is a level of its own, empty.
+      openEmpty: true,
     }),
-    [registry, hierarchyMaxCells],
+    [registry, hierarchyMaxCells, hierarchyKeep],
   );
   const hierarchy = useMemo(
     () =>
@@ -3879,6 +3955,8 @@ function StudioInner({
   );
   const hierarchyBelowRef = useRef<readonly string[]>([]);
   hierarchyBelowRef.current = hierarchy?.below ?? [];
+  const hierarchyViewRef = useRef(hierarchy);
+  hierarchyViewRef.current = hierarchy;
   // While the hierarchy is up nothing reports the selection but the
   // hierarchy itself: what an undo took away is dropped from it here, as the
   // canvas's own report would have dropped it.
@@ -3967,23 +4045,52 @@ function StudioInner({
   // as ours: only when it takes in all of it.
   useZonesWholeInBand({ flow, setNodes, keepRef: mergeBase });
 
+  // ⇧+click takes in every line — or every box, frame, note or region — the
+  // straight line from the last click to this one crosses (line-sweep.ts).
+  // Not over Compare's canvas or the hierarchy: neither is this flow.
+  const sweepOn = !activeDiffBase && !hierarchyOn;
+  const flowStore = useStoreApi();
+  // React Flow's ⇧ band starts on the first pixel moved, so a ⇧+click whose
+  // pointer drifted is a band to it — the sweep settles that as the click.
+  const flowBand = useMemo(
+    () => ({
+      active: () => flowStore.getState().userSelectionActive,
+      dismiss: () => flowStore.setState({ nodesSelectionActive: false }),
+    }),
+    [flowStore],
+  );
+  const sweep = useLineSweep({
+    enabled: sweepOn,
+    surfaceRef: canvasRef,
+    flow,
+    setNodes,
+    setEdges,
+    onSelect: setSelection,
+    band: flowBand,
+  });
+
   const onCanvasPointerDown = useCallback(
     (event: React.PointerEvent<HTMLDivElement>) => {
       onMarqueePointerDown(event);
+      sweep.onPointerDownCapture(event);
       mergeBase.current = null;
       if (activeDiffBase) return;
       if (event.button !== 0 || !(event.metaKey || event.ctrlKey || event.shiftKey)) return;
-      // Only a band gesture arms the merge. A modifier-CLICK on a box is React
-      // Flow's own add/remove toggle, and restoring the pre-click set would
-      // undo every remove — so this reads the bare pane and nothing else.
+      // Only a band gesture arms the merge. A ⌘-CLICK on a box is React Flow's
+      // own add/remove toggle, and restoring the pre-click set would undo the
+      // remove — so ⌘ arms it on the bare pane alone. ⇧ is React Flow's band
+      // key, and its band starts wherever ⇧ is pressed, a box included, so ⇧
+      // arms it anywhere on the canvas. Neither reaches a click: the merge is
+      // dropped on the pointerup before it.
       const target = event.target as HTMLElement | null;
-      if (!target?.classList.contains("react-flow__pane")) return;
+      const shiftOnly = event.shiftKey && !event.metaKey && !event.ctrlKey;
+      if (!target?.classList.contains("react-flow__pane") && !(shiftOnly && target?.closest(".react-flow__pane"))) return;
       mergeBase.current = {
         nodes: new Set(flow.getNodes().filter((n) => n.selected).map((n) => n.id)),
         edges: new Set(flow.getEdges().filter((e) => e.selected).map((e) => e.id)),
       };
     },
-    [activeDiffBase, flow, onMarqueePointerDown],
+    [activeDiffBase, flow, onMarqueePointerDown, sweep.onPointerDownCapture],
   );
 
   // ── Timeline mode ─────────────────────────────────────────────────────────
@@ -4200,7 +4307,7 @@ function StudioInner({
   const symbolsOn =
     legend === "symbols" || ((readOnly ? symbolsOverride : null) ?? symbolsShown(template.settings));
   const symbols = useMemo(() => {
-    if (!legend || !symbolsOn) return null;
+    if (!legendOn || !symbolsOn) return null;
     const key = symbolKey(
       {
         nodes: viewNodes
@@ -4216,7 +4323,7 @@ function StudioInner({
       { kindOrder: registry.kindOrder, annotationKinds: registry.annotationKinds, pointKinds: registry.pointKinds, unnamedColors: !readOnly },
     );
     return symbolKeySize(key) ? key : null;
-  }, [legend, symbolsOn, viewNodes, viewEdges, template.settings, registry, readOnly]);
+  }, [legendOn, symbolsOn, viewNodes, viewEdges, template.settings, registry, readOnly]);
   // Leave the keyed legend its side of the canvas (see `fitPaddingRef`). Set
   // while rendering, so the canvas's very first fit has it; measured after,
   // so the next fit knows the legend's real width.
@@ -4407,9 +4514,11 @@ function StudioInner({
     (show: boolean) => {
       if (readOnly) setSymbolsOverride(show);
       else applyTemplate(setLegendSymbols(templateRef.current, show), { fit: false });
+      // Asking for the key is asking to see it: a hidden legend comes back.
+      if (show) setLegendShown(true);
       showToast(show ? "The legend explains this diagram's symbols and lines" : "Symbol key hidden");
     },
-    [readOnly, applyTemplate, showToast],
+    [readOnly, applyTemplate, showToast, setLegendShown],
   );
   /** Say what a line style or colour means here — typed into its row of the key. */
   const setSymbolMeaning = useCallback(
@@ -6051,135 +6160,41 @@ function StudioInner({
     [setStudioView, setNodes, setEdges, flow],
   );
 
-  // ── Editing from the hierarchy ────────────────────────────────────────────
-  // The hierarchy is derived from the document, so an edit made from it is
-  // an edit to the document — one step of history each — and the view is
-  // derived again from what it makes. A box added there gets its place on the
-  // canvas as it is added (add-connected.ts, insert-on-line.ts), so the
-  // diagram has it where the line says it is when the canvas comes back.
-
-  /**
-   * A press on a cell picks it: the editor's selection, so Escape drops it,
-   * ⌘Z keeps it and the diagram has it selected when it comes back. Said to
-   * the selection directly as well as to the canvas's nodes, because the
-   * canvas that would report it is not mounted while the hierarchy is up.
-   */
-  const pickInHierarchy = useCallback(
-    (id: string | null) => {
-      setNodes((current) => current.map((n) => (!!n.selected === (n.id === id) ? n : { ...n, selected: n.id === id })));
-      setEdges((current) => (current.some((e) => e.selected) ? current.map((e) => (e.selected ? { ...e, selected: false } : e)) : current));
-      setSelection(id ? [id] : [], []);
-    },
-    [setNodes, setEdges, setSelection],
-  );
-
-  /**
-   * The kind a box added from the hierarchy is: the kind of the box it is
-   * added beside, as the canvas's quick-add arrows make — unless that is a
-   * mark rather than a step (a gateway, an event, a dot, a person, a frame, a
-   * note), when it is the kind most of the document's steps are.
-   */
-  const kindToAdd = useCallback(
-    (...beside: Array<string | undefined>): string => {
-      const people = new Set(actorKindsOf(registry));
-      const step = (kind: string) => {
-        const def = kindDef(registry, kind);
-        return !def.container && !def.annotation && !isGlyphShape(def.shape) && !registry.pointKinds.includes(kind) && !people.has(kind);
-      };
-      for (const kind of beside) if (kind && step(kind)) return kind;
-      const counts = new Map<string, number>();
-      for (const n of templateRef.current.nodes) {
-        const kind = n.kind as string;
-        if (step(kind)) counts.set(kind, (counts.get(kind) ?? 0) + 1);
-      }
-      let best = "service";
-      let most = 0;
-      for (const [kind, count] of counts) {
-        if (count > most) {
-          best = kind;
-          most = count;
-        }
-      }
-      return best;
-    },
-    [registry],
-  );
-
-  /**
-   * Add a box above a cell of the hierarchy (one that leads into it) or below
-   * it (one it leads to): wired to it, placed at the best fit beside it on the
-   * canvas, picked, and open for its name.
-   */
-  const addFromHierarchy = useCallback(
-    (id: string, place: HierarchyAddPlace) => {
-      if (readOnly) return;
-      const current = templateRef.current;
-      const anchor = current.nodes.find((n) => n.id === id);
-      if (!anchor) return;
-      const kind = kindToAdd(anchor.kind as string);
-      const fresh = freshNode(kind);
-      const data = fresh.data as DiagramNodeData;
-      const result = addConnected(current, id, {
-        direction: place === "above" ? "before" : "after",
-        node: {
-          id: fresh.id,
-          kind,
-          label: data.label,
-          icon: data.icon,
-          description: "",
-          ...(data.fields ? { fields: data.fields } : {}),
-          ...(data.date ? { date: data.date } : {}),
-          w: fresh.width!,
-          h: fresh.height!,
-        },
-        containerKinds: registry.containerKinds,
-        ...layoutGaps(current, modeLayoutOptions(studioModeRef.current)),
-      });
-      if (!result) return;
-      if (!applyTemplate(result.template, { fit: false, select: { nodes: [result.nodeId] } })) return;
-      // Named where the person is looking, if the view draws it there: added
-      // above a box inside a fold, or below a folded box, it may be drawn only
-      // as context or folded away — then shown as search shows an element.
-      const view = hierarchyView(templateRef.current, {
-        ...hierarchyKinds,
-        focusId: focusStackRef.current[focusStackRef.current.length - 1] ?? null,
-        below: hierarchyBelowRef.current,
-        showAll: hierarchyAllRef.current,
-      });
-      const drawn = view.cellOf[result.nodeId] === result.nodeId && view.cells.some((c) => c.id === result.nodeId && c.role === "cell");
-      if (!drawn) revealInHierarchy(result.nodeId);
-      setRenamingId(result.nodeId);
-      const mod = isMac() ? "⌘" : "Ctrl+";
-      showToast(`Added ${place} · ${mod}Z to undo`);
-    },
-    [readOnly, kindToAdd, freshNode, registry, applyTemplate, showToast, hierarchyKinds, revealInHierarchy],
-  );
-
-  /** Which lines of the hierarchy a box can go into: not one into a card's inside, drawn to the card. */
-  const hierarchyCanInsert = useMemo(() => lineTakesABox(contentTemplate, registry.containerKinds), [contentTemplate, registry.containerKinds]);
-
-  /** Set a box into a line of the hierarchy, of the kind its source is (else its target), as the line's own menu does. */
-  const insertFromHierarchy = useCallback(
-    (edgeId: string) => {
-      const current = templateRef.current;
-      const edge = current.edges.find((e) => e.id === edgeId);
-      if (!edge) return;
-      const kindOf = (nodeId: string) => current.nodes.find((n) => n.id === nodeId)?.kind as string | undefined;
-      insertIntoLine(edgeId, kindToAdd(kindOf(edge.source), kindOf(edge.target)));
-    },
-    [kindToAdd, insertIntoLine],
-  );
-
-  /** A name typed into a cell of the hierarchy. */
-  const renameFromHierarchy = useCallback(
-    (id: string, label: string) => {
-      if (readOnly) return;
-      const current = templateRef.current;
-      if (!current.nodes.some((n) => n.id === id)) return;
-      applyTemplate(updateNode(current, id, { label }), { fit: false });
-    },
-    [readOnly, applyTemplate],
-  );
+  // ── Editing from the hierarchy: use-hierarchy-building.ts ───────────────
+  const hierarchyBuild = useHierarchyBuilding({
+    readOnly,
+    registry,
+    templateRef,
+    contentTemplate,
+    applyTemplate,
+    showToast,
+    freshNode,
+    hierarchyKinds,
+    viewRef: hierarchyViewRef,
+    focusStackRef,
+    belowRef: hierarchyBelowRef,
+    showAllRef: hierarchyAllRef,
+    modeRef: studioModeRef,
+    keep: keepInHierarchy,
+    reveal: revealInHierarchy,
+    setRenamingId,
+    drillTo,
+    setBelow: setHierarchyBelow,
+    setNodes,
+    setEdges,
+    setSelection,
+    selection: { nodes: selectedNodeIds, edges: selectedEdgeIds },
+    insertIntoLine,
+    copySelection,
+    localClipboard,
+    deleteSelection,
+    // The keyboard handler's own test, declared further down with it.
+    ownsKeyboard: () => ownsKeyboardOf(rootRef.current, studioId),
+    active: hierarchyOn && !readOnly,
+  });
+  /** Read by the keyboard handler through a ref, so its long dependency list stays as it is. */
+  const hierarchyBuildRef = useRef(hierarchyBuild);
+  hierarchyBuildRef.current = hierarchyBuild;
 
   /**
    * Jump to the level that shows a node, then select and centre it — the
@@ -7077,6 +7092,8 @@ function StudioInner({
       setView: (next: StudioView) => setStudioView(next === "hierarchy" ? "hierarchy" : "diagram"),
       getHierarchyShowAll: () => hierarchyAllRef.current,
       setHierarchyShowAll: (next: boolean) => setHierarchyAll(next === true),
+      getLegendShown: () => legendShownRef.current,
+      setLegendShown: (shown: boolean) => setLegendShown(shown !== false),
       getLegendFolded: () => [...legendFoldedRef.current],
       setLegendFolded: (sections: readonly LegendSection[]) => setLegendFolded(legendSections(sections)),
       getActivePaths: () => activePathIdsRef.current,
@@ -7112,6 +7129,7 @@ function StudioInner({
       navigateToNode,
       setStudioView,
       setHierarchyAll,
+      setLegendShown,
       setLegendFolded,
       setActivePaths,
       setPins,
@@ -8699,6 +8717,17 @@ function StudioInner({
     ];
     return ids.map((id) => ({ id, count: counts.get(id)!, def: relationDef(registry, id) }));
   }, [viewEdges, registry]);
+  /** Whether the legend has anything to say on this canvas: it is drawn only then. */
+  const legendHasRows = !!(
+    symbols ||
+    legendRows.length ||
+    relationRows.length ||
+    activePaths.length ||
+    transientPaths.length ||
+    criticalPaths.length ||
+    anyTasks ||
+    ruleLegend.length
+  );
 
   const patchZone = useCallback(
     (zoneId: string, patch: Partial<DiagramZone>, options?: PatchOptions) => {
@@ -9129,6 +9158,10 @@ function StudioInner({
       // The hierarchy view is the same: a picture of the level, with the
       // selection the canvas had still held behind it.
       const editing = !readOnly && !activeDiffBase && !hierarchyOnRef.current;
+
+      // ── Building in the hierarchy: what is picked there is the selection,
+      //    and these keys act on it as the hierarchy reads it. ──
+      if (hierarchyOnRef.current && !activeDiffBase && hierarchyBuildRef.current.handleKey(event, mod)) return;
       if (
         (activeDiffBase || hierarchyOnRef.current) &&
         (event.key === "Delete" ||
@@ -9285,6 +9318,26 @@ function StudioInner({
           setRenamingId(id);
           return;
         }
+      }
+
+      // ── Build the hierarchy from the keyboard: ⌥ and an arrow adds a box
+      //    above, below or beside the picked one, as its handles do. ──
+      const hierarchyPlace = (
+        { ArrowUp: "above", ArrowDown: "below", ArrowLeft: "left", ArrowRight: "right" } as Record<string, HierarchyAddPlace | undefined>
+      )[event.key];
+      if (
+        hierarchyOnRef.current &&
+        hierarchyPlace &&
+        event.altKey &&
+        !mod &&
+        !readOnly &&
+        !activeDiffBase &&
+        selectedNodeIds.length === 1 &&
+        !selectedEdgeIds.length
+      ) {
+        event.preventDefault();
+        hierarchyBuildRef.current.add(selectedNodeIds[0]!, hierarchyPlace);
+        return;
       }
 
       // ── Insert. Single letters, so they must not fire with a modifier. ──
@@ -9705,6 +9758,43 @@ function StudioInner({
       <div className="as-menu__label">Milestone</div>
       <div className="as-menu__hint">A checkpoint — reached when everything feeding it is done</div>
     </button>
+  );
+
+  /** The node inspector for one box: every setting, or the hierarchy's small form. */
+  const nodeInspectorFor = (node: Node, compact = false) => (
+    <NodeInspector
+      nodes={[node]}
+      compact={compact}
+      linkRef={linkInputRef}
+      registry={registry}
+      zones={zones}
+      zoneIdOf={zoneIdOf}
+      relevantProviders={referencedProviderSet}
+      onPatch={patchNodes}
+      editFieldId={editField?.nodeId === node.id ? editField.fieldId : undefined}
+      onEditFieldFocused={() => setEditField(null)}
+      viewFieldsCount={selectedFieldCount}
+      onViewFields={(nodeId) => setFieldGrid({ nodeId })}
+      assigneeOptions={assigneeNames}
+      taskStates={sharedTaskStates}
+      onSetDiagramTaskStates={(states, ids) => {
+        // The diagram's list, and the selection following it:
+        // a list of its own would go on winning over it.
+        let next = setTaskStates(templateRef.current, states);
+        for (const id of ids) {
+          if (next.nodes.some((n) => n.id === id)) next = setTaskStates(next, null, id);
+        }
+        applyTemplate(next, { fit: false });
+      }}
+      dataFields={inspectorDataFields}
+      currentUser={currentUser}
+      history={nodeHistory(node.id)}
+      onShowMoment={showMoment}
+      styledBy={ruleMatches.nodes.get(node.id)?.rules.map((id) => {
+        const rule = ruleMatches.rules.find((r) => r.id === id);
+        return rule?.label ?? id;
+      })}
+    />
   );
 
   return (
@@ -10405,10 +10495,21 @@ function StudioInner({
                     Show link buttons
                   </label>
                 ) : null}
-                {/* The document's own say (settings.assignees) — a viewer's
-                    tick is their view alone. Offered while some task names
-                    its people, and while they are hidden, so there is a way
-                    back. */}
+                {/* The corner legend, for whoever is looking: a view, as its
+                    folds are, and only the screen's. Offered while the
+                    canvas has a legend to hide — and while it is hidden, so
+                    there is always a way back. Not where the host said none
+                    (`legend={false}`), nor where no legend is drawn (the
+                    hierarchy, a compare). */}
+                {legend && !hierarchyOn && !activeDiffBase && (legendHasRows || !legendShown) ? (
+                  <label
+                    className="as-menu__check"
+                    title="The key in the corner of the canvas — hiding it changes nothing in the document, and a picture exported keeps its legend"
+                  >
+                    <input type="checkbox" checked={legendShown} onChange={() => setLegendShown(!legendShown)} />
+                    Legend
+                  </label>
+                ) : null}
                 {/* The key to the notation. The document's setting for an
                     editor, so it is in every picture exported; a viewer's
                     own view otherwise. Not offered where the host already
@@ -10422,6 +10523,10 @@ function StudioInner({
                     Symbol key
                   </label>
                 ) : null}
+                {/* The document's own say (settings.assignees) — a viewer's
+                    tick is their view alone. Offered while some task names
+                    its people, and while they are hidden, so there is a way
+                    back. */}
                 {anyAssignees || !assigneesShown ? (
                   <label
                     className="as-menu__check"
@@ -11011,10 +11116,16 @@ function StudioInner({
                   document: every picture here is still of the diagram, and the
                   menu says so rather than hand back a picture nobody was
                   looking at. The interactive page draws both, and opens on
-                  the hierarchy. */}
+                  the hierarchy; the hierarchy deck is of the hierarchy. */}
               {hierarchyOn ? (
                 <div className="as-menu__caption">
-                  {registry.exporters.html ? "Pictures of the diagram — Interactive HTML opens on the hierarchy" : "Of the diagram, not the hierarchy view"}
+                  {(() => {
+                    const ofIt = [
+                      registry.exporters.html ? "Interactive HTML opens on the hierarchy" : "",
+                      registry.exporters["pptx-hierarchy"] ? "“PowerPoint, as a hierarchy” is of it" : "",
+                    ].filter(Boolean);
+                    return ofIt.length ? `Pictures of the diagram — ${ofIt.join("; ")}` : "Of the diagram, not the hierarchy view";
+                  })()}
                 </div>
               ) : null}
               {selectedDocNodeIds.length ? (
@@ -11371,9 +11482,13 @@ function StudioInner({
           // Capture, so the band is armed before React Flow's own pane
           // handler sees the press.
           onPointerDownCapture={onCanvasPointerDown}
-          onPointerUp={() => {
+          onPointerUpCapture={sweep.onPointerUpCapture}
+          onPointerUp={(event) => {
             mergeBase.current = null;
+            sweep.onPointerUp(event);
           }}
+          // Bubble, not capture: React Flow's own toggle has run by now.
+          onClick={sweep.onClick}
         >
           {refPanel && refView && !activeDiffBase ? (
             <ReferencePanel
@@ -11608,9 +11723,25 @@ function StudioInner({
               markedId={hierarchyMark ? (hierarchy.cellOf[hierarchyMark] ?? null) : null}
               onPaneClick={clearHierarchyMark}
               selectedId={hierarchyPick}
-              onSelect={pickInHierarchy}
+              selectedIds={selectedNodeIds}
+              onSelect={hierarchyBuild.pick}
               {...(!readOnly
-                ? { onAdd: addFromHierarchy, onInsert: insertFromHierarchy, canInsert: hierarchyCanInsert, onRename: renameFromHierarchy }
+                ? {
+                    onAdd: hierarchyBuild.add,
+                    canAdd: hierarchyBuild.canAdd,
+                    onInsert: hierarchyBuild.insert,
+                    canInsert: hierarchyBuild.canInsert,
+                    onRename: hierarchyBuild.rename,
+                    onNameKey: hierarchyBuild.nameKey,
+                    nextBox: hierarchyBuild.nextBox,
+                    onNext: hierarchyBuild.next,
+                    onAddFirst: hierarchyBuild.addFirst,
+                    onConnect: hierarchyBuild.connect,
+                    onMoveUnder: hierarchyBuild.moveUnder,
+                    onReorder: hierarchyBuild.reorder,
+                    onSelectLine: hierarchyBuild.pickLine,
+                    selectedEdgeIds,
+                  }
                 : {})}
             />
           ) : (
@@ -11658,9 +11789,13 @@ function StudioInner({
                   : viewport.zoom,
               )
             }
-            onPaneClick={() => {
+            onPaneClick={(event) => {
               setOpenMenu(null);
               setContextMenu(null);
+              // With ⇧ or ⌘/Ctrl held it is a miss while picking things, and
+              // changes nothing: the selection is put back (line-sweep.ts,
+              // `mergeBase`), so the marks stay as well.
+              if (event.shiftKey || event.metaKey || event.ctrlKey) return;
               // A click on empty canvas is "done looking": it lifts the row
               // and table marks along with the menus. (Selection is cleared
               // by React Flow itself; the marks effect deliberately ignores
@@ -11753,6 +11888,15 @@ function StudioInner({
             snapToGrid={snapEnabled && arrangeMode !== "roadmap"}
             snapGrid={[12, 12]}
             selectNodesOnDrag={false}
+            // A press that stays within a few pixels of where it landed is a
+            // click, on a box and on bare canvas alike — the same reach the
+            // Select tool's band and the ⇧+click run already allow. React
+            // Flow's own limits are 0 and 1 pixel: a hand on a trackpad moves
+            // that far while it clicks, so the click was taken for a drag
+            // that went nowhere, and a ⌘+click picked nothing at all.
+            nodeClickDistance={DRAG_THRESHOLD}
+            nodeDragThreshold={DRAG_THRESHOLD}
+            paneClickDistance={DRAG_THRESHOLD}
             fitView
             fitViewOptions={{ padding: fitPaddingRef.current, maxZoom: FIT_MAX_ZOOM }}
             minZoom={FIT_MIN_ZOOM}
@@ -11833,7 +11977,7 @@ function StudioInner({
                 both — React Flow stacks nothing, so a second top-right panel
                 would sit on top of the first. Corner-anchored so it reads as
                 a map key. */}
-            {legend && (symbols || legendRows.length || relationRows.length || activePaths.length || transientPaths.length || criticalPaths.length || anyTasks || ruleLegend.length) ? (
+            {legendOn && legendHasRows ? (
               <Panel position="top-right" className={`as-legend${symbols ? " as-legend--keyed" : ""}`}>
                 {/* The key to the notation leads: what each shape and colour
                     is, then what the lines mean. Its rows are this canvas's. */}
@@ -12141,6 +12285,46 @@ function StudioInner({
           </ReactFlow>
           )}
 
+          {/* The hierarchy's inspector: the picked box's main settings, and what
+              building in the hierarchy does to it; "More" for the rest,
+              remembered from box to box. Several boxes picked there: what
+              can be done to them together. */}
+          {hierarchyOn && hierarchy && selectedNode && !multiSelected && !readOnly && !activeDiffBase && ui.inspector && hierarchy.cellOf[selectedNode.id] === selectedNode.id ? (
+            (() => {
+              const id = selectedNode.id;
+              const kind = (selectedNode.data as DiagramNodeData).kind as string;
+              const row = hierarchyRowSiblings(hierarchy, id).map((c) => c.id);
+              return (
+                <InspectorBar collapsed={inspectorCollapsed} onToggle={toggleInspector} summary={inspectorSummary}>
+                  {nodeInspectorFor(selectedNode, !hierarchyInspectorFull)}
+                  <HierarchyBuildSection
+                    frame={!!kindDef(registry, kind).container}
+                    hasInside={contentTemplate.nodes.some((n) => n.parentId === id)}
+                    rowSize={row.length}
+                    full={hierarchyInspectorFull}
+                    onOpenInside={() => hierarchyBuild.openInside(id)}
+                    onDuplicate={() => hierarchyBuild.duplicate(id)}
+                    onAddPerson={() => hierarchyBuild.addPerson(id)}
+                    onGroupRow={() => hierarchyBuild.group(row)}
+                    onDelete={deleteSelection}
+                  />
+                  <HierarchyInspectorSize full={hierarchyInspectorFull} onChange={setHierarchyInspectorFull} />
+                </InspectorBar>
+              );
+            })()
+          ) : null}
+          {hierarchyOn &&
+          hierarchy &&
+          selectedNodeIds.length > 1 &&
+          !selectedEdgeIds.length &&
+          !readOnly &&
+          !activeDiffBase &&
+          ui.inspector &&
+          selectedNodeIds.every((id) => hierarchy.cellOf[id] === id) ? (
+            <InspectorBar collapsed={inspectorCollapsed} onToggle={toggleInspector} summary={inspectorSummary}>
+              <HierarchyMultiSection count={selectedNodeIds.length} onGroup={() => hierarchyBuild.group(selectedNodeIds)} onDelete={deleteSelection} />
+            </InspectorBar>
+          ) : null}
           {/* More than one thing selected: the single-element inspector has
               nothing to show, and hiding the bar altogether took Delete and
               Duplicate with it — so selecting five nodes left the user with
@@ -12213,38 +12397,7 @@ function StudioInner({
                   </button>
                 </InspectorSection>
               ) : selectedNode ? (
-                <NodeInspector
-                  nodes={[selectedNode]}
-                  linkRef={linkInputRef}
-                  registry={registry}
-                  zones={zones}
-                  zoneIdOf={zoneIdOf}
-                  relevantProviders={referencedProviderSet}
-                  onPatch={patchNodes}
-                  editFieldId={editField?.nodeId === selectedNode.id ? editField.fieldId : undefined}
-                  onEditFieldFocused={() => setEditField(null)}
-                  viewFieldsCount={selectedFieldCount}
-                  onViewFields={(nodeId) => setFieldGrid({ nodeId })}
-                  assigneeOptions={assigneeNames}
-                  taskStates={sharedTaskStates}
-                  onSetDiagramTaskStates={(states, ids) => {
-                    // The diagram's list, and the selection following it:
-                    // a list of its own would go on winning over it.
-                    let next = setTaskStates(templateRef.current, states);
-                    for (const id of ids) {
-                      if (next.nodes.some((n) => n.id === id)) next = setTaskStates(next, null, id);
-                    }
-                    applyTemplate(next, { fit: false });
-                  }}
-                  dataFields={inspectorDataFields}
-                  currentUser={currentUser}
-                  history={nodeHistory(selectedNode.id)}
-                  onShowMoment={showMoment}
-                  styledBy={ruleMatches.nodes.get(selectedNode.id)?.rules.map((id) => {
-                    const rule = ruleMatches.rules.find((r) => r.id === id);
-                    return rule?.label ?? id;
-                  })}
-                />
+                nodeInspectorFor(selectedNode)
               ) : null}
               {selectedEdge && isGhostEdgeId(selectedEdge.id) ? (
                 <InspectorSection caption="External connection">
@@ -12305,8 +12458,10 @@ function StudioInner({
             </InspectorBar>
           ) : null}
 
+          {/* The canvas's own empty level; the hierarchy draws its first box instead. */}
           {focusId &&
           !activeDiffBase &&
+          !hierarchyOn &&
           !nodes.some(
             (n) => !isZoneNodeId(n.id) && !isBoundaryNodeId(n.id) && !isGhostNodeId(n.id),
           ) ? (
@@ -12420,11 +12575,30 @@ function StudioInner({
                 style={toast.color ? ({ "--as-toast-color": toast.color } as CSSProperties) : undefined}
               >
                 {toast.message}
+                {toast.undo && !readOnly ? (
+                  <button
+                    type="button"
+                    className="as-toast__undo"
+                    onClick={() => {
+                      if (toastTimer.current !== null) window.clearTimeout(toastTimer.current);
+                      toastTimer.current = null;
+                      setToast(null);
+                      undoStep();
+                    }}
+                    // Named for what it takes back, so it is told apart from the toolbar's Undo.
+                    aria-label={`Undo: ${toast.message}`}
+                    title={`Undo (${isMac() ? "⌘Z" : "Ctrl+Z"})`}
+                  >
+                    Undo
+                  </button>
+                ) : null}
               </div>
             ) : null}
             {hierarchyOn && ui.hints ? (
               <div className="as-hint">
-                {!readOnly ? "click a box, then its arrows add one above or below · + on a line sets one into it · " : ""}
+                {!readOnly
+                  ? "point at a box for its handles (⌥ arrows too) · drag a box onto another to hang it there, or along its row · drag an arrow onto a box to connect · + on a line sets one into it · "
+                  : ""}
                 ⊞ opens the level inside · ▾ shows what was folded away ·{" "}
                 {ui.hierarchy ? "double-click a box to see it in the diagram · " : ""}Esc steps back
               </div>

@@ -1,0 +1,265 @@
+/**
+ * deck.ts — a diagram as a PowerPoint deck of native, editable shapes.
+ *
+ * One slide per level: the top canvas first, then the inside of every card
+ * that has one, depth first — each card on a slide links (in a slideshow, a
+ * click) to the slide of its inside, each drill slide's frame and title lead
+ * back up, and a faded stand-in for an outside element leads to where it
+ * lives. Every box is one PowerPoint shape with its name as its text, every
+ * line a connector glued to the shapes it joins, every group a real group.
+ * A title slide comes first (`titleSlide`), and each slide's speaker notes
+ * say what the level is and what each box on it is.
+ *
+ * The same levels read as a hierarchy (`view: "hierarchy"`) are
+ * hierarchy.ts's deck, and a sequence diagram is sequence.ts's; what every
+ * deck shares — its slide size, title slide, notes and package — is
+ * assemble.ts's.
+ *
+ * The OOXML is written here, by hand, as the PDF and ZIP writers are: no
+ * dependency, and the same document exports the same bytes. The module is
+ * loaded on demand (`import()` from the built-in exporters), so an editor that
+ * never exports a deck never ships it.
+ */
+import { scopedView } from "../contract/scope";
+import { cardParentIdsOf, frameResolver } from "../contract/layout-frames";
+import { GHOST_NODE_PREFIX, BOUNDARY_NODE_PREFIX, type DiagramTemplate } from "../contract/schema";
+import type { SequenceTemplate } from "../contract/sequence";
+import type { StyleRule } from "../contract/style-rules";
+import { DARK_EXPORT_PALETTE, drawnGeometry, emitOptions, emitTemplate, makeSkin, type ExportPalette } from "../react/draw";
+import { resolveStudioMode } from "../react/theme";
+import type { ResolvedRegistry } from "../react/registry-types";
+import { deckSize, fitFor, levelNotes, metaDescription, packDeck, titleDeckSlide, type DeckSlide } from "./assemble";
+import { buildHierarchyDeck } from "./hierarchy";
+import { buildSequenceDeck } from "./sequence";
+import { buildSlide, type BuiltSlide, type LevelPicture, type SlideLink } from "./slide";
+
+/** How the deck is dressed — the picture exports' own settings, so a deck looks like the screen — and what it holds. */
+export interface PptxOptions {
+  /**
+   * The dress, as the screen wears it: `"technical"` (the default) or
+   * `"marketing"`. Anything else is technical, as for the picture exports.
+   */
+  mode?: "technical" | "marketing" | (string & {});
+  /** Marketing's gradients (`true`, the default) or its flat coat. */
+  gradients?: boolean;
+  /** A host's own style rules, applied after the document's — as on the canvas. */
+  styleRules?: readonly StyleRule[];
+  /**
+   * A title slide first (`true`, the default): the document's `meta.title`,
+   * its `meta.description` (or `meta.subtitle`) under it, and a contents list
+   * linking to every slide after it.
+   */
+  titleSlide?: boolean;
+  /**
+   * What the slides draw: the diagram (`"diagram"`, the default) — a slide
+   * per level, the top canvas then each card's inside — or the same levels
+   * read as a hierarchy (`"hierarchy"`), as the editor's Hierarchy view draws
+   * them: cells as wide as what is reached through them, and elbow
+   * connectors down to what is under them. Not read for a sequence diagram.
+   */
+  view?: "diagram" | "hierarchy";
+  /** The hierarchy reading's own setting — what its "Show all" does on screen. */
+  hierarchy?: {
+    /** Leave nothing out and fold nothing: every element and line of each level. Default false. */
+    showAll?: boolean;
+  };
+}
+
+interface Level {
+  /** The card whose inside this is; null for the top canvas. */
+  focus: string | null;
+  /** The cards above it, top first. */
+  path: string[];
+}
+
+/**
+ * The levels, as slides: the top canvas, then every card with an inside,
+ * depth first in document order — each card's inside directly after the
+ * slide it sits on, and the insides within it after that.
+ */
+function deckLevels(template: DiagramTemplate, containerKinds?: readonly string[]): Level[] {
+  const cards = cardParentIdsOf(template, containerKinds);
+  const levelOf = frameResolver(template, cards);
+  const under = new Map<string | null, string[]>();
+  for (const n of template.nodes) {
+    if (!cards.has(n.id)) continue;
+    const home = levelOf(n.id);
+    const list = under.get(home);
+    if (list) list.push(n.id);
+    else under.set(home, [n.id]);
+  }
+  const out: Level[] = [];
+  const walk = (focus: string | null, path: string[], seen: Set<string>) => {
+    out.push({ focus, path });
+    for (const card of under.get(focus) ?? []) {
+      if (seen.has(card)) continue;
+      walk(card, focus === null ? path : [...path, focus], new Set([...seen, card]));
+    }
+  };
+  walk(null, [], new Set());
+  return out;
+}
+
+/**
+ * The deck as `.pptx` bytes.
+ *
+ * @param template A validated architecture document (a sequence diagram is
+ *   `renderSequenceToPptx`'s).
+ * @param registry The resolved registry — kinds, icons, colours.
+ * @param palette The export palette, as for the SVG and PNG exports: a light
+ *   one gives a light deck.
+ */
+export function renderTemplateToPptx(
+  template: DiagramTemplate,
+  registry: ResolvedRegistry,
+  palette: Partial<ExportPalette> = {},
+  options: PptxOptions = {},
+): Uint8Array<ArrayBuffer> {
+  return (options.view === "hierarchy" ? buildHierarchyDeck : buildDeck)(template, registry, palette, options).bytes;
+}
+
+/**
+ * A sequence diagram as a `.pptx` deck: one slide of native shapes — the
+ * participants as boxes holding their names, their lifelines dashed lines,
+ * each message an arrow in its style (a sync call's filled head, an async
+ * call's dashes and open head, a reply's dots), the activation bars,
+ * fragments and notes — after the title slide.
+ *
+ * @param template A validated sequence document.
+ * @param palette The export palette, as for the SVG and PNG exports.
+ * @param options The dress and the title slide; `view`, `hierarchy` and
+ *   `styleRules` are the architecture deck's and are not read.
+ */
+export function renderSequenceToPptx(
+  template: SequenceTemplate,
+  palette: Partial<ExportPalette> = {},
+  options: PptxOptions = {},
+): Uint8Array<ArrayBuffer> {
+  return buildSequenceDeck(template, palette, options).bytes;
+}
+
+/** What the tests read: the bytes, and each level slide's number and its map from element to shape. */
+export interface BuiltDeck {
+  bytes: Uint8Array<ArrayBuffer>;
+  slides: Array<Pick<BuiltSlide, "nodeShapes" | "edgeShapes"> & { focus: string | null; number: number }>;
+  size: { cx: number; cy: number };
+}
+
+export function buildDeck(
+  template: DiagramTemplate,
+  registry: ResolvedRegistry,
+  paletteOverride: Partial<ExportPalette> = {},
+  options: PptxOptions = {},
+): BuiltDeck {
+  const palette: ExportPalette = { ...DARK_EXPORT_PALETTE, ...paletteOverride };
+  const mode = resolveStudioMode(options.mode);
+  const skin = makeSkin(mode, palette, options.gradients !== false);
+  const containerKinds = registry.containerKinds;
+  const levels = deckLevels(template, containerKinds);
+  // The levels' slides come after the title slide, when there is one.
+  const first = options.titleSlide === false ? 1 : 2;
+  const slideOf = new Map(levels.map((l, i) => [l.focus, i + first]));
+  const byId = new Map(template.nodes.map((n) => [n.id, n]));
+  const cards = cardParentIdsOf(template, containerKinds);
+  const levelOf = frameResolver(template, cards);
+  const rootName = String(template.meta?.title ?? "").trim() || "Overview";
+  const labelOf = (id: string) => byId.get(id)?.label.trim() || id;
+
+  // The `⊞ N` a card with an inside wears, as the canvas shows it: what says
+  // "this opens" on a slide where the card is also a link.
+  const drillCounts: Record<string, number> = {};
+  for (const n of template.nodes) if (n.parentId && cards.has(n.parentId)) drillCounts[n.parentId] = (drillCounts[n.parentId] ?? 0) + 1;
+
+  // Each level drawn once, by the picture export's own emitter.
+  const pictures: LevelPicture[] = levels.map((level) => {
+    const view = level.focus === null ? template : scopedView(template, level.focus, { containerKinds });
+    // The page's title block and version tag are the picture's chrome; the
+    // slide has a title of its own.
+    const bare = { ...view, meta: { ...view.meta, title: undefined, versionTag: undefined } };
+    const emitted = emitTemplate(
+      bare,
+      registry,
+      palette,
+      emitOptions({
+        mode,
+        gradients: options.gradients,
+        drillCounts,
+        ...(options.styleRules?.length ? { styleRules: options.styleRules } : {}),
+        ...(view !== template ? { wholeDocument: template } : {}),
+      }),
+    );
+    return { view, emitted, geometry: drawnGeometry(view, registry) };
+  });
+
+  const size = deckSize(pictures.map((p) => p.emitted));
+
+  const built = levels.map((level, i) => {
+    const picture = pictures[i]!;
+    const links = new Map<string, SlideLink>();
+    for (const { node } of picture.geometry.nodes) {
+      const id = node.id;
+      if (id.startsWith(BOUNDARY_NODE_PREFIX)) {
+        // The frame of a drill level: back to the level it sits on.
+        const parentSlide = slideOf.get(level.path.length ? level.path[level.path.length - 1]! : null);
+        if (parentSlide) links.set(id, { slide: parentSlide, tooltip: `Back to ${level.path.length ? labelOf(level.path[level.path.length - 1]!) : rootName}` });
+      } else if (id.startsWith(GHOST_NODE_PREFIX)) {
+        // A stand-in for something outside: to its inside if it has one,
+        // else to the level where it lives.
+        const real = id.slice(GHOST_NODE_PREFIX.length);
+        const target = cards.has(real) ? slideOf.get(real) : slideOf.get(levelOf(real));
+        if (target) links.set(id, { slide: target, tooltip: cards.has(real) ? `Open ${labelOf(real)}` : `Go to ${labelOf(real)}` });
+      } else if (cards.has(id) && slideOf.has(id)) {
+        links.set(id, { slide: slideOf.get(id)!, tooltip: `Open ${labelOf(id)}` });
+      }
+    }
+    const crumbs = level.focus === null ? [] : [rootName, ...level.path.map(labelOf)];
+    const backTo = level.focus === null ? undefined : slideOf.get(level.path.length ? level.path[level.path.length - 1]! : null);
+    const slide = buildSlide({
+      picture,
+      fit: fitFor(picture.emitted, size),
+      size,
+      title: {
+        crumbs,
+        current: level.focus === null ? rootName : labelOf(level.focus),
+        ...(backTo ? { back: { slide: backTo, tooltip: `Back to ${crumbs[crumbs.length - 1]}` } } : {}),
+      },
+      links,
+      registry,
+      palette,
+      marketing: skin.marketing,
+      radius: skin.radius,
+      groupRadius: skin.groupRadius,
+    });
+    // The notes: what the level is, then what each box on it is. A stand-in
+    // for something outside, or the frame of the level, is that thing's.
+    const own = level.focus === null ? metaDescription(template.meta) : byId.get(level.focus)?.description;
+    const boxes = picture.geometry.nodes
+      .filter(({ node }) => !node.id.startsWith(GHOST_NODE_PREFIX) && !node.id.startsWith(BOUNDARY_NODE_PREFIX))
+      .map(({ node }) => ({ name: node.label.trim() || node.id, description: node.description }));
+    return { ...slide, focus: level.focus, number: i + first, notes: levelNotes(own, boxes) };
+  });
+
+  const slides: DeckSlide[] = built.map(({ xml, rels, notes }) => ({ xml, rels, notes }));
+  if (first > 1) {
+    const depthOf = (l: Level) => (l.focus === null ? 0 : l.path.length + 1);
+    slides.unshift(
+      titleDeckSlide({
+        size,
+        palette,
+        title: String(template.meta?.title ?? "").trim() || "Untitled diagram",
+        subtitle: metaDescription(template.meta),
+        facts: [
+          ...(levels.length > 1 ? [`${levels.length} levels`] : []),
+          ...(template.meta?.versionTag ? [String(template.meta.versionTag)] : []),
+        ],
+        contents: levels.map((l, i) => ({ label: l.focus === null ? rootName : labelOf(l.focus), depth: depthOf(l), slide: i + first })),
+        first,
+      }),
+    );
+  }
+  return {
+    bytes: packDeck(slides, size, palette, rootName),
+    slides: built.map(({ nodeShapes, edgeShapes, focus, number }) => ({ nodeShapes, edgeShapes, focus, number })),
+    size,
+  };
+}

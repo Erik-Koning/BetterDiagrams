@@ -349,9 +349,9 @@ export class Studio {
    * opened on the way if it is closed.
    */
   async setting(name: string): Promise<Locator> {
-    const menu = this.page.getByRole("menu", { name: "Settings" });
+    const menu = this.page.getByRole("menu", { name: "Settings", exact: true });
     if (!(await menu.isVisible())) {
-      await this.page.getByRole("button", { name: "Settings" }).click();
+      await this.page.getByRole("button", { name: "Settings", exact: true }).click();
       await expect(menu).toBeVisible();
     }
     return menu.getByLabel(name, { exact: true });
@@ -362,8 +362,8 @@ export class Studio {
    * lists it once the app has reached the dev server's templates route.
    */
   async openTemplate(file: string): Promise<void> {
-    const menu = this.page.getByRole("menu", { name: "Settings" });
-    if (!(await menu.isVisible())) await this.page.getByRole("button", { name: "Settings" }).click();
+    const menu = this.page.getByRole("menu", { name: "Settings", exact: true });
+    if (!(await menu.isVisible())) await this.page.getByRole("button", { name: "Settings", exact: true }).click();
     await menu.getByRole("menuitem").filter({ hasText: file }).click();
   }
 

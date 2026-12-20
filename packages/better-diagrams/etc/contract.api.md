@@ -17,10 +17,83 @@ export function activeScenario(template: DiagramTemplate): string | null;
 export const ACTOR_KIND = "actor";
 
 // @public
+export function addConnected(template: DiagramTemplate, anchorId: string, options: AddConnectedOptions): AddConnectedResult | null;
+
+// @public (undocumented)
+export interface AddConnectedOptions {
+    // (undocumented)
+    containerKinds?: readonly string[];
+    direction: "after" | "before";
+    edge?: Partial<Omit<DiagramEdge, "source" | "target">>;
+    node?: NodeInput;
+    // (undocumented)
+    nodeGap?: number;
+    rankGap?: number;
+    side?: ConnectedSide;
+}
+
+// @public (undocumented)
+export interface AddConnectedResult {
+    edgeId: string;
+    moved: string[];
+    nodeId: string;
+    side: ConnectedSide;
+    // (undocumented)
+    template: DiagramTemplate;
+}
+
+// @public
 export function addEdge(template: DiagramTemplate, input: EdgeInput): DiagramTemplate;
 
 // @public
 export function addNode(template: DiagramTemplate, input?: NodeInput): DiagramTemplate;
+
+// @public
+export function addOutline(template: DiagramTemplate, items: readonly OutlineItem[], options?: AddOutlineOptions): AddOutlineResult | null;
+
+// @public (undocumented)
+export interface AddOutlineOptions {
+    actorKinds?: readonly string[];
+    // (undocumented)
+    containerKinds?: readonly string[];
+    frame?: string | null;
+    kind?: string;
+    nodeGap?: number;
+    rankGap?: number;
+    under?: string | null;
+}
+
+// @public (undocumented)
+export interface AddOutlineResult {
+    edgeIds: string[];
+    moved: string[];
+    nodeIds: string[];
+    // (undocumented)
+    template: DiagramTemplate;
+}
+
+// @public
+export function addSibling(template: DiagramTemplate, nodeId: string, options?: AddSiblingOptions): AddSiblingResult | null;
+
+// @public (undocumented)
+export interface AddSiblingOptions {
+    // (undocumented)
+    containerKinds?: readonly string[];
+    node?: NodeInput;
+    nodeGap?: number;
+    side?: "before" | "after";
+}
+
+// @public (undocumented)
+export interface AddSiblingResult {
+    edgeIds: string[];
+    moved: string[];
+    nodeId: string;
+    // (undocumented)
+    side: "before" | "after";
+    // (undocumented)
+    template: DiagramTemplate;
+}
 
 // @public
 export function addZone(template: DiagramTemplate, input?: ZoneInput): DiagramTemplate;
@@ -376,6 +449,19 @@ export function comboSlug(axes: StateAxes, combo: StateCombo): string;
 
 // @public
 export const COMPUTED_NODE_FIELDS: readonly ["$state", "$blocked", "$ready", "$overdue", "$reached", "$children", "$in", "$out", "$degree", "$gated", "$stale", "$sinceUpdate", "$quietFor"];
+
+// @public
+export function connectBoxes(template: DiagramTemplate, sourceId: string, targetId: string): ConnectBoxesResult | null;
+
+// @public (undocumented)
+export interface ConnectBoxesResult {
+    edgeId: string;
+    // (undocumented)
+    template: DiagramTemplate;
+}
+
+// @public
+export type ConnectedSide = "top" | "right" | "bottom" | "left";
 
 // @public
 export const CONTAINER_KINDS: readonly string[];
@@ -1952,6 +2038,25 @@ export interface GraphWalk {
 // @public
 export const GROUP_CONTENTS: readonly ["show", "hide"];
 
+// @public
+export function groupBoxes(template: DiagramTemplate, ids: readonly string[], options?: GroupBoxesOptions): GroupBoxesResult | null;
+
+// @public (undocumented)
+export interface GroupBoxesOptions {
+    // (undocumented)
+    containerKinds?: readonly string[];
+    id?: string;
+    kind?: string;
+    label?: string;
+}
+
+// @public (undocumented)
+export interface GroupBoxesResult {
+    groupId: string;
+    // (undocumented)
+    template: DiagramTemplate;
+}
+
 // @public (undocumented)
 export type GroupContents = (typeof GROUP_CONTENTS)[number];
 
@@ -2125,9 +2230,11 @@ export interface HierarchyOptions {
     containerKinds?: readonly string[];
     context?: boolean;
     focusId?: string | null;
+    keep?: readonly string[];
     maxCells?: number;
     // (undocumented)
     metrics?: Partial<HierarchyMetrics>;
+    openEmpty?: boolean;
     pointKinds?: readonly string[];
     showAll?: boolean;
 }
@@ -2920,6 +3027,28 @@ export function moveMessage(t: SequenceTemplate, id: string, toIndex: number): S
 export function moveParticipant(t: SequenceTemplate, id: string, toIndex: number): SequenceTemplate;
 
 // @public
+export function moveUnder(template: DiagramTemplate, nodeId: string, parentId: string, options?: MoveUnderOptions): MoveUnderResult | null;
+
+// @public (undocumented)
+export interface MoveUnderOptions {
+    actorKinds?: readonly string[];
+    // (undocumented)
+    containerKinds?: readonly string[];
+    nodeGap?: number;
+    rankGap?: number;
+}
+
+// @public (undocumented)
+export interface MoveUnderResult {
+    edgeId: string;
+    moved: string[];
+    placed: string[];
+    removed: string[];
+    // (undocumented)
+    template: DiagramTemplate;
+}
+
+// @public
 export function nameIndex(doc: FieldDocument): Map<string, string>;
 
 // @public
@@ -3173,6 +3302,14 @@ export interface OpenLineageOptions {
 }
 
 // @public
+export interface OutlineItem {
+    // (undocumented)
+    children: OutlineItem[];
+    // (undocumented)
+    label: string;
+}
+
+// @public
 export function overdueWork(doc: TaskDocument, today?: string): Set<string>;
 
 // @public (undocumented)
@@ -3221,6 +3358,9 @@ export function parseLlmTemplateReport(llmText: string, opts?: ValidateOptions):
 
 // @public
 export function parseOpenLineageEvents(input: string | unknown): unknown[];
+
+// @public
+export function parseOutline(text: string): OutlineItem[];
 
 // @public
 export function parseSqlDdl(sql: string): ParsedDdl;
@@ -3278,6 +3418,23 @@ export interface Pin {
     fieldId?: string;
     // (undocumented)
     nodeId: string;
+}
+
+// @public
+export function placeAdded(template: DiagramTemplate, ids: readonly string[], options?: PlaceAddedOptions): PlaceAddedResult;
+
+// @public
+export interface PlaceAddedOptions {
+    containerKinds?: readonly string[];
+    nodeGap?: number;
+    rankGap?: number;
+}
+
+// @public
+export interface PlaceAddedResult {
+    beside: string[];
+    stacked: string[];
+    template: DiagramTemplate;
 }
 
 // @public
@@ -3417,6 +3574,22 @@ export function removeZones(template: DiagramTemplate, ids: readonly string[]): 
 
 // @public
 export function renameNode(template: DiagramTemplate, from: string, to: string): DiagramTemplate;
+
+// @public
+export function reorderSiblings(template: DiagramTemplate, orderedIds: readonly string[], options?: ReorderSiblingsOptions): ReorderSiblingsResult | null;
+
+// @public (undocumented)
+export interface ReorderSiblingsOptions {
+    // (undocumented)
+    containerKinds?: readonly string[];
+}
+
+// @public (undocumented)
+export interface ReorderSiblingsResult {
+    moved: string[];
+    // (undocumented)
+    template: DiagramTemplate;
+}
 
 // @public
 export function repairJsonText(raw: string, opts?: JsonRepairOptions): JsonRepairResult;
@@ -4064,6 +4237,9 @@ export function shortestPath(doc: GraphDocument, from: string, to: string, opts?
 export function shortestPaths(doc: GraphDocument, from: string, to: string, k: number, opts?: GraphOptions & {
     maxDepth?: number;
 }): GraphWalk[];
+
+// @public
+export function siblingFeeds(template: DiagramTemplate, nodeId: string): DiagramEdge[];
 
 // @public (undocumented)
 export const SIDECAR_DIR = ".better-diagrams";

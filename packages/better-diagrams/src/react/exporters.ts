@@ -548,6 +548,8 @@ function zipEntries(files: ReadonlyMap<string, string>): ZipEntry[] {
 }
 
 
+const PPTX_TYPE = "application/vnd.openxmlformats-officedocument.presentationml.presentation";
+
 export const BUILTIN_EXPORTERS: Record<string, ExporterDef> = {
   png: {
     label: "PNG image",
@@ -584,6 +586,39 @@ export const BUILTIN_EXPORTERS: Record<string, ExporterDef> = {
       return {
         blob: new Blob([renderTemplateToSvg(template, registry, palette, { mode, gradients, styleRules, wholeDocument })], { type: "image/svg+xml" }),
         filename: `${filename}.svg`,
+      };
+    },
+  },
+  pptx: {
+    label: "PowerPoint (.pptx)",
+    hint: "A slide per level — native shapes, connectors and groups, editable in PowerPoint",
+    // A deck of every level, from the top canvas down through each card's
+    // inside — so it takes the whole document, never the one level, slice
+    // or selection on screen — dressed as the screen is, like a picture.
+    fullDocument: true,
+    dressed: true,
+    // The OOXML writer loads when a deck is asked for, so an editor that
+    // never exports one never ships it (the same split as the HTML page).
+    async run({ template, registry, filename, palette, mode, gradients, styleRules }: ExportContext) {
+      const { renderTemplateToPptx } = await import("../pptx");
+      const bytes = renderTemplateToPptx(template, registry, palette, { mode, gradients, ...(styleRules?.length ? { styleRules } : {}) });
+      return {
+        blob: new Blob([bytes], { type: PPTX_TYPE }),
+        filename: `${filename}.pptx`,
+      };
+    },
+  },
+  "pptx-hierarchy": {
+    label: "PowerPoint, as a hierarchy (.pptx)",
+    hint: "A slide per level of the Hierarchy view — cells and elbow connectors, editable in PowerPoint",
+    // Every level of the hierarchy, as the Hierarchy view drills through
+    // them — the whole document, like the diagram's deck.
+    fullDocument: true,
+    async run({ template, registry, filename, palette }: ExportContext) {
+      const { renderTemplateToPptx } = await import("../pptx");
+      return {
+        blob: new Blob([renderTemplateToPptx(template, registry, palette, { view: "hierarchy" })], { type: PPTX_TYPE }),
+        filename: `${filename}-hierarchy.pptx`,
       };
     },
   },

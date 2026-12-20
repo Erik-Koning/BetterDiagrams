@@ -483,6 +483,7 @@ export type {
 
 // ── Auto-layout ──────────────────────────────────────────────────────────────
 export { autoLayout, hasOverlaps, placeUnpositioned } from "./layout";
+export { placeAdded, type PlaceAddedOptions, type PlaceAddedResult } from "./place-added";
 export {
   arrangeBest,
   arrangeSelection,
@@ -658,6 +659,27 @@ export type {
   HierarchyRole,
   HierarchyLinkKind,
 } from "./hierarchy";
+// Building a level as a hierarchy, the view's own edits as pure functions: a
+// box out from another along the flow, a box beside one fed by what feeds
+// it, a line between two, a box hung under another with its branch, siblings
+// put in order, boxes framed in a group, and an indented outline built as
+// boxes. Each places what it makes or moves on the canvas too.
+export { addConnected, type AddConnectedOptions, type AddConnectedResult, type ConnectedSide } from "./add-connected";
+export { addSibling, siblingFeeds, type AddSiblingOptions, type AddSiblingResult } from "./add-sibling";
+export {
+  connectBoxes,
+  moveUnder,
+  reorderSiblings,
+  groupBoxes,
+  type ConnectBoxesResult,
+  type MoveUnderOptions,
+  type MoveUnderResult,
+  type ReorderSiblingsOptions,
+  type ReorderSiblingsResult,
+  type GroupBoxesOptions,
+  type GroupBoxesResult,
+} from "./hierarchy-edit";
+export { parseOutline, addOutline, type OutlineItem, type AddOutlineOptions, type AddOutlineResult } from "./outline";
 
 // ── Diff ─────────────────────────────────────────────────────────────────────
 export {

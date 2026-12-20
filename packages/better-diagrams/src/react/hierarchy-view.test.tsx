@@ -7,7 +7,7 @@
  */
 import { createRef } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { ArchitectureStudio, type StudioHandle } from "./ArchitectureStudio";
 import { HierarchyCanvas, actorKindsOf, hierarchyCellLines, hierarchyLeftOut, hierarchyLinkPath } from "./HierarchyCanvas";
 import { createRegistry } from "./create-registry";
@@ -306,14 +306,32 @@ describe("the hierarchy view", () => {
     const handle = createRef<StudioHandle>();
     const onChange = vi.fn();
     mount(<ArchitectureStudio ref={handle} defaultValue={LAYERS} welcome={false} onChange={onChange} />);
-    act(() => handle.current!.select({ nodes: ["store"] }));
+    // Selected on the diagram: a box inside the API's card, which the top level doesn't draw.
+    act(() => handle.current!.select({ nodes: ["rules"] }));
     act(() => handle.current!.setView("hierarchy"));
     onChange.mockClear();
     // The pointer is over the editor, so the key is the editor's to answer.
     act(() => void fireEvent.pointerMove(document.querySelector(".as-root")!));
     key("Delete");
     key("Backspace");
+    // Nor cut or duplicated, and no inspector offers to delete what the view isn't drawing.
+    act(() => void fireEvent.keyDown(window, { key: "x", metaKey: true }));
+    act(() => void fireEvent.keyDown(window, { key: "d", metaKey: true }));
+    expect(screen.queryByRole("region", { name: "Selection inspector" })).toBeNull();
     expect(onChange).not.toHaveBeenCalled();
+    expect(handle.current!.getTemplate().nodes.some((n) => n.id === "rules")).toBe(true);
+  });
+
+  it("deletes the box it shows picked, with its lines, as one undoable edit", () => {
+    const handle = createRef<StudioHandle>();
+    mount(<ArchitectureStudio ref={handle} defaultValue={LAYERS} welcome={false} />);
+    act(() => handle.current!.select({ nodes: ["store"] }));
+    act(() => handle.current!.setView("hierarchy"));
+    act(() => void fireEvent.pointerMove(document.querySelector(".as-root")!));
+    key("Delete");
+    expect(handle.current!.getTemplate().nodes.some((n) => n.id === "store")).toBe(false);
+    expect(handle.current!.getTemplate().edges.some((e) => e.target === "store")).toBe(false);
+    act(() => void fireEvent.keyDown(window, { key: "z", metaKey: true }));
     expect(handle.current!.getTemplate().nodes.some((n) => n.id === "store")).toBe(true);
   });
 });
@@ -438,9 +456,114 @@ describe("editing from the hierarchy", () => {
     press(cell("Store"));
     expect(picked()).toBe("Store");
     expect(screen.queryByRole("button", { name: /Add a box/ })).toBeNull();
+    act(() => void fireEvent.mouseEnter(flowNode("Public API")));
+    expect(screen.queryByRole("button", { name: /Add a box/ })).toBeNull();
     key("F2");
     expect(screen.queryByRole("textbox", { name: "Name" })).toBeNull();
     expect(onChange).not.toHaveBeenCalled();
+  });
+});
+
+/** The React Flow node a cell is drawn in: what the pointer enters and leaves. */
+const flowNode = (name: string) =>
+  [...document.querySelectorAll(".react-flow__node")].find((el) => el.querySelector(".as-hier__name")?.textContent === name)!;
+
+describe("building in the hierarchy: above, below and beside", () => {
+  const cell = (name: string) => [...document.querySelectorAll(".as-hier__cell")].find((el) => el.querySelector(".as-hier__name")?.textContent === name)!;
+  const studio = (value: DiagramTemplate = LAYERS) => {
+    const handle = createRef<StudioHandle>();
+    const onChange = vi.fn();
+    mount(<ArchitectureStudio ref={handle} defaultValue={value} welcome={false} defaultView="hierarchy" onChange={onChange} />);
+    onChange.mockClear();
+    const doc = () => handle.current!.getTemplate();
+    const added = () => doc().nodes.find((n) => !value.nodes.some((m) => m.id === n.id))!;
+    return { handle, onChange, doc, added };
+  };
+  const handles = () => screen.queryAllByRole("button", { name: /^Add a box (above|below|beside)/ }).map((b) => b.getAttribute("data-place"));
+
+  it("shows a box's handles while the pointer is on it, without picking it, and puts them away after it leaves", async () => {
+    const { handle } = studio();
+    act(() => void fireEvent.mouseEnter(flowNode("Public API")));
+    expect(handles().sort()).toEqual(["above", "below", "left", "right"]);
+    expect(handle.current!.getSelection().nodes).toEqual([]);
+    act(() => void fireEvent.mouseLeave(flowNode("Public API")));
+    // A moment to cross to a handle, then gone.
+    expect(handles()).toHaveLength(4);
+    await waitFor(() => expect(handles()).toEqual([]));
+  });
+
+  it("adds a box beside one, fed by what feeds it: on the row beside it, under the box above spanning both — one ⌘Z takes it back", () => {
+    const { doc, added, onChange } = studio();
+    press(cell("Public API"));
+    press(screen.getByRole("button", { name: /Add a box beside Public API, on its right/ }));
+    const sibling = added();
+    expect(doc().edges.filter((e) => e.target === sibling.id).map((e) => e.source)).toEqual(["web"]);
+    expect(onChange).toHaveBeenCalledTimes(1);
+    // Picked and open for its name, on the row of the box it was added beside.
+    const field = screen.getByRole("textbox", { name: "Name" }) as HTMLInputElement;
+    expect(field.value).toBe(sibling.label);
+    const view = hierarchyView(doc());
+    const at = (id: string) => view.cells.find((c) => c.id === id)!;
+    expect(at(sibling.id).y).toBe(at("api").y);
+    expect(at(sibling.id).x).toBeGreaterThan(at("api").x);
+    expect(at("web").x).toBeLessThanOrEqual(at("api").x);
+    expect(at("web").x + at("web").w).toBeGreaterThanOrEqual(at(sibling.id).x + at(sibling.id).w);
+    act(() => void fireEvent.keyDown(field, { key: "Escape" }));
+    act(() => void fireEvent.keyDown(window, { key: "z", metaKey: true }));
+    expect(doc().nodes.some((n) => n.id === sibling.id)).toBe(false);
+    expect(doc().edges.some((e) => e.target === sibling.id)).toBe(false);
+  });
+
+  it("adds beside on the left, before it", () => {
+    const { doc, added } = studio();
+    press(cell("Public API"));
+    press(screen.getByRole("button", { name: /Add a box beside Public API, on its left/ }));
+    const view = hierarchyView(doc());
+    const at = (id: string) => view.cells.find((c) => c.id === id)!;
+    expect(at(added().id).x).toBeLessThan(at("api").x);
+  });
+
+  it("beside a box nothing leads into adds another top box, kept in view though nothing connects it yet", () => {
+    const { added, doc } = studio(FAN);
+    act(() => void fireEvent.mouseEnter(flowNode("Gateway")));
+    expect(handles().sort()).toEqual(["above", "below", "left", "right"]);
+    press(screen.getByRole("button", { name: /Add a box beside Gateway, on its right/ }));
+    const top = added();
+    expect(doc().edges.some((e) => e.source === top.id || e.target === top.id)).toBe(false);
+    // Drawn as a cell of the level, open for its name — not left out as unconnected.
+    const field = screen.getByRole("textbox", { name: "Name" }) as HTMLInputElement;
+    expect(field.value).toBe(top.label);
+    expect(field.closest(".as-hier__cell")?.classList.contains("as-hier__cell--loose")).toBe(false);
+  });
+
+  it("shows where the box will stand while its handle is pointed at, and lights what it will hang from", () => {
+    studio();
+    press(cell("Public API"));
+    const right = screen.getByRole("button", { name: /Add a box beside Public API, on its right/ });
+    act(() => void fireEvent.pointerEnter(right));
+    expect(document.querySelector(".as-hier__ghost, .as-hier__ghostbar")).not.toBeNull();
+    expect(document.querySelector(".as-hier__cell--feeding .as-hier__name")?.textContent).toBe("Web App");
+    act(() => void fireEvent.pointerLeave(right));
+    expect(document.querySelector(".as-hier__ghost, .as-hier__ghostbar")).toBeNull();
+    expect(document.querySelector(".as-hier__cell--feeding")).toBeNull();
+  });
+
+  it("builds from the keyboard: ⌥ and an arrow adds above, below or beside the picked box", () => {
+    const { doc, handle } = studio();
+    const fresh = (seen: readonly string[]) => doc().nodes.filter((n) => !seen.includes(n.id)).map((n) => n.id);
+    press(cell("Store"));
+    const first = doc().nodes.map((n) => n.id);
+    act(() => void fireEvent.keyDown(window, { key: "ArrowRight", altKey: true }));
+    const [sibling] = fresh(first);
+    expect(sibling).toBeDefined();
+    expect(doc().edges.filter((e) => e.target === sibling).map((e) => e.source)).toEqual(["api"]);
+    act(() => void fireEvent.keyDown(screen.getByRole("textbox", { name: "Name" }), { key: "Escape" }));
+    // The new box is picked: a box below it next.
+    expect(handle.current!.getSelection().nodes).toEqual([sibling]);
+    const second = doc().nodes.map((n) => n.id);
+    act(() => void fireEvent.keyDown(window, { key: "ArrowDown", altKey: true }));
+    const [child] = fresh(second);
+    expect(doc().edges.filter((e) => e.target === child).map((e) => e.source)).toEqual([sibling]);
   });
 });
 
@@ -570,5 +693,317 @@ describe("the hierarchy view's helpers", () => {
     expect(hierarchyLeftOut({ hidden: { notes: ["n"], unconnected: ["a", "b"], folded: 12, edges: ["e"], outside: [] } })).toBe(
       "12 folded away · 2 not connected · 1 note · 1 line",
     );
+  });
+});
+
+describe("building a hierarchy from nothing, and the rest of what the view edits", () => {
+  const cell = (name: string) => [...document.querySelectorAll(".as-hier__cell")].find((el) => el.querySelector(".as-hier__name")?.textContent === name)!;
+  const studio = (value: DiagramTemplate) => {
+    const handle = createRef<StudioHandle>();
+    const onChange = vi.fn();
+    mount(<ArchitectureStudio ref={handle} defaultValue={value} welcome={false} defaultView="hierarchy" onChange={onChange} />);
+    onChange.mockClear();
+    return { handle, onChange, doc: () => handle.current!.getTemplate() };
+  };
+  const pointer = () => act(() => void fireEvent.pointerMove(document.querySelector(".as-root")!));
+  const typeName = (name: string) => {
+    const field = screen.getByRole("textbox", { name: "Name" });
+    act(() => void fireEvent.change(field, { target: { value: name } }));
+    act(() => void fireEvent.keyDown(field, { key: "Enter" }));
+  };
+  const EMPTY = validateTemplate({ version: 1, nodes: [], edges: [] });
+  /** A gateway over a row of three, left to right. */
+  const ROW = validateTemplate({
+    version: 1,
+    nodes: [node("gw", "Gateway", "service", { x: 0, y: 120 }), node("a", "A", "service", { x: 300, y: 0 }), node("b", "B", "service", { x: 300, y: 120 }), node("c", "C", "service", { x: 300, y: 240 })],
+    edges: [edge("gw", "a"), edge("gw", "b"), edge("gw", "c")],
+  });
+  /** The paste event ⌘V fires, with what the system clipboard held. */
+  const paste = (text: string) =>
+    act(() => void fireEvent.paste(window, { clipboardData: { getData: (type: string) => (type === "text/plain" ? text : "") } }));
+  const nameNext = (name: string) => {
+    const field = screen.getByRole("textbox", { name: /^Name of the next box/ });
+    act(() => void fireEvent.change(field, { target: { value: name } }));
+    act(() => void fireEvent.keyDown(field, { key: "Enter" }));
+  };
+
+  it("draws an empty level's first box ready to press, and puts it in the document only when pressed", () => {
+    const { doc, onChange } = studio(EMPTY);
+    const first = screen.getByRole("button", { name: "Add the first box on this level" });
+    expect(doc().nodes).toEqual([]);
+    expect(onChange).not.toHaveBeenCalled();
+    press(first);
+    expect(doc().nodes).toHaveLength(1);
+    typeName("Storefront");
+    expect(cells()).toEqual(["Storefront"]);
+    // And then build on from it: a second box beside the first, at the top.
+    act(() => void fireEvent.mouseEnter(flowNode("Storefront")));
+    press(screen.getByRole("button", { name: /Add a box beside Storefront, on its right/ }));
+    typeName("Back office");
+    expect(cells().sort()).toEqual(["Back office", "Storefront"]);
+  });
+
+  it("starts a box's inside from its inspector: an empty level, and its first box inside the box", () => {
+    const { doc } = studio(LAYERS);
+    press(cell("Store"));
+    press(screen.getByRole("button", { name: "Start inside" }));
+    press(screen.getByRole("button", { name: "Add the first box on this level" }));
+    const inside = doc().nodes.filter((n) => n.parentId === "store");
+    expect(inside).toHaveLength(1);
+    expect(screen.getByRole("textbox", { name: "Name" })).toBeTruthy();
+  });
+
+  it("picks a line with a press on it, and Delete takes the line out", () => {
+    const { doc } = studio(LAYERS);
+    const line = document.querySelector('.as-hier__spot[data-edge="api>store"] .as-hier__spothit')!;
+    press(line);
+    expect(document.querySelector(".as-hier__link--selected")).not.toBeNull();
+    pointer();
+    key("Delete");
+    expect(doc().edges.some((e) => e.id === "api>store")).toBe(false);
+    expect(doc().nodes.some((n) => n.id === "store")).toBe(true);
+  });
+
+  it("duplicates the picked box beside it with ⌘D, copies it with ⌘C and pastes it under another with ⌘V", () => {
+    const { doc } = studio(LAYERS);
+    press(cell("Store"));
+    pointer();
+    const before = doc().nodes.length;
+    act(() => void fireEvent.keyDown(window, { key: "d", metaKey: true }));
+    expect(doc().nodes).toHaveLength(before + 1);
+    const copy = doc().nodes.find((n) => !LAYERS.nodes.some((m) => m.id === n.id))!;
+    expect(copy).toMatchObject({ label: "Store", kind: "database" });
+    expect(doc().edges.some((e) => e.source === "api" && e.target === copy.id)).toBe(true);
+    act(() => void fireEvent.keyDown(screen.getByRole("textbox", { name: "Name" }), { key: "Escape" }));
+
+    press(cell("Web App"));
+    act(() => void fireEvent.keyDown(window, { key: "c", metaKey: true }));
+    press(cell("Store"));
+    const seen = doc().nodes.map((n) => n.id);
+    // ⌘V leaves its default be, and the paste event it fires pastes — here
+    // from the editor's own copy, the system clipboard having nothing.
+    act(() => void fireEvent.keyDown(window, { key: "v", metaKey: true }));
+    expect(doc().nodes).toHaveLength(seen.length);
+    paste("");
+    const pasted = doc().nodes.find((n) => !seen.includes(n.id))!;
+    expect(pasted).toMatchObject({ label: "Web App", kind: "client" });
+    expect(doc().edges.some((e) => e.source === "store" && e.target === pasted.id)).toBe(true);
+  });
+
+  it("pastes with ⌘V alone where no paste event comes, as Safari sends none outside a field", async () => {
+    const { doc } = studio(LAYERS);
+    press(cell("Web App"));
+    pointer();
+    act(() => void fireEvent.keyDown(window, { key: "c", metaKey: true }));
+    press(cell("Store"));
+    const seen = doc().nodes.map((n) => n.id);
+    act(() => void fireEvent.keyDown(window, { key: "v", metaKey: true }));
+    await waitFor(() => expect(doc().nodes).toHaveLength(seen.length + 1));
+    const pasted = doc().nodes.find((n) => !seen.includes(n.id))!;
+    expect(doc().edges.some((e) => e.source === "store" && e.target === pasted.id)).toBe(true);
+  });
+
+  it("pastes text as an outline under the picked box: a box a line, each under the line it is indented under", () => {
+    const { doc } = studio(LAYERS);
+    press(cell("Store"));
+    pointer();
+    paste("- Orders\n  - Lines\n  - Refunds\n- Customers");
+    const id = (label: string) => doc().nodes.find((n) => n.label === label)?.id;
+    const from = (label: string) => doc().edges.filter((e) => e.target === id(label)).map((e) => e.source);
+    expect(from("Orders")).toEqual(["store"]);
+    expect(from("Customers")).toEqual(["store"]);
+    expect(from("Lines")).toEqual([id("Orders")]);
+    expect(from("Refunds")).toEqual([id("Orders")]);
+    expect(cells()).toEqual(expect.arrayContaining(["Orders", "Lines", "Refunds", "Customers"]));
+    // One line: one box, named by it — at the top, with nothing picked.
+    act(() => void fireEvent.click(document.querySelector(".react-flow__pane")!));
+    paste("Audit log");
+    expect(id("Audit log")).toBeDefined();
+    expect(from("Audit log")).toEqual([]);
+    expect(cells()).toContain("Audit log");
+  });
+
+  it("shares its clipboard with the diagram: a box copied in the hierarchy pastes on the canvas", async () => {
+    const { doc } = studio(LAYERS);
+    press(cell("Store"));
+    pointer();
+    act(() => void fireEvent.keyDown(window, { key: "c", metaKey: true }));
+    press(screen.getByRole("button", { name: "Hierarchy" }));
+    expect(canvas()).toBeNull();
+    const seen = doc().nodes.map((n) => n.id);
+    await act(async () => void fireEvent.keyDown(window, { key: "v", metaKey: true }));
+    await waitFor(() => expect(doc().nodes).toHaveLength(seen.length + 1));
+    expect(doc().nodes.find((n) => !seen.includes(n.id))).toMatchObject({ label: "Store", kind: "database" });
+  });
+
+  it("types an outline: Enter on a box just named waits for the next beside it, made only when it is named", () => {
+    const { doc } = studio(EMPTY);
+    press(screen.getByRole("button", { name: "Add the first box on this level" }));
+    typeName("Shop");
+    // Not a box yet: a name field where it would stand.
+    const next = () => screen.queryByRole("textbox", { name: /^Name of the next box/ });
+    expect(next()?.getAttribute("aria-label")).toBe("Name of the next box, beside Shop");
+    expect(doc().nodes).toHaveLength(1);
+    nameNext("Cart");
+    expect(doc().nodes.map((n) => n.label)).toEqual(["Shop", "Cart"]);
+    expect(doc().edges).toEqual([]);
+    // Tab: a level in, under the box it was beside.
+    act(() => void fireEvent.keyDown(next()!, { key: "Tab" }));
+    expect(next()?.getAttribute("aria-label")).toBe("Name of the next box, under Cart");
+    nameNext("Line items");
+    const items = doc().nodes.find((n) => n.label === "Line items")!;
+    expect(doc().edges.map((e) => [e.source, e.target])).toEqual([[doc().nodes.find((n) => n.label === "Cart")!.id, items.id]]);
+    // ⇧Tab: back out, beside Cart; Escape, and nothing more is made.
+    act(() => void fireEvent.keyDown(next()!, { key: "Tab", shiftKey: true }));
+    expect(next()?.getAttribute("aria-label")).toBe("Name of the next box, beside Cart");
+    act(() => void fireEvent.keyDown(next()!, { key: "Escape" }));
+    expect(next()).toBeNull();
+    expect(doc().nodes).toHaveLength(3);
+  });
+
+  it("renaming a box that was there, Enter only names it; Enter with no name makes nothing", () => {
+    const { doc } = studio(LAYERS);
+    press(cell("Store"));
+    pointer();
+    key("Enter");
+    typeName("Orders DB");
+    expect(screen.queryByRole("textbox", { name: /^Name of the next box/ })).toBeNull();
+    expect(doc().nodes.find((n) => n.id === "store")!.label).toBe("Orders DB");
+    // A box just added: Enter opens the next; Enter on it empty closes it.
+    const before = doc().nodes.length;
+    act(() => void fireEvent.keyDown(window, { key: "ArrowRight", altKey: true }));
+    typeName("Replica");
+    const next = screen.getByRole("textbox", { name: /^Name of the next box/ });
+    act(() => void fireEvent.keyDown(next, { key: "Enter" }));
+    expect(screen.queryByRole("textbox", { name: /^Name of the next box/ })).toBeNull();
+    expect(doc().nodes).toHaveLength(before + 1);
+  });
+
+  it("takes the picked box a level in with Tab, under the box before it, and out again with ⇧Tab", () => {
+    const { doc, handle } = studio(ROW);
+    press(cell("B"));
+    pointer();
+    const into = (id: string) => doc().edges.filter((e) => e.target === id).map((e) => e.source);
+    // From a control, Tab is the focus moving on: the box stays.
+    const toolbar = screen.getByRole("button", { name: "Hierarchy" });
+    act(() => void fireEvent.keyDown(toolbar, { key: "Tab" }));
+    expect(into("b")).toEqual(["gw"]);
+    key("Tab");
+    expect(into("b")).toEqual(["a"]);
+    expect(handle.current!.getSelection().nodes).toEqual(["b"]);
+    act(() => void fireEvent.keyDown(window, { key: "Tab", shiftKey: true }));
+    expect(into("b")).toEqual(["gw"]);
+    // Out once more from under a top box: a top box itself.
+    act(() => void fireEvent.keyDown(window, { key: "Tab", shiftKey: true }));
+    expect(into("b")).toEqual([]);
+    expect(cells()).toContain("B");
+  });
+
+  it("picks several boxes with ⇧ and a press: grouped together from the inspector, or deleted together", () => {
+    const first = studio(ROW);
+    press(cell("A"));
+    act(() => void fireEvent.click(cell("B"), { shiftKey: true }));
+    expect(first.handle.current!.getSelection().nodes).toEqual(["a", "b"]);
+    expect(document.querySelectorAll(".as-hier__cell--selected")).toHaveLength(2);
+    press(screen.getByRole("button", { name: "Group them" }));
+    const group = first.doc().nodes.find((n) => n.kind === "group")!;
+    expect(first.doc().nodes.filter((n) => n.parentId === group.id).map((n) => n.id).sort()).toEqual(["a", "b"]);
+    cleanup();
+
+    const second = studio(ROW);
+    press(cell("A"));
+    act(() => void fireEvent.click(cell("C"), { metaKey: true }));
+    // ⌘ and a press on one already picked lets it go again.
+    act(() => void fireEvent.click(cell("B"), { metaKey: true }));
+    act(() => void fireEvent.click(cell("B"), { metaKey: true }));
+    expect(second.handle.current!.getSelection().nodes).toEqual(["a", "c"]);
+    pointer();
+    key("Delete");
+    expect(second.doc().nodes.map((n) => n.id).sort()).toEqual(["b", "gw"]);
+  });
+
+  it("picks a line that stands for several connections, and Delete takes them all", () => {
+    const twice = validateTemplate({
+      version: 1,
+      nodes: [node("a", "A"), node("b", "B")],
+      edges: [{ id: "reads", source: "a", target: "b" }, { id: "writes", source: "a", target: "b" }],
+    });
+    const { doc, handle } = studio(twice);
+    const spot = document.querySelector('.as-hier__spot[data-edge="reads"]')!;
+    // No "+" on it: a box goes into one line at a time.
+    expect(spot.querySelector(".as-hier__insert")).toBeNull();
+    press(spot.querySelector(".as-hier__spothit")!);
+    expect(handle.current!.getSelection().edges.sort()).toEqual(["reads", "writes"]);
+    pointer();
+    key("Delete");
+    expect(doc().edges).toEqual([]);
+  });
+
+  it("offers Undo in the toast of an edit it can take back", () => {
+    const { doc } = studio(LAYERS);
+    press(cell("Store"));
+    pointer();
+    const before = doc().nodes.length;
+    act(() => void fireEvent.keyDown(window, { key: "ArrowDown", altKey: true }));
+    expect(doc().nodes).toHaveLength(before + 1);
+    const toast = document.querySelector(".as-toast")!;
+    expect(toast.textContent).not.toMatch(/to undo/);
+    act(() => void fireEvent.keyDown(screen.getByRole("textbox", { name: "Name" }), { key: "Escape" }));
+    press(within(toast as HTMLElement).getByRole("button", { name: /^Undo: Added below/ }));
+    expect(doc().nodes).toHaveLength(before);
+    expect(document.querySelector(".as-toast")).toBeNull();
+  });
+
+  it("walks the hierarchy with the arrows: up to what leads in, down to what it leads to", () => {
+    const { handle } = studio(LAYERS);
+    press(cell("Public API"));
+    pointer();
+    key("ArrowDown");
+    expect(handle.current!.getSelection().nodes).toEqual(["store"]);
+    key("ArrowUp");
+    expect(handle.current!.getSelection().nodes).toEqual(["api"]);
+    key("ArrowUp");
+    expect(handle.current!.getSelection().nodes).toEqual(["web"]);
+  });
+
+  it("opens its inspector small, expands it for every setting, and keeps the choice from box to box", () => {
+    studio(LAYERS);
+    const inspector = () => screen.getByRole("region", { name: "Selection inspector" });
+    press(cell("Public API"));
+    expect(within(inspector()).getByLabelText("Node label")).toBeTruthy();
+    expect(within(inspector()).queryByRole("group", { name: "Background" })).toBeNull();
+    // The optional actions wait in the full form.
+    expect(within(inspector()).queryByRole("button", { name: "Add a user" })).toBeNull();
+    press(within(inspector()).getByRole("button", { name: /^More:/ }));
+    expect(within(inspector()).getByRole("group", { name: "Background" })).toBeTruthy();
+    expect(within(inspector()).getByRole("button", { name: "Add a user" })).toBeTruthy();
+    // Another box: still every setting.
+    press(cell("Store"));
+    expect(within(inspector()).getByRole("group", { name: "Background" })).toBeTruthy();
+    press(within(inspector()).getByRole("button", { name: /^Less:/ }));
+    press(cell("Public API"));
+    expect(within(inspector()).queryByRole("group", { name: "Background" })).toBeNull();
+  });
+
+  it("adds someone who uses a box, named in place, and frames a row of siblings in a group, from the full inspector", () => {
+    const people = studio(LAYERS);
+    const inspector = () => screen.getByRole("region", { name: "Selection inspector" });
+    press(cell("Store"));
+    press(within(inspector()).getByRole("button", { name: /^More:/ }));
+    press(within(inspector()).getByRole("button", { name: "Add a user" }));
+    const person = people.doc().nodes.find((n) => !LAYERS.nodes.some((m) => m.id === n.id))!;
+    expect(person.kind).toBe("actor");
+    expect(people.doc().edges.some((e) => e.source === person.id && e.target === "store")).toBe(true);
+    typeName("Warehouse clerk");
+    expect(people.doc().nodes.find((n) => n.id === person.id)?.label).toBe("Warehouse clerk");
+    cleanup();
+
+    const { doc } = studio(FAN);
+    press(screen.getByRole("button", { name: /Show what is under Service 1 — 30 more/ }));
+    press(cell("Table 1.3"));
+    if (within(inspector()).queryByRole("button", { name: /^More:/ })) press(within(inspector()).getByRole("button", { name: /^More:/ }));
+    press(within(inspector()).getByRole("button", { name: "Group the row" }));
+    const group = doc().nodes.find((n) => n.kind === "group")!;
+    expect(doc().nodes.filter((n) => n.parentId === group.id).length).toBeGreaterThan(1);
   });
 });

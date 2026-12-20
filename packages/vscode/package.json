@@ -2,7 +2,7 @@
   "name": "better-diagrams-vscode",
   "displayName": "Better Diagrams",
   "description": "Open Better Diagrams architecture and sequence diagrams in VS Code, in the same editor as the web app, and give agents the format to write them in.",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "private": true,
   "type": "module",
   "publisher": "mosphere",
@@ -43,7 +43,9 @@
     "onLanguageModelTool:get_better_diagrams_schema",
     "onLanguageModelTool:show_better_diagrams_prompt",
     "onLanguageModelTool:validate_better_diagram",
-    "onLanguageModelTool:update_better_diagram_state"
+    "onLanguageModelTool:update_better_diagram_state",
+    "onLanguageModelTool:arrange_better_diagram",
+    "onLanguageModelTool:build_better_diagram"
   ],
   "extensionKind": [
     "workspace"
@@ -177,7 +179,7 @@
           "diagrams"
         ],
         "userDescription": "Check a Better Diagrams file the way the editor reads it.",
-        "modelDescription": "Checks a Better Diagrams diagram the way the Better Diagrams editor reads it: whether it parses and is a diagram, what the editor would repair or drop when it opens it (unknown keys, values outside the vocabulary, edges to nothing), and the diagram's checks (unconnected components, cycles, …). Call it after writing or editing a diagram file, and fix what it reports. Reads the file as VS Code has it, unsaved edits included. With fix: true it also repairs the file and writes it back.",
+        "modelDescription": "Checks a Better Diagrams diagram the way the Better Diagrams editor reads it: whether it parses and is a diagram, what the editor would repair or drop when it opens it (unknown keys, values outside the vocabulary, edges to nothing), and the diagram's checks (unconnected components, cycles, …). For a file it also measures the layout (a score out of 100, overlapping boxes, lines through boxes, boxes without a position) and says how new the diagram is (whether a person has edited it in the editor, whether it's committed, whether it has been arranged), and what of it to arrange with arrange_better_diagram. Call it after writing or editing a diagram file, and fix what it reports. Reads the file as VS Code has it, unsaved edits included. With fix: true it also repairs the file and writes it back.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -223,6 +225,174 @@
           "required": [
             "file",
             "patch"
+          ]
+        }
+      },
+      {
+        "name": "arrange_better_diagram",
+        "displayName": "Arrange Better Diagram",
+        "toolReferenceName": "betterDiagramsArrange",
+        "canBeReferencedInPrompt": true,
+        "icon": "$(layout)",
+        "tags": [
+          "better-diagrams",
+          "diagrams"
+        ],
+        "userDescription": "Lay out a Better Diagrams diagram with the editor's arrangements, or place just the boxes an agent added.",
+        "modelDescription": "Lays out a Better Diagrams architecture diagram or task flow with the editor's own arrangements and writes it back (one Undo); answers with what moved and the layout score before and after, not the file. scope \"all\" lays out the whole diagram: Best fit, which keeps the placement it has where that already measures well, or the arrangement mode names. scope \"new\" places only the boxes in ids, and any the file gives no position, beside what they're wired to; nothing else moves. scope \"polish\" keeps the arrangement and fixes it by the smallest moves. Arrange only as far as the arrangement is yours: a diagram you created for this request takes \"all\" (it may be written without positions and sizes: this lays it out); in one that was there before, above all one a person has edited or committed, use \"new\" with the ids you added, or \"polish\", and \"all\" only when the person asks: VS Code asks them to confirm. validate_better_diagram says how new a diagram is and whether its layout needs this. Without scope, it chooses by the same rule. Not for sequence diagrams.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "file": {
+              "type": "string",
+              "description": "The diagram's path: in the workspace, or absolute."
+            },
+            "scope": {
+              "type": "string",
+              "enum": [
+                "all",
+                "new",
+                "polish"
+              ],
+              "description": "all: the whole diagram. new: only the boxes in ids, and any without a position. polish: keep the arrangement, fix overlaps and alignment. Default: all for a new diagram, else new when there's something to place, else polish."
+            },
+            "ids": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "For scope new: the ids of the boxes you added."
+            },
+            "mode": {
+              "type": "string",
+              "enum": [
+                "auto",
+                "flow",
+                "untangle",
+                "directed",
+                "roadmap"
+              ],
+              "description": "For scope all: auto (Best fit), flow (left to right), untangle (fewest crossings), directed (a process or pipeline: lines kept from crossing, running one way) or roadmap (tasks by date). It's recorded in the diagram, so the editor's Tidy keeps it. Default: the diagram's own, else Best fit."
+            },
+            "direction": {
+              "type": "string",
+              "enum": [
+                "auto",
+                "right",
+                "down",
+                "left",
+                "up"
+              ],
+              "description": "For scope all: the way the picture reads."
+            }
+          },
+          "required": [
+            "file"
+          ]
+        }
+      },
+      {
+        "name": "build_better_diagram",
+        "displayName": "Build Better Diagram",
+        "toolReferenceName": "betterDiagramsBuild",
+        "canBeReferencedInPrompt": true,
+        "icon": "$(type-hierarchy)",
+        "tags": [
+          "better-diagrams",
+          "diagrams"
+        ],
+        "userDescription": "Build up a Better Diagrams diagram box by box, as in the hierarchy view: boxes beside or below others, boxes moved under others, an outline, each placed beside what it hangs from.",
+        "modelDescription": "Builds up a Better Diagrams architecture diagram or task flow the way a person does in the editor's hierarchy view, and writes it back as one edit (one Undo); answers with what each operation did, the new box ids, what moved, and the layout score before and after, not the file. A line runs from what uses to what is used, so a box hangs under the boxes that lead to it. Each operation names boxes by id: add_beside (a sibling: a new box fed by what feeds id, before or after it), add_below (a new box id leads to: its child), move_under (hang id under parent: its lines in from boxes are replaced by one from parent, which keeps the first one's label; its branch comes with it), reorder (put sibling boxes in the order of ids), connect (a line from from to to), group (frame ids in a new group), add_outline (an indented list, one box per line, each line under the one it's indented under: Markdown bullets, numbers, checkboxes, headings or plain indented lines; under a box, in a frame, or at the top). Every new or moved box is placed on the canvas beside what it hangs from, after its siblings; nothing else moves but to make room. Prefer this to editing the JSON for adding to or reshaping an existing diagram's hierarchy: it keeps the person's arrangement. The operations apply all together or not at all: when one can't be done (a box that isn't there, a box hung under its own branch, an id that's taken) nothing is written, and the answer says which and why; fix it and send the whole list again. A later operation may name a box an earlier one made: give it newId. Not for sequence diagrams.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "file": {
+              "type": "string",
+              "description": "The diagram's path: in the workspace, or absolute."
+            },
+            "ops": {
+              "type": "array",
+              "description": "The operations, applied in order.",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "op": {
+                    "type": "string",
+                    "enum": [
+                      "add_beside",
+                      "add_below",
+                      "move_under",
+                      "reorder",
+                      "connect",
+                      "group",
+                      "add_outline"
+                    ]
+                  },
+                  "id": {
+                    "type": "string",
+                    "description": "add_beside, add_below: the box to add beside or below. move_under: the box to move."
+                  },
+                  "label": {
+                    "type": "string",
+                    "description": "add_beside, add_below: the new box's name (required). connect: the line's words. group: the group's name."
+                  },
+                  "kind": {
+                    "type": "string",
+                    "description": "add_beside, add_below, add_outline: the new boxes' kind (see get_better_diagrams_schema). Default: for add_beside and add_below the box's own kind if it's a plain box, for add_outline the kind most of the diagram's boxes are."
+                  },
+                  "newId": {
+                    "type": "string",
+                    "description": "add_beside, add_below, group: the new box's id, for a later operation to name. Default: made from its label."
+                  },
+                  "side": {
+                    "type": "string",
+                    "enum": [
+                      "before",
+                      "after"
+                    ],
+                    "description": "add_beside: before (left of it in the hierarchy) or after (right of it). Default after."
+                  },
+                  "parent": {
+                    "type": "string",
+                    "description": "move_under: the box to hang it under."
+                  },
+                  "ids": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "reorder: sibling boxes in their new order. group: the boxes to frame, all in one frame."
+                  },
+                  "from": {
+                    "type": "string",
+                    "description": "connect: the box the line leads from (the one that uses)."
+                  },
+                  "to": {
+                    "type": "string",
+                    "description": "connect: the box the line leads to (the one used)."
+                  },
+                  "text": {
+                    "type": "string",
+                    "description": "add_outline: the indented list, one box per line."
+                  },
+                  "under": {
+                    "type": "string",
+                    "description": "add_outline: the box its top lines hang under. Default: they're new top boxes."
+                  },
+                  "frame": {
+                    "type": "string",
+                    "description": "add_outline without under: the group or box whose inside the new top boxes go in. Default: the top of the diagram."
+                  }
+                },
+                "required": [
+                  "op"
+                ]
+              }
+            }
+          },
+          "required": [
+            "file",
+            "ops"
           ]
         }
       }

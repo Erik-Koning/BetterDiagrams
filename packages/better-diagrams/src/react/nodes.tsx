@@ -272,6 +272,8 @@ function FieldList({
  *
  * Enter commits, Escape abandons, blur commits — the same contract as the
  * annotation editor and the edge label, so the behaviour is learned once.
+ * `onKey` hears Enter, Tab and ⇧Tab once the name is in: the hierarchy makes
+ * the next box with them, as an outline is typed. Given, Tab stays here.
  */
 export function InlineName({
   id,
@@ -279,12 +281,14 @@ export function InlineName({
   className,
   onCommit,
   title,
+  onKey,
 }: {
   id: string;
   value: string;
   className: string;
   onCommit: (next: string) => void;
   title?: string;
+  onKey?: ((key: "enter" | "tab" | "shift-tab") => void) | undefined;
 }) {
   const { renamingId, setRenamingId } = useStudio();
   const editing = renamingId === id;
@@ -326,7 +330,14 @@ export function InlineName({
       onPointerDown={(event) => event.stopPropagation()}
       onDoubleClick={(event) => event.stopPropagation()}
       onKeyDown={(event) => {
-        if (event.key === "Enter") commit();
+        if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+          commit();
+          onKey?.("enter");
+        } else if (event.key === "Tab" && onKey) {
+          event.preventDefault();
+          commit();
+          onKey(event.shiftKey ? "shift-tab" : "tab");
+        }
         if (event.key === "Escape") setRenamingId(null);
         event.stopPropagation();
       }}

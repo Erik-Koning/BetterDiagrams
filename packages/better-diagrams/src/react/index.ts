@@ -24,7 +24,7 @@ export type { StudioDataField } from "./studio-shared";
 export { DiffCanvas } from "./DiffCanvas";
 // The hierarchy view on its own: `<HierarchyCanvas view={hierarchyView(doc)} />`.
 export { HierarchyCanvas } from "./HierarchyCanvas";
-export type { HierarchyAddPlace, HierarchyCanvasProps, HierarchyPane, StudioView } from "./HierarchyCanvas";
+export type { HierarchyAddPlace, HierarchyCanvasProps, HierarchyNameKey, HierarchyNextBox, HierarchyNextEvent, HierarchyPane, StudioView } from "./HierarchyCanvas";
 // The field grid on its own, for a host that opens it from chrome of its own.
 export { FieldGridModal } from "./FieldGridModal";
 export type { FieldGridModalProps } from "./FieldGridModal";

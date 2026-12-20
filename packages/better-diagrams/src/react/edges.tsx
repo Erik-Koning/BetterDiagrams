@@ -1132,9 +1132,13 @@ export const LabeledEdge = memo(function LabeledEdge({
         <ViewportPortal>
           {/* `as-future` and `as-edge--dormant` ride the layer itself: the
               timeline's dimming and the hover mode's hiding are classes on
-              the edge WRAPPER, which this text no longer lives in. */}
+              the edge WRAPPER, which this text no longer lives in. So does
+              the line's id: a click here is a click on the line, and what
+              reads the DOM (the ⇧+click run, line-sweep.ts) needs to know
+              which. */}
           <svg
             className={`as-edge__labellayer${data?.future ? " as-future" : ""}${data?.dormant ? " as-edge--dormant" : ""}`}
+            data-edge-id={id}
             style={LABEL_LAYER_STYLE}
           >
             {startLabelAt ? (

@@ -57,6 +57,14 @@ const FLAG_UTF8 = 0x0800;
 
 /** Build a store-only zip. Entry names must be unique; order is preserved. */
 export function buildZip(entries: ZipEntry[]): Blob {
+  return new Blob([zipBytes(entries)], { type: "application/zip" });
+}
+
+/**
+ * The same archive as bytes, synchronously — for a format that IS a zip (a
+ * .pptx is one) and hands its caller bytes rather than a download.
+ */
+export function zipBytes(entries: ZipEntry[]): Uint8Array<ArrayBuffer> {
   const encoder = new TextEncoder();
   const parts: Uint8Array[] = [];
   let offset = 0;
@@ -132,5 +140,5 @@ export function buildZip(entries: ZipEntry[]): Blob {
     out.set(p, pos);
     pos += p.length;
   }
-  return new Blob([out], { type: "application/zip" });
+  return out;
 }
