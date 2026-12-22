@@ -649,6 +649,28 @@ describe("the hierarchy deck", () => {
     checkHierarchy(validateTemplate({ version: 1, nodes: [], edges: [] }));
   });
 
+  it("draws a line to a group that goes round what is in the way as one glued elbow, turns and all", () => {
+    const at = (id: string, kind = "service", parentId?: string, y = 0) => ({ id, label: id, kind, x: 0, y, ...(parentId ? { parentId } : {}) });
+    const edge = (source: string, target: string) => ({ id: `${source}>${target}`, source, target });
+    // The worker's line back up to Sign-on has its own queue and the data services in between.
+    const doc = validateTemplate({
+      version: 1,
+      nodes: [
+        ...["App", "Sign-on", "Data", "Jobs"].map((id, i) => at(id, "group", undefined, i * 300)),
+        at("api", "gateway", "App"),
+        at("sessions", "cache", "Sign-on"),
+        at("db", "database", "Data"),
+        at("queue", "queue", "Jobs"),
+        at("worker", "worker", "Jobs", 100),
+      ],
+      edges: [edge("api", "sessions"), edge("sessions", "db"), edge("db", "queue"), edge("queue", "worker"), edge("worker", "Sign-on")],
+    });
+    const { deck } = checkHierarchy(doc);
+    const back = deck.slides[0]!.view.links.find((l) => l.edgeIds.includes("worker>Sign-on"))!;
+    expect([back.from, back.to]).toEqual(["worker", "Sign-on"]);
+    expect(back.points.length).toBeGreaterThan(2);
+  });
+
   it.each((readdirSync(EXAMPLES, { recursive: true }) as string[]).filter((f) => f.endsWith(".json") && Array.isArray(read(f).nodes)))(
     "%s exports a hierarchy deck that opens",
     (file) => {

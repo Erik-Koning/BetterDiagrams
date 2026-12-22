@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+- **Sequence diagrams are edited on the canvas.** Drag across from one lifeline (or an activation bar)
+  to another to draw a message where you pressed; drag a picked arrow's end onto another lifeline to
+  re-point it. Double-click anything to rename it in place, and new things open ready to be named.
+  A right-click menu adds participants, messages and notes where you click and sets a message's
+  style, direction and frame. `⌥↑`/`⌥↓` move messages, `⌥←`/`⌥→` move participants, and the canvas
+  pans to what is new or moved. Presses inside a loop or alt frame reach the lifelines again, and the
+  arrow keys no longer slide a header or note out of place.
+- **The hierarchy view always draws a line to a group**, from the box it starts at: straight down where
+  it can, round what is in between where it can't. Such a line could be missing, or drawn from the
+  group its box is in.
+
 ## 0.8.0 — 2026-12-20
 
 The library's 0.8.0 in the editor.

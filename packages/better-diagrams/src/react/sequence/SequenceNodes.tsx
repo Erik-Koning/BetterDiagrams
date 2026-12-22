@@ -8,7 +8,7 @@
  * absolutely-positioned children don't contribute to offsetHeight, React Flow
  * measures just the header.
  */
-import { memo, useCallback, useRef, useState } from "react";
+import { memo, useCallback, useState } from "react";
 import {
   NodeResizeControl,
   NodeResizer,
@@ -20,6 +20,7 @@ import {
 } from "@xyflow/react";
 import type { CSSProperties, PointerEvent as ReactPointerEvent } from "react";
 import { useSequence } from "./context";
+import { InlineEdit } from "./InlineEdit";
 import { ConnectHandles } from "../nodes";
 import { DateChip } from "../chrome";
 import { isOverdue } from "../../contract/timeline";
@@ -51,6 +52,103 @@ let barCounter = 0;
  */
 const DRAG_THRESHOLD = 4;
 
+/**
+ * How far a press on a lifeline travels before it says which way it is going:
+ * down the lifeline is a bar, across it is a message. A little further than a
+ * click's wobble, so the first pixel's jitter does not decide.
+ */
+const AXIS_DECIDED = 6;
+
+/**
+ * Eat the click a drag ends in. Let through, it lands on the node the press
+ * started on and picks it — the participant whose lifeline a message was
+ * drawn from, in place of the message just made.
+ */
+function swallowNextClick(): void {
+  const swallow = (event: MouseEvent) => {
+    event.stopPropagation();
+    event.preventDefault();
+  };
+  window.addEventListener("click", swallow, { capture: true, once: true });
+  // A drag let go off the element gets no click at all; the next real one is not this one.
+  setTimeout(() => window.removeEventListener("click", swallow, { capture: true }), 0);
+}
+
+/** What a press on a lifeline (or a bar on it) turns into, told as it goes. */
+interface LifelinePress {
+  /** It went across: the pointer, in flow x. */
+  across: (x: number) => void;
+  /** Let go after going across, at flow x — or `null`, cancelled. */
+  acrossEnd: (x: number | null) => void;
+  /** It went along the lifeline: the pointer, in flow y. */
+  along: (y: number) => void;
+  alongEnd: () => void;
+  /** It never went anywhere: a click, with ⇧/⌘/Ctrl or not. */
+  click: (additive: boolean) => void;
+}
+
+/**
+ * Follow a press on a lifeline or a bar. Below {@link DRAG_THRESHOLD} it is
+ * a click; past it, the way it went decides — across is a message being
+ * drawn, along the lifeline is the bar's own gesture — once it has gone far
+ * enough to tell ({@link AXIS_DECIDED}).
+ */
+function followLifelinePress(
+  event: ReactPointerEvent<HTMLElement>,
+  toFlow: (point: { x: number; y: number }) => { x: number; y: number },
+  press: LifelinePress,
+): void {
+  event.stopPropagation();
+  const el = event.currentTarget;
+  const origin = { x: event.clientX, y: event.clientY };
+  const additive = event.shiftKey || event.metaKey || event.ctrlKey;
+  let gesture: "across" | "along" | null = null;
+
+  el.setPointerCapture(event.pointerId);
+  const move = (e: PointerEvent) => {
+    const at = toFlow({ x: e.clientX, y: e.clientY });
+    if (gesture === "across") return press.across(at.x);
+    if (gesture === "along") return press.along(at.y);
+    const dx = e.clientX - origin.x;
+    const dy = e.clientY - origin.y;
+    const travelled = Math.hypot(dx, dy);
+    if (travelled < DRAG_THRESHOLD) return;
+    // Past a click's wobble but not yet clearly one way: wait.
+    if (travelled < AXIS_DECIDED && Math.abs(Math.abs(dx) - Math.abs(dy)) < 2) return;
+    gesture = Math.abs(dx) > Math.abs(dy) ? "across" : "along";
+    if (gesture === "across") press.across(at.x);
+    else press.along(at.y);
+  };
+  const up = (e: PointerEvent) => {
+    if (el.hasPointerCapture?.(event.pointerId)) el.releasePointerCapture(event.pointerId);
+    el.removeEventListener("pointermove", move as EventListener);
+    el.removeEventListener("pointerup", up as EventListener);
+    el.removeEventListener("pointercancel", up as EventListener);
+    if (gesture) swallowNextClick();
+    if (gesture === "across") {
+      // A cancelled pointer drew nothing.
+      press.acrossEnd(e.type === "pointerup" ? toFlow({ x: e.clientX, y: e.clientY }).x : null);
+    } else if (gesture === "along") {
+      press.alongEnd();
+    } else {
+      press.click(additive);
+    }
+  };
+  el.addEventListener("pointermove", move as EventListener);
+  el.addEventListener("pointerup", up as EventListener);
+  el.addEventListener("pointercancel", up as EventListener);
+}
+
+/** The message being drawn: a dashed line from `x1` (node-relative) to the pointer, in an overflowing SVG. */
+function DraftMessage({ x1, y, x2 }: { x1: number; y: number; x2: number }) {
+  return (
+    <svg className="as-seq-draft" aria-hidden="true" width={1} height={1}>
+      <line x1={x1} y1={y} x2={x2} y2={y} />
+      <circle cx={x2} cy={y} r={4} />
+    </svg>
+  );
+}
+
 // ─── Participant ─────────────────────────────────────────────────────────────
 
 export type ParticipantNodeType = Node<
@@ -62,17 +160,23 @@ export const ParticipantNode = memo(function ParticipantNode({
   id,
   data,
   selected,
+  positionAbsoluteX,
 }: NodeProps<ParticipantNodeType>) {
-  const { readOnly, commitSpanGeometry } = useSequence();
+  const { readOnly, commitSpanGeometry, renamingId, setRenamingId, renameTo, drawMessage } = useSequence();
   const { setEdges, setNodes, screenToFlowPosition } = useReactFlow();
+  /** A message being drawn across from this lifeline: its row and where the pointer is, in flow space. */
+  const [draft, setDraft] = useState<{ y: number; x: number } | null>(null);
   const p = data.participant;
   // Resolved through a per-kind variable so a light theme can darken it; the
   // table hex rides along as the fallback.
   const accent = `var(--as-seq-${p.kind}, ${SEQ_KIND_ACCENT[p.kind] ?? "#64748b"})`;
 
   /**
-   * Press-DRAG on the lifeline creates an activation bar over the rows the
-   * gesture covers (the polygon editor's press-drag recipe).
+   * Press-DRAG on the lifeline: DOWN it creates an activation bar over the
+   * rows the gesture covers (the polygon editor's press-drag recipe); ACROSS
+   * it draws a message from this participant, put in at the moment pressed
+   * and sent to the lifeline it is let go on. Which one is decided once the
+   * press has travelled {@link AXIS_DECIDED} px, by the way it went.
    *
    * The bar is born on the first movement past {@link DRAG_THRESHOLD}, never
    * on the press itself: a plain click on a lifeline used to commit a one-row
@@ -84,78 +188,69 @@ export const ParticipantNode = memo(function ParticipantNode({
   const startBar = useCallback(
     (event: ReactPointerEvent<HTMLDivElement>) => {
       if (readOnly || event.button !== 0) return;
-      event.stopPropagation();
-      const strip = event.currentTarget;
-      const origin = { x: event.clientX, y: event.clientY };
-      const additive = event.shiftKey || event.metaKey || event.ctrlKey;
       const startY = screenToFlowPosition({ x: event.clientX, y: event.clientY }).y;
       const barId = `${ACT_ID_PREFIX}bar_${Date.now().toString(36)}${(barCounter++).toString(36)}`;
-      let dragging = false;
-
-      strip.setPointerCapture(event.pointerId);
-      const move = (e: PointerEvent) => {
-        if (!dragging) {
-          if (Math.hypot(e.clientX - origin.x, e.clientY - origin.y) < DRAG_THRESHOLD) return;
-          dragging = true;
-          // The document object is a stub until the gesture ends —
-          // commitSpanGeometry rewrites the anchors before anything persists.
-          setNodes((nodes) => [
-            ...nodes,
-            {
-              id: barId,
-              type: "activation" as const,
-              position: { x: (HEADER_W - BAR_W) / 2, y: startY },
-              width: BAR_W,
-              height: MIN_BAR_H,
-              style: { width: BAR_W, height: MIN_BAR_H },
-              parentId: id,
-              zIndex: 600,
-              data: {
-                activation: { id: barId.slice(ACT_ID_PREFIX.length), participant: id, from: "" },
+      let born = false;
+      followLifelinePress(event, screenToFlowPosition, {
+        across: (x) => setDraft({ y: startY, x }),
+        acrossEnd: (x) => {
+          setDraft(null);
+          if (x !== null) drawMessage(id, startY, x);
+        },
+        along: (y) => {
+          if (!born) {
+            born = true;
+            // The document object is a stub until the gesture ends —
+            // commitSpanGeometry rewrites the anchors before anything persists.
+            setNodes((nodes) => [
+              ...nodes,
+              {
+                id: barId,
+                type: "activation" as const,
+                position: { x: (HEADER_W - BAR_W) / 2, y: startY },
+                width: BAR_W,
+                height: MIN_BAR_H,
+                style: { width: BAR_W, height: MIN_BAR_H },
+                parentId: id,
+                zIndex: 600,
+                data: {
+                  activation: { id: barId.slice(ACT_ID_PREFIX.length), participant: id, from: "" },
+                },
               },
-            },
-          ]);
-        }
-        const y = screenToFlowPosition({ x: e.clientX, y: e.clientY }).y;
-        const top = Math.min(startY, y);
-        const height = Math.max(MIN_BAR_H, Math.abs(y - startY));
-        setNodes((nodes) =>
-          nodes.map((n) =>
-            n.id === barId
-              ? { ...n, position: { ...n.position, y: top }, height, style: { ...n.style, width: BAR_W, height } }
-              : n,
-          ),
-        );
-      };
-      const up = () => {
-        strip.releasePointerCapture(event.pointerId);
-        strip.removeEventListener("pointermove", move as EventListener);
-        strip.removeEventListener("pointerup", up);
-        strip.removeEventListener("pointercancel", up);
-        if (dragging) {
-          commitSpanGeometry(barId);
-          return;
-        }
+            ]);
+          }
+          const top = Math.min(startY, y);
+          const height = Math.max(MIN_BAR_H, Math.abs(y - startY));
+          setNodes((nodes) =>
+            nodes.map((n) =>
+              n.id === barId
+                ? { ...n, position: { ...n.position, y: top }, height, style: { ...n.style, width: BAR_W, height } }
+                : n,
+            ),
+          );
+        },
+        alongEnd: () => commitSpanGeometry(barId),
         // A click: select this column, exactly as clicking its header does.
-        setNodes((nodes) =>
-          nodes.map((n) =>
-            n.id === id
-              ? { ...n, selected: true }
-              : additive
-                ? n
-                : n.selected
-                  ? { ...n, selected: false }
-                  : n,
-          ),
-        );
-        if (!additive) setEdges((edges) => edges.map((e) => (e.selected ? { ...e, selected: false } : e)));
-      };
-      strip.addEventListener("pointermove", move as EventListener);
-      strip.addEventListener("pointerup", up);
-      strip.addEventListener("pointercancel", up);
+        click: (additive) => {
+          setNodes((nodes) =>
+            nodes.map((n) =>
+              n.id === id
+                ? { ...n, selected: true }
+                : additive
+                  ? n
+                  : n.selected
+                    ? { ...n, selected: false }
+                    : n,
+            ),
+          );
+          if (!additive) setEdges((edges) => edges.map((e) => (e.selected ? { ...e, selected: false } : e)));
+        },
+      });
     },
-    [readOnly, id, setNodes, setEdges, screenToFlowPosition, commitSpanGeometry],
+    [readOnly, id, setNodes, setEdges, screenToFlowPosition, commitSpanGeometry, drawMessage],
   );
+
+  const renaming = renamingId === id && !readOnly;
 
   return (
     <>
@@ -163,6 +258,7 @@ export const ParticipantNode = memo(function ParticipantNode({
       <div
         className={`as-seq-head${selected ? " as-seq-head--selected" : ""}${p.status ? ` as-node--status-${p.status}` : ""}`}
         style={{ "--as-seq-accent": accent } as CSSProperties}
+        onDoubleClick={readOnly ? undefined : () => setRenamingId(id)}
       >
         <div className="as-seq-head__body">
           <div className="as-seq-head__kind">
@@ -170,12 +266,28 @@ export const ParticipantNode = memo(function ParticipantNode({
             {p.status ? <span className="as-node__status"> · {p.status}</span> : null}
             <DateChip date={p.date} inline prefix="Joins" overdue={isOverdue(p.date, p.status)} />
           </div>
-          <div
-            className="as-seq-head__label"
-            title={p.description ? `${p.label} — ${p.description}` : p.label}
-          >
-            {p.label}
-          </div>
+          {renaming ? (
+            <InlineEdit
+              className="as-seq-head__label"
+              label="Rename participant"
+              value={p.label}
+              onCommit={(text) => renameTo(id, text)}
+              onCancel={() => setRenamingId(null)}
+            />
+          ) : (
+            <div
+              className="as-seq-head__label"
+              title={
+                readOnly
+                  ? p.description
+                    ? `${p.label} — ${p.description}`
+                    : p.label
+                  : `${p.description ? `${p.label} — ${p.description}` : p.label} · double-click to rename`
+              }
+            >
+              {p.label}
+            </div>
+          )}
         </div>
         {p.team ? (
           <span
@@ -198,10 +310,15 @@ export const ParticipantNode = memo(function ParticipantNode({
           <div
             className="as-seq-lifeline__hit nodrag"
             onPointerDown={startBar}
-            title="Press and drag to add an activation bar"
+            title="Drag across to another lifeline for a message · down the lifeline for an activation bar"
           />
         ) : null}
       </div>
+
+      {/* The message being drawn: from this lifeline at the pressed row to the
+          pointer. Node-relative, and the column sits at y = 0, so a flow y is
+          its own top. */}
+      {draft ? <DraftMessage x1={HEADER_W / 2} y={draft.y} x2={draft.x - positionAbsoluteX} /> : null}
     </>
   );
 });
@@ -214,12 +331,50 @@ export const ActivationBarNode = memo(function ActivationBarNode({
   id,
   data,
   selected,
+  positionAbsoluteX,
+  positionAbsoluteY,
 }: NodeProps<ActivationNodeType>) {
-  const { readOnly, commitSpanGeometry } = useSequence();
+  const { readOnly, commitSpanGeometry, drawMessage } = useSequence();
+  const { setNodes, screenToFlowPosition, getNode } = useReactFlow();
+  const [draft, setDraft] = useState<{ y: number; x: number } | null>(null);
   // The bar tints like its participant, matching the image exporter.
-  const parent = useInternalNode(data.activation.participant);
+  const participant = data.activation.participant;
+  const parent = useInternalNode(participant);
   const kind = (parent?.data as { participant?: SeqParticipant } | undefined)?.participant?.kind;
   const accent = `var(--as-seq-${kind ?? "service"}, ${SEQ_KIND_ACCENT[kind ?? "service"] ?? SEQ_KIND_ACCENT.service})`;
+
+  /**
+   * A bar stands over its lifeline, so it takes the lifeline's gesture: drawn
+   * ACROSS it is a message from this participant (the usual place a message
+   * leaves from); dragged ALONG it, the bar moves to other rows. Done here
+   * rather than as React Flow's drag, which moved the bar either way.
+   */
+  const pressBar = useCallback(
+    (event: ReactPointerEvent<HTMLDivElement>) => {
+      if (readOnly || event.button !== 0) return;
+      const pressY = screenToFlowPosition({ x: event.clientX, y: event.clientY }).y;
+      const startTop = getNode(id)?.position.y ?? 0;
+      followLifelinePress(event, screenToFlowPosition, {
+        across: (x) => setDraft({ y: pressY, x }),
+        acrossEnd: (x) => {
+          setDraft(null);
+          if (x !== null) drawMessage(participant, pressY, x);
+        },
+        along: (y) => {
+          // Only up and down its own lifeline, and never above the headers.
+          const top = Math.max(HEADER_H + 8, startTop + (y - pressY));
+          setNodes((nodes) =>
+            nodes.map((n) => (n.id === id ? { ...n, position: { x: (HEADER_W - BAR_W) / 2, y: top } } : n)),
+          );
+        },
+        alongEnd: () => commitSpanGeometry(id),
+        // React Flow picks the bar on the click itself.
+        click: () => {},
+      });
+    },
+    [readOnly, id, participant, screenToFlowPosition, getNode, setNodes, drawMessage, commitSpanGeometry],
+  );
+
   return (
     <>
       <NodeResizer
@@ -230,10 +385,18 @@ export const ActivationBarNode = memo(function ActivationBarNode({
         onResizeEnd={() => commitSpanGeometry(id)}
       />
       <div
-        className={`as-seq-bar${selected ? " as-seq-bar--selected" : ""}`}
+        className={`as-seq-bar${selected ? " as-seq-bar--selected" : ""}${readOnly ? "" : " nodrag"}`}
         style={{ "--as-seq-accent": accent } as CSSProperties}
-        title="Activation"
+        onPointerDown={readOnly ? undefined : pressBar}
+        title={readOnly ? "Activation" : "Activation · drag up or down to move · drag across for a message"}
       />
+      {draft ? (
+        <DraftMessage
+          x1={BAR_W / 2}
+          y={draft.y - positionAbsoluteY}
+          x2={draft.x - positionAbsoluteX}
+        />
+      ) : null}
     </>
   );
 });
@@ -251,9 +414,10 @@ export const FragmentNode = memo(function FragmentNode({
   selected,
   positionAbsoluteY,
 }: NodeProps<FragmentNodeType>) {
-  const { readOnly, commitSpanGeometry, requestCommit } = useSequence();
+  const { readOnly, commitSpanGeometry, requestCommit, renamingId, setRenamingId, renameTo } = useSequence();
   const { getEdges, setNodes, screenToFlowPosition } = useReactFlow();
   const frag = data.fragment;
+  const renaming = renamingId === id && !readOnly;
 
   /** Drag a branch divider to another message row inside the span. */
   const startDividerDrag = useCallback(
@@ -347,9 +511,23 @@ export const FragmentNode = memo(function FragmentNode({
         </>
       ) : null}
       <div className={`as-seq-frag${selected ? " as-seq-frag--selected" : ""}`}>
-        <div className="as-seq-frag__head">
+        <div
+          className="as-seq-frag__head"
+          onDoubleClick={readOnly ? undefined : () => setRenamingId(id)}
+          title={readOnly ? undefined : "Drag the tab to move · double-click to edit the guard"}
+        >
           <span className="as-seq-frag__tab">{frag.kind}</span>
-          {frag.label ? <span className="as-seq-frag__guard">[{frag.label}]</span> : null}
+          {renaming ? (
+            <InlineEdit
+              className="as-seq-frag__guard"
+              label="Edit guard"
+              value={frag.label}
+              onCommit={(text) => renameTo(id, text)}
+              onCancel={() => setRenamingId(null)}
+            />
+          ) : frag.label ? (
+            <span className="as-seq-frag__guard">[{frag.label}]</span>
+          ) : null}
         </div>
         {data.elseOffsets.map((branch) => (
           <div
@@ -376,37 +554,24 @@ export const SeqNoteNode = memo(function SeqNoteNode({
   data,
   selected,
 }: NodeProps<SeqNoteNodeType>) {
-  const { readOnly, requestCommit } = useSequence();
-  const { updateNodeData } = useReactFlow();
-  const [editing, setEditing] = useState(false);
-  const areaRef = useRef<HTMLTextAreaElement>(null);
+  const { readOnly, renamingId, setRenamingId, renameTo } = useSequence();
   const note = data.note;
-
-  const stopEditing = useCallback(() => {
-    setEditing(false);
-    requestCommit();
-  }, [requestCommit]);
+  const editing = renamingId === id && !readOnly;
 
   return (
     <div
       className={`as-seq-note${selected ? " as-seq-note--selected" : ""}`}
-      onDoubleClick={readOnly ? undefined : () => setEditing(true)}
-      title={readOnly ? undefined : "Double-click to edit"}
+      onDoubleClick={readOnly ? undefined : () => setRenamingId(id)}
+      title={readOnly ? undefined : "Double-click to edit · drag to move"}
     >
-      {editing && !readOnly ? (
-        <textarea
-          ref={areaRef}
-          className="as-seq-note__input nodrag"
+      {editing ? (
+        <InlineEdit
+          multiline
+          className="as-seq-note__input"
+          label="Edit note"
           value={note.text}
-          autoFocus
-          onChange={(event) =>
-            updateNodeData(id, { note: { ...note, text: event.target.value } })
-          }
-          onBlur={stopEditing}
-          onKeyDown={(event) => {
-            if (event.key === "Escape") stopEditing();
-            event.stopPropagation();
-          }}
+          onCommit={(text) => renameTo(id, text)}
+          onCancel={() => setRenamingId(null)}
         />
       ) : (
         note.text || "…"

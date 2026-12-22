@@ -31,8 +31,13 @@
  *      down from its source to its target with nothing in between. The layout
  *      makes room for that where it can; where it can't, the line is not
  *      drawn rather than drawn through a cell it has nothing to do with.
- *   5. People. Someone who uses the system stands beside it, not in it.
- *   6. What is outside. A level is a part of something: what sends into it
+ *   5. Lines to a group. A line drawn to a group, or from one, speaks for
+ *      everything in it, so it is always drawn, and from the element itself
+ *      rather than from the frame that is in: straight down where it can be
+ *      (a member of a frame keeps a lane out of it for one), else the way
+ *      round what is in between — `hierarchy-route.ts`.
+ *   6. People. Someone who uses the system stands beside it, not in it.
+ *   7. What is outside. A level is a part of something: what sends into it
  *      stands in a grey row above it and what it sends to in one below,
  *      round a frame of the level — the elements the diagram's drilled
  *      canvas draws as ghosts.
@@ -56,6 +61,7 @@ import {
   type DiagramNode,
   type DiagramTemplate,
 } from "./schema";
+import { routeRound, type Route, type RouteBox, type RoutePoint } from "./hierarchy-route";
 import { titleWidthBound } from "./text";
 
 // ─── What a caller sets ──────────────────────────────────────────────────────
@@ -203,8 +209,9 @@ export interface HierarchyCell {
 }
 
 /**
- * `spine` is a line with a clear run straight between its two cells, `actor`
- * one to or from someone beside the hierarchy, `context` one across the
+ * `spine` is a line with a clear run between its two cells — straight, or for
+ * a line to or from a group, with the turns that take it round what is in the
+ * way — `actor` one to or from someone beside the hierarchy, `context` one across the
  * level's edge to or from an element outside it, and `cross` any other,
  * drawn only when everything is shown.
  */
@@ -246,7 +253,8 @@ export interface HierarchyView {
   /**
    * What this reading of the level leaves out, for a caller to say so: the
    * notes, the elements nothing connects to, how many cells were folded away
-   * below another, the edges no arrow carries, and the outside elements past
+   * below another, the edges no arrow carries (never one to or from a group
+   * that is drawn), and the outside elements past
    * the `perRow` a side of the level shows. Empty with `showAll`, which
    * leaves nothing out.
    */
@@ -276,7 +284,13 @@ interface Line {
   secondary: boolean;
   heads: "end" | "both" | "none";
   label: string;
+  /** Which of its ends the document puts on a group itself, not on something in one. */
+  fromGroup?: boolean;
+  toGroup?: boolean;
 }
+
+/** A line that is always drawn: one of its ends is a group. */
+const meetsGroup = (line: Line): boolean => line.fromGroup === true || line.toGroup === true;
 
 /**
  * Icons that are a person. A `client` wearing one, with nothing pointing at
@@ -288,6 +302,8 @@ const EPS = 0.5;
 /** The narrowest clear stretch an arrow is drawn down, and how far apart two arrows side by side are kept. */
 const MIN_CHANNEL = 12;
 const ARROW_APART = 14;
+/** A way round with more turns than this is harder to follow than an arrow out of the frame. */
+const MOST_TURNS = 4;
 
 function push<K, V>(map: Map<K, V[]>, key: K, value: V): void {
   const list = map.get(key);
@@ -487,6 +503,11 @@ interface Band {
 /** One graph being laid out — the level's own, or the inside of a frame. */
 interface Graph {
   a: Analysis;
+  /**
+   * In a frame: the members a line to a group goes down and out of the frame
+   * from, each with how far along the frame what it goes to sits (`alongOf`).
+   */
+  leaving: ReadonlyMap<string, Array<number | null>>;
   /** Inside a frame: what a line from above the frame comes down to, where that is a way in. */
   entered: ReadonlySet<string>;
   units: Map<string, Unit>;
@@ -612,6 +633,7 @@ export function hierarchyView(template: DiagramTemplate, opts: HierarchyOptions 
   };
 
   // ── 2. Its lines ──────────────────────────────────────────────────────────
+  const isGroup = (id: string): boolean => containers.has(byId.get(id)?.kind as string);
   const drawn: Line[] = [];
   for (const edge of template.edges) {
     if (!shown.edges.has(edge.id)) continue;
@@ -625,6 +647,8 @@ export function hierarchyView(template: DiagramTemplate, opts: HierarchyOptions 
       secondary: edge.secondary === true,
       heads: edge.direction === "both" ? "both" : edge.direction === "none" ? "none" : "end",
       label: edge.label?.trim() ?? "",
+      fromGroup: s === edge.source && isGroup(s),
+      toGroup: t === edge.target && isGroup(t),
     });
   }
   // A point is the loose end of an arrow, not an element: a line through one
@@ -644,6 +668,8 @@ export function hierarchyView(template: DiagramTemplate, opts: HierarchyOptions 
           secondary: line.secondary || onward.secondary,
           heads: line.heads,
           label: line.label || onward.label,
+          fromGroup: line.fromGroup,
+          toGroup: onward.toGroup,
         },
         next,
       ),
@@ -676,6 +702,8 @@ export function hierarchyView(template: DiagramTemplate, opts: HierarchyOptions 
     ids: string[];
     heads: Line["heads"];
     label: string;
+    /** One of its ends is a group itself. */
+    group: boolean;
   }
   const crossers: Crosser[] = [];
   if (withContext && focusId !== null) {
@@ -700,6 +728,7 @@ export function hierarchyView(template: DiagramTemplate, opts: HierarchyOptions 
         ids: [edge.id],
         heads: edge.direction === "both" ? "both" : edge.direction === "none" ? "none" : "end",
         label: edge.label?.trim() ?? "",
+        group: [inner, outer.id].some((id) => id !== null && (id === edge.source || id === edge.target) && isGroup(id)),
       });
     }
   }
@@ -753,6 +782,14 @@ export function hierarchyView(template: DiagramTemplate, opts: HierarchyOptions 
     if (s === t) continue;
     joined.add(s);
     joined.add(t);
+  }
+  // Whatever shapes the picture, a line to a group is drawn: its ends are here.
+  if (joined.size) {
+    for (const line of between) {
+      if (!meetsGroup(line) || topOf(line.s) === topOf(line.t)) continue;
+      joined.add(topOf(line.s));
+      joined.add(topOf(line.t));
+    }
   }
   // What a line from outside reaches is connected, if only to that. A level
   // with no lines of its own keeps everything, as it always has.
@@ -954,11 +991,13 @@ export function hierarchyView(template: DiagramTemplate, opts: HierarchyOptions 
       const s = rep.get(line.s);
       const t = rep.get(line.t);
       if (!s || !t || s === t) continue;
-      out.push({ ...line, s, t });
+      // A group folded into another cell is that cell now, not a group.
+      out.push({ ...line, s, t, fromGroup: line.fromGroup && s === line.s, toGroup: line.toGroup && t === line.t });
     }
     return out;
   };
   const shapingCells = cellLines(shaping);
+  const pointedAt = new Set(shapingCells.filter((line) => line.toGroup).map((line) => line.t));
 
   const graphs = new Map<string | null, Graph>();
   const graphOf = (frame: Unit | null): Graph => {
@@ -969,11 +1008,13 @@ export function hierarchyView(template: DiagramTemplate, opts: HierarchyOptions 
     const ids = members.map((u) => u.id);
     const pairs: Array<[string, string]> = [];
     const from = new Set<string>();
+    const leaving = new Map<string, Array<number | null>>();
     for (const line of shapingCells) {
       const s = vertexOf(frame, line.s);
       const t = vertexOf(frame, line.t);
       if (s && t && s !== t) pairs.push([s, t]);
       else if (frame && t && !s && fromAbove(frame, line)) from.add(t);
+      else if (frame && s && !t && meetsGroup(line) && goesBelow(frame, line)) push(leaving, s, alongOf(frame, line));
     }
     let a = analyse(ids, pairs);
     // What a line from above the frame comes down to is a way in. It is
@@ -990,6 +1031,7 @@ export function hierarchyView(template: DiagramTemplate, opts: HierarchyOptions 
     if ([...entered].some((id) => a.idom.get(id) !== null)) a = analyse(ids, pairs, entered);
     graph = {
       a,
+      leaving,
       entered,
       units: new Map(members.map((u) => [u.id, u])),
       natural: new Map(),
@@ -1008,6 +1050,29 @@ export function hierarchyView(template: DiagramTemplate, opts: HierarchyOptions 
     const s = vertexOf(parent, line.s);
     if (s === null) return parent !== null && fromAbove(parent, line);
     return graphOf(parent).a.out.get(s)?.includes(frame.id) ?? false;
+  }
+  /** The other way round: whether a line out of a frame goes to something under it. */
+  function goesBelow(frame: Unit, line: Line): boolean {
+    const parent = frame.frame;
+    const t = vertexOf(parent, line.t);
+    if (t === null) return parent !== null && goesBelow(parent, line);
+    return graphOf(parent).a.out.get(frame.id)?.includes(t) ?? false;
+  }
+  /**
+   * About how far along a frame's width what a line out of it goes to sits,
+   * 0 at its left and 1 at its right: known when that is in the row of cells
+   * right under the frame, else null.
+   */
+  function alongOf(frame: Unit, line: Line): number | null {
+    const { a, units: beside } = graphOf(frame.frame);
+    const t = vertexOf(frame.frame, line.t);
+    const row = inCanvasOrder(
+      (a.kids.get(frame.id) ?? []).filter((id) => a.inn.get(id)!.every((from) => from === frame.id)).map((id) => beside.get(id)!),
+    );
+    const at = row.findIndex((unit) => unit.id === t);
+    if (at < 0) return null;
+    const upTo = (n: number) => row.slice(0, n).reduce((sum, unit) => sum + sizeOf(unit), 0);
+    return (upTo(at) + upTo(at + 1)) / 2 / upTo(row.length);
   }
 
   /** The narrowest a vertex and everything under it can be drawn. */
@@ -1183,10 +1248,12 @@ export function hierarchyView(template: DiagramTemplate, opts: HierarchyOptions 
     }
 
     // A long run of cells with nothing under them and nothing to say wraps
-    // into rows, rather than making everything above it a mile wide.
+    // into rows, rather than making everything above it a mile wide. Not a
+    // group something points at: the arrow to one is always drawn, and none
+    // is to a run's lower rows.
     const plain = row.filter((id) => {
       const unit = g.units.get(id)!;
-      return !unit.open && !g.a.kids.get(id)?.length && !g.a.out.get(id)!.length;
+      return !unit.open && !pointedAt.has(id) && !g.a.kids.get(id)?.length && !g.a.out.get(id)!.length;
     });
     const items: BandItem[] = [];
     if (plain.length > m.perRow) {
@@ -1224,6 +1291,10 @@ export function hierarchyView(template: DiagramTemplate, opts: HierarchyOptions 
       items.splice(at + 1, 0, { type: "lane", for: shelf });
     }
 
+    const above = (id: string): string[] => {
+      const up = g.a.idom.get(id) ?? null;
+      return up === null ? [] : [up, ...above(up)];
+    };
     // The owner's own line to something outside everything it dominates has
     // to get past the owner's children. When nothing else under the owner
     // leads there, leave it a lane to run down.
@@ -1233,7 +1304,35 @@ export function hierarchyView(template: DiagramTemplate, opts: HierarchyOptions 
           !dominates(g.a, owner, target) &&
           !g.a.inn.get(target)!.some((other) => other !== owner && dominates(g.a, owner, other)),
       );
-      if (needsLane) items.push({ type: "lane" });
+      // So does a line to a group from inside a frame, down and out of it —
+      // unless what is under the owner meets a shelf on the way, which would
+      // lie across the bottom of the lane. Where the owner is as wide as its
+      // frame, the lane is among its children, over where the line goes;
+      // otherwise past them, like the owner's own.
+      const lanes = new Set<number>(needsLane ? [items.length] : []);
+      const leaves = g.leaving.get(owner) ?? [];
+      const isClear = () => [owner, ...dominated(g.a, owner)].every((id) => g.a.out.get(id)!.every((target) => dominates(g.a, owner, target)));
+      if (leaves.length && isClear()) {
+        const wide = !allShelves.length && [owner, ...above(owner)].every((id) => g.a.kids.get(g.a.idom.get(id) ?? null)!.length === 1);
+        const widthsNow = items.map((item) => itemWidth(g, item));
+        const whole = widthsNow.reduce((sum, w) => sum + w, 0);
+        for (const along of leaves) {
+          let best = items.length;
+          if (wide && along !== null) {
+            let x = 0;
+            let nearest = Math.abs(whole - along * whole);
+            widthsNow.forEach((w, i) => {
+              if (Math.abs(x - along * whole) < nearest - EPS) {
+                nearest = Math.abs(x - along * whole);
+                best = i;
+              }
+              x += w;
+            });
+          }
+          lanes.add(best);
+        }
+      }
+      for (const at of [...lanes].sort((p, q) => q - p)) items.splice(at, 0, { type: "lane" });
     }
 
     const band: Band = { owner, items, widths: [], total: 0, shelves, feeders };
@@ -1615,7 +1714,73 @@ export function hierarchyView(template: DiagramTemplate, opts: HierarchyOptions 
     return x;
   };
 
+  /**
+   * The way from one box to another round everything that is neither of them
+   * nor a frame one of them is in. `others` and `rim` are what is drawn
+   * outside the level: the elements there, and the frame round the level.
+   */
+  const wayRound = (s: HierarchyCell, t: HierarchyCell, others: readonly HierarchyCell[] = [], rim: readonly HierarchyCell[] = []): Route | null => {
+    const inLevel = [...cells.values()];
+    const round = inLevel.filter((cell) => cell !== s && cell !== t && (holds(cell.id, s.id) || holds(cell.id, t.id)));
+    return routeRound({
+      from: s,
+      to: t,
+      // What is inside either end is behind its edge already.
+      walls: [...inLevel, ...others].filter((cell) => cell !== s && cell !== t && !round.includes(cell) && !holds(s.id, cell.id) && !holds(t.id, cell.id)),
+      frames: [...round, ...rim],
+      names: round.map((cell): RouteBox => ({ x: cell.x, y: cell.y + 4, w: Math.min(cell.w, frameNameWidth(visible.get(cell.id)!)), h: m.frameHeader - 8 })),
+      drawn: [...links.values()].flatMap((link) =>
+        link.curve ? [] : link.points.slice(1).map((p, i): [RoutePoint, RoutePoint] => [link.points[i], p]),
+      ),
+    });
+  };
+  /**
+   * A line to or from a group with no clear run between the two themselves:
+   * the way round what is in between — or, where that is a maze, straight
+   * from the frame one of them is in, if that has a clear run.
+   */
+  const aroundTo = (line: Line): void => {
+    const s = cells.get(line.s)!;
+    const t = cells.get(line.t)!;
+    const own = [keyOf("spine", s.id, t.id), keyOf("spine", t.id, s.id)] as const;
+    if (links.has(own[0]) || links.has(own[1])) {
+      merge(own[0], own[1], line, () => bowed(s, t));
+      return;
+    }
+    const route = wayRound(s, t);
+    const run = !route || route.turns > MOST_TURNS ? straight(s.id, t.id) : null;
+    if (run) merge(keyOf("spine", run.from, run.to), keyOf("spine", run.to, run.from), line, () => alongRun(run));
+    else if (route) merge(own[0], own[1], line, () => alongRoute(s, t, route));
+    else merge(keyOf("cross", s.id, t.id), keyOf("cross", t.id, s.id), line, () => bowed(s, t));
+  };
+  type Made = Omit<HierarchyLink, "id" | "edgeIds" | "heads" | "label">;
+  const alongRun = (run: { from: string; to: string; span: Span; down: boolean }): Made => {
+    const a = cells.get(run.from)!;
+    const b = cells.get(run.to)!;
+    const y0 = run.down ? bottomOf(a) : a.y;
+    const y1 = run.down ? b.y : bottomOf(b);
+    const x = besideOthers(run.span, Math.min(y0, y1), Math.max(y0, y1));
+    return {
+      from: run.from,
+      to: run.to,
+      kind: "spine",
+      points: [
+        [x, y0],
+        [x, y1],
+      ],
+    };
+  };
+  const alongRoute = (s: HierarchyCell, t: HierarchyCell, route: Route, kind: HierarchyLinkKind = "spine"): Made => {
+    route.points.slice(1).forEach(([x, y], i) => {
+      const [px, py] = route.points[i];
+      if (x === px) arrowsAt.push({ x, y0: Math.min(y, py), y1: Math.max(y, py) });
+    });
+    return { from: s.id, to: t.id, kind, points: route.points };
+  };
+
   const crossing: Line[] = [];
+  /** Lines to and from groups that have to go round: after the rest, so they go round those too. */
+  const around: Line[] = [];
   /** Cells whose place in a wrapped run already says what they are under. */
   const inRun = new Set<string>();
   for (const line of allCells) {
@@ -1628,23 +1793,12 @@ export function hierarchyView(template: DiagramTemplate, opts: HierarchyOptions 
       continue;
     }
     const run = straight(line.s, line.t);
+    if (meetsGroup(line) && (run?.from !== line.s || run.to !== line.t)) {
+      around.push(line);
+      continue;
+    }
     if (run) {
-      const a = cells.get(run.from)!;
-      const b = cells.get(run.to)!;
-      merge(keyOf("spine", run.from, run.to), keyOf("spine", run.to, run.from), line, () => {
-        const y0 = run.down ? bottomOf(a) : a.y;
-        const y1 = run.down ? b.y : bottomOf(b);
-        const x = besideOthers(run.span, Math.min(y0, y1), Math.max(y0, y1));
-        return {
-          from: run.from,
-          to: run.to,
-          kind: "spine",
-          points: [
-            [x, y0],
-            [x, y1],
-          ],
-        };
-      });
+      merge(keyOf("spine", run.from, run.to), keyOf("spine", run.to, run.from), line, () => alongRun(run));
       continue;
     }
     // A cell in the lower rows of a wrapped run is under what the run is
@@ -1665,7 +1819,7 @@ export function hierarchyView(template: DiagramTemplate, opts: HierarchyOptions 
     const actor = cells.get(actorIsSource ? line.s : line.t);
     const used = cells.get(actorIsSource ? line.t : line.s);
     if (!actor || actor.role !== "actor" || !used) {
-      if (cells.has(line.s) && cells.has(line.t)) crossing.push(line);
+      if (cells.has(line.s) && cells.has(line.t)) (meetsGroup(line) ? around : crossing).push(line);
       continue;
     }
     const side = actor.side as "left" | "right" | "top";
@@ -1673,7 +1827,7 @@ export function hierarchyView(template: DiagramTemplate, opts: HierarchyOptions 
       .map((id) => cells.get(id)!)
       .find((cell) => clear(cell, side));
     if (!target) {
-      crossing.push(line);
+      (meetsGroup(line) ? around : crossing).push(line);
       continue;
     }
     // Each bent line turns at its own place between the people and the
@@ -1739,7 +1893,7 @@ export function hierarchyView(template: DiagramTemplate, opts: HierarchyOptions 
     const scale = Math.min(dx ? cell.w / 2 / Math.abs(dx) : Infinity, dy ? cell.h / 2 / Math.abs(dy) : Infinity);
     return [Math.round(cx + dx * scale), Math.round(cy + dy * scale)];
   };
-  const bowed = (s: HierarchyCell, t: HierarchyCell): Omit<HierarchyLink, "id" | "edgeIds" | "heads" | "label"> => {
+  const bowed = (s: HierarchyCell, t: HierarchyCell): Made => {
     const a = edgePoint(s, [t.x + t.w / 2, t.y + t.h / 2]);
     const b = edgePoint(t, [s.x + s.w / 2, s.y + s.h / 2]);
     const dx = b[0] - a[0];
@@ -1754,6 +1908,8 @@ export function hierarchyView(template: DiagramTemplate, opts: HierarchyOptions 
       points: [a, [Math.round((a[0] + b[0]) / 2 - (dy / length) * bow), Math.round((a[1] + b[1]) / 2 + (dx / length) * bow)], b],
     };
   };
+  for (const line of around) aroundTo(line);
+
   if (showAll) {
     for (const line of crossing) {
       const s = cells.get(line.s)!;
@@ -1825,7 +1981,7 @@ export function hierarchyView(template: DiagramTemplate, opts: HierarchyOptions 
     // A line to the focus itself is the level's, not a fold's.
     const cell = c.inner === null ? (fold ? null : LEVEL) : drawnAs(c.inner);
     if (cell === null) continue;
-    crossTo(c.outer, { cell, out: c.out, line: { s: "", t: "", ids: c.ids, secondary: false, heads: c.heads, label: c.label } });
+    crossTo(c.outer, { cell, out: c.out, line: { s: "", t: "", ids: c.ids, secondary: false, heads: c.heads, label: c.label, toGroup: c.group } });
   }
   if (fold && withContext) {
     // In a fold, the rest of its level is outside it too.
@@ -1985,8 +2141,16 @@ export function hierarchyView(template: DiagramTemplate, opts: HierarchyOptions 
         const to = top ? target.y : bottomOf(frame);
         const run = runTo(target, from, to);
         if (!run) {
-          if (showAll) {
-            const [s, t] = crossing.out ? [target, ghost] : [ghost, target];
+          const [s, t] = crossing.out ? [target, ghost] : [ghost, target];
+          const route = meetsGroup(crossing.line) ? wayRound(s, t, placed.map((p) => p.ghost), [frame]) : null;
+          if (route && route.turns <= MOST_TURNS) {
+            merge(keyOf("context", s.id, t.id), keyOf("context", t.id, s.id), crossing.line, () => alongRoute(s, t, route, "context"));
+            // The frame's name goes clear of it, like any line across the top.
+            route.points.slice(1).forEach(([x, y], i) => {
+              const [px, py] = route.points[i];
+              if (x === px && Math.min(y, py) <= frame.y + m.frameHeader && Math.max(y, py) >= frame.y) crossingTop.push(x);
+            });
+          } else if (showAll) {
             merge(keyOf("context", s.id, t.id), keyOf("context", t.id, s.id), crossing.line, () => ({ ...bowed(s, t), kind: "context" }));
           } else toFrame.push(crossing);
           continue;

@@ -1074,6 +1074,16 @@ export const SHORTCUT_GROUPS: Record<"architecture" | "sequence", ReadonlyArray<
       ],
     },
     {
+      title: "Edit",
+      items: [
+        ["↵ / F2", "Rename in place"],
+        ["mod+D", "Duplicate"],
+        ["↑/↓", "Previous / next message"],
+        ["⌥+↑ / ⌥+↓", "Move messages earlier / later"],
+        ["⌥+← / ⌥+→", "Move a participant left / right"],
+      ],
+    },
+    {
       title: "View",
       items: [
         ["mod+= / mod+-", "Zoom in / out"],

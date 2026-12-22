@@ -1031,6 +1031,12 @@ How a level becomes a hierarchy:
   clear run exists the line is left out rather than drawn through a cell it has nothing to do
   with — except that a cell which would otherwise look as if it hung from nothing gets its
   nearest line as a dashed curve.
+- **A line to a group is always drawn.** It speaks for everything in the group, so a line the
+  document draws to a group itself (or from one) is never left out, and it runs from the element
+  it starts at rather than from the frame that is in. A member of a frame keeps a lane past what
+  is under it, out of the frame and down to the group; where something is still in between, the
+  arrow goes round it, through the gaps and never through a cell. A line between a group and
+  something inside it is the frame itself, and has no arrow.
 - **People stand beside it.** An `actor`, a registry kind drawn as a person, and a `client`
   wearing a person's icon that nothing points at stand at the side, level with what they use
   (or over the top, when they use two things there).
@@ -1050,8 +1056,8 @@ How a level becomes a hierarchy:
   a cell, and what the provider selection hides is not there.
 
 **Two readings of a level.** By default the view shows what shapes the hierarchy: notes, what
-nothing connects to and the lines with no clear run are left out, and a strip at the top says
-how many. **Show all** — beside the Hierarchy button and on that strip — leaves nothing out:
+nothing connects to and the lines with no clear run (never one to a group) are left out, and a
+strip at the top says how many. **Show all** — beside the Hierarchy button and on that strip — leaves nothing out:
 what stands apart is set in a row under the hierarchy, every remaining line is drawn as a
 dashed curve, and every outside element is shown, a line from one bowing in to its cell.
 
@@ -2889,11 +2895,20 @@ save, theming, version tag) but sequence-style:
 
 | Element | Schema | On canvas |
 |---|---|---|
-| Participants | `participants[]` — `kind` (actor/service/database/queue/external), `team`, `status` | Header row; drag a header past the halfway point to reorder columns |
-| Messages | `messages[]` — `style` (sync/async/reply), `tech`, self-messages (`from === to`), lost/found (`null` endpoint, pick "(the environment)" as an end) | Horizontal arrows; click the label to select, **drag it up/down to reorder time**; drag between headers to connect |
-| Activation bars | `activations[]` — anchored to message ids | **Press-drag on a lifeline to add one** (a click selects the column instead), resize its ends, Delete to remove |
-| Fragments | `fragments[]` — loop/alt/opt/par/break with else branches | Frames with operator tabs; wrap the selected messages via Insert. Branch guards are editable and removable one at a time, and `+ branch` is offered only on the kinds that can hold one |
-| Notes | `notes[]` — side, anchor message | Dog-eared cards; drag onto another lifeline to re-anchor, above the first row to float free |
+| Participants | `participants[]` — `kind` (actor/service/database/queue/external), `team`, `status` | Header row; drag a header past the halfway point to reorder columns, or `⌥←`/`⌥→`; double-click to rename |
+| Messages | `messages[]` — `style` (sync/async/reply), `tech`, self-messages (`from === to`), lost/found (`null` endpoint, pick "(the environment)" as an end) | Horizontal arrows. **Drag across from one lifeline (or a bar on it) to another to draw one**, put in at the moment pressed; click the label to select, **drag it up/down to reorder time** (or `⌥↑`/`⌥↓`), double-click to rename. A picked arrow has a grip at each end: **drag one onto another lifeline to re-point it** (onto its own other end's lifeline, it calls itself) |
+| Activation bars | `activations[]` — anchored to message ids | **Press-drag down a lifeline to add one** (a click selects the column instead), drag it up or down to other rows, resize its ends, Delete to remove; drawn across, it starts a message |
+| Fragments | `fragments[]` — loop/alt/opt/par/break with else branches | Frames with operator tabs; wrap the selected messages via Insert or the right-click menu. Double-click the head to edit the guard. Branch guards are editable and removable one at a time, and `+ branch` is offered only on the kinds that can hold one. A frame takes presses only on its border, tab, guard and dividers: inside it, the lifelines and the canvas are as reachable as anywhere |
+| Notes | `notes[]` — side, anchor message | Dog-eared cards; double-click to edit the text; drag onto another lifeline to re-anchor, above the first row to float free |
+
+Everything new opens for its name or text — a participant, a message, a note, a frame's guard —
+so what is typed next names it; `Enter` keeps it and `Esc` leaves it as it was. `Enter` (or `F2`)
+does the same for whatever single thing is picked, and `↑`/`↓` step from message to message. The
+canvas pans to what is new, moved or stepped to when that is out of view. A
+**right-click** offers what fits where it lands: on the bare canvas, a participant in that column
+gap or a message or note at that moment in time; on a message, its style, its direction, a frame
+around it, a note beside it; on a participant, a note, a message to itself and moving the column.
+`controls={{ contextMenu: false }}` leaves the right-click to the browser.
 
 The document stores **no coordinates**: participant column = array order, message time = array
 order, and spans anchor to message *ids* — so inserting a message inside a `loop` grows the

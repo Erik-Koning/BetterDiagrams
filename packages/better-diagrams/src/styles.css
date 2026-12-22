@@ -877,6 +877,43 @@
   background: color-mix(in srgb, var(--as-danger) 15%, transparent);
 }
 
+/* One choice of a few, in a menu row: a message's style, a frame's kind. */
+.as-context__chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 3px;
+  padding: 4px 8px;
+}
+
+.as-context__chips-label {
+  min-width: 2.9em;
+  color: var(--as-text-dim);
+  font-size: 0.6875rem;
+}
+
+.as-context__chip {
+  min-height: 24px;
+  padding: 2px 5px;
+  border: 1px solid var(--as-border);
+  border-radius: var(--as-radius-sm);
+  background: none;
+  color: var(--as-text);
+  font: inherit;
+  font-family: var(--as-mono);
+  font-size: 0.6875rem;
+  cursor: pointer;
+}
+
+.as-context__chip:hover {
+  background: var(--as-hover);
+}
+
+.as-context__chip--on {
+  border-color: var(--as-accent);
+  background: color-mix(in srgb, var(--as-accent) 14%, transparent);
+}
+
 /* A hairline, not a rule: `<hr>` arrives with a UA border and margins that
    would collapse the menu's padding into a gap. */
 .as-context__rule {
@@ -6805,6 +6842,18 @@ input.as-lane__name {
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--as-accent) 20%, transparent);
 }
 
+/* A frame is scenery between its border, tab, guard and dividers: a press
+   anywhere inside it belongs to what is in it — a lifeline to draw from, a bar,
+   the canvas. React Flow puts `pointer-events: all` on every node's wrapper
+   inline, which made the whole frame a target that swallowed those presses. */
+.as-root .react-flow__node-fragment {
+  pointer-events: none !important;
+}
+
+.as-root .react-flow__node-fragment .react-flow__resize-control {
+  pointer-events: all;
+}
+
 /*
  * The frame is transparent to clicks so the messages inside it stay
  * clickable — but that also made the frame itself unselectable except by its
@@ -6985,6 +7034,82 @@ input.as-lane__name {
 .as-seq-msg__tech {
   font-size: 0.625rem;
   opacity: 0.8;
+}
+
+/* A name, label, guard or note being typed in place: the text it stands for,
+   on a faint tint, with the keyboard ring kept. */
+.as-seq-inline {
+  min-width: 0;
+  margin: 0;
+  padding: 0 3px;
+  border: 0;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--as-accent) 10%, var(--as-surface));
+  color: var(--as-text);
+  font: inherit;
+  text-align: inherit;
+  pointer-events: all;
+  user-select: text;
+}
+
+.as-seq-inline:focus:not(:focus-visible) {
+  outline: 1px solid color-mix(in srgb, var(--as-accent) 60%, transparent);
+}
+
+/* No wider than the header: a field's own width is some twenty letters. */
+.as-seq-head .as-seq-inline {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+}
+
+.as-seq-msg__label .as-seq-inline {
+  width: 100%;
+  text-align: center;
+}
+
+.as-seq-frag__head .as-seq-inline {
+  width: 12em;
+}
+
+/* An end of the picked message, to drag onto another lifeline. Drawn in the
+   label layer, above the bars and frames it may sit on. */
+.as-seq-msg__grip {
+  position: absolute;
+  width: 11px;
+  height: 11px;
+  border: 1.5px solid var(--as-accent);
+  border-radius: 50%;
+  background: var(--as-surface);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--as-surface) 70%, transparent);
+  cursor: ew-resize;
+  pointer-events: all;
+  touch-action: none;
+}
+
+.as-seq-msg__grip:hover,
+.as-seq-msg__grip--dragging {
+  background: var(--as-accent);
+}
+
+/* The message being drawn across from a lifeline: a dashed line to the
+   pointer, before it is a message. */
+.as-seq-draft {
+  position: absolute;
+  top: 0;
+  left: 0;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.as-seq-draft line {
+  stroke: var(--as-accent);
+  stroke-width: 1.6;
+  stroke-dasharray: 5 4;
+}
+
+.as-seq-draft circle {
+  fill: var(--as-accent);
 }
 
 /* ── Status strip ────────────────────────────────────────────────────────── */

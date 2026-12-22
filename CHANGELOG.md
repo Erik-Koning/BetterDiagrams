@@ -3,6 +3,48 @@
 All notable changes to `@mosphere/better-diagrams`. The public API is pinned in
 `packages/better-diagrams/etc/*.api.md`; a change there is listed here.
 
+## Unreleased
+
+### Added
+
+- **Editing a sequence on the canvas.** Drag across from one lifeline to another to draw a
+  message, put in at the moment pressed; down the lifeline still makes an activation bar, and an
+  activation bar takes the same two gestures (across draws a message from it, along moves it). A
+  picked message has a grip at each end: dragged onto another lifeline, that end is re-pointed
+  there. Double-click a participant, a message's label, a frame's head or a note to type in place,
+  or press `Enter`/`F2` on the picked one; a new participant, message, note or frame opens that way,
+  so what is typed next names it. `⌥↑`/`⌥↓` move the picked messages a row, `⌥←`/`⌥→` a column, and
+  `↑`/`↓` step from message to message.
+- **A right-click menu in the sequence editor**, as the architecture editor has: on the canvas, a
+  participant, message or note *here*; on a message, its style, reverse, insert below, a note beside
+  it and a frame (loop, alt, opt, par, break) around it; on a participant, a self-message, a note and
+  moving the column; on a note, its side; on a frame, its kind. `controls.contextMenu` switches it off.
+
+### Changed
+
+- A new note goes beside the picked message (by its receiver) or on the last row, not over the head
+  of the flow; the note inspector edits several lines and which participant the note is beside.
+- The activation inspector names the participant by its label, not its id.
+- **The hierarchy view always draws a line to a group.** A line whose end is a group itself was
+  treated like any other: left out when it had no clear run, and otherwise often drawn from the
+  frame its source is in, merged with that frame's other lines. It now starts at the element it
+  belongs to, in a lane kept for it out of the frame, or goes round what is in between with
+  right-angled turns — in both readings, on drilled levels, and in the HTML and PowerPoint
+  exports. A group something points at no longer wraps into a run's lower rows, which have no
+  arrows of their own. `HierarchyLink.points` of a `spine` can now have more than two points.
+
+### Fixed
+
+- **A frame no longer swallows every press inside it.** React Flow made the whole box a target, so
+  a lifeline inside a loop or alt could not start a bar and the canvas there had no right-click.
+  Only the frame's border, tab, guard and dividers take the pointer now.
+- An activation bar dragged across its lifeline moved instead of starting a message, and the click
+  that ends a drag on a lifeline picked the column in place of what the drag had made.
+- **The arrow keys no longer slide a sequence's header or note out of place.** On whatever had just
+  been clicked, React Flow's own keys moved it a few pixels a press and saved nothing. The arrows are
+  the editor's now; `Enter` or `Space` still picks what `Tab` reached, and `Esc` lets it go.
+- A participant or message added past the edge of the canvas stayed out of view. The canvas pans to it.
+
 ## 0.8.0 — 2026-12-20
 
 ### Added

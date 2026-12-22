@@ -921,3 +921,187 @@ describe("hierarchyView: a line past a step to the one after it", () => {
     expectSound(view);
   });
 });
+
+describe("hierarchyView: a line to a group is always drawn", () => {
+  const group = (id: string, label: string, extra: Extra = {}) => node(id, label, "group", extra);
+  /** The link that draws an edge, whatever it is drawn between. */
+  const drawing = (view: HierarchyView, id: string) => view.links.find((l) => l.edgeIds.includes(id));
+  /** An app whose API has four services under it and uses a group of data services; a sign-on group beside those. */
+  const app = (extra: unknown[] = []) =>
+    doc(
+      [
+        group("app", "Next.js app"),
+        node("pages", "Pages", "client", { parentId: "app" }),
+        node("api", "API routes", "gateway", { parentId: "app", y: 100 }),
+        ...["orders", "patients", "billing", "reports"].map((id, i) => node(id, id, "service", { parentId: "app", x: i * 200, y: 200 })),
+        group("sso", "Sign-on", { x: 900 }),
+        node("idp", "Identity provider", "external", { parentId: "sso" }),
+        node("sessions", "Sessions", "cache", { parentId: "sso", y: 100 }),
+        group("data", "Data services", { y: 500 }),
+        ...["postgres", "redis", "files"].map((id, i) => node(id, id, "database", { parentId: "data", x: i * 200 })),
+      ],
+      [
+        edge("pages", "api"),
+        ...["orders", "patients", "billing", "reports"].map((id) => edge("api", id)),
+        edge("api", "data"),
+        edge("pages", "idp"),
+        edge("idp", "sessions"),
+        ...extra,
+      ],
+    );
+
+  it("runs from the element itself, past what is under it, and not from the frame it is in", () => {
+    const view = hierarchyView(app());
+    const arrow = link(view, "api", "data");
+    expect(arrow?.kind).toBe("spine");
+    expect(arrow!.points).toHaveLength(2);
+    expect(arrow!.points[0][1]).toBe(bottom(cellOf(view, "api")));
+    expect(arrow!.points[1][1]).toBe(cellOf(view, "data").y);
+    expect(link(view, "app", "data")).toBeUndefined();
+    // Down a lane kept for it, over the group it goes to: not the gap between two neighbours.
+    const x = arrow!.points[0][0];
+    const beside = ["orders", "patients", "billing", "reports"].map((id) => cellOf(view, id));
+    expect(Math.min(...beside.map((c) => Math.min(Math.abs(c.x - x), Math.abs(right(c) - x))))).toBeGreaterThan(HIERARCHY_METRICS.gap);
+    expectSound(view);
+  });
+
+  it("goes round what is in between when there is no clear run", () => {
+    // A loop through three groups: the worker's line back up to Sign-on has its queue and Data services in between.
+    const loop = app([edge("sessions", "redis")]);
+    const looped = doc(
+      [
+        ...loop.nodes,
+        group("jobs", "Background jobs", { y: 900 }),
+        node("queue", "Queue", "queue", { parentId: "jobs" }),
+        node("worker", "Worker", "worker", { parentId: "jobs", y: 100 }),
+      ],
+      [...loop.edges, edge("postgres", "queue"), edge("queue", "worker"), edge("worker", "sso")],
+    );
+    for (const showAll of [false, true]) {
+      const view = hierarchyView(looped, { showAll });
+      const arrow = link(view, "worker", "sso");
+      expect(arrow?.kind).toBe("spine");
+      expect(arrow!.points.length).toBeGreaterThan(2);
+      expect(arrow!.curve).toBeUndefined();
+      expect(link(view, "api", "data")?.kind).toBe("spine");
+      expect(view.hidden.edges).toEqual([]);
+      expectSound(view);
+    }
+  });
+
+  it("still leaves out a line between two elements that has no clear run", () => {
+    expect(hierarchyView(SHARED).hidden.edges.sort()).toEqual(["orders>obs", "pay>obs"]);
+  });
+
+  it("draws one the document calls secondary, and keeps a group only that reaches", () => {
+    const view = hierarchyView(
+      doc([node("a", "A"), node("b", "B"), group("g", "Reports")], [edge("a", "b"), edge("b", "g", { secondary: true })]),
+    );
+    expect(has(view, "g")).toBe(true);
+    expect(drawing(view, "b>g")).toBeDefined();
+    expect(view.hidden.unconnected).toEqual([]);
+    expectSound(view);
+  });
+
+  it("gives each of a long run of groups its own arrow, rather than wrapping them", () => {
+    const ids = Array.from({ length: 12 }, (_, i) => `g${i}`);
+    const view = hierarchyView(doc([node("hub", "Hub"), ...ids.map((id, i) => group(id, `Group ${i}`, { x: i * 200 }))], ids.map((id) => edge("hub", id))));
+    for (const id of ids) expect(link(view, "hub", id)?.kind).toBe("spine");
+    expect(new Set(ids.map((id) => cellOf(view, id).y)).size).toBe(1);
+  });
+
+  it("draws someone's line to a group they have no clear side of", () => {
+    const view = hierarchyView(
+      doc(
+        [
+          node("who", "Admin", "actor"),
+          ...["l", "g", "r"].map((id, i) => group(id, id, { x: i * 400 })),
+          ...["l", "g", "r"].map((id) => node(`${id}1`, `${id} one`, "service", { parentId: id })),
+          node("top", "Top"),
+        ],
+        [edge("top", "l"), edge("top", "g"), edge("top", "r"), edge("who", "g")],
+      ),
+    );
+    expect(link(view, "who", "g")?.kind).toBe("spine");
+    expect(view.hidden.edges).toEqual([]);
+    expectSound(view);
+  });
+
+  it("goes round on a level drilled into too, to a group outside it", () => {
+    const inside = doc(
+      [
+        node("svc", "Orders service"),
+        node("api", "API", "gateway", { parentId: "svc" }),
+        ...["a", "b"].map((id, i) => node(id, id, "service", { parentId: "svc", x: i * 200, y: 100 })),
+        group("data", "Data services", { y: 500 }),
+        node("db", "Postgres", "database", { parentId: "data" }),
+        node("mail", "Mail", "external", { y: 500, x: 400 }),
+      ],
+      [edge("api", "a"), edge("api", "b"), edge("api", "data"), edge("api", "mail")],
+    );
+    const view = hierarchyView(inside, { focusId: "svc" });
+    expect(link(view, "api", "data")?.kind).toBe("context");
+    // One to a plain element with no clear run still stops at the level's frame.
+    expect(link(view, "api", "mail")).toBeUndefined();
+    expect(drawing(view, "api>mail")?.from).toBe("boundary:svc");
+    expectSound(view);
+  });
+
+  it("holds for grouped diagrams of every shape: from its own element, and never through a cell", () => {
+    let state = 20261221;
+    const pick = (n: number): number => {
+      state = (state + 0x6d2b79f5) | 0;
+      let t = Math.imul(state ^ (state >>> 15), 1 | state);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) % n;
+    };
+    let toGroups = 0;
+    let bent = 0;
+    for (let round = 0; round < 500; round++) {
+      const nodes: unknown[] = [];
+      const groups: string[] = [];
+      const parentOf = new Map<string, string>();
+      const leaves: string[] = [];
+      for (let g = 0; g < 2 + pick(4); g++) {
+        const id = `G${g}`;
+        // Now and then a group in a group.
+        const outer = g > 0 && pick(5) === 0 ? groups[pick(groups.length)] : null;
+        groups.push(id);
+        nodes.push(group(id, `Group ${g}`, { x: g * 400, ...(outer ? { parentId: outer } : {}) }));
+        if (outer) parentOf.set(id, outer);
+        for (let i = 0; i < 1 + pick(4); i++) {
+          leaves.push(`${id}n${i}`);
+          parentOf.set(`${id}n${i}`, id);
+          nodes.push(node(`${id}n${i}`, `Node ${g}.${i}`, "service", { parentId: id, x: i * 150, y: i * 20 }));
+        }
+      }
+      const within = (id: string, frame: string): boolean => {
+        for (let at: string | undefined = id; at; at = parentOf.get(at)) if (at === frame) return true;
+        return false;
+      };
+      const edges = new Map<string, unknown>();
+      for (let i = 0; i < 2 + pick(10); i++) {
+        const s = pick(8) === 0 ? groups[pick(groups.length)] : leaves[pick(leaves.length)];
+        const t = pick(3) === 0 ? groups[pick(groups.length)] : leaves[pick(leaves.length)];
+        if (!within(s, t) && !within(t, s)) edges.set(`${s}>${t}`, edge(s, t));
+      }
+      const document = doc(nodes, [...edges.values()]);
+      for (const showAll of [false, true]) {
+        const view = hierarchyView(document, { showAll });
+        expectSound(view);
+        for (const id of edges.keys()) {
+          const [s, t] = id.split(">");
+          if (!groups.includes(s) && !groups.includes(t)) continue;
+          const drawn = drawing(view, id);
+          expect(drawn, `round ${round}: ${id} isn't drawn`).toBeDefined();
+          expect([drawn!.from, drawn!.to].sort(), `round ${round}: ${id}`).toEqual([s, t].sort());
+          expect(drawn!.kind).toBe("spine");
+          toGroups += 1;
+          if (drawn!.points.length > 2) bent += 1;
+        }
+      }
+    }
+    expect(toGroups).toBeGreaterThan(1000);
+    expect(bent).toBeGreaterThan(100);
+  });
+});

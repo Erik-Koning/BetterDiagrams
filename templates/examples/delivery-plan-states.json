@@ -1,0 +1,360 @@
+{
+  "version": 1,
+  "nodes": [
+    {
+      "id": "rfc",
+      "label": "Write the RFC",
+      "kind": "task",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "assignees": [
+        "Ana"
+      ],
+      "storyPoints": 2,
+      "done": true,
+      "x": -30,
+      "y": 120,
+      "w": 210,
+      "h": 84,
+      "fontSize": 13
+    },
+    {
+      "id": "schema",
+      "label": "Schema migration",
+      "kind": "task",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "assignees": [
+        "Ravi"
+      ],
+      "storyPoints": 5,
+      "stage": "review",
+      "priority": "p0",
+      "date": "2026-11-30",
+      "data": {
+        "risk": 8
+      },
+      "x": 260,
+      "y": -10,
+      "w": 210,
+      "h": 84,
+      "fontSize": 13
+    },
+    {
+      "id": "sdk",
+      "label": "SDK update",
+      "kind": "task",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "assignees": [
+        "Mo"
+      ],
+      "storyPoints": 3,
+      "stage": "build",
+      "x": 260,
+      "y": 220,
+      "w": 210,
+      "h": 84,
+      "fontSize": 13
+    },
+    {
+      "id": "docs",
+      "label": "Docs and changelog",
+      "kind": "task",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "assignees": [
+        "Priya"
+      ],
+      "storyPoints": 1,
+      "x": 260,
+      "y": 430,
+      "w": 214,
+      "h": 84,
+      "fontSize": 13
+    },
+    {
+      "id": "backfill",
+      "label": "Backfill old rows",
+      "kind": "task",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "assignees": [
+        "Ravi"
+      ],
+      "storyPoints": 3,
+      "date": "2026-12-20",
+      "data": {
+        "risk": 7
+      },
+      "x": 554,
+      "y": -10,
+      "w": 210,
+      "h": 84,
+      "fontSize": 13
+    },
+    {
+      "id": "beta",
+      "label": "Beta with 3 customers",
+      "kind": "task",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "assignees": [
+        "Sam"
+      ],
+      "storyPoints": 2,
+      "x": 554,
+      "y": 220,
+      "w": 232,
+      "h": 84,
+      "fontSize": 13
+    },
+    {
+      "id": "release",
+      "label": "Release 3.2",
+      "kind": "milestone",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "date": "2026-12-31",
+      "wrap": true,
+      "x": 896,
+      "y": 122,
+      "w": 144,
+      "h": 144,
+      "fontSize": 13
+    }
+  ],
+  "edges": [
+    {
+      "id": "rfc-schema",
+      "source": "rfc",
+      "target": "schema",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate"
+    },
+    {
+      "id": "rfc-sdk",
+      "source": "rfc",
+      "target": "sdk",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate"
+    },
+    {
+      "id": "schema-backfill",
+      "source": "schema",
+      "target": "backfill",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate"
+    },
+    {
+      "id": "sdk-beta",
+      "source": "sdk",
+      "target": "beta",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate"
+    },
+    {
+      "id": "backfill-release",
+      "source": "backfill",
+      "target": "release",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate"
+    },
+    {
+      "id": "beta-release",
+      "source": "beta",
+      "target": "release",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate"
+    },
+    {
+      "id": "docs-release",
+      "source": "docs",
+      "target": "release",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate"
+    }
+  ],
+  "meta": {
+    "title": "Release 3.2 delivery",
+    "versionTag": "Week 6"
+  },
+  "settings": {
+    "taskStates": [
+      "todo",
+      "build",
+      "review",
+      "shipped"
+    ],
+    "styleRules": [
+      {
+        "id": "blocked",
+        "label": "Blocked",
+        "description": "Waits on work that isn't done",
+        "kinds": [
+          "task"
+        ],
+        "when": {
+          "field": "$blocked",
+          "equals": true
+        },
+        "style": {
+          "borderStyle": "dashed",
+          "opacity": 0.65
+        }
+      },
+      {
+        "id": "ready",
+        "label": "Ready to pick up",
+        "kinds": [
+          "task"
+        ],
+        "when": {
+          "field": "$ready",
+          "equals": true
+        },
+        "style": {
+          "border": "sky",
+          "borderWidth": 2,
+          "badge": "Ready"
+        }
+      },
+      {
+        "id": "in-review",
+        "label": "In review",
+        "kinds": [
+          "task"
+        ],
+        "when": {
+          "field": "$state",
+          "equals": "review"
+        },
+        "style": {
+          "fill": "violet",
+          "border": "violet",
+          "badge": "Review"
+        }
+      },
+      {
+        "id": "building",
+        "label": "Building",
+        "kinds": [
+          "task"
+        ],
+        "when": {
+          "field": "$state",
+          "equals": "build"
+        },
+        "style": {
+          "ring": "sky",
+          "pulse": true
+        }
+      },
+      {
+        "id": "overdue",
+        "label": "Overdue",
+        "kinds": [
+          "task",
+          "milestone"
+        ],
+        "when": {
+          "field": "$overdue",
+          "equals": true
+        },
+        "style": {
+          "ring": "red",
+          "badge": "Overdue"
+        }
+      },
+      {
+        "id": "p0",
+        "label": "P0",
+        "kinds": [
+          "task"
+        ],
+        "when": {
+          "field": "priority",
+          "equals": "p0"
+        },
+        "style": {
+          "border": "red",
+          "borderWidth": 3
+        }
+      },
+      {
+        "id": "risky",
+        "label": "Risk 7+",
+        "kinds": [
+          "task"
+        ],
+        "when": {
+          "all": [
+            {
+              "field": "data.risk",
+              "gte": 7
+            },
+            {
+              "field": "done",
+              "notEquals": true
+            }
+          ]
+        },
+        "style": {
+          "badgeColor": "orange",
+          "badge": "Risky"
+        }
+      },
+      {
+        "id": "critical-handoff",
+        "label": "Into a P0",
+        "target": "edge",
+        "when": {
+          "field": "target.priority",
+          "equals": "p0"
+        },
+        "style": {
+          "color": "red",
+          "width": 2.5
+        }
+      }
+    ],
+    "dataFields": [
+      {
+        "key": "risk",
+        "label": "Risk (1-10)",
+        "type": "number",
+        "kinds": [
+          "task"
+        ]
+      }
+    ]
+  }
+}

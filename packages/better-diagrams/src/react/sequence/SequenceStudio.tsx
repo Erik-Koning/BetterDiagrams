@@ -19,6 +19,7 @@ import {
   useRef,
   useState,
   type CSSProperties,
+  type MouseEvent as ReactMouseEvent,
   type ReactNode,
   type Ref,
 } from "react";
@@ -56,6 +57,9 @@ import {
   removeMessages,
   toSequenceFlow,
   validateSequence,
+  type FragmentKind,
+  type MessageStyle,
+  type NoteSide,
   type SeqActivation,
   type SeqFragment,
   type SeqMessage,
@@ -66,8 +70,16 @@ import {
   type SequenceTemplate,
 } from "../../contract/sequence";
 import {
+  insertMessage,
+  messageSlotAt,
+  nudgeMessages,
+  retargetMessage,
+  wrapMessages,
+} from "../../contract/sequence-edit";
+import {
   BAR_OVERHANG,
   BAR_W,
+  COLUMN_SPACING,
   FIRST_MSG_Y,
   FRAG_HEAD_H,
   HEADER_H,
@@ -129,7 +141,10 @@ import {
   suppressNextWelcome,
   welcomeSuppressed,
 } from "../WelcomeModal";
-import { SequenceContext, type SequenceContextValue } from "./context";
+import { SequenceContext, type SequenceContextValue, type SequenceMenuTarget } from "./context";
+import { bringIntoView } from "./into-view";
+import { SequenceMenu, type SequenceMenuActions, type SequenceMenuState } from "./SequenceMenu";
+import { clampMenu } from "../studio-utils";
 import { SEQUENCE_NODE_TYPES } from "./SequenceNodes";
 import { SEQUENCE_EDGE_TYPES } from "./MessageEdge";
 import {
@@ -258,8 +273,8 @@ export interface SequenceStudioProps {
    * Which of the editor's own controls to show — same contract as the
    * architecture editor. This editor has `toolbar`, `brand`, `ai`, `insert`,
    * `history`, `view`, `timeline`, `zoom`, `export`, `import`, `save`,
-   * `inspector`, `canvasControls` and `hints`; the other names are the
-   * architecture editor's alone, and do nothing here.
+   * `inspector`, `contextMenu`, `canvasControls` and `hints`; the other names
+   * are the architecture editor's alone, and do nothing here.
    */
   controls?: StudioControlsInput;
   /**
@@ -389,6 +404,14 @@ export const SequenceStudio = forwardRef<SequenceStudioHandle, SequenceStudioPro
   );
 });
 
+/** The node or message the keyboard is on, when it is on one itself and not on something in it. */
+function focusedOnCanvas(target: EventTarget | null): { id: string; node: boolean } | null {
+  const el = target as (Element & { dataset?: DOMStringMap }) | null;
+  const node = !!el?.classList?.contains("react-flow__node");
+  const id = node || el?.classList?.contains("react-flow__edge") ? el?.dataset?.id : undefined;
+  return id ? { id, node } : null;
+}
+
 function SequenceInner({
   value,
   defaultValue,
@@ -473,6 +496,14 @@ function SequenceInner({
   const [pendingExport, setPendingExport] = useState<StateExportFormat | null>(null);
   /** A delete that would take messages with it, waiting on a confirmation. */
   const [pendingDelete, setPendingDelete] = useState<DeletionPlan | null>(null);
+  /**
+   * The canvas id typed into in place — a participant's or a message's own id,
+   * a note's or a frame's prefixed one. New things open this way, so what is
+   * typed next names them.
+   */
+  const [renamingId, setRenamingId] = useState<string | null>(null);
+  /** The right-click menu, while it is open. */
+  const [menu, setMenu] = useState<SequenceMenuState | null>(null);
   const abortRef = useRef<AbortController | null>(null);
 
   const templateRef = useRef<SequenceTemplate>(initial);
@@ -751,28 +782,6 @@ function SequenceInner({
     [readOnly, flow, setNodes, adopt, commitLater, commitSpanGeometry],
   );
 
-  const onConnect = useCallback(
-    (conn: Connection) => {
-      if (readOnly || !conn.source || !conn.target) return;
-      const t = templateRef.current;
-      applyTemplate({
-        ...t,
-        messages: [
-          ...t.messages,
-          {
-            id: nextId("m"),
-            from: conn.source,
-            to: conn.target,
-            label: "message",
-            style: "sync",
-            ...(timelineAtRef.current ? { date: timelineAtRef.current } : {}),
-          },
-        ],
-      });
-    },
-    [readOnly, applyTemplate],
-  );
-
   /** The selection as last reported, to tell a change from a repeat. */
   const selectionKey = useRef("");
   const onSelectionChange = useCallback(
@@ -817,25 +826,93 @@ function SequenceInner({
 
   // ── Document edits ────────────────────────────────────────────────────────
 
-  const addParticipant = useCallback(
-    (kind: SeqParticipant["kind"]) => {
-      const t = templateRef.current;
-      applyTemplate({
-        ...t,
-        participants: [
-          ...t.participants,
-          {
-            id: nextId("p"),
-            label: kind === "actor" ? "New Actor" : "New Participant",
-            kind,
-            // Inserted while scrubbing: the new column belongs to the moment
-            // being looked at, not to the beginning of the flow.
-            ...(timelineAtRef.current ? { date: timelineAtRef.current } : {}),
-          },
-        ],
-      });
+  /** Pick exactly these, as a click would: canvas node ids and message ids. */
+  const selectOnly = useCallback(
+    (nodeIds: readonly string[], edgeIds: readonly string[]) => {
+      const n = new Set(nodeIds);
+      const e = new Set(edgeIds);
+      setNodes((cur) => cur.map((x) => (!!x.selected === n.has(x.id) ? x : { ...x, selected: n.has(x.id) })));
+      setEdges((cur) => cur.map((x) => (!!x.selected === e.has(x.id) ? x : { ...x, selected: e.has(x.id) })));
     },
-    [applyTemplate],
+    [setNodes, setEdges],
+  );
+
+  /**
+   * The lifelines left to right, in flow x, as the canvas has them now: the
+   * ones on show, or with `all` also those the timeline hides, whose columns
+   * stay empty until they join.
+   */
+  const lifelines = useCallback(
+    (all = false) =>
+      flow
+        .getNodes()
+        .filter((n) => n.type === "participant" && (all || !n.hidden))
+        .map((n) => ({ id: n.id, x: n.position.x + HEADER_W / 2 }))
+        .sort((a, b) => a.x - b.x),
+    [flow],
+  );
+
+  /** The participant whose lifeline flow `x` is by: within half a column of it. */
+  const lifelineAt = useCallback(
+    (x: number): string | null => {
+      let best: { id: string; x: number } | null = null;
+      for (const line of lifelines()) {
+        if (!best || Math.abs(line.x - x) < Math.abs(best.x - x)) best = line;
+      }
+      return best && Math.abs(best.x - x) <= COLUMN_SPACING / 2 ? best.id : null;
+    },
+    [lifelines],
+  );
+
+  /**
+   * Pan to a message's label once it is drawn where it now goes. An edit has
+   * React Flow measure the columns again, and the arrows are off the page
+   * until it has: a frame or two, so look again for a few.
+   */
+  const showMessage = useCallback(
+    (id: string) => {
+      const look = (tries: number) =>
+        requestAnimationFrame(() => {
+          const labels = rootRef.current?.querySelectorAll<HTMLElement>("[data-message-id]") ?? [];
+          const label = [...labels].find((el) => el.dataset.messageId === id);
+          if (label) bringIntoView(label.querySelector(".as-seq-msg__text") ?? label, flow);
+          else if (tries > 0) look(tries - 1);
+        });
+      look(10);
+    },
+    [flow],
+  );
+
+  /**
+   * The message a note pressed at flow `y` sits beside — the nearest row —
+   * or none above the first row, where a note floats over the head of the
+   * flow. A dropped note reads its row the same way.
+   */
+  const noteRowAt = useCallback((y: number): string | undefined => {
+    const t = templateRef.current;
+    if (!t.messages.length || y < FIRST_MSG_Y - ROW_HEIGHT / 2) return undefined;
+    return t.messages[Math.min(t.messages.length - 1, messageRowAt(y))]!.id;
+  }, []);
+
+  const addParticipant = useCallback(
+    (kind: SeqParticipant["kind"], index?: number) => {
+      const t = templateRef.current;
+      const id = nextId("p");
+      const participants = [...t.participants];
+      participants.splice(index ?? participants.length, 0, {
+        id,
+        label: kind === "actor" ? "New Actor" : "New Participant",
+        kind,
+        // Inserted while scrubbing: the new column belongs to the moment
+        // being looked at, not to the beginning of the flow.
+        ...(timelineAtRef.current ? { date: timelineAtRef.current } : {}),
+      });
+      applyTemplate({ ...t, participants });
+      // Picked and open for its name, so what is typed next names it.
+      selectOnly([id], []);
+      setRenamingId(id);
+    },
+    [applyTemplate, selectOnly],
   );
 
   const selectedParticipantId = useMemo(() => {
@@ -850,18 +927,31 @@ function SequenceInner({
     );
   }, [selectedNodeIds, nodes]);
 
-  /** Put the selection on freshly created messages so the inspector opens. */
-  const selectMessagesOnly = useCallback(
-    (ids: readonly string[]) => {
-      const wanted = new Set(ids);
-      setEdges((cur) => cur.map((e) => ({ ...e, selected: wanted.has(e.id) })));
-      setNodes((cur) => cur.map((n) => (n.selected ? { ...n, selected: false } : n)));
+  /** Put a new message in at `index`, picked and open for its label. */
+  const putMessage = useCallback(
+    (message: Omit<SeqMessage, "id" | "style" | "label"> & { label?: string }, index: number) => {
+      const id = nextId("m");
+      applyTemplate(
+        insertMessage(
+          templateRef.current,
+          {
+            id,
+            label: "message",
+            style: "sync",
+            ...message,
+            ...(timelineAtRef.current ? { date: timelineAtRef.current } : {}),
+          },
+          index,
+        ),
+      );
+      selectOnly([], [id]);
+      setRenamingId(id);
     },
-    [setEdges, setNodes],
+    [applyTemplate, selectOnly],
   );
 
   const addMessage = useCallback(
-    (self: boolean) => {
+    (self: boolean, place?: { index: number; from?: string; to?: string }) => {
       const t = templateRef.current;
       const index = new Map(t.messages.map((m, i) => [m.id, i]));
       // Where the user is looking: the last selected step, if any.
@@ -876,9 +966,11 @@ function SequenceInner({
       // message answers it too. Falling straight through to participants 0
       // and 1 ignored both, so `M` kept making the same Customer → Web App
       // row at the bottom of the diagram.
-      let from: string | null | undefined;
-      let to: string | null | undefined;
-      if (self) {
+      let from: string | null | undefined = place?.from;
+      let to: string | null | undefined = place?.to;
+      if (from && (to || self)) {
+        if (self) to = from;
+      } else if (self) {
         from = to = picked[0]?.id ?? selectedParticipantId;
       } else if (picked.length >= 2) {
         from = picked[0].id;
@@ -894,70 +986,131 @@ function SequenceInner({
         to = t.participants[1]?.id;
       }
       if (!from || !to) return;
-
-      const id = nextId("m");
-      const messages = [...t.messages];
-      messages.splice(anchorIdx !== undefined ? anchorIdx + 1 : messages.length, 0, {
-        id,
-        from,
-        to,
-        label: self ? "do work" : "message",
-        style: "sync",
-        ...(timelineAtRef.current ? { date: timelineAtRef.current } : {}),
-      });
-      applyTemplate({ ...t, messages });
-      selectMessagesOnly([id]);
+      putMessage(
+        { from, to, label: self ? "do work" : "message" },
+        place?.index ?? (anchorIdx !== undefined ? anchorIdx + 1 : t.messages.length),
+      );
     },
-    [applyTemplate, selectMessagesOnly, selectedEdgeIds, selectedNodeIds, selectedParticipantId],
+    [putMessage, selectedEdgeIds, selectedNodeIds, selectedParticipantId],
   );
 
-  const addNote = useCallback(() => {
-    const t = templateRef.current;
-    if (!selectedParticipantId) return;
-    applyTemplate({
-      ...t,
-      notes: [
-        ...(t.notes ?? []),
-        { id: nextId("n"), text: "Note", side: "right", participant: selectedParticipantId },
-      ],
-    });
-  }, [applyTemplate, selectedParticipantId]);
+  /**
+   * A note, picked and open for its text. With no place given it goes beside
+   * the picked message (by its receiver) or at the picked participant, on the
+   * last picked row — else the last row, where the flow is being written.
+   */
+  const addNote = useCallback(
+    (place?: { participant: string; side?: NoteSide; at?: string }) => {
+      const t = templateRef.current;
+      const messageIds = new Set(t.messages.map((m) => m.id));
+      const pickedRows = t.messages.filter((m) => selectedEdgeIds.includes(m.id));
+      const lastPicked = pickedRows[pickedRows.length - 1];
+      const pickedColumn = t.participants.find((p) => selectedNodeIds.includes(p.id))?.id;
+      const participant =
+        place?.participant ?? pickedColumn ?? lastPicked?.to ?? lastPicked?.from ?? selectedParticipantId;
+      if (!participant) return;
+      const at = place ? place.at : (lastPicked?.id ?? t.messages[t.messages.length - 1]?.id);
+      const id = nextId("n");
+      applyTemplate({
+        ...t,
+        notes: [
+          ...(t.notes ?? []),
+          {
+            id,
+            text: "Note",
+            side: place?.side ?? "right",
+            participant,
+            ...(at && messageIds.has(at) ? { at } : {}),
+          },
+        ],
+      });
+      selectOnly([`${NOTE_ID_PREFIX}${id}`], []);
+      setRenamingId(`${NOTE_ID_PREFIX}${id}`);
+    },
+    [applyTemplate, selectOnly, selectedEdgeIds, selectedNodeIds, selectedParticipantId],
+  );
 
-  const addFragment = useCallback(() => {
-    const t = templateRef.current;
-    const index = new Map(t.messages.map((m, i) => [m.id, i]));
-    const covered = selectedEdgeIds.filter((id) => index.has(id));
-    if (!covered.length) return;
-    const sorted = [...covered].sort((a, b) => index.get(a)! - index.get(b)!);
-    const lo = index.get(sorted[0])!;
-    const hi = index.get(sorted[sorted.length - 1])!;
-    // Frames must nest or stay apart. One that opens inside another and
-    // closes outside it exports as interleaved blocks, which neither Mermaid
-    // nor PlantUML can parse — so it is refused where it is asked for rather
-    // than discovered at export time.
-    const crossed = (t.fragments ?? []).find((f) => {
-      const a = index.get(f.from) ?? 0;
-      const b = index.get(f.to) ?? a;
-      const olo = Math.min(a, b);
-      const ohi = Math.max(a, b);
-      const disjoint = hi < olo || lo > ohi;
-      const nested = (lo >= olo && hi <= ohi) || (olo >= lo && ohi <= hi);
-      return !disjoint && !nested;
-    });
-    if (crossed) {
-      showToast(
-        `That selection crosses the ${crossed.kind} fragment — fragments must nest or stay apart`,
-      );
-      return;
-    }
-    applyTemplate({
-      ...t,
-      fragments: [
-        ...(t.fragments ?? []),
-        { id: nextId("f"), kind: "opt", label: "condition", from: sorted[0], to: sorted[sorted.length - 1] },
-      ],
-    });
-  }, [applyTemplate, selectedEdgeIds, showToast]);
+  /** A frame of `kind` around the picked messages, picked and open for its guard. */
+  const addFragment = useCallback(
+    (kind: FragmentKind = "opt") => {
+      const id = nextId("f");
+      const result = wrapMessages(templateRef.current, selectedEdgeIds, kind, id);
+      if (!result) return;
+      // Frames must nest or stay apart: refused where it is asked for rather
+      // than discovered at export time.
+      if ("crossed" in result) {
+        showToast(
+          `That selection crosses the ${result.crossed.kind} fragment — fragments must nest or stay apart`,
+        );
+        return;
+      }
+      applyTemplate(result.template);
+      selectOnly([`${FRAG_ID_PREFIX}${id}`], []);
+      // A par's branches say what they are; the others want their condition.
+      if (kind !== "par") setRenamingId(`${FRAG_ID_PREFIX}${id}`);
+    },
+    [applyTemplate, selectOnly, selectedEdgeIds, showToast],
+  );
+
+  /** Keep what was typed in place: a name, a label, a guard, a note's text. */
+  const renameTo = useCallback(
+    (canvasId: string, text: string) => {
+      setRenamingId(null);
+      if (readOnly) return;
+      const t = templateRef.current;
+      let next: SequenceTemplate | null = null;
+      if (canvasId.startsWith(NOTE_ID_PREFIX)) {
+        const id = canvasId.slice(NOTE_ID_PREFIX.length);
+        next = { ...t, notes: (t.notes ?? []).map((n) => (n.id === id ? { ...n, text } : n)) };
+      } else if (canvasId.startsWith(FRAG_ID_PREFIX)) {
+        const id = canvasId.slice(FRAG_ID_PREFIX.length);
+        next = { ...t, fragments: (t.fragments ?? []).map((f) => (f.id === id ? { ...f, label: text } : f)) };
+      } else if (t.participants.some((p) => p.id === canvasId)) {
+        next = { ...t, participants: t.participants.map((p) => (p.id === canvasId ? { ...p, label: text } : p)) };
+      } else if (t.messages.some((m) => m.id === canvasId)) {
+        next = { ...t, messages: t.messages.map((m) => (m.id === canvasId ? { ...m, label: text } : m)) };
+      }
+      if (next) applyTemplate(next);
+    },
+    [readOnly, applyTemplate],
+  );
+
+  /**
+   * A press-drag across from `from`'s lifeline at flow `y`, let go at flow
+   * `x`: a message to the lifeline it was let go by, put in at the moment
+   * pressed. Let go on its own lifeline, or nowhere near one, it draws nothing.
+   */
+  const drawMessage = useCallback(
+    (from: string, y: number, x: number) => {
+      if (readOnly) return;
+      const to = lifelineAt(x);
+      if (!to || to === from) return;
+      putMessage({ from, to }, messageSlotAt(y, templateRef.current.messages.length));
+    },
+    [readOnly, lifelineAt, putMessage],
+  );
+
+  /** One end of a message let go at flow `x`: re-pointed at the lifeline there. Nowhere near one, it stays. */
+  const moveMessageEnd = useCallback(
+    (messageId: string, end: "from" | "to", x: number) => {
+      if (readOnly) return;
+      const to = lifelineAt(x);
+      if (!to) return;
+      const t = templateRef.current;
+      const next = retargetMessage(t, messageId, end, to);
+      if (next !== t) applyTemplate(next);
+    },
+    [readOnly, lifelineAt, applyTemplate],
+  );
+
+  /** A drag from one header to another: a message between them, last in the flow. */
+  const onConnect = useCallback(
+    (conn: Connection) => {
+      if (readOnly || !conn.source || !conn.target) return;
+      putMessage({ from: conn.source, to: conn.target }, templateRef.current.messages.length);
+    },
+    [readOnly, putMessage],
+  );
 
   /** Everything the current selection would actually take with it. */
   const deletionPlan = useCallback((): DeletionPlan => {
@@ -1049,7 +1202,7 @@ function SequenceInner({
         messages.splice(messages.findIndex((m) => m.id === id) + 1, 0, copy);
       }
       applyTemplate({ ...t, messages });
-      selectMessagesOnly(created);
+      selectOnly([], created);
       showToast(created.length === 1 ? "Duplicated message" : `Duplicated ${created.length} messages`);
       return;
     }
@@ -1062,7 +1215,185 @@ function SequenceInner({
     }
     applyTemplate({ ...t, participants });
     showToast(picked.length === 1 ? "Duplicated participant" : `Duplicated ${picked.length} participants`);
-  }, [readOnly, selectedEdgeIds, selectedNodeIds, applyTemplate, selectMessagesOnly, showToast]);
+  }, [readOnly, selectedEdgeIds, selectedNodeIds, applyTemplate, selectOnly, showToast]);
+
+  // ── The right-click menu ──────────────────────────────────────────────────
+
+  /**
+   * Open the menu for what was pressed. Something pressed that is not in the
+   * selection is picked first, alone — acting on a hidden selection while
+   * pointing at something else is how a menu deletes the wrong thing (the
+   * architecture editor's rule). With the menu turned off, or nothing to
+   * edit, the right-click is left to the browser.
+   */
+  const openContextMenu = useCallback(
+    (event: ReactMouseEvent, target: SequenceMenuTarget, id?: string) => {
+      if (readOnly || !ui.contextMenu) return;
+      event.preventDefault();
+      event.stopPropagation();
+      setOpenMenu(null);
+      setRenamingId(null);
+      if (target === "message" && id) {
+        if (!selectedEdgeIds.includes(id)) selectOnly([], [id]);
+      } else if (id && !selectedNodeIds.includes(id)) {
+        selectOnly([id], []);
+      }
+      setMenu({
+        ...clampMenu(event.clientX, event.clientY),
+        at: flow.screenToFlowPosition({ x: event.clientX, y: event.clientY }),
+        target,
+        ...(id ? { id } : {}),
+      });
+    },
+    [readOnly, ui.contextMenu, selectedEdgeIds, selectedNodeIds, selectOnly, flow],
+  );
+
+  // Any press elsewhere, or Esc, puts it away, like every other menu here.
+  useEffect(() => {
+    if (!menu) return;
+    const close = () => setMenu(null);
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.stopPropagation();
+      close();
+    };
+    window.addEventListener("pointerdown", close);
+    window.addEventListener("keydown", onKey, true);
+    return () => {
+      window.removeEventListener("pointerdown", close);
+      window.removeEventListener("keydown", onKey, true);
+    };
+  }, [menu]);
+
+  /** The columns either side of flow `x`: the pair a message pressed there runs between, left to right. */
+  const columnsAround = useCallback(
+    (x: number): [string, string] | null => {
+      const lines = lifelines();
+      if (lines.length < 2) return null;
+      const right = lines.findIndex((line) => line.x > x);
+      const i = right <= 0 ? (right === 0 ? 0 : lines.length - 2) : right - 1;
+      return [lines[i]!.id, lines[i + 1]!.id];
+    },
+    [lifelines],
+  );
+
+  /** Swap the pressed column one place left or right. */
+  const moveColumn = useCallback(
+    (id: string, delta: -1 | 1) => {
+      const t = templateRef.current;
+      const at = t.participants.findIndex((p) => p.id === id);
+      if (at < 0) return;
+      const next = moveParticipant(t, id, at + delta);
+      if (next !== t) applyTemplate(next);
+    },
+    [applyTemplate],
+  );
+
+  const menuActions = useMemo((): SequenceMenuActions | null => {
+    if (!menu) return null;
+    const { at, id } = menu;
+    // Read when a row is picked, not when the menu opened: the document may
+    // have moved on in between (a host's edit), and a row must not undo it.
+    const doc = () => templateRef.current;
+    const message = () => doc().messages.find((m) => m.id === id);
+    // The column pressed on: a participant's own, or the one a bar stands on.
+    const column = () =>
+      menu.target === "participant"
+        ? id
+        : menu.target === "activation"
+          ? (doc().activations ?? []).find((a) => `${ACT_ID_PREFIX}${a.id}` === id)?.participant
+          : undefined;
+    const patchMessage = (patch: Partial<SeqMessage>) => {
+      const t = doc();
+      if (!message()) return;
+      applyTemplate({ ...t, messages: t.messages.map((m) => (m.id === id ? { ...m, ...patch } : m)) });
+    };
+    return {
+      addParticipantHere: (kind) =>
+        addParticipant(kind, lifelines(true).filter((line) => line.x < at.x).length),
+      addMessageHere: () => {
+        const pair = columnsAround(at.x);
+        if (pair) addMessage(false, { index: messageSlotAt(at.y, doc().messages.length), from: pair[0], to: pair[1] });
+      },
+      addSelfMessageHere: () => {
+        const from = column();
+        if (from) addMessage(true, { index: messageSlotAt(at.y, doc().messages.length), from });
+      },
+      addNoteHere: () => {
+        // On a column (or a bar on it), beside it; on the canvas, beside the nearest one.
+        const own = column();
+        const line = own
+          ? lifelines().find((l) => l.id === own)
+          : lifelines().reduce<{ id: string; x: number } | undefined>(
+              (best, l) => (!best || Math.abs(l.x - at.x) < Math.abs(best.x - at.x) ? l : best),
+              undefined,
+            );
+        if (!line) return;
+        // Pressed on the lifeline itself (or a bar on it), the usual place: right of it.
+        const side = at.x < line.x - BAR_W ? "left" : "right";
+        addNote({ participant: line.id, side, at: noteRowAt(at.y) });
+      },
+      rename: () => {
+        if (id) setRenamingId(id);
+      },
+      setMessageStyle: (style: MessageStyle) => patchMessage({ style }),
+      reverseMessage: () => {
+        const m = message();
+        if (m) patchMessage({ from: m.to, to: m.from });
+      },
+      insertMessageBelow: () => {
+        const m = message();
+        if (!m) return;
+        const index = doc().messages.indexOf(m) + 1;
+        if (m.from && m.to) addMessage(false, { index, from: m.from, to: m.to });
+        else addMessage(false, { index });
+      },
+      addNoteBesideMessage: () => {
+        const m = message();
+        const participant = m?.to ?? m?.from;
+        if (m && participant) addNote({ participant, side: "right", at: m.id });
+      },
+      wrapIn: (kind: FragmentKind) => addFragment(kind),
+      moveColumn: (delta) => {
+        if (id) moveColumn(id, delta);
+      },
+      setNoteSide: (side: NoteSide) => {
+        const t = doc();
+        const noteId = id?.slice(NOTE_ID_PREFIX.length);
+        applyTemplate({ ...t, notes: (t.notes ?? []).map((n) => (n.id === noteId ? { ...n, side } : n)) });
+      },
+      setFragmentKind: (kind: FragmentKind) => {
+        const t = doc();
+        const fragId = id?.slice(FRAG_ID_PREFIX.length);
+        applyTemplate({
+          ...t,
+          fragments: (t.fragments ?? []).map((f) => {
+            if (f.id !== fragId) return f;
+            // A loop with an `else` in it is not exportable, so the branches
+            // leave with the kind that could hold them — the inspector's rule.
+            if (kind === "alt" || kind === "par") return { ...f, kind };
+            const { elses: _gone, ...rest } = f;
+            return { ...rest, kind };
+          }),
+        });
+      },
+      duplicate: duplicateSelection,
+      remove: deleteSelection,
+    };
+  }, [
+    menu,
+    applyTemplate,
+    addParticipant,
+    addMessage,
+    addNote,
+    addFragment,
+    lifelines,
+    columnsAround,
+    noteRowAt,
+    moveColumn,
+    duplicateSelection,
+    deleteSelection,
+  ]);
 
   // ── Timeline mode ─────────────────────────────────────────────────────────
   // Same contract as the architecture editor: the document's own dates are the
@@ -1410,6 +1741,76 @@ function SequenceInner({
         setShortcutsOpen(true);
         return;
       }
+      // Reached with Tab: Enter or Space picks it (⌘ adds it to what is picked),
+      // and Esc lets it go, as React Flow does where its keys are on.
+      const focused = focusedOnCanvas(event.target);
+      const isPicked = !!focused && (focused.node ? selectedNodeIds : selectedEdgeIds).includes(focused.id);
+      if (focused && !isPicked && (event.key === "Enter" || event.key === " ")) {
+        event.preventDefault();
+        selectOnly(
+          [...(mod ? selectedNodeIds : []), ...(focused.node ? [focused.id] : [])],
+          [...(mod ? selectedEdgeIds : []), ...(focused.node ? [] : [focused.id])],
+        );
+        return;
+      }
+      if (isPicked && event.key === "Escape") selectOnly([], []);
+
+      // Type into what is picked, in place: a name, a label, a guard, a note.
+      if (!readOnly && !mod && !event.altKey && (event.key === "Enter" || event.key === "F2")) {
+        const only =
+          selectedNodeIds.length + selectedEdgeIds.length === 1
+            ? (selectedNodeIds[0] ?? selectedEdgeIds[0])
+            : undefined;
+        if (only && !only.startsWith(ACT_ID_PREFIX)) {
+          event.preventDefault();
+          setRenamingId(only);
+          return;
+        }
+      }
+      // ⌥↑ / ⌥↓ move the picked messages a row earlier or later; ⌥← / ⌥→
+      // move a picked column. The arrow keys alone step from message to message.
+      if (!readOnly && event.altKey && !mod && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
+        if (selectedEdgeIds.length) {
+          event.preventDefault();
+          const t = templateRef.current;
+          const up = event.key === "ArrowUp";
+          const next = nudgeMessages(t, selectedEdgeIds, up ? -1 : 1);
+          if (next !== t) {
+            applyTemplate(next);
+            const moved = next.messages.filter((m) => selectedEdgeIds.includes(m.id));
+            showMessage(moved[up ? 0 : moved.length - 1]!.id);
+          }
+          return;
+        }
+      }
+      if (!readOnly && event.altKey && !mod && (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
+        const column = selectedNodeIds.length === 1 && !selectedEdgeIds.length ? selectedNodeIds[0] : undefined;
+        if (column && templateRef.current.participants.some((p) => p.id === column)) {
+          event.preventDefault();
+          moveColumn(column, event.key === "ArrowLeft" ? -1 : 1);
+          return;
+        }
+      }
+      if (
+        !mod &&
+        !event.altKey &&
+        !event.shiftKey &&
+        (event.key === "ArrowUp" || event.key === "ArrowDown") &&
+        selectedEdgeIds.length === 1 &&
+        !selectedNodeIds.length
+      ) {
+        // Past the ones the timeline hides: there is nothing there to pick.
+        const rows = templateRef.current.messages.filter((m) => !flow.getEdge(m.id)?.hidden);
+        const at = rows.findIndex((m) => m.id === selectedEdgeIds[0]);
+        const next = at < 0 ? undefined : rows[at + (event.key === "ArrowUp" ? -1 : 1)];
+        if (at >= 0) event.preventDefault();
+        if (next) {
+          selectOnly([], [next.id]);
+          showMessage(next.id);
+        }
+        return;
+      }
+
       if (!readOnly && !mod && !event.altKey) {
         const insert: Record<string, () => void> = {
           n: () => addParticipant("service"),
@@ -1441,7 +1842,7 @@ function SequenceInner({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [ui.hints, undoStep, redoStep, deleteSelection, duplicateSelection, handleSave, onSave, onSaveFileAs, timelineActive, stepTimelineStop, selectedNodeIds, selectedEdgeIds, readOnly, flow, setNodes, setEdges, addParticipant, addMessage, addNote, modalOpen, studioId]);
+  }, [ui.hints, undoStep, redoStep, deleteSelection, duplicateSelection, handleSave, onSave, onSaveFileAs, timelineActive, stepTimelineStop, selectedNodeIds, selectedEdgeIds, readOnly, flow, setNodes, setEdges, addParticipant, addMessage, addNote, modalOpen, studioId, applyTemplate, moveColumn, selectOnly, showMessage]);
 
   useEffect(() => {
     if (!openMenu) return;
@@ -1724,8 +2125,25 @@ function SequenceInner({
       requestCommit,
       commitSpanGeometry,
       commitMessageOrder,
+      renamingId,
+      setRenamingId,
+      renameTo,
+      drawMessage,
+      moveMessageEnd,
+      openContextMenu,
     }),
-    [readOnly, autonumber, requestCommit, commitSpanGeometry, commitMessageOrder],
+    [
+      readOnly,
+      autonumber,
+      requestCommit,
+      commitSpanGeometry,
+      commitMessageOrder,
+      renamingId,
+      renameTo,
+      drawMessage,
+      moveMessageEnd,
+      openContextMenu,
+    ],
   );
 
   // ── Inspector helpers ─────────────────────────────────────────────────────
@@ -1857,7 +2275,7 @@ function SequenceInner({
                   onClick={() => { addNote(); setOpenMenu(null); }}
                 >
                   <div className="as-menu__label">Note</div>
-                  <div className="as-menu__hint">Beside the selected participant</div>
+                  <div className="as-menu__hint">Beside the selected message or participant</div>
                 </button>
                 <button
                   type="button"
@@ -1865,7 +2283,7 @@ function SequenceInner({
                   className="as-menu__item"
                   disabled={!selectedEdgeIds.length}
                   title={selectedEdgeIds.length ? undefined : "Select one or more messages first"}
-                  onClick={() => { addFragment(); setOpenMenu(null); }}
+                  onClick={() => { addFragment("opt"); setOpenMenu(null); }}
                 >
                   <div className="as-menu__label">Fragment around selection</div>
                   <div className="as-menu__hint">loop / alt / opt / par frame</div>
@@ -2136,6 +2554,9 @@ function SequenceInner({
             onSelectionChange={onSelectionChange}
             onMove={(_, viewport) => setZoom(viewport.zoom)}
             onPaneClick={() => setOpenMenu(null)}
+            onNodeContextMenu={(event, node) => openContextMenu(event, node.type as SeqRFNode["type"], node.id)}
+            onEdgeContextMenu={(event, edge) => openContextMenu(event, "message", edge.id)}
+            onPaneContextMenu={(event) => openContextMenu(event as ReactMouseEvent, "pane")}
             nodeTypes={SEQUENCE_NODE_TYPES}
             edgeTypes={SEQUENCE_EDGE_TYPES}
             connectionMode={ConnectionMode.Loose}
@@ -2147,6 +2568,20 @@ function SequenceInner({
             minZoom={0.1}
             proOptions={{ hideAttribution: false }}
             deleteKeyCode={null}
+            // The arrows are the editor's own (they step through messages and
+            // move them and their columns). React Flow's slid the focused
+            // header or note out of place, saved nothing, and kept the key.
+            disableKeyboardA11y
+            // …and with them went the pan to a header reached with Tab.
+            onFocus={(event) => {
+              const el = event.target;
+              if (!focusedOnCanvas(el) || !el.matches(":focus-visible")) return;
+              // Next frame: the browser has scrolled the canvas to it, and
+              // React Flow is about to put that back.
+              requestAnimationFrame(() => bringIntoView(el, flow));
+            }}
+            // A double-click types a new name in place; it does not zoom.
+            zoomOnDoubleClick={false}
           >
             <Background variant={BackgroundVariant.Dots} gap={24} size={1.2} color="var(--as-grid-dot)" />
             {ui.canvasControls ? <Controls showInteractive={false} /> : null}
@@ -2206,6 +2641,7 @@ function SequenceInner({
               {singleNode?.type === "seqnote" ? (
                 <NoteInspector
                   node={singleNode}
+                  participants={template.participants}
                   onPatch={(patch) =>
                     patchNodeData(
                       singleNode.id,
@@ -2218,7 +2654,11 @@ function SequenceInner({
               {singleNode?.type === "activation" ? (
                 <InspectorSection caption="Activation">
                   <span className="as-inspector__caption">
-                    on {(singleNode.data as { activation: SeqActivation }).activation.participant}
+                    on{" "}
+                    {(() => {
+                      const on = (singleNode.data as { activation: SeqActivation }).activation.participant;
+                      return template.participants.find((p) => p.id === on)?.label ?? on;
+                    })()}
                   </span>
                 </InspectorSection>
               ) : null}
@@ -2242,8 +2682,8 @@ function SequenceInner({
                 has nothing to say here. */}
             {!readOnly && ui.hints ? (
               <div className="as-hint">
-                drag between headers to connect · press-drag a lifeline to add a bar · drag a
-                message label up/down to reorder · ⌘Z undo
+                drag lifeline to lifeline for a message · down one for a bar · double-click to
+                rename · right-click for more
               </div>
             ) : null}
           </div>
@@ -2320,6 +2760,20 @@ function SequenceInner({
 
         {shortcutsOpen ? (
           <ShortcutsModal mode="sequence" onClose={() => setShortcutsOpen(false)} />
+        ) : null}
+
+        {menu && menuActions && !readOnly ? (
+          <SequenceMenu
+            menu={menu}
+            template={template}
+            canAddMessage={lifelines().length >= 2}
+            canMoveColumn={(() => {
+              const at = template.participants.findIndex((p) => p.id === menu.id);
+              return { left: at > 0, right: at >= 0 && at < template.participants.length - 1 };
+            })()}
+            actions={menuActions}
+            onClose={() => setMenu(null)}
+          />
         ) : null}
       </div>
     </SequenceContext.Provider>
@@ -2728,33 +3182,59 @@ function FragmentInspector({
 
 function NoteInspector({
   node,
+  participants,
   onPatch,
 }: {
   node: Node;
+  participants: SeqParticipant[];
   onPatch: (patch: Partial<SeqNote>) => void;
 }) {
   const n = (node.data as { note: SeqNote }).note;
   return (
-    <InspectorSection caption="Note">
-      <input
-        className="as-input as-inspector__desc"
-        value={n.text}
-        onChange={(e) => onPatch({ text: e.target.value })}
-        aria-label="Note text"
-      />
-      <select
-        className="as-select"
-        value={n.side}
-        onChange={(e) => onPatch({ side: e.target.value as SeqNote["side"] })}
-        aria-label="Note side"
-      >
-        {NOTE_SIDES.map((s) => (
-          <option key={s} value={s}>
-            {s}
-          </option>
-        ))}
-      </select>
-    </InspectorSection>
+    <>
+      <InspectorSection caption="Note">
+        {/* Several lines: a note is the one text on the canvas that runs on. */}
+        <textarea
+          className="as-input as-inspector__desc as-inspector__desc--multi"
+          value={n.text}
+          rows={2}
+          onChange={(e) => onPatch({ text: e.target.value })}
+          aria-label="Note text"
+        />
+      </InspectorSection>
+      <InspectorSection caption="Where">
+        <select
+          className="as-select"
+          value={n.side}
+          onChange={(e) => {
+            const side = e.target.value as SeqNote["side"];
+            // A note stretched over two columns (`across`, written by hand or
+            // a model) is read as "over" by the text exports whatever its
+            // side says; choosing a side means this column alone.
+            onPatch(side === "over" ? { side } : { side, across: undefined });
+          }}
+          aria-label="Note side"
+        >
+          {NOTE_SIDES.map((s) => (
+            <option key={s} value={s}>
+              {s === "over" ? "over" : `${s} of`}
+            </option>
+          ))}
+        </select>
+        <select
+          className="as-select"
+          value={n.participant}
+          onChange={(e) => onPatch({ participant: e.target.value })}
+          aria-label="Note participant"
+        >
+          {participants.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.label}
+            </option>
+          ))}
+        </select>
+      </InspectorSection>
+    </>
   );
 }
 

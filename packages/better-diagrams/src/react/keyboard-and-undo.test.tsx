@@ -343,6 +343,9 @@ describe("the sequence editor's keyboard", () => {
     await waitFor(() => expect(one).toHaveBeenCalled());
     expect(two).not.toHaveBeenCalled();
 
+    // The new participant is open for its name. A real press on the other
+    // editor takes the focus out of that field; a synthetic one does not.
+    (document.activeElement as HTMLElement).blur();
     fireEvent.pointerDown(second.container.querySelector(".as-root")!);
     one.mockClear();
     fireEvent.keyDown(window, { key: "n" });
