@@ -599,10 +599,12 @@ export function hierarchyView(template: DiagramTemplate, opts: HierarchyOptions 
       return null;
     }
     const children = (childrenOf.get(node.id) ?? []).filter((c) => !pointKinds.has(c.kind as string));
+    // What stands outside a group is on the group's own level, not in the group here.
+    const within = (childrenOf.get(node.id) ?? []).filter((c) => !c.outside);
     const unit: Unit = { id: node.id, node, members: [], open: false, frame, depth, inside: 0, below: 0 };
     units.set(node.id, unit);
-    if (containers.has(kind) && children.length && !shut.has(node.id)) {
-      for (const child of childrenOf.get(node.id) ?? []) {
+    if (containers.has(kind) && within.length && !shut.has(node.id)) {
+      for (const child of within) {
         const member = build(child, unit, depth + 1);
         if (member) unit.members.push(member);
       }
@@ -634,8 +636,10 @@ export function hierarchyView(template: DiagramTemplate, opts: HierarchyOptions 
 
   // ── 2. Its lines ──────────────────────────────────────────────────────────
   const isGroup = (id: string): boolean => containers.has(byId.get(id)?.kind as string);
+  // A line goes as far in as it says; a box that is shut takes it back to itself.
+  const edges = template.edges.map((e) => (e.sourcePart || e.targetPart ? { ...e, source: e.sourcePart ?? e.source, target: e.targetPart ?? e.target } : e));
   const drawn: Line[] = [];
-  for (const edge of template.edges) {
+  for (const edge of edges) {
     if (!shown.edges.has(edge.id)) continue;
     const s = anchor(edge.source);
     const t = anchor(edge.target);
@@ -708,8 +712,8 @@ export function hierarchyView(template: DiagramTemplate, opts: HierarchyOptions 
   const crossers: Crosser[] = [];
   if (withContext && focusId !== null) {
     // What stands for an element outside: the same as on the drilled canvas.
-    const inline = hiddenInline(template, [...containers]);
-    for (const edge of template.edges) {
+    const inline = hiddenInline(template, [...containers], focusId);
+    for (const edge of edges) {
       if (!shown.edges.has(edge.id)) continue;
       const s = placeOf(edge.source);
       const t = placeOf(edge.target);

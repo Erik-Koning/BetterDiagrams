@@ -61,7 +61,7 @@ const ZONE_PAD = 24;
  */
 export function placeAdded(template: DiagramTemplate, ids: readonly string[], options: PlaceAddedOptions = {}): PlaceAddedResult {
   const known = new Map(template.nodes.map((n) => [n.id, n]));
-  const pending = new Set(ids.filter((id) => known.has(id) && !known.get(id)!.locked));
+  const pending = new Set(ids.filter((id) => known.has(id) && !known.get(id)!.locked && !known.get(id)!.outside));
   const beside: string[] = [];
   const stacked: string[] = [];
   if (!pending.size) return { template, beside, stacked };
@@ -117,7 +117,7 @@ function placeBeside(
   const parent = self.parentId ?? null;
   const inPlace = (other: string) => {
     const n = byId.get(other);
-    return !!n && other !== id && !pending.has(other) && (n.parentId ?? null) === parent;
+    return !!n && !n.outside && other !== id && !pending.has(other) && (n.parentId ?? null) === parent;
   };
   // What leads into it first: a flow reads forward, so a box goes after what it follows.
   const wired = (e: DiagramEdge) => e.source !== e.target;

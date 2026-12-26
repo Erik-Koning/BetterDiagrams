@@ -36,7 +36,9 @@ import {
   useReactFlow,
   type Connection,
   type Edge,
+  type EdgeChange,
   type Node,
+  type NodeChange,
 } from "@xyflow/react";
 import {
   ACT_ID_PREFIX,
@@ -57,6 +59,7 @@ import {
   removeMessages,
   toSequenceFlow,
   validateSequence,
+  validateSequenceReport,
   type FragmentKind,
   type MessageStyle,
   type NoteSide,
@@ -72,6 +75,7 @@ import {
 import {
   insertMessage,
   messageSlotAt,
+  noteAcrossAt,
   nudgeMessages,
   retargetMessage,
   wrapMessages,
@@ -80,8 +84,6 @@ import {
   BAR_OVERHANG,
   BAR_W,
   COLUMN_SPACING,
-  FIRST_MSG_Y,
-  FRAG_HEAD_H,
   HEADER_H,
   HEADER_W,
   MIN_BAR_H,
@@ -89,6 +91,7 @@ import {
   columnAt,
   messageRowAt,
 } from "../../contract/sequence-layout";
+import { fragmentRowsAt, sequenceRows } from "../../contract/sequence-rows";
 import {
   DIAGRAM_SYSTEM_PROMPT,
   NODE_STATUSES,
@@ -97,7 +100,8 @@ import {
   type VersionTagPosition,
 } from "../../contract/schema";
 import { parseArchitectureText } from "../welcome-parse";
-import type { AiModelOption, DiagramGenerator } from "../../contract/llm";
+import type { AiModelOption, DiagramGenerator, GenerateTurn } from "../../contract/llm";
+import { sequenceReplyLosses } from "../../contract/reply-losses";
 import { AiModelSelect, pickedAiModel } from "../ai-model-select";
 import type { DiagramTemplate } from "../../contract/schema";
 import type { ExportResult } from "../registry-types";
@@ -469,8 +473,23 @@ function SequenceInner({
   );
   const initialRF = useMemo(() => toSequenceFlow(initial), [initial]);
 
-  const [nodes, setNodes, onNodesChange] = useNodesState(decorate(initialRF.nodes));
-  const [edges, setEdges, onEdgesChange] = useEdgesState(initialRF.edges as unknown as Edge[]);
+  const [nodes, setNodes, changeNodes] = useNodesState(decorate(initialRF.nodes));
+  const [edges, setEdges, changeEdges] = useEdgesState(initialRF.edges as unknown as Edge[]);
+  /**
+   * A click on bare canvas with ⇧ or ⌘/Ctrl held is a miss while picking
+   * things, and changes nothing. React Flow clears the selection right after
+   * `onPaneClick`, in the same turn: those changes are turned round, since
+   * dropping them would leave its own record of the picks cleared.
+   */
+  const missedPick = useRef(false);
+  const onNodesChange = useCallback(
+    (changes: NodeChange<Node>[]) => changeNodes(missedPick.current ? changes.map((c) => (c.type === "select" ? { ...c, selected: true } : c)) : changes),
+    [changeNodes],
+  );
+  const onEdgesChange = useCallback(
+    (changes: EdgeChange<Edge>[]) => changeEdges(missedPick.current ? changes.map((c) => (c.type === "select" ? { ...c, selected: true } : c)) : changes),
+    [changeEdges],
+  );
   const [selectedNodeIds, setSelectedNodeIds] = useState<string[]>([]);
   const [selectedEdgeIds, setSelectedEdgeIds] = useState<string[]>([]);
   const [openMenu, setOpenMenu] = useState<"files" | "insert" | "view" | "export" | "import" | null>(null);
@@ -487,6 +506,10 @@ function SequenceInner({
   const [panelOpen, setPanelOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [genError, setGenError] = useState("");
+  /** What the last reply asked for that isn't in the picture, a sentence each. */
+  const [genLost, setGenLost] = useState<string[]>([]);
+  /** That exchange as turns, sent with the next refinement and forgotten once it is answered. */
+  const lastLossRef = useRef<GenerateTurn[]>([]);
   const [createInput, setCreateInput] = useState("");
   const [refineInput, setRefineInput] = useState("");
   /** Scrub cursor, or null when the timeline is off. Pure view state. */
@@ -614,6 +637,11 @@ function SequenceInner({
   useEffect(() => {
     const fileChanged = activeFileId !== historyFileRef.current;
     historyFileRef.current = activeFileId;
+    if (fileChanged) {
+      // Said of the document that was here.
+      setGenLost([]);
+      lastLossRef.current = [];
+    }
     const validated = value === undefined ? null : validateSequence(value);
     if (!validated || JSON.stringify(validated) === lastEmitted.current) {
       if (fileChanged) {
@@ -626,6 +654,22 @@ function SequenceInner({
   }, [value, activeFileId]);
 
   // ── Gesture endings ───────────────────────────────────────────────────────
+
+  /**
+   * The whole sequence on screen. React Flow's own fit counts boxes, and a
+   * message is a line: without the lifelines' length, a sequence with no bar
+   * or frame under its last message opened on its headers, the rest below.
+   */
+  const fitAll = useCallback(
+    (duration?: number) => {
+      const shown = flow.getNodes();
+      if (!shown.length) return;
+      const box = flow.getNodesBounds(shown);
+      const bottom = Math.max(box.y + box.height, sequenceRows(templateRef.current).end);
+      void flow.fitBounds({ ...box, height: bottom - box.y }, { padding: 0.15, ...(duration ? { duration } : {}) });
+    },
+    [flow],
+  );
 
   /** Anchor a bar/fragment node to the message rows its box covers. */
   const commitSpanGeometry = useCallback(
@@ -641,15 +685,14 @@ function SequenceInner({
         return;
       }
       const isBar = nodeId.startsWith(ACT_ID_PREFIX);
-      const topPad = isBar ? BAR_OVERHANG : FRAG_HEAD_H;
-      const y = node.position.y;
+      const { x, y } = node.position;
       const h = (node.height ?? Number(node.style?.height)) || MIN_BAR_H;
-      const clamp = (i: number) => Math.max(0, Math.min(rows.length - 1, i));
-      const fromIdx = clamp(messageRowAt(y + topPad));
-      const toIdx = Math.max(
-        fromIdx,
-        clamp(messageRowAt(y + h - (isBar ? BAR_OVERHANG : ROW_HEIGHT / 2))),
-      );
+      const at = sequenceRows(templateRef.current);
+      const span = isBar
+        ? { from: messageRowAt(y + BAR_OVERHANG, at.y), to: messageRowAt(y + h - BAR_OVERHANG, at.y) }
+        : fragmentRowsAt({ x, y, w: node.width ?? 0, h }, at);
+      const fromIdx = Math.min(rows.length - 1, span.from);
+      const toIdx = Math.max(fromIdx, Math.min(rows.length - 1, span.to));
       const fromId = (rows[fromIdx].data as { message: SeqMessage }).message.id;
       const toId = (rows[toIdx].data as { message: SeqMessage }).message.id;
 
@@ -681,7 +724,7 @@ function SequenceInner({
     (messageId: string, y: number) => {
       const t = templateRef.current;
       if (!t.messages.some((m) => m.id === messageId)) return;
-      const to = Math.max(0, Math.min(t.messages.length - 1, messageRowAt(y)));
+      const to = messageRowAt(y, sequenceRows(t).y);
       const next = moveMessage(t, messageId, to);
       // Same row after all: nothing to record, but the arrow is still sitting
       // wherever the pointer left it — re-materialize so it snaps back.
@@ -712,6 +755,18 @@ function SequenceInner({
     [setNodes],
   );
 
+  /**
+   * The message a note pressed or let go at flow `y` sits beside — the row
+   * under it, or the one a note below its message hangs from — or none above
+   * the first row, where a note floats over the head of the flow.
+   */
+  const noteRowAt = useCallback((y: number): string | undefined => {
+    const t = templateRef.current;
+    const rows = sequenceRows(t).y;
+    if (!rows.length || y < rows[0]! - ROW_HEIGHT / 2) return undefined;
+    return t.messages[messageRowAt(y, rows)]!.id;
+  }, []);
+
   const onNodeDragStop = useCallback(
     (_event: unknown, node: Node) => {
       if (readOnly) return;
@@ -736,9 +791,6 @@ function SequenceInner({
         // participant, so a card dropped over another lifeline computed its
         // side against the column it came from and sprang back.
         const note = (node.data as { note: SeqNote }).note;
-        const rows = [...flow.getEdges()].sort(
-          (a, b) => ((a.data?.y as number) ?? 0) - ((b.data?.y as number) ?? 0),
-        );
         const cx = node.position.x + ((node.width ?? 168) as number) / 2;
         const columns = flow.getNodes().filter((n) => n.type === "participant");
         const lifelineOf = (n: Node) => n.position.x + HEADER_W / 2;
@@ -753,15 +805,12 @@ function SequenceInner({
         // Dropped above the first row the note goes back to floating over the
         // head of the flow — clamping it onto message 1 made "above the first
         // row" a state the canvas could show but never reach.
-        const top = node.position.y + 16;
-        const at =
-          rows.length && top >= FIRST_MSG_Y - ROW_HEIGHT / 2
-            ? (
-                rows[Math.min(rows.length - 1, messageRowAt(top))].data as {
-                  message: SeqMessage;
-                }
-              ).message.id
-            : undefined;
+        // A note keeps its place against its row — beside it, or hanging
+        // under it — so one moved sideways alone stays on the row it was on.
+        const { y: rowsAt, notes } = sequenceRows(templateRef.current);
+        const stood = notes.get(note.id);
+        const line = stood && stood.row >= 0 ? stood.y - rowsAt[stood.row]! : -16;
+        const at = noteRowAt(node.position.y - line);
         const { at: _dropped, ...rest } = note;
         setNodes((cur) =>
           cur.map((n) =>
@@ -770,7 +819,12 @@ function SequenceInner({
                   ...n,
                   data: {
                     ...n.data,
-                    note: { ...rest, participant, side, ...(at ? { at } : {}) },
+                    note: {
+                      ...rest,
+                      // Stretched over several, it still is, and "over" is what it says.
+                      ...(note.across ? { ...noteAcrossAt(templateRef.current, note, node.position.x), side: "over" as const } : { participant, side }),
+                      ...(at ? { at } : {}),
+                    },
                   },
                 }
               : n,
@@ -779,7 +833,7 @@ function SequenceInner({
         commitLater();
       }
     },
-    [readOnly, flow, setNodes, adopt, commitLater, commitSpanGeometry],
+    [readOnly, flow, setNodes, adopt, commitLater, commitSpanGeometry, noteRowAt],
   );
 
   /** The selection as last reported, to tell a change from a repeat. */
@@ -882,17 +936,6 @@ function SequenceInner({
     },
     [flow],
   );
-
-  /**
-   * The message a note pressed at flow `y` sits beside — the nearest row —
-   * or none above the first row, where a note floats over the head of the
-   * flow. A dropped note reads its row the same way.
-   */
-  const noteRowAt = useCallback((y: number): string | undefined => {
-    const t = templateRef.current;
-    if (!t.messages.length || y < FIRST_MSG_Y - ROW_HEIGHT / 2) return undefined;
-    return t.messages[Math.min(t.messages.length - 1, messageRowAt(y))]!.id;
-  }, []);
 
   const addParticipant = useCallback(
     (kind: SeqParticipant["kind"], index?: number) => {
@@ -1085,7 +1128,7 @@ function SequenceInner({
       if (readOnly) return;
       const to = lifelineAt(x);
       if (!to || to === from) return;
-      putMessage({ from, to }, messageSlotAt(y, templateRef.current.messages.length));
+      putMessage({ from, to }, messageSlotAt(y, sequenceRows(templateRef.current).y));
     },
     [readOnly, lifelineAt, putMessage],
   );
@@ -1289,6 +1332,15 @@ function SequenceInner({
     [applyTemplate],
   );
 
+  /**
+   * What a message's menu is for: every picked message when the pressed one is
+   * among them, else that one alone (it is about to be the selection).
+   */
+  const menuMessageIds = useMemo((): readonly string[] => {
+    if (menu?.target !== "message" || !menu.id) return [];
+    return selectedEdgeIds.includes(menu.id) ? selectedEdgeIds : [menu.id];
+  }, [menu, selectedEdgeIds]);
+
   const menuActions = useMemo((): SequenceMenuActions | null => {
     if (!menu) return null;
     const { at, id } = menu;
@@ -1303,21 +1355,22 @@ function SequenceInner({
         : menu.target === "activation"
           ? (doc().activations ?? []).find((a) => `${ACT_ID_PREFIX}${a.id}` === id)?.participant
           : undefined;
-    const patchMessage = (patch: Partial<SeqMessage>) => {
+    // One edit however many there are, so one undo takes it back; none when nothing would change.
+    const patchMessages = (patch: (m: SeqMessage) => SeqMessage) => {
       const t = doc();
-      if (!message()) return;
-      applyTemplate({ ...t, messages: t.messages.map((m) => (m.id === id ? { ...m, ...patch } : m)) });
+      const messages = t.messages.map((m) => (menuMessageIds.includes(m.id) ? patch(m) : m));
+      if (messages.some((m, i) => m !== t.messages[i])) applyTemplate({ ...t, messages });
     };
     return {
       addParticipantHere: (kind) =>
         addParticipant(kind, lifelines(true).filter((line) => line.x < at.x).length),
       addMessageHere: () => {
         const pair = columnsAround(at.x);
-        if (pair) addMessage(false, { index: messageSlotAt(at.y, doc().messages.length), from: pair[0], to: pair[1] });
+        if (pair) addMessage(false, { index: messageSlotAt(at.y, sequenceRows(doc()).y), from: pair[0], to: pair[1] });
       },
       addSelfMessageHere: () => {
         const from = column();
-        if (from) addMessage(true, { index: messageSlotAt(at.y, doc().messages.length), from });
+        if (from) addMessage(true, { index: messageSlotAt(at.y, sequenceRows(doc()).y), from });
       },
       addNoteHere: () => {
         // On a column (or a bar on it), beside it; on the canvas, beside the nearest one.
@@ -1336,11 +1389,8 @@ function SequenceInner({
       rename: () => {
         if (id) setRenamingId(id);
       },
-      setMessageStyle: (style: MessageStyle) => patchMessage({ style }),
-      reverseMessage: () => {
-        const m = message();
-        if (m) patchMessage({ from: m.to, to: m.from });
-      },
+      setMessageStyle: (style: MessageStyle) => patchMessages((m) => (m.style === style ? m : { ...m, style })),
+      reverseMessage: () => patchMessages((m) => (m.from === m.to ? m : { ...m, from: m.to, to: m.from })),
       insertMessageBelow: () => {
         const m = message();
         if (!m) return;
@@ -1382,6 +1432,7 @@ function SequenceInner({
     };
   }, [
     menu,
+    menuMessageIds,
     applyTemplate,
     addParticipant,
     addMessage,
@@ -1733,7 +1784,7 @@ function SequenceInner({
       }
       if (event.shiftKey && !mod && event.code === "Digit1") {
         event.preventDefault();
-        void flow.fitView({ padding: 0.15, duration: 300 });
+        fitAll(300);
         return;
       }
       if (event.key === "?" && ui.hints) {
@@ -1842,7 +1893,7 @@ function SequenceInner({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [ui.hints, undoStep, redoStep, deleteSelection, duplicateSelection, handleSave, onSave, onSaveFileAs, timelineActive, stepTimelineStop, selectedNodeIds, selectedEdgeIds, readOnly, flow, setNodes, setEdges, addParticipant, addMessage, addNote, modalOpen, studioId, applyTemplate, moveColumn, selectOnly, showMessage]);
+  }, [ui.hints, undoStep, redoStep, deleteSelection, duplicateSelection, handleSave, onSave, onSaveFileAs, timelineActive, stepTimelineStop, selectedNodeIds, selectedEdgeIds, readOnly, flow, fitAll, setNodes, setEdges, addParticipant, addMessage, addNote, modalOpen, studioId, applyTemplate, moveColumn, selectOnly, showMessage]);
 
   useEffect(() => {
     if (!openMenu) return;
@@ -1976,9 +2027,23 @@ function SequenceInner({
   const loadFile = useCallback(
     async (file: File) => {
       try {
-        const doc = validateSequence(JSON.parse(await file.text()));
+        const text = await file.text();
+        const raw = JSON.parse(text);
         // With a way to edit the file itself on offer, say this isn't it (this editor has no notes bar).
         const copy = onLinkFile ? ` — ${copyNote(file.name)}` : "";
+        // An architecture diagram isn't this editor's to draw: the host opens
+        // it in the one that does, as a new file, as the start screen has it.
+        if (Array.isArray(raw?.nodes) && !Array.isArray(raw.participants)) {
+          if (!onFileCreate) throw new Error("it is an architecture diagram, which this editor doesn't draw");
+          const other = parseArchitectureText(text, {}, modeLayoutOptions(mode));
+          const message = `Loaded ${file.name} · in a new file${copy}`;
+          handOffImportReport({ message });
+          showToast(message);
+          const title = typeof other.meta?.title === "string" ? other.meta.title.trim() : "";
+          onFileCreate({ name: title || file.name.replace(/\.json$/i, ""), kind: "architecture", doc: other });
+          return;
+        }
+        const doc = validateSequence(raw);
         if (onFileCreate && templateRef.current.participants.length > 1) {
           const message = `Loaded ${file.name} · in a new file${copy}`;
           handOffImportReport({ message });
@@ -1993,7 +2058,7 @@ function SequenceInner({
         showToast(`Could not load ${file.name}: ${(err as Error).message}`);
       }
     },
-    [applyTemplate, showToast, onFileCreate, onLinkFile],
+    [applyTemplate, showToast, onFileCreate, onLinkFile, mode],
   );
   importFileRef.current = (file) => {
     if (!readOnly) void loadFile(file);
@@ -2075,6 +2140,9 @@ function SequenceInner({
       abortRef.current = controller;
       setBusy(true);
       setGenError("");
+      const before = mode === "refine" ? templateRef.current : null;
+      // What the last reply lost is on screen, so "fix that" is a fair thing to ask next.
+      const history = mode === "refine" ? lastLossRef.current : [];
 
       try {
         const result = await generate(
@@ -2088,14 +2156,20 @@ function SequenceInner({
             ...(mode === "refine"
               ? { current: templateRef.current as unknown as DiagramTemplate }
               : {}),
+            ...(history.length ? { history } : {}),
             ...(pickedModelId ? { model: pickedModelId } : {}),
           },
           controller.signal,
         );
-        const report = typeof result === "string" ? parseLlmSequenceReport(result) : null;
-        applyTemplate(report ? report.sequence : validateSequence(result));
+        const report =
+          typeof result === "string" ? parseLlmSequenceReport(result) : { ...validateSequenceReport(result), repairs: [], truncated: false };
+        // Answered: only now, so a request that fails can be sent again with what it was about.
+        setGenLost([]);
+        lastLossRef.current = [];
+        applyTemplate(report.sequence);
         if (mode === "refine") setRefineInput("");
-        if (report?.truncated) {
+        const lost = sequenceReplyLosses(result, report, before ? [...before.participants, ...before.messages].map((el) => el.id) : []);
+        if (report.truncated) {
           // A cut-off reply looks EXACTLY like the model deleting the steps
           // that never arrived — and a refine merges that as a deletion. Say
           // so, and keep the panel open so the warning is read.
@@ -2104,7 +2178,16 @@ function SequenceInner({
           );
           showToast("Reply was cut off — the result is incomplete");
         } else {
-          setPanelOpen(false);
+          if (lost.length) {
+            // Said where it can be answered: the panel stays open for it.
+            setGenLost(lost);
+            lastLossRef.current = [
+              { role: "user", content: input },
+              { role: "assistant", content: `Done.\n(From the editor, on this reply: ${lost.join(" ")})` },
+            ];
+          } else {
+            setPanelOpen(false);
+          }
           showToast(mode === "create" ? "Sequence generated" : "Refinement applied");
         }
       } catch (err) {
@@ -2372,7 +2455,7 @@ function SequenceInner({
             {ui.zoom ? (
             <>
             <span className="as-zoom as-zoom--static">{Math.round(zoom * 100)}%</span>
-            <button type="button" className="as-btn" onClick={() => flow.fitView({ padding: 0.15, duration: 300 })}>
+            <button type="button" className="as-btn" onClick={() => fitAll(300)}>
               Fit
             </button>
             </>
@@ -2535,6 +2618,15 @@ function SequenceInner({
               </div>
 
               {genError ? <div className="as-error">{genError}</div> : null}
+              {genLost.length ? (
+                <div role="status">
+                  {genLost.map((line) => (
+                    <p key={line} className="as-panel__lost">
+                      {line}
+                    </p>
+                  ))}
+                </div>
+              ) : null}
 
               <p className="as-panel__foot">
                 The model is prompted with the sequence schema; message order is time, and your
@@ -2553,7 +2645,12 @@ function SequenceInner({
             onNodeDragStop={onNodeDragStop}
             onSelectionChange={onSelectionChange}
             onMove={(_, viewport) => setZoom(viewport.zoom)}
-            onPaneClick={() => setOpenMenu(null)}
+            onPaneClick={(event) => {
+              setOpenMenu(null);
+              if (!(event.shiftKey || event.metaKey || event.ctrlKey)) return;
+              missedPick.current = true;
+              queueMicrotask(() => (missedPick.current = false));
+            }}
             onNodeContextMenu={(event, node) => openContextMenu(event, node.type as SeqRFNode["type"], node.id)}
             onEdgeContextMenu={(event, edge) => openContextMenu(event, "message", edge.id)}
             onPaneContextMenu={(event) => openContextMenu(event as ReactMouseEvent, "pane")}
@@ -2563,8 +2660,10 @@ function SequenceInner({
             nodesDraggable={!readOnly}
             nodesConnectable={!readOnly}
             elementsSelectable
-            fitView
-            fitViewOptions={{ padding: 0.15 }}
+            // ⇧+click adds to the selection, as in the architecture editor; on
+            // the bare canvas ⇧+drag still draws a band.
+            multiSelectionKeyCode={["Meta", "Control", "Shift"]}
+            onInit={() => fitAll()}
             minZoom={0.1}
             proOptions={{ hideAttribution: false }}
             deleteKeyCode={null}
@@ -2766,6 +2865,8 @@ function SequenceInner({
           <SequenceMenu
             menu={menu}
             template={template}
+            messageIds={menuMessageIds}
+            alsoNodes={selectedNodeIds.length > 0 && selectedEdgeIds.includes(menu.id ?? "")}
             canAddMessage={lifelines().length >= 2}
             canMoveColumn={(() => {
               const at = template.participants.findIndex((p) => p.id === menu.id);
@@ -3205,12 +3306,12 @@ function NoteInspector({
       <InspectorSection caption="Where">
         <select
           className="as-select"
-          value={n.side}
+          value={n.across ? "over" : n.side}
           onChange={(e) => {
             const side = e.target.value as SeqNote["side"];
-            // A note stretched over two columns (`across`, written by hand or
-            // a model) is read as "over" by the text exports whatever its
-            // side says; choosing a side means this column alone.
+            // A note stretched over several columns (`across`) is drawn, and
+            // read by the text exports, as "over" whatever its side says;
+            // choosing a side means this column alone.
             onPatch(side === "over" ? { side } : { side, across: undefined });
           }}
           aria-label="Note side"
@@ -3224,7 +3325,7 @@ function NoteInspector({
         <select
           className="as-select"
           value={n.participant}
-          onChange={(e) => onPatch({ participant: e.target.value })}
+          onChange={(e) => onPatch({ participant: e.target.value, ...(e.target.value === n.across ? { across: undefined } : {}) })}
           aria-label="Note participant"
         >
           {participants.map((p) => (
@@ -3233,6 +3334,23 @@ function NoteInspector({
             </option>
           ))}
         </select>
+        {(n.side === "over" || n.across) && participants.length > 1 ? (
+          <select
+            className="as-select"
+            value={n.across ?? ""}
+            onChange={(e) => onPatch(e.target.value ? { side: "over", across: e.target.value } : { across: undefined })}
+            aria-label="Stretch the note to"
+          >
+            <option value="">alone</option>
+            {participants
+              .filter((p) => p.id !== n.participant)
+              .map((p) => (
+                <option key={p.id} value={p.id}>
+                  to {p.label}
+                </option>
+              ))}
+          </select>
+        ) : null}
       </InspectorSection>
     </>
   );

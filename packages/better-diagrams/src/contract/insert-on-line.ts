@@ -275,7 +275,7 @@ export function insertOnLine(
 
   // What is already on this level, and the room each takes (what hangs off it included).
   const ownParent = (n: DiagramNode) => (n.parentId && byId.has(n.parentId) ? n.parentId : null);
-  const siblings = template.nodes.filter((n) => ownParent(n) === parentId);
+  const siblings = template.nodes.filter((n) => !n.outside && ownParent(n) === parentId);
   const footprint = (n: DiagramNode): Rect => {
     const up = hangAbove(n);
     return { x: n.x, y: n.y - up, w: n.w, h: n.h + up + hangBelow(n) };
@@ -409,6 +409,8 @@ export function insertOnLine(
     id: _id,
     source,
     target,
+    sourcePart,
+    targetPart,
     label,
     labelT,
     tech,
@@ -416,6 +418,9 @@ export function insertOnLine(
     data,
     startHead,
     endHead,
+    startBadge,
+    endBadge,
+    labelAlign,
     startLabel,
     endLabel,
     startField,
@@ -429,6 +434,7 @@ export function insertOnLine(
     ...common,
     id: edge.id,
     source,
+    sourcePart,
     target: nodeId,
     label,
     labelT,
@@ -436,6 +442,8 @@ export function insertOnLine(
     seq,
     data,
     startHead,
+    startBadge,
+    labelAlign,
     startLabel,
     startField,
     start,
@@ -446,8 +454,10 @@ export function insertOnLine(
     id: secondId,
     source: nodeId,
     target,
+    targetPart,
     label: "",
     endHead,
+    endBadge,
     endLabel,
     endField,
     end,

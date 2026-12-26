@@ -172,6 +172,45 @@ describe("writes", () => {
     }
   });
 
+  it("made from an older text of the file are refused, unless what is there now was saved through the store", async () => {
+    const store = makeStore();
+    const { base, close } = await serve(store);
+    try {
+      const url = route(base, store.listing().linked[0].folder, "docs/arch/BetterDiagram.json");
+      const file = join(repo, "docs", "arch", "BetterDiagram.json");
+      const save = (doc: unknown, madeFrom: string) =>
+        fetch(url, { method: "PUT", headers: { "content-type": "application/json", "if-match": madeFrom }, body: JSON.stringify(doc) });
+      const read = (await fetch(url)).headers.get("etag")!;
+      expect(read).toBeTruthy();
+
+      // What it was made from is what is there: written, and the answer names the text it left.
+      const first = await save(plan("Mine"), read);
+      expect(first.status).toBe(200);
+      expect(first.headers.get("etag")).toBe((await fetch(url)).headers.get("etag"));
+
+      // Another window's save since: one with edits of its own is newer.
+      expect((await save(plan("Mine again"), read)).status).toBe(200);
+      const mine = (await fetch(url)).headers.get("etag")!;
+
+      // Another program's edit since: the file wins, and is left as it was.
+      const theirs = JSON.stringify(plan("Theirs"));
+      writeFileSync(file, theirs);
+      const refused = await save(plan("Mine, late"), mine);
+      expect(refused.status).toBe(412);
+      expect(await refused.json()).toMatchObject({ changed: true });
+      expect(readFileSync(file, "utf8")).toBe(theirs);
+
+      // Read again, it can be saved over; so can a file that has gone, and a save that names nothing.
+      expect((await save(plan("Seen"), (await fetch(url)).headers.get("etag")!)).status).toBe(200);
+      writeFileSync(file, theirs);
+      expect((await put(url, plan("Unnamed"))).status).toBe(200);
+      rmSync(file);
+      expect((await save(plan("Back"), mine)).status).toBe(200);
+    } finally {
+      await close();
+    }
+  });
+
   it("without a Prettier config are plain JSON", async () => {
     const file = join(outside, "plain.json");
     expect(await formatDiagram(file, plan("Plain"))).toBe(plainJson(plan("Plain")));

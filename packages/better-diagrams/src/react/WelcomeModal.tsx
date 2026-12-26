@@ -13,14 +13,14 @@ import { looksLikeSqlDdl } from "../contract/import/sql-ddl";
 import { looksLikeTaskCsv } from "../contract/import/task-csv";
 import { BrandMark, Modal } from "./chrome";
 import type { JsonCodeEditorProps } from "./JsonCodeEditor";
-import { CloudScopePicker, scopeFor, type CloudScope } from "./CloudScopePicker";
+import { CloudScopePicker, MethodPicker, scopeFor, type CloudScope } from "./CloudScopePicker";
 import { TASK_FLOW_HINT } from "./SchemaCopyModal";
 import { copyText } from "./copy-text";
 import { pastedFilePath } from "./path-text";
 import { UiIcon } from "./ui-icons";
 import { SEQUENCE_LINT, buildArchitectureLint, type JsonDocLint } from "./schema-lint";
 import { approximateJsonFix } from "../contract/json-repair";
-import type { CloudResourceOption } from "./template-prompt";
+import type { CloudResourceOption, MethodOption } from "./template-prompt";
 
 /**
  * The code editor, loaded the first time the modal shows: CodeMirror is the
@@ -93,7 +93,7 @@ export interface WelcomeModalProps {
    *  `components` narrows to chosen services (see `cloudResources`). */
   promptForClouds?: (
     clouds: string[],
-    opts?: { geometry?: boolean; components?: readonly string[] },
+    opts?: { geometry?: boolean; components?: readonly string[]; methods?: readonly string[] },
   ) => string;
   /**
    * The services each cloud offers. Supplying them turns the cloud toggles
@@ -110,6 +110,14 @@ export interface WelcomeModalProps {
    * on screen rather than a cloudless base.
    */
   initialClouds?: string[];
+  /**
+   * Diagramming methods (IDEF0, ArchiMate…) offered as chips under the clouds:
+   * the copied schema teaches the ones ticked, through `promptForClouds`'
+   * `methods`. Absent, no such row.
+   */
+  methods?: MethodOption[];
+  /** The methods ticked at mount: the ones the open document uses. */
+  initialMethods?: readonly string[];
   /**
    * Parse + validate for the OTHER kind. Together with `onInsertOther` this
    * enables the type picker's other option; without both, the option renders
@@ -272,6 +280,8 @@ export function WelcomeModal({
   cloudResources,
   usedResources,
   initialClouds,
+  methods,
+  initialMethods,
   parseOther,
   onInsertOther,
   systemPromptOther,
@@ -290,6 +300,7 @@ export function WelcomeModal({
   const [scope, setScope] = useState<CloudScope>(() =>
     scopeFor(initialClouds ?? [], cloudResources ?? []),
   );
+  const [taught, setTaught] = useState<string[]>(() => [...(initialMethods ?? [])]);
   const [text, setText] = useState(initialText ?? "");
   const [error, setError] = useState<string | null>(null);
   /** Lossy rescue for a failed Insert — offered, never applied on its own. */
@@ -347,9 +358,10 @@ export function WelcomeModal({
   const handleCopy = async (form: "full" | "content" = "full") => {
     // Only pass options the caller asked for: a host that offers no resource
     // list gets the plain `(clouds)` call it has always been handed.
-    const opts: { geometry?: boolean; components?: readonly string[] } = {};
+    const opts: { geometry?: boolean; components?: readonly string[]; methods?: readonly string[] } = {};
     if (form === "content") opts.geometry = false;
     if (cloudResources?.length) opts.components = scope.components;
+    if (methods?.length) opts.methods = taught;
     const scoped = () =>
       Object.keys(opts).length
         ? promptForClouds?.(scope.clouds, opts)
@@ -506,6 +518,10 @@ export function WelcomeModal({
             onChange={setScope}
             usedResources={usedResources}
           />
+        ) : null}
+
+        {pickedKind === "architecture" && methods?.length && promptForClouds ? (
+          <MethodPicker methods={methods} value={taught} onChange={setTaught} />
         ) : null}
 
         <div className="as-welcome__ctas">

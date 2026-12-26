@@ -230,12 +230,12 @@ export function mountExplorer(doc: Document, data: HtmlExplorerData): void {
     }
     const reps = representatives(model, drawn.nodes);
     // A line keeps its document edge's id, or a derived one (`ghost:`) on a
-    // drilled level; one drawn between other boxes than its edge's ends is a
-    // stand-in, and bundles every edge whose ends land on the same two.
+    // drilled level, and stands for that edge; the first between two boxes
+    // stands too for every edge that lands on the same two and isn't drawn.
     const byPair = new Map<string, string[]>();
     for (const e of model.edges) {
-      const s = reps.get(e.source);
-      const t = reps.get(e.target);
+      const s = reps.get(e.sourcePart ?? e.source) ?? reps.get(e.source);
+      const t = reps.get(e.targetPart ?? e.target) ?? reps.get(e.target);
       if (s === undefined || t === undefined || s === t) continue;
       const key2 = `${s}\u0000${t}`;
       const list = byPair.get(key2);
@@ -244,10 +244,15 @@ export function mountExplorer(doc: Document, data: HtmlExplorerData): void {
     }
     const lines: Level["lines"] = [];
     const lineOf = new Map<string, string>();
+    const edgeOf = (id: string) => (edgeById.has(id) ? id : id.replace(/^(ghost|collapsed):/, ""));
+    const here = new Set(drawn.edges.map(([id]) => edgeOf(id)));
+    const spoken = new Set<string>();
     for (const [id, source, target] of drawn.edges) {
-      const own = edgeById.get(id);
-      const standIn = !own || own.source !== source || own.target !== target;
-      const edges = standIn ? (byPair.get(`${source}\u0000${target}`) ?? []) : [id];
+      const pair = `${source}\u0000${target}`;
+      const first = !spoken.has(pair);
+      spoken.add(pair);
+      const edges = (byPair.get(pair) ?? []).filter((e) => e === edgeOf(id) || (first && !here.has(e)));
+      if (!edges.length && edgeById.has(id)) edges.push(id);
       lines.push({ id, edges });
       for (const e of edges) if (!lineOf.has(e)) lineOf.set(e, id);
     }
@@ -516,7 +521,8 @@ export function mountExplorer(doc: Document, data: HtmlExplorerData): void {
           const glow = decorate(groups, `bd-x-glowline${anim}`, true);
           if (!glow.length) return;
           for (const el of glow) style(el, i * 2 + 1);
-          const reversed = edgeById.get(id)?.source !== w.walk.nodes[i];
+          const walked = edgeById.get(id);
+          const reversed = ![walked?.source, walked?.sourcePart].includes(w.walk.nodes[i]);
           const flows = decorate(groups, `bd-x-flowline${anim}${reversed ? " bd-x-reverse" : ""}`);
           for (const el of flows) style(el, i * 2 + 1);
           const edge = edgeById.get(id);
@@ -1396,6 +1402,10 @@ export function mountExplorer(doc: Document, data: HtmlExplorerData): void {
     // Leaf tables only: a node with a level of its own is not one table.
     const tables = ids.length >= 2 ? ids.filter((id) => !childCount.get(id)) : [];
     const items: Array<{ label: string; hint?: string; pick: () => void }> = [];
+    // What a double-click or the ⊞ does, said in words.
+    if (ids.length === 1 && Object.hasOwn(data.levels, first) && first !== state.view) {
+      items.push({ label: "Open", hint: childCount.get(first) ? "What is inside it" : "What is round it", pick: () => void showLevel(first) });
+    }
     if (ids.length === 1) {
       const pinned = state.pins.some((p) => !p.fieldId && p.nodeId === first);
       items.push({ label: pinned ? "Unpin table" : "Pin table for search", hint: "Paths to and from it", pick: () => togglePin({ nodeId: first }) });

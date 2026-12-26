@@ -23,20 +23,16 @@ import { NODE_STATUSES, VERSION_TAG_POSITIONS, hiddenInline, visibleAnchor } fro
 import type { DiagramTemplate, Migration, NodeStatus, VersionTagPosition } from "./schema";
 import { normalizeDate, type DiagramDate } from "./timeline";
 import { parseLlmJsonReport } from "./json-repair";
+import type { ValidationIssue, ValidationIssueCode } from "./validation-report";
 import {
-  BAR_OVERHANG,
   BAR_W,
-  FRAG_HEAD_H,
-  FRAG_PAD_X,
   HEADER_H,
   HEADER_W,
-  ROW_HEIGHT,
-  diagramHeight,
-  lifelineX,
   orderByCoordinate,
   rowY,
   slotX,
 } from "./sequence-layout";
+import { activationBox, fragmentBox, participantOrder, sequenceRows } from "./sequence-rows";
 
 // ─── Vocabulary ──────────────────────────────────────────────────────────────
 
@@ -121,7 +117,7 @@ export interface SeqNote {
   text: string;
   side: NoteSide;
   participant: string;
-  /** Second participant for "over A,B". */
+  /** Second participant for "over A,B": the note covers both, and everyone between, whatever its side says. */
   across?: string;
   /** Message the note sits beside; absent = above the first row. */
   at?: string;
@@ -255,17 +251,102 @@ function idFor(rawId: unknown, prefix: string, index: number, used: Set<string>)
   return id;
 }
 
+/** Told of each repair that lost or changed something the document said. */
+type OnIssue = (code: ValidationIssueCode, path: string, message: string) => void;
+
+const given = (v: unknown) => v !== undefined && v !== null && v !== "";
+const show = (v: unknown) => (typeof v === "string" ? `"${v}"` : JSON.stringify(v));
+
 /**
  * Repair a raw sequence document. Never throws on recoverable input; the only
  * hard error is a FUTURE version (via `migrateSequence`).
  */
 export function validateSequence(raw: unknown): SequenceTemplate {
+  return readSequence(raw, () => {});
+}
+
+export interface SequenceValidationReport {
+  /** The validated document — identical to `validateSequence(raw)`. */
+  sequence: SequenceTemplate;
+  /** Every repair that lost or changed something the input said, in document order. */
+  issues: ValidationIssue[];
+}
+
+/**
+ * Validate a sequence and list what validation repaired: the sequence's
+ * `validateTemplateReport`, with the same codes. A message to a participant
+ * that isn't there is left out, and a kind or a style outside its vocabulary
+ * becomes the default, so the document looks sound without them. Defaults
+ * filled in, and a frame's ends put in order, are not issues: nothing the
+ * author wrote was lost. Throws only for a `version` from a newer release.
+ */
+export function validateSequenceReport(raw: unknown): SequenceValidationReport {
+  const issues: ValidationIssue[] = [];
+  const sequence = readSequence(raw, (code, path, message) => issues.push({ code, path, message }));
+  return { sequence, issues };
+}
+
+function readSequence(raw: unknown, issue: OnIssue): SequenceTemplate {
   const doc = migrateSequence(raw);
 
   const out: SequenceTemplate = { version: SEQ_CURRENT_VERSION, participants: [], messages: [] };
 
+  /** The objects in a list, each with its place in the document as given. */
+  const entries = (key: "participants" | "messages" | "activations" | "fragments" | "notes", one: string): Array<{ el: Raw; at: string }> => {
+    const list = doc[key];
+    if (!Array.isArray(list)) {
+      if (given(list)) issue("unknown-value", `/${key}`, `"${key}" is a list, so ${show(list)} was dropped.`);
+      return [];
+    }
+    return list.flatMap((el, i) => {
+      if (el && typeof el === "object") return [{ el: el as Raw, at: `/${key}/${i}` }];
+      issue("dropped", `/${key}/${i}`, `${one} must be an object, so ${show(el)} was left out.`);
+      return [];
+    });
+  };
+  const unknownKeys = (el: Raw, known: readonly string[], at: string, what: string, on = "") => {
+    for (const key of Object.keys(el)) {
+      if (!known.includes(key)) {
+        issue("unknown-key", `${at}/${key.replace(/~/g, "~0").replace(/\//g, "~1")}`, `"${key}"${on} isn't a ${what} property, so it was dropped.`);
+      }
+    }
+  };
+  /** Text, or nothing: anything else given in its place is lost. */
+  const texts = (el: Raw, keys: readonly string[], at: string, on: string) => {
+    for (const key of keys) {
+      if (given(el[key]) && typeof el[key] !== "string") issue("unknown-value", `${at}/${key}`, `The ${key} of ${on} is text, so ${show(el[key])} was dropped.`);
+    }
+  };
+  const vocab = (el: Raw, key: string, allowed: readonly string[], at: string, on: string, fallback: string) => {
+    if (given(el[key]) && !allowed.includes(el[key] as string)) {
+      issue("unknown-value", `${at}/${key}`, `${show(el[key])}, the ${key} of ${on}, isn't one of ${allowed.join(", ")}, so ${fallback}.`);
+    }
+  };
+  const date = (el: Raw, at: string, on: string): DiagramDate | undefined => {
+    const kept = normalizeDate(el.date);
+    if (given(el.date) && !kept) issue("invalid-date", `${at}/date`, `${show(el.date)}, the date of ${on}, isn't one this reads (YYYY-MM-DD), so it was dropped.`);
+    return kept;
+  };
+  /** The id it goes by, having said so when that isn't the one it was given. */
+  const named = (rawId: unknown, prefix: string, index: number, at: string, what: string): string => {
+    const id = idFor(rawId, prefix, index, usedIds);
+    if (given(rawId) && typeof rawId !== "string") issue("unknown-value", `${at}/id`, `A ${what}'s id is text, so ${show(rawId)} became "${id}".`);
+    else if (trimmed(rawId) && id !== trimmed(rawId)) issue("duplicate-id", `${at}/id`, `The id "${trimmed(rawId)}" was already used, so this ${what} became "${id}".`);
+    return id;
+  };
+  /** What to call an element that is being left out: by the id it was given, if it was. */
+  const called = (el: Raw, what: string) => (given(el.id) ? `${what} ${show(el.id)}` : `a ${what}`);
+  const sentence = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+
+  unknownKeys(doc, SEQUENCE_KEYS, "", "sequence");
+
   if (doc.meta && typeof doc.meta === "object") {
     const meta: NonNullable<SequenceTemplate["meta"]> = { ...(doc.meta as Raw) };
+    texts(meta, ["versionTag"], "/meta", "the diagram");
+    vocab(meta, "versionTagPosition", VERSION_TAG_POSITIONS, "/meta", "the diagram", "the tag sits in its usual corner");
+    if (given(meta.autonumber) && typeof meta.autonumber !== "boolean") {
+      issue("unknown-value", "/meta/autonumber", `"autonumber" is true or false, so ${show(meta.autonumber)} was dropped and the messages have no numbers.`);
+    }
     const versionTag = trimmed(meta.versionTag);
     if (versionTag) meta.versionTag = versionTag;
     else delete meta.versionTag;
@@ -274,32 +355,36 @@ export function validateSequence(raw: unknown): SequenceTemplate {
     }
     if (meta.autonumber !== true) delete meta.autonumber;
     out.meta = meta;
+  } else if (given(doc.meta)) {
+    issue("unknown-value", "/meta", `"meta" is an object, so ${show(doc.meta)} was dropped.`);
   }
 
   // -- participants ----------------------------------------------------------
   const usedIds = new Set<string>();
-  const rawParticipants = Array.isArray(doc.participants) ? (doc.participants as Raw[]) : [];
-  out.participants = rawParticipants
-    .filter((p) => p && typeof p === "object")
-    .map((p, i) => {
-      const id = idFor(p.id, "p", i, usedIds);
-      const team = trimmed(p.team);
-      const description = trimmed(p.description);
-      const date = normalizeDate(p.date);
-      return {
-        id,
-        label: str(p.label, id),
-        kind: PARTICIPANT_KINDS.includes(p.kind as ParticipantKind)
-          ? (p.kind as ParticipantKind)
-          : "service",
-        ...(description ? { description } : {}),
-        ...(team ? { team } : {}),
-        ...(date ? { date } : {}),
-        ...(NODE_STATUSES.includes(p.status as NodeStatus) && p.status !== "active"
-          ? { status: p.status as NodeStatus }
-          : {}),
-      };
-    });
+  out.participants = entries("participants", "A participant").map(({ el: p, at }, i) => {
+    const id = named(p.id, "p", i, at, "participant");
+    const on = `participant "${id}"`;
+    unknownKeys(p, PARTICIPANT_KEYS, at, "participant", ` on ${on}`);
+    texts(p, ["label", "description", "team"], at, on);
+    vocab(p, "kind", PARTICIPANT_KINDS, at, on, "it became a service");
+    vocab(p, "status", NODE_STATUSES, at, on, "it is active");
+    const team = trimmed(p.team);
+    const description = trimmed(p.description);
+    const joins = date(p, at, on);
+    return {
+      id,
+      label: str(p.label, id),
+      kind: PARTICIPANT_KINDS.includes(p.kind as ParticipantKind)
+        ? (p.kind as ParticipantKind)
+        : "service",
+      ...(description ? { description } : {}),
+      ...(team ? { team } : {}),
+      ...(joins ? { date: joins } : {}),
+      ...(NODE_STATUSES.includes(p.status as NodeStatus) && p.status !== "active"
+        ? { status: p.status as NodeStatus }
+        : {}),
+    };
+  });
   const participantIds = new Set(out.participants.map((p) => p.id));
 
   // -- messages --------------------------------------------------------------
@@ -310,113 +395,165 @@ export function validateSequence(raw: unknown): SequenceTemplate {
     const id = trimmed(v);
     return participantIds.has(id) ? { ok: true, id } : { ok: false, id: null };
   };
-  const rawMessages = Array.isArray(doc.messages) ? (doc.messages as Raw[]) : [];
-  out.messages = rawMessages
-    .filter((m) => m && typeof m === "object")
-    .flatMap((m, i) => {
-      const from = endpoint(m.from);
-      const to = endpoint(m.to);
-      if (!from.ok || !to.ok) return []; // dangling endpoint → dropped
-      if (from.id === null && to.id === null) return []; // both lost AND found is meaningless
-      const tech = trimmed(m.tech);
-      const date = normalizeDate(m.date);
-      return [
-        {
-          id: idFor(m.id, "m", i, usedIds),
-          from: from.id,
-          to: to.id,
-          label: str(m.label),
-          style: MESSAGE_STYLES.includes(m.style as MessageStyle)
-            ? (m.style as MessageStyle)
-            : "sync",
-          ...(tech ? { tech } : {}),
-          ...(date ? { date } : {}),
-        },
-      ];
-    });
+  out.messages = entries("messages", "A message").flatMap(({ el: m, at }, i) => {
+    const from = endpoint(m.from);
+    const to = endpoint(m.to);
+    if (!from.ok || !to.ok) {
+      // dangling endpoint → dropped
+      const ends = [...(from.ok ? [] : [`from ${show(m.from)}`]), ...(to.ok ? [] : [`to ${show(m.to)}`])].join(" and ");
+      issue("missing-reference", at, `${sentence(called(m, "message"))} goes ${ends}, which names no participant, so it was left out.`);
+      return [];
+    }
+    if (from.id === null && to.id === null) {
+      // both lost AND found is meaningless
+      issue("dropped", at, `${sentence(called(m, "message"))} has no participant at either end, so it was left out.`);
+      return [];
+    }
+    const id = named(m.id, "m", i, at, "message");
+    const on = `message "${id}"`;
+    unknownKeys(m, MESSAGE_KEYS, at, "message", ` on ${on}`);
+    texts(m, ["label", "tech"], at, on);
+    vocab(m, "style", MESSAGE_STYLES, at, on, "it is drawn as a sync call");
+    const tech = trimmed(m.tech);
+    const enters = date(m, at, on);
+    return [
+      {
+        id,
+        from: from.id,
+        to: to.id,
+        label: str(m.label),
+        style: MESSAGE_STYLES.includes(m.style as MessageStyle)
+          ? (m.style as MessageStyle)
+          : "sync",
+        ...(tech ? { tech } : {}),
+        ...(enters ? { date: enters } : {}),
+      },
+    ];
+  });
   const messageIndex = new Map(out.messages.map((m, i) => [m.id, i]));
+  /** The refs an element can't do without that name nothing: "from "m9"". */
+  const dangling = (el: Raw, refs: ReadonlyArray<readonly [key: string, known: { has(id: string): boolean }]>) =>
+    refs.filter(([key, known]) => !known.has(trimmed(el[key]))).map(([key]) => (given(el[key]) ? `its "${key}", ${show(el[key])}, names nothing` : `it has no "${key}"`));
 
   // -- activations -----------------------------------------------------------
-  const rawActivations = Array.isArray(doc.activations) ? (doc.activations as Raw[]) : [];
-  const activations = rawActivations
-    .filter((a) => a && typeof a === "object")
-    .flatMap((a, i) => {
-      const participant = trimmed(a.participant);
-      const from = trimmed(a.from);
-      if (!participantIds.has(participant) || !messageIndex.has(from)) return [];
-      const to = trimmed(a.to);
-      const keepTo = messageIndex.has(to) && messageIndex.get(to)! >= messageIndex.get(from)!;
-      return [
-        {
-          id: idFor(a.id, "a", i, usedIds),
-          participant,
-          from,
-          ...(keepTo ? { to } : {}),
-        },
-      ];
-    });
+  const activations = entries("activations", "An activation").flatMap(({ el: a, at }, i) => {
+    const participant = trimmed(a.participant);
+    const from = trimmed(a.from);
+    if (!participantIds.has(participant) || !messageIndex.has(from)) {
+      issue("missing-reference", at, `${sentence(called(a, "activation"))} was left out: ${dangling(a, [["participant", participantIds], ["from", messageIndex]]).join(" and ")}.`);
+      return [];
+    }
+    const to = trimmed(a.to);
+    const keepTo = messageIndex.has(to) && messageIndex.get(to)! >= messageIndex.get(from)!;
+    const id = named(a.id, "a", i, at, "activation");
+    const on = `activation "${id}"`;
+    unknownKeys(a, ACTIVATION_KEYS, at, "activation", ` on ${on}`);
+    if (given(a.to) && !keepTo) {
+      issue("missing-reference", `${at}/to`, `The "to" of ${on}, ${show(a.to)}, ${messageIndex.has(to) ? "comes before it starts" : "names no message"}, so the bar runs to the end of the diagram.`);
+    }
+    return [
+      {
+        id,
+        participant,
+        from,
+        ...(keepTo ? { to } : {}),
+      },
+    ];
+  });
   if (activations.length) out.activations = activations;
 
   // -- fragments -------------------------------------------------------------
-  const rawFragments = Array.isArray(doc.fragments) ? (doc.fragments as Raw[]) : [];
-  const fragments = rawFragments
-    .filter((f) => f && typeof f === "object")
-    .flatMap((f, i) => {
-      let from = trimmed(f.from);
-      let to = trimmed(f.to);
-      if (!messageIndex.has(from) || !messageIndex.has(to)) return [];
-      if (messageIndex.get(from)! > messageIndex.get(to)!) [from, to] = [to, from];
-      const fromIdx = messageIndex.get(from)!;
-      const toIdx = messageIndex.get(to)!;
-      const rawElses = Array.isArray(f.elses) ? (f.elses as Raw[]) : [];
-      const seenAts = new Set<string>();
-      const elses = rawElses
-        .filter((e) => e && typeof e === "object")
-        .flatMap((e) => {
-          const at = trimmed(e.at);
-          const idx = messageIndex.get(at);
-          // A branch marker must sit strictly inside (from .. to], and each
-          // row can carry at most one divider.
-          if (idx === undefined || idx <= fromIdx || idx > toIdx || seenAts.has(at)) return [];
-          seenAts.add(at);
-          return [{ label: str(e.label), at }];
-        })
-        .sort((a, b) => messageIndex.get(a.at)! - messageIndex.get(b.at)!);
-      return [
-        {
-          id: idFor(f.id, "f", i, usedIds),
-          kind: FRAGMENT_KINDS.includes(f.kind as FragmentKind)
-            ? (f.kind as FragmentKind)
-            : "opt",
-          label: str(f.label),
-          from,
-          to,
-          ...(elses.length ? { elses } : {}),
-        },
-      ];
-    });
+  const fragments = entries("fragments", "A fragment").flatMap(({ el: f, at }, i) => {
+    let from = trimmed(f.from);
+    let to = trimmed(f.to);
+    if (!messageIndex.has(from) || !messageIndex.has(to)) {
+      issue("missing-reference", at, `${sentence(called(f, "fragment"))} was left out: ${dangling(f, [["from", messageIndex], ["to", messageIndex]]).join(" and ")}.`);
+      return [];
+    }
+    if (messageIndex.get(from)! > messageIndex.get(to)!) [from, to] = [to, from];
+    const fromIdx = messageIndex.get(from)!;
+    const toIdx = messageIndex.get(to)!;
+    const id = named(f.id, "f", i, at, "fragment");
+    const on = `fragment "${id}"`;
+    unknownKeys(f, FRAGMENT_KEYS, at, "fragment", ` on ${on}`);
+    texts(f, ["label"], at, on);
+    vocab(f, "kind", FRAGMENT_KINDS, at, on, "it became an opt");
+    if (given(f.elses) && !Array.isArray(f.elses)) issue("unknown-value", `${at}/elses`, `The elses of ${on} are a list, so ${show(f.elses)} was dropped.`);
+    const rawElses = Array.isArray(f.elses) ? (f.elses as Raw[]) : [];
+    const seenAts = new Set<string>();
+    const elses = rawElses
+      .flatMap((e, j) => {
+        const eat = `${at}/elses/${j}`;
+        if (!e || typeof e !== "object") {
+          issue("dropped", eat, `A branch must be an object, so ${show(e)}, in ${on}, was left out.`);
+          return [];
+        }
+        const row = trimmed(e.at);
+        const idx = messageIndex.get(row);
+        // A branch marker must sit strictly inside (from .. to], and each
+        // row can carry at most one divider.
+        if (idx === undefined || idx <= fromIdx || idx > toIdx || seenAts.has(row)) {
+          const why =
+            idx === undefined
+              ? given(e.at) ? `its "at", ${show(e.at)}, names no message` : `it has no "at"`
+              : seenAts.has(row) ? `another branch starts at "${row}"` : `"${row}" isn't a later message inside the fragment`;
+          issue("missing-reference", eat, `The branch ${given(e.label) ? `${show(e.label)} ` : ""}of ${on} was left out: ${why}.`);
+          return [];
+        }
+        seenAts.add(row);
+        unknownKeys(e, FRAGMENT_ELSE_KEYS, eat, "branch", ` on a branch of ${on}`);
+        texts(e, ["label"], eat, `a branch of ${on}`);
+        return [{ label: str(e.label), at: row }];
+      })
+      .sort((a, b) => messageIndex.get(a.at)! - messageIndex.get(b.at)!);
+    return [
+      {
+        id,
+        kind: FRAGMENT_KINDS.includes(f.kind as FragmentKind)
+          ? (f.kind as FragmentKind)
+          : "opt",
+        label: str(f.label),
+        from,
+        to,
+        ...(elses.length ? { elses } : {}),
+      },
+    ];
+  });
   if (fragments.length) out.fragments = fragments;
 
   // -- notes -----------------------------------------------------------------
-  const rawNotes = Array.isArray(doc.notes) ? (doc.notes as Raw[]) : [];
-  const notes = rawNotes
-    .filter((n) => n && typeof n === "object")
-    .flatMap((n, i) => {
-      const participant = trimmed(n.participant);
-      if (!participantIds.has(participant)) return [];
-      const across = trimmed(n.across);
-      const at = trimmed(n.at);
-      return [
-        {
-          id: idFor(n.id, "n", i, usedIds),
-          text: str(n.text),
-          side: NOTE_SIDES.includes(n.side as NoteSide) ? (n.side as NoteSide) : "right",
-          participant,
-          ...(participantIds.has(across) && across !== participant ? { across } : {}),
-          ...(messageIndex.has(at) ? { at } : {}),
-        },
-      ];
-    });
+  const notes = entries("notes", "A note").flatMap(({ el: n, at }, i) => {
+    const participant = trimmed(n.participant);
+    if (!participantIds.has(participant)) {
+      issue("missing-reference", at, `${sentence(called(n, "note"))} was left out: ${dangling(n, [["participant", participantIds]]).join("")}.`);
+      return [];
+    }
+    const across = trimmed(n.across);
+    const row = trimmed(n.at);
+    const id = named(n.id, "n", i, at, "note");
+    const on = `note "${id}"`;
+    unknownKeys(n, NOTE_KEYS, at, "note", ` on ${on}`);
+    texts(n, ["text"], at, on);
+    vocab(n, "side", NOTE_SIDES, at, on, "it sits on the right");
+    if (given(n.across) && !participantIds.has(across)) {
+      issue("missing-reference", `${at}/across`, `The "across" of ${on}, ${show(n.across)}, names no participant, so it stands by "${participant}" alone.`);
+    } else if (across && across === participant) {
+      issue("not-applicable", `${at}/across`, `The "across" of ${on} is the participant it stands by already, so it was dropped.`);
+    }
+    if (given(n.at) && !messageIndex.has(row)) {
+      issue("missing-reference", `${at}/at`, `The "at" of ${on}, ${show(n.at)}, names no message, so it sits above the first one.`);
+    }
+    return [
+      {
+        id,
+        text: str(n.text),
+        side: NOTE_SIDES.includes(n.side as NoteSide) ? (n.side as NoteSide) : "right",
+        participant,
+        ...(participantIds.has(across) && across !== participant ? { across } : {}),
+        ...(messageIndex.has(row) ? { at: row } : {}),
+      },
+    ];
+  });
   if (notes.length) out.notes = notes;
 
   return out;
@@ -565,106 +702,9 @@ export function moveParticipant(
 
 // ─── Derived geometry helpers ────────────────────────────────────────────────
 
-/** Column order per participant id. */
-export function participantOrder(t: SequenceTemplate): Map<string, number> {
-  return new Map(t.participants.map((p, i) => [p.id, i]));
-}
-
-/**
- * How many other fragments this one encloses — its nesting level from the
- * inside out, so an innermost frame is 0.
- *
- * Frames are separated by GROWING the outer ones rather than shrinking the
- * inner ones: a frame's natural box already hugs the columns its messages
- * touch, and pulling it inward would cross the lifelines it frames. Without
- * any separation a fragment wrapped around an existing one draws the
- * identical rectangle, with both operator tabs on the same corner.
- */
-export function fragmentNestLevel(t: SequenceTemplate, frag: SeqFragment): number {
-  const fragments = t.fragments ?? [];
-  const order = t.messages.map((m) => m.id);
-  const span = (f: SeqFragment): [number, number] => {
-    const a = order.indexOf(f.from);
-    const b = order.indexOf(f.to);
-    return [Math.min(a, b), Math.max(a, b)];
-  };
-  const [lo, hi] = span(frag);
-  if (lo < 0) return 0;
-  const mine = fragments.findIndex((f) => f.id === frag.id);
-  let level = 0;
-  for (const [i, other] of fragments.entries()) {
-    if (other.id === frag.id) continue;
-    const [olo, ohi] = span(other);
-    if (olo < 0) continue;
-    if (lo > olo || hi < ohi) continue; // not inside this one
-    // Identical spans can't nest — order them by declaration so two frames
-    // over the same rows still separate instead of coinciding exactly.
-    if (olo === lo && ohi === hi ? i > mine : true) level += 1;
-  }
-  return level;
-}
-
-/** How far each nesting level grows a fragment's frame sideways, in px. */
-const FRAG_NEST_INSET = 10;
-
-/**
- * A fragment's frame box. The x-span is DERIVED from the participants its
- * covered messages touch (never stored); y spans its message rows plus the
- * label tab.
- */
-export function fragmentBox(
-  t: SequenceTemplate,
-  frag: SeqFragment,
-): { x: number; y: number; w: number; h: number } {
-  const order = participantOrder(t);
-  const index = new Map(t.messages.map((m, i) => [m.id, i]));
-  const fromIdx = index.get(frag.from) ?? 0;
-  const toIdx = index.get(frag.to) ?? fromIdx;
-
-  let min = Number.POSITIVE_INFINITY;
-  let max = Number.NEGATIVE_INFINITY;
-  for (let i = fromIdx; i <= toIdx; i++) {
-    const m = t.messages[i];
-    for (const end of [m?.from, m?.to]) {
-      const o = end != null ? order.get(end) : undefined;
-      if (o !== undefined) {
-        min = Math.min(min, o);
-        max = Math.max(max, o);
-      }
-    }
-  }
-  // No resolvable endpoints (all lost/found): frame every column.
-  if (!Number.isFinite(min)) {
-    min = 0;
-    max = Math.max(0, t.participants.length - 1);
-  }
-  // Inset per nesting level, so a frame wrapped around an existing one reads
-  // as outside it instead of drawing the identical rectangle with its tab on
-  // the same corner.
-  const inset = fragmentNestLevel(t, frag) * FRAG_NEST_INSET;
-  const x = slotX(min) - FRAG_PAD_X - inset;
-  const w = slotX(max) + HEADER_W + FRAG_PAD_X + inset - x;
-  const y = rowY(fromIdx) - FRAG_HEAD_H;
-  const h = rowY(toIdx) - y + ROW_HEIGHT / 2;
-  return { x, y, w, h };
-}
-
-/** An activation bar's absolute box, derived from its anchored message rows. */
-export function activationBox(
-  t: SequenceTemplate,
-  act: SeqActivation,
-): { x: number; y: number; w: number; h: number } {
-  const order = participantOrder(t).get(act.participant) ?? 0;
-  const index = new Map(t.messages.map((m, i) => [m.id, i]));
-  const fromIdx = index.get(act.from) ?? 0;
-  const toIdx = act.to !== undefined ? (index.get(act.to) ?? fromIdx) : undefined;
-  const top = rowY(fromIdx) - BAR_OVERHANG;
-  const bottom =
-    toIdx !== undefined
-      ? rowY(toIdx) + BAR_OVERHANG
-      : diagramHeight(t.messages.length) - ROW_HEIGHT / 2;
-  return { x: lifelineX(order) - BAR_W / 2, y: top, w: BAR_W, h: bottom - top };
-}
+// Where everything stands, in a module of its own: what is drawn, in the editor
+// or in an export, reads it from there.
+export { activationBox, fragmentBox, participantOrder } from "./sequence-rows";
 
 // ─── React Flow adapters ─────────────────────────────────────────────────────
 //
@@ -712,18 +752,18 @@ export type SeqRFEdge = {
 /** Materialize a validated document as React Flow state. Pure. */
 export function toSequenceFlow(t: SequenceTemplate): { nodes: SeqRFNode[]; edges: SeqRFEdge[] } {
   const order = participantOrder(t);
-  const height = diagramHeight(t.messages.length);
+  const rows = sequenceRows(t);
   const nodes: SeqRFNode[] = [];
 
   const msgIdx = new Map(t.messages.map((m, i) => [m.id, i]));
 
   // Fragments first — they must paint behind everything.
   for (const frag of t.fragments ?? []) {
-    const box = fragmentBox(t, frag);
+    const box = fragmentBox(t, frag, rows);
     // Divider positions for the renderer, relative to the frame's top.
     const elseOffsets = (frag.elses ?? []).flatMap((branch) => {
       const idx = msgIdx.get(branch.at);
-      return idx === undefined ? [] : [{ label: branch.label, at: branch.at, dy: rowY(idx) - 20 - box.y }];
+      return idx === undefined ? [] : [{ label: branch.label, at: branch.at, dy: rows.y[idx]! - 20 - box.y }];
     });
     nodes.push({
       id: `${FRAG_ID_PREFIX}${frag.id}`,
@@ -753,12 +793,12 @@ export function toSequenceFlow(t: SequenceTemplate): { nodes: SeqRFNode[]; edges
       height: HEADER_H,
       style: { width: HEADER_W, height: HEADER_H },
       zIndex: 500,
-      data: { participant: p, order: i, diagramHeight: height },
+      data: { participant: p, order: i, diagramHeight: rows.end },
     });
   });
 
   for (const act of t.activations ?? []) {
-    const box = activationBox(t, act);
+    const box = activationBox(t, act, rows);
     const colX = slotX(order.get(act.participant) ?? 0);
     nodes.push({
       id: `${ACT_ID_PREFIX}${act.id}`,
@@ -776,23 +816,14 @@ export function toSequenceFlow(t: SequenceTemplate): { nodes: SeqRFNode[]; edges
   }
 
   for (const note of t.notes ?? []) {
-    const o = order.get(note.participant) ?? 0;
-    const atIdx = note.at !== undefined ? (msgIdx.get(note.at) ?? 0) : undefined;
-    const y = atIdx !== undefined ? rowY(atIdx) - 16 : HEADER_H + 16;
-    const w = 168;
-    const x =
-      note.side === "left"
-        ? lifelineX(o) - w - 24
-        : note.side === "over"
-          ? lifelineX(o) - w / 2
-          : lifelineX(o) + 24;
+    const { x, y, w, h } = rows.notes.get(note.id)!;
     nodes.push({
       id: `${NOTE_ID_PREFIX}${note.id}`,
       type: "seqnote",
       position: { x, y },
       width: w,
-      height: 56,
-      style: { width: w, height: 56 },
+      height: h,
+      style: { width: w, height: h },
       zIndex: 700,
       data: { note },
     });
@@ -806,7 +837,7 @@ export function toSequenceFlow(t: SequenceTemplate): { nodes: SeqRFNode[]; edges
     source: m.from ?? m.to!,
     target: m.to ?? m.from!,
     zIndex: 800,
-    data: { message: m, index: i, y: rowY(i) },
+    data: { message: m, index: i, y: rows.y[i]! },
   }));
 
   return { nodes, edges };
@@ -980,6 +1011,7 @@ Rules:
 - "style": sync = a blocking call (solid, filled arrow), async = fire-and-forget (dashed, open arrow), reply = a response (dashed).
 - "tech" = protocol/format ("JSON/HTTPS", "gRPC", "SQL"); omit when obvious.
 - Activations mark the span a participant is busy: "from"/"to" are MESSAGE ids (the call that starts the work and the reply that ends it). Fragments frame a message range; "elses" split alt/par branches, where "at" is the first message of that branch.
+- Notes sit beside the message named in "at", or above the first one without it; rows make room for them. "across" (a second participant's id) stretches a note over both and everyone between; use it for something that concerns them together.
 - Participant "status" = lifecycle stage when stated ("stubbed" scaffolding only, "dark" built but not enabled, "deprecated" being sunset); omit for normal active participants.
 - "date" ("YYYY-MM-DD") is WHEN a participant or step joins the flow, not where it sits in it — ordering is still array order. Set it only when the user describes a rollout, phases, or a migration; omit it otherwise. Undated means always present, so date the new steps and leave the existing flow undated.
 - Follow the user's description of the flow and its steps faithfully — keep their ordering, add activations for request/response spans, and fragments for the loops and conditions they describe.
@@ -995,20 +1027,23 @@ export function parseLlmSequence(llmText: string): SequenceTemplate {
   return parseLlmSequenceReport(llmText).sequence;
 }
 
+/** A model's reply read into a sequence, and everything that was done to it on the way. */
+export interface LlmSequenceReport extends SequenceValidationReport {
+  /** What the healer fixed in the JSON itself: smart quotes, a trailing comma. */
+  repairs: string[];
+  /** The reply stopped before the document did. */
+  truncated: boolean;
+}
+
 /**
- * `parseLlmSequence`, plus what the healer had to do to get there. Same
+ * `parseLlmSequence`, plus what was done to the reply to get there. Same
  * contract as `parseLlmTemplateReport`: `truncated` means the reply stopped
- * early, so the messages that never arrived look exactly like deletions.
+ * early, so the messages that never arrived look exactly like deletions, and
+ * `issues` lists what validation dropped or changed in what did arrive.
  */
-export function parseLlmSequenceReport(
-  llmText: string,
-): { sequence: SequenceTemplate; repairs: string[]; truncated: boolean } {
-  const parsed = parseLlmJsonReport(llmText);
-  return {
-    sequence: validateSequence(parsed.value),
-    repairs: parsed.repairs,
-    truncated: parsed.truncated,
-  };
+export function parseLlmSequenceReport(llmText: string): LlmSequenceReport {
+  const { value, repairs, truncated } = parseLlmJsonReport(llmText);
+  return { ...validateSequenceReport(value), repairs, truncated };
 }
 
 /** Build the user-turn message for a sequence refine request. */

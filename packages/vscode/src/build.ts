@@ -25,16 +25,18 @@ import {
   lintLayout,
   modeLayoutOptions,
   moveUnder,
+  ownVocabulary,
   parseOutline,
   reorderSiblings,
   resolveRegistry,
   type DiagramTemplate,
   type LayoutReport,
+  type OwnVocabulary,
   type StudioMode,
 } from "@mosphere/better-diagrams";
 import { isDiagram, plainJson } from "@mosphere/better-diagrams/disk";
-import { kindOf, lossOf, registry, validateDoc } from "@app/documents.js";
-import { checkDiagram } from "./agent";
+import { VALIDATE, kindOf, lossOf, registry, validateDoc } from "@app/documents.js";
+import { checkDiagram, containerKinds } from "./agent";
 
 /** What the build tool can do, each by box id. */
 export const BUILD_OPS = ["add_beside", "add_below", "move_under", "reorder", "connect", "group", "add_outline"] as const;
@@ -93,7 +95,7 @@ function kindsOf() {
 }
 
 /** The diagram in `text`, read as the editor reads it; a report instead when it can't be built on. */
-function readForBuilding(name: string, text: string): { doc: DiagramTemplate } | { report: string } {
+function readForBuilding(name: string, text: string): { doc: DiagramTemplate; own: OwnVocabulary } | { report: string } {
   let raw: unknown;
   try {
     raw = JSON.parse(text);
@@ -104,12 +106,15 @@ function readForBuilding(name: string, text: string): { doc: DiagramTemplate } |
   const kind = kindOf(raw);
   if (kind === "sequence") return { report: `${name} is a sequence diagram: it has no boxes to build a hierarchy of.` };
   let doc: DiagramTemplate;
+  let own: OwnVocabulary;
   try {
-    doc = validateDoc("architecture", raw) as DiagramTemplate;
+    // Written back afterwards, so a kind of the document's own is kept, as the repair keeps it.
+    own = ownVocabulary(raw, VALIDATE);
+    doc = validateDoc("architecture", raw, own.options);
   } catch (error) {
     return { report: `${name} couldn't be read as a diagram: ${(error as Error).message}` };
   }
-  const loss = lossOf(kind, raw, doc);
+  const loss = lossOf(kind, raw, own.options);
   if (loss.length) {
     // Building writes the document as it was read: what reading dropped would go from the file with it.
     return {
@@ -120,7 +125,7 @@ function readForBuilding(name: string, text: string): { doc: DiagramTemplate } |
       ].join("\n"),
     };
   }
-  return { doc };
+  return { doc, own };
 }
 
 /** The operations as given: an array, or its JSON text. */
@@ -335,7 +340,7 @@ function opName(input: unknown): string {
   }
 }
 
-const measure = (doc: DiagramTemplate): LayoutReport => lintLayout(doc, { frames: "all", containerKinds: resolveRegistry(registry).containerKinds });
+const measure = (doc: DiagramTemplate, own: OwnVocabulary): LayoutReport => lintLayout(doc, { frames: "all", containerKinds: containerKinds(own) });
 const errorsIn = (report: LayoutReport) => report.findings.filter((finding) => finding.severity === "error");
 
 /**
@@ -394,7 +399,7 @@ export async function buildDiagram(
   }
 
   // As the editor reads it: a new box grown to show its whole name, and the room it takes made.
-  const result = validateDoc("architecture", doc) as DiagramTemplate;
+  const result = validateDoc("architecture", doc, read.own.options);
   const fresh = new Set(created);
   const was = new Map(original.nodes.map((n) => [n.id, n]));
   for (const n of result.nodes) {
@@ -402,8 +407,8 @@ export async function buildDiagram(
     if (before && !fresh.has(n.id) && (before.x !== n.x || before.y !== n.y)) moved.add(n.id);
   }
   const movedIds = [...moved].filter((id) => !fresh.has(id) && result.nodes.some((n) => n.id === id));
-  const before = measure(original);
-  const after = measure(result);
+  const before = measure(original, read.own);
+  const after = measure(result, read.own);
   const lines = [`Built in ${name}:`, ...done];
   if (created.length) lines.push(`New boxes: ${listed(created, 24)}.`);
   lines.push(movedIds.length ? `Moved on the canvas: ${listed(movedIds, 24)}.` : "Nothing that was there moved.");

@@ -58,6 +58,9 @@ export interface AiRouteStatus {
     provider: AiProviderName;
 }
 
+// @public
+export type Authorize<R> = (request: R) => boolean | Promise<boolean>;
+
 // @public (undocumented)
 export interface ChatMessage {
     // (undocumented)
@@ -85,7 +88,7 @@ export function createCompleter(provider: AiProvider, env?: AiEnv): Completer;
 export function createDiagramRoute(options?: DiagramRouteOptions): DiagramRoute;
 
 // @public
-export function createFetchHandler(route?: DiagramRoute, input?: Pick<ServeOptions, "bodyLimit">): (request: Request) => Promise<Response>;
+export function createFetchHandler(route?: DiagramRoute, input?: FetchHandlerOptions): (request: Request) => Promise<Response>;
 
 // @public (undocumented)
 export interface DiagramRoute {
@@ -100,6 +103,11 @@ export interface DiagramRoute {
 export interface DiagramRouteOptions {
     complete?: Completer;
     env?: AiEnv;
+}
+
+// @public (undocumented)
+export interface FetchHandlerOptions extends Pick<ServeOptions, "bodyLimit"> {
+    authorize?: Authorize<Request> | false;
 }
 
 // @public
@@ -117,6 +125,7 @@ export function serveAiRequest(route: DiagramRoute, req: IncomingMessage, res: S
 
 // @public (undocumented)
 export interface ServeOptions {
+    authorize?: Authorize<IncomingMessage> | false;
     bodyLimit?: number;
     generatePath?: string;
     statusPath?: string;

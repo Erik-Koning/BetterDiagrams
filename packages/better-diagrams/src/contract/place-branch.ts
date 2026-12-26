@@ -164,7 +164,7 @@ function read(template: DiagramTemplate, ids: readonly string[], parentId: strin
       }
     }
   }
-  const obstacles = template.nodes.filter((n) => !held.has(n.id) && ownParent(n) === level);
+  const obstacles = template.nodes.filter((n) => !held.has(n.id) && !n.outside && ownParent(n) === level);
 
   /** Where a node's middle is on its canvas: its own position plus every frame round it there. */
   const centreOf = (n: DiagramNode) => {
@@ -203,7 +203,7 @@ function read(template: DiagramTemplate, ids: readonly string[], parentId: strin
       template.edges
         .filter((e) => e.source === parent.id && e.secondary !== true)
         .map((e) => byId.get(e.target))
-        .filter((n): n is DiagramNode => !!n && !held.has(n.id) && n.id !== parent.id && ownParent(n) === level && !isPerson(n) && fedOnlyByParent(n.id)),
+        .filter((n): n is DiagramNode => !!n && !held.has(n.id) && n.id !== parent.id && !n.outside && ownParent(n) === level && !isPerson(n) && fedOnlyByParent(n.id)),
     ),
   ];
 

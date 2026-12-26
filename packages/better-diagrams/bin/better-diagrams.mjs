@@ -8,6 +8,10 @@
  *     --new        start a .json path that isn't there yet as an empty diagram
  *     --port <n>   the port to try first (default 5199; the next free one is taken)
  *     --no-open    don't open the browser
+ *   better-diagrams prompt                   # the format, for an agent to write one
+ *   better-diagrams check docs/arch.json     # what the editor would drop or change in it
+ *
+ * Those two are agent-commands.mjs. A folder of either name opens as ./check.
  *
  * Serves the built editor on 127.0.0.1 with the disk store behind it: files
  * open live — edits save back to them, formatted the way their repo formats
@@ -21,8 +25,9 @@ import { existsSync, statSync } from "node:fs";
 import { homedir, platform } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { COMMANDS, COMMAND_USAGE, runCommand } from "./agent-commands.mjs";
 
-const USAGE = "usage: better-diagrams [file.json | folder]... [--new] [--port <n>] [--no-open]";
+const USAGE = ["usage: better-diagrams [file.json | folder]... [--new] [--port <n>] [--no-open]", ...COMMAND_USAGE.map((line) => `       ${line}`)].join("\n");
 
 function parseArgs(argv) {
   const positional = [];
@@ -40,6 +45,8 @@ function parseArgs(argv) {
   }
   return { positional, flags };
 }
+
+if (COMMANDS.includes(process.argv[2])) process.exit(await runCommand(process.argv[2], process.argv.slice(3)));
 
 // Before the build is looked for: help is there whether or not it is.
 const { positional, flags } = parseArgs(process.argv.slice(2));

@@ -7,6 +7,34 @@ All notable changes to `@mosphere/better-diagrams`. The public API is pinned in
 
 ### Added
 
+- **Diagramming methods.** Fourteen packs of kinds, line kinds and prompt sections: IDEF0, data flow
+  (with STRIDE threat models), ArchiMate 3.2 and 4, UML structure, SysML, strategic domain-driven design,
+  event storming, Wardley maps, Team Topologies, AI agent architecture, assurance cases (GSN), fault and
+  attack trees, causal loops, and opportunity solution trees. The node picker, the relationship picker, the
+  copy dialogs and the AI panel offer them where they fit; nothing changes in a document that uses none.
+  The README lists every method the package supports. `METHODS`, `METHOD_PACKS`, `referencedMethods`,
+  `methodsNamedIn`, `buildMethodPromptSections`, and `methods` in `PromptScopeOptions`.
+- **Hotspots: what to work on first.** A third view of a level, on the toolbar: every element ranked by a
+  number (incidents, complexity, cost, story points, anything in `data`) and by how much relies on it, the
+  two side by side, with the answer in a sentence. Numbers are typed straight into it, and it works with none.
+  `view="hotspots"`, `controls.hotspots`; `hotspotView`, `hotspotHeadline`, `hotspotCsv`, `hotspotValue`,
+  `setHotspotValue`, `addHotspotNumber` in the contract. The system prompt says where such numbers go.
+- **IDEF0 drawn by its own rules.** Functions on the diagonal, numbered from their order (`methodNumbers`),
+  with inputs, controls, outputs and mechanisms each on their own side, in Tidy and inside an opened box.
+  Moving an arrow's end to another side makes it what that side means (`sidesMeant`), and reversing a line
+  of any method turns its meaning round with it (`relationTurned`).
+- **A side above an opened box**: `outside: "top"`, and `"top"` in a level's `sides`. The editor offers it
+  inside an IDEF0 function, and where something already stands there.
+- Eight silhouettes (`ellipse`, `store`, `folder`, `cube`, `octagon`, `note`, `gate-and`, `gate-or`) and a
+  `circle-filled` line end, on the canvas and in every export, PowerPoint included.
+- Checks for what a method is firm on: `idef0-arrows`, `idef0-box-count`, `dfd-flow`,
+  `dfd-process-balance`, `dfd-boundary`, `gsn-unsupported`, `ft-gate-causes` (`methodLintRules`).
+- A relationship kind can also give a line its direction, badges, sides and `«keyword»`.
+- Fifteen examples in `templates/examples/methods`.
+- **Fixed: an event, a gateway or an actor couldn't be named in place** (its field was never shown), and
+  inside a box the names round it could stand on their own lines.
+- **Fixed: changing a line's relationship kind left the last kind's heads and labels on it**
+  (`relationChange`), and a long relationship name in an exported legend ran over its count.
 - **Editing a sequence on the canvas.** Drag across from one lifeline to another to draw a
   message, put in at the moment pressed; down the lifeline still makes an activation bar, and an
   activation bar takes the same two gestures (across draws a message from it, along moves it). A
@@ -18,10 +46,128 @@ All notable changes to `@mosphere/better-diagrams`. The public API is pinned in
 - **A right-click menu in the sequence editor**, as the architecture editor has: on the canvas, a
   participant, message or note *here*; on a message, its style, reverse, insert below, a note beside
   it and a frame (loop, alt, opt, par, break) around it; on a participant, a self-message, a note and
-  moving the column; on a note, its side; on a frame, its kind. `controls.contextMenu` switches it off.
+  moving the column; on a note, its side; on a frame, its kind. With several messages picked, it acts on all of them
+  and says how many. `controls.contextMenu` switches it off.
+
+- **The inside of a box is a context map you can fill in.** A **+** on the left, right and foot of the
+  frame adds a source, an API or a technology: something new, on that level alone (`outside` on the
+  node) with its arrow drawn or without one, or something already in the diagram, chosen by clicking
+  it on the level above, or several with `⇧` held. `⇧Enter` in a name adds the next one, a pasted
+  list adds one for each line, and a copy keeps its side and its arrow. The frame is the box: select it by its name or edge, rename it, edit
+  it in the inspector and draw lines to and from it. It resizes while you drag what is inside, and what
+  stands round it makes way. A line crossing it that stands for one line is edited as that line.
+- **`authorize` on the AI route**: `createFetchHandler(route, { authorize })` and
+  `serveAiRequest(route, req, res, { authorize })` ask it before reading a request, and answer 401 unless
+  it says `true`. Without one the route answers anyone who can reach it, on the server's key, and now says
+  so in the log, once, in production; `authorize: false` says something in front already checks.
+- **`bd-state fix` keeps kinds and icons it doesn't know**, and lists them (`kept` in its `--json`). It turned
+  a box of your own kind into a plain service, in the file. `bd-layout` keeps the icons too. `ownVocabulary`
+  finds a document's own kinds and icons, and gives the options that keep them, for a tool that writes one back.
+- **Fixed: the app the `better-diagrams` command opens dropped the icons of its own kinds**, and the folded
+  state and outline of a `region`, from a file as it read it, and warned that saving would lose them.
+- **`validateSequenceReport`** lists what validation dropped or changed in a sequence, as
+  `validateTemplateReport` does for an architecture diagram, and `parseLlmSequenceReport` returns the same
+  as `issues`. A message to a participant that isn't there, or a kind outside the vocabulary, was
+  repaired with nothing said.
+- **`better-diagrams prompt` and `better-diagrams check`**, for agents and CI jobs that have no editor: the
+  format to write, for an architecture diagram, a task flow or a sequence, with `--clouds` and `--methods`;
+  and what the editor would drop or change in a file, exiting 1 when there is anything. A folder called
+  `prompt` or `check` opens as `./check` now. `buildDiagramPrompt` is the same prompt from code, without React.
+- **The AI panel says what a reply asked for that isn't drawn**: "1 line left out: there's no box
+  "paymnts" for it to join", and a box whose kind became a service. The model is told with the next
+  message, so "fix that" works, and the panel stays open on a generated diagram that lost something. In the
+  sequence editor too.
+- **Three ways to see the inside of a box**, now called its **boundary map**: **View → Boundary map**.
+  *Map* is what it was. *Focus* draws what is round the frame as icons and names close to it, with what
+  each line says under the name, and gives the room to what is inside. *Summary* lists each side on one
+  card with one arrow, and shows a neighbour's own lines, or a box's, when you point at it. Stored as
+  `settings.boundaryView` (`"focus"`, `"summary"`), so every level and every export has it;
+  `BOUNDARY_VIEWS`, `BoundaryView`, and `boundaryView` on `scopedView`'s options.
+- **A boundary map can be inferred from the level above.** **View → Boundary map → Infer from the level
+  above**, `settings.inferBoundary: true`, puts round a box everything it is joined to on the level
+  above. It is off unless a document says so (see *Changed*). With it off, a chip beside the level's name
+  says how many are not shown and brings them in one at a time or all at once, and an empty box offers
+  the same. `showOnLevel` and `levelAbsentees` do it from code; `meta.views[id].shown` keeps it.
+- **The web page and PowerPoint have a box's boundary map too**, though nothing is inside it: every box
+  that something is joined to where the document infers, and otherwise those a map was made for. On the
+  page it wears a `⊞`, which opens it, as a double-click and *Open* on the right-click menu do; a click
+  still says what the box is. In PowerPoint a click on the box goes to its slide, and the title slide
+  counts the maps apart. A document with neither exports as it did. `boundaryMapIds`.
+- **Hide on this level**, in the inspector and on the right-click menu: a neighbour is taken off one
+  box's level and stays on every other, lines and all.
+- **An arrow can go on to a part of the box it is drawn to.** `edge.sourcePart` and `edge.targetPart`: on
+  the level above it is the arrow between the two boxes, with its words and its route, and inside the box
+  it goes to the part. Pointing one of the level above's arrows at a part, on the box's own level, sets
+  it, so refining a diagram further in doesn't change it further out. Its inspector says where it goes on
+  to. Paths, impact, neighbourhoods and the hierarchy view follow it all the way.
+- **Lines that run straight out of a group.** `through: true` on `edge.start` or `edge.end` runs the
+  line on from that side, behind the boxes in its way, to the border of the group, and turns it there:
+  down, left, right or up, in every routing and every export, with no waypoints. Right-click a line, or
+  use its start and end menus. The inside of a box and the context map draw their lines this way. A host
+  that draws its own lines passes `drawnFrames` to `lineEndSlots`.
+- `addOutside`, `addAlike`, `connectOnLevel`, `setLevelSide`, `showOnLevelAbove`, `leaveLevel`, `canJoinLevel` and
+  `levelSides`, the same edits as functions; `LEVEL_SIDES`, `LEVEL_SIDE_KIND`; `meta.views[id].sides`. The
+  system prompt tells a model about `outside`.
+- `into` on `pasteFragment` and `duplicateWithConnections`: the box whose own level the copies land on.
+
+- **Badges: a word in a shape at a line's end.** `edge.startBadge` and `edge.endBadge` put a squircle,
+  circle, oval, square, rectangle or triangle, outlined or solid, where the line meets its box, with
+  a short word in it or none. The line's inspector has them for each end, every picture, page and
+  PowerPoint export draws them, and `settings.legend.badges` says in the key what each means.
+- **A line's words can stay at one of its ends**: `edge.labelAlign`, `"start"` or `"end"`, and *Label
+  position* in the inspector.
+- **Context map, an arrange mode**: one box in the middle, its sources on the left, the interfaces it
+  serves on the right, the technology it stands on below. `settings.arrange: "context-map"`, with
+  `settings.contextMap.hub` for the box in the middle; **Arrange → Context map**;
+  `bd-layout place --mode context-map --hub <id>`; `contextMapLayout` and `contextMapHub`. The system
+  prompt tells a model when to use it. `templates/examples/context-map.json` is one.
+- **Several things on a box's level change sides together**, in the inspector, as one undo step; and
+  several neighbours picked together have an inspector, to move them, hide them here or disconnect them.
+- **A sequence note can stretch over two participants**: *Stretch the note to* in its inspector, or drag
+  one that already does. The format always had `across`; it was never drawn.
+- The prompt tells a model about `settings.inferBoundary`, and a sequence's about a note's `across`.
+- `endBadgeSize`, `validateEndBadge`, `END_BADGE_SHAPES`, `END_BADGE_FILLS`, `MAX_END_BADGE_TEXT` and
+  `LABEL_ALIGNS`, for a host that draws or checks badges itself.
+
+- **`parseLlmTemplateReport` says what a reply lost.** `issues` lists what validation dropped or
+  changed in it — a line to a box that isn't there, a key or a kind it doesn't know — as
+  `validateTemplateReport` does. Before, a registry's own kind parsed without `knownKinds` became a
+  `service` with nothing said.
+- `keepUnplaced(template, raw)`, for writing a repaired document back to its file: a box the file
+  gave no position is left without one. `parseLlmJsonReport`, the JSON half of the reply parsers.
 
 ### Changed
 
+- **Double-clicking a box opens it, empty or not.** An empty one was renamed before; that is `F2`,
+  `Enter` or the right-click menu. Events, gateways and notes are still named by it, and a viewer
+  opens only what has something in it or round it.
+- **A box's level shows what is joined only to the box when it is told to.** It always did before. What
+  has a line to something inside is still there, and so is whatever was placed by hand. For the rest,
+  turn on **Infer from the level above** in the document (`settings.inferBoundary: true`), or bring in
+  the ones you want. The examples that show it have it on.
+- **The level above draws one arrow where it has one.** Detail drawn to the parts of a box is no longer
+  drawn beside the box's own arrow for the same pair, the same way round. Several that stand for none
+  of its own are one arrow, which keeps their words when they all say the same.
+- A box added inside another opens ready to be named, in the nearest free place. Several added in a row
+  no longer land on top of each other, there or on the top level.
+- An arrow on the level above that stands for one line further in is edited, reversed and deleted there
+  as that line. One that stands for several says which boxes they go to.
+- **A level is laid out by what things are to its box**: sources left, interfaces right, and databases,
+  queues and other technology below, where they stood on the right before. Exports follow. What was
+  placed by hand stays where it was put, unless the frame has grown over it.
+- On a box's own level, two lines between things that are both on it are drawn as two, not merged.
+- **What stands round a box looks as it does where it lives**: its own colours, and what the style rules
+  say of it, in the editor and in every export, whose key counts it. It was drawn plain before.
+- **The web app's Settings is a sheet down the side of the window**, as tall as the window and scrolling
+  inside itself. As a dropdown it was as long as its list of templates, and ran off the bottom of the
+  screen. A view setting shows on the diagram beside it as it is ticked; `Esc`, ✕ or a press outside it
+  closes it.
+- **Select all, on a box's own level, takes what is the level's own** and leaves its neighbours, so `⌘A` and
+  `Delete` clears out a box and leaves it joined on the level above.
+- Deleting a ghost takes away the lines that bring it onto the level; it was refused before. The host's
+  `onSelectionChange` gets the box's id when its frame is selected.
+- **Lines sharing a side are spaced by what they carry.** Where one has a badge, or words kept at
+  that end, the gap beside it is as tall as they are. Lines with neither are bundled as before.
 - A new note goes beside the picked message (by its receiver) or on the last row, not over the head
   of the flow; the note inspector edits several lines and which participant the note is beside.
 - The activation inspector names the participant by its label, not its id.
@@ -35,9 +181,66 @@ All notable changes to `@mosphere/better-diagrams`. The public API is pinned in
 
 ### Fixed
 
+- **Sequence notes no longer cover the messages.** A note stays beside its message where nothing is written
+  there, and otherwise hangs below it, and the rows after it move down to make room; notes on one
+  message stack, and a frame closes under the notes of its last row. On the canvas and in every export.
+  Moving a note sideways keeps it on its row.
+- **A save can't land on an outside edit the app hasn't heard of.** Live files on disk: the store's reads
+  answer with an `ETag`, and a save that sends it back as `If-Match` is refused (412) when another
+  program has changed the file since. The app then reads the file again, as it does when the news comes
+  in time. On a busy machine the news could come after the save, and the outside edit was lost.
+- **Fit shows the whole of a sequence**, and one opens that way. It counted boxes, not messages, so a
+  sequence without activation bars opened on its headers.
+- **Open file… takes either kind of diagram.** A sequence opened from the architecture editor, or the
+  other way round, goes to the host as a new file, where it said that `nodes` was missing.
+- A `⇧`- or `⌘`-click that misses, on the sequence editor's bare canvas, keeps what is picked.
+- **A box's level leaves out what the provider selection hides**, as the level above does: a neighbour, a
+  part or a line that belongs to another provider was drawn there all the same. `includeHidden`, on
+  `scopedView`'s options, asks for it. Something so hidden, and deleted on a level that did show it, came
+  back.
+- In the web page, a double-click on a box that one click opens went in two levels.
+- A tag filter finds what stands round a box by its tags, and a table by its rows'. It dimmed them all.
+- An arrow drawn between two neighbours says where it shows, which is not on that level.
+- The chat, asked for a change inside a box, no longer counts the lines in there as changes "outside
+  this level". A diagram it draws from nothing keeps `boundaryView` and `inferBoundary` when it was
+  switched on beforehand.
+- `no-orphans` counts a part that a line goes on to (`sourcePart`, `targetPart`) as connected, and
+  `validateTemplateReport` reports an `inferBoundary` that is neither `true` nor `false`.
+- The lines of a level are read out by the names of what they join, not by ids.
+- **Ungrouping on a box's level no longer deletes what was in the group.** What it held is freed in its
+  place, with its lines and its insides.
+- **Adding a zone while inside a box no longer deletes the document's zones.** Zones belong to the top
+  level, and it says so.
+- `⌥`-dragging a copy on a box's level leaves the copy there. A copied box opens as the one it was
+  copied from does, and a pasted line keeps its route in step with its boxes.
+- Deleting something inside a box says when that unjoins the box from a neighbour, there or above.
+- *Edges on hover*: the words of a line that isn't showing took clicks meant for what was under them.
+- The right-click menu's longer hints ran off its edge.
+- **The checks understand a box's own level.** They took its frame for a group lying over its own
+  contents, so every opened box had findings that weren't so, and they missed the lines to what stands
+  beside it.
+- **PowerPoint gets a straight line as a straight connector** when the line was made of two pieces, a
+  straight run and a curve that doesn't bend. It was a shape of no width.
+- **Moving something beside a box no longer freezes the line it had.** The corners the layout had
+  worked out were written to the document as though drawn by hand, and dragging it far to one side
+  could turn a database into a source.
+- **A copy made inside a box stays inside it.** `⌘D` there put the copy on the top level, out of sight,
+  and a paste landed as far off as the box itself was from the corner.
+- **A box without a position no longer moves the ones that have one.** Validation stood it at `0,0`
+  and made room there for its whole name or its rows, pushing the placed boxes along, and took it for
+  another drawing of a box that really was at `0,0`. It still grows; nothing moves for it.
+- **`bd-state fix` leaves a box without a position without one.** It wrote `0,0`, so the next
+  arrangement took the box for part of the picture and moved others round it. It also lists what it
+  dropped from a file whose JSON it healed, says when that file had been cut off, and answers a
+  sequence diagram with a message, not a stack trace.
+- **`bd-layout fix` places a box without a position before it polishes**, beside what it is wired to,
+  as the VS Code tool does. It took the box for one at `0,0` and moved others out of its way. The
+  polish may still even out the gaps in a row.
 - **A frame no longer swallows every press inside it.** React Flow made the whole box a target, so
   a lifeline inside a loop or alt could not start a bar and the canvas there had no right-click.
   Only the frame's border, tab, guard and dividers take the pointer now.
+- **Several messages can be picked in the sequence editor.** `⇧`+click adds one and `⌘`/Ctrl+click adds
+  one or takes it out; either left a single message picked.
 - An activation bar dragged across its lifeline moved instead of starting a message, and the click
   that ends a drag on a lifeline picked the column in place of what the drag had made.
 - **The arrow keys no longer slide a sequence's header or note out of place.** On whatever had just

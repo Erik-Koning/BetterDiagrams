@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { validateTemplateReport } from "./validation-report";
-import { EXAMPLE_TEMPLATE, EXAMPLE_ZONED_TEMPLATE, validateTemplate } from "./schema";
+import { keepUnplaced, parseLlmTemplateReport, validateTemplateReport } from "./validation-report";
+import { EXAMPLE_TEMPLATE, EXAMPLE_ZONED_TEMPLATE, buildSystemPrompt, ownVocabulary, parseLlmTemplate, validateTemplate } from "./schema";
 
 const codes = (raw: unknown, opts?: Parameters<typeof validateTemplateReport>[1]) =>
   validateTemplateReport(raw, opts).issues.map((i) => `${i.code} ${i.path}`);
@@ -198,5 +198,118 @@ describe("validateTemplateReport", () => {
 
   it("throws where validation throws", () => {
     expect(() => validateTemplateReport({ edges: [] })).toThrow("missing a `nodes` array");
+  });
+});
+
+describe("parseLlmTemplateReport", () => {
+  const reply = JSON.stringify({
+    version: 1,
+    nodes: [{ id: "keys", label: "Keys", kind: "vault", colour: "red" }],
+    edges: [{ source: "keys", target: "nowhere" }],
+  });
+
+  it("says what validation dropped or changed in the reply", () => {
+    const report = parseLlmTemplateReport(reply);
+    expect(report.issues.map((i) => `${i.code} ${i.path}`)).toEqual([
+      "unknown-key /nodes/0/colour",
+      "unknown-value /nodes/0/kind",
+      "missing-reference /edges/0",
+    ]);
+    expect(report.repairs).toEqual([]);
+    expect(report.truncated).toBe(false);
+    expect(report.template).toEqual(parseLlmTemplate(reply));
+  });
+
+  it("keeps a kind the prompt was given, once it is given the same one", () => {
+    const kinds = ["vault"];
+    expect(buildSystemPrompt({ kinds })).toContain("vault");
+    const report = parseLlmTemplateReport(reply, { knownKinds: kinds });
+    expect(report.template.nodes[0]!.kind).toBe("vault");
+    expect(report.issues.map((i) => i.code)).not.toContain("unknown-value");
+  });
+
+  it("lists what it healed and what it dropped apart", () => {
+    const report = parseLlmTemplateReport('```json\n{"version":1,"nodes":[{"id":"a","colour":"red",}],"edges":[]}\n```');
+    expect(report.repairs.length).toBeGreaterThan(0);
+    expect(report.issues.map((i) => i.path)).toEqual(["/nodes/0/colour"]);
+  });
+});
+
+describe("keepUnplaced", () => {
+  const kept = (raw: unknown) => keepUnplaced(validateTemplate(raw), raw).nodes.map((n) => [n.id, n.x, n.y]);
+
+  it("leaves a box the file gives no position without one, and the rest where they are", () => {
+    const raw = { nodes: [{ id: "a", x: 0, y: 0 }, { id: "b", x: 300, y: "40" }, { id: "new" }, { id: "half", x: 5 }, { id: "odd", x: "left", y: null }], edges: [] };
+    expect(kept(raw)).toEqual([["a", 0, 0], ["b", 300, 40], ["new", undefined, undefined], ["half", 5, undefined], ["odd", undefined, undefined]]);
+    // Without one, not with an undefined one.
+    expect(Object.keys(keepUnplaced(validateTemplate(raw), raw).nodes[2]!)).not.toContain("x");
+  });
+
+  it("goes by the boxes validation kept, whatever it dropped or renamed", () => {
+    const raw = { nodes: [null, { label: "no id" }, { id: "a", x: 10, y: 10 }, { id: "a" }, { id: 7, x: 1, y: 2 }], edges: [] };
+    expect(kept(raw)).toEqual([["a", 10, 10], ["a_2", undefined, undefined], ["7", 1, 2]]);
+  });
+
+  it("changes nothing in a document that places every box", () => {
+    const doc = validateTemplate(EXAMPLE_ZONED_TEMPLATE);
+    expect(JSON.stringify(keepUnplaced(doc, EXAMPLE_ZONED_TEMPLATE))).toBe(JSON.stringify(doc));
+  });
+});
+
+describe("ownVocabulary", () => {
+  const box = (id: string, more: object = {}) => ({ id, label: id, kind: "service", x: 0, y: 0, ...more });
+  const read = (nodes: unknown[], edges: unknown[] = []) => {
+    const raw = { version: 1, nodes, edges };
+    const own = ownVocabulary(raw);
+    return { own, raw, report: validateTemplateReport(raw, own.options) };
+  };
+
+  it("finds nothing in a document of built-in words, and changes no reading of it", () => {
+    const { own, raw, report } = read([box("a"), box("b", { kind: "aws-lambda", icon: "lock" }), box("c", { kind: "group", collapsed: true })]);
+    expect(own).toEqual({ kinds: [], icons: [], notes: [], options: {} });
+    expect(report).toEqual(validateTemplateReport(raw));
+  });
+
+  it("keeps kinds and icons of the document's own, and still repairs the rest", () => {
+    const { own, report } = read([box("a", { kind: "hsm", icon: "hsm-mark" }), box("b", { kind: "hsm", colour: "red" })], [{ id: "e", source: "a", target: "gone" }]);
+    expect(own.kinds).toEqual(["hsm"]);
+    expect(own.icons).toEqual(["hsm-mark"]);
+    expect(own.notes).toHaveLength(2);
+    expect(report.template.nodes.map((n) => [n.kind, n.icon])).toEqual([["hsm", "hsm-mark"], ["hsm", "none"]]);
+    expect(report.issues.map((i) => i.code)).toEqual(["unknown-key", "missing-reference"]);
+  });
+
+  it("keeps what only a frame or a note can say, on a kind of the document's own that says it", () => {
+    const { report } = read([
+      box("a", { kind: "enclave", collapsed: true, outline: "solid", fill: false }),
+      box("b", { kind: "sticky", plain: true }),
+      box("c", { kind: "service", collapsed: true }),
+    ]);
+    expect(report.template.nodes[0]).toMatchObject({ kind: "enclave", collapsed: true, outline: "solid", fill: false });
+    expect(report.template.nodes[1]).toMatchObject({ kind: "sticky", plain: true });
+    // A built-in card is still no frame.
+    expect(report.issues.map((i) => i.path)).toEqual(["/nodes/2/collapsed"]);
+  });
+
+  it("adds to a registry's words rather than replacing them", () => {
+    const own = ownVocabulary({ nodes: [box("a", { kind: "vault" }), box("b", { kind: "hsm", collapsed: true })] }, { knownKinds: ["vault"], containerKinds: ["group", "region"] });
+    expect(own.kinds).toEqual(["hsm"]);
+    expect(own.options).toEqual({ knownKinds: ["vault", "hsm"], containerKinds: ["group", "region", "hsm"] });
+  });
+
+  it("takes a kind it is given for a frame too, unless it is told which are", () => {
+    const raw = { version: 1, nodes: [box("a", { kind: "region", collapsed: true })], edges: [] };
+    const given = ownVocabulary(raw, { knownKinds: ["region"] });
+    expect(given.kinds).toEqual([]);
+    expect(validateTemplateReport(raw, given.options).issues).toEqual([]);
+    const told = ownVocabulary(raw, { knownKinds: ["region"], containerKinds: ["group"] });
+    expect(validateTemplateReport(raw, told.options).issues.map((i) => i.path)).toEqual(["/nodes/0/collapsed"]);
+  });
+
+  it("leaves a kind that isn't a word to validation, and reads a document with no nodes", () => {
+    const { own, report } = read([box("a", { kind: 7 }), box("b", { kind: "" }), null, { kind: "ghost" }]);
+    expect(own.kinds).toEqual([]);
+    expect(report.template.nodes.map((n) => n.kind)).toEqual(["service", "service"]);
+    for (const raw of [null, undefined, {}, { nodes: "no" }]) expect(ownVocabulary(raw).kinds).toEqual([]);
   });
 });

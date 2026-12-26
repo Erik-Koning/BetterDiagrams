@@ -19,8 +19,6 @@
  */
 import {
   edgeGeometryFor,
-  endGlyphSpan,
-  endNotation,
   runsVerticallyAt,
   type Box,
   type EdgeGeometry,
@@ -38,6 +36,10 @@ import {
   KIND_SHAPES,
   LANE_KINDS,
   isGlyphKind,
+  levelOnlyEdges,
+  drawnFrames,
+  inLevelFrame,
+  isBoundaryNodeId,
   lineEndSlots,
   nodeTextWidth,
   resolveRouting,
@@ -47,8 +49,12 @@ import {
   type DiagramEdge,
   type DiagramNode,
   type DiagramTemplate,
+  type EdgeAnchorSide,
   type Notation,
+  type ViewEdge,
+  type ViewNode,
 } from "./schema";
+import { alignedWords, endRoom, lineEndMarks, placeEndBadge, sideOfEnd, type EndMarks, type EndRoom } from "./line-ends";
 import { approxTextWidth, wrapText, wrappedLineCount } from "./text";
 import { laneBandRect, laneRuns } from "./shapes";
 import type { DiagramZone } from "./zones";
@@ -86,6 +92,10 @@ export interface SceneLine {
   length: number;
   /** Where its words are drawn, when it has any. */
   words?: Rect;
+  /** What each end draws. */
+  marks: { start: EndMarks; end: EndMarks };
+  /** Where the badges at its ends are drawn, when it has any. */
+  badges?: Rect[];
 }
 
 export interface Scene {
@@ -118,9 +128,14 @@ const TECH_FONT = 9;
 export function edgeWordsRect(
   geo: EdgeGeometry,
   labelT: number,
-  edge: Partial<Pick<DiagramEdge, "label" | "tech" | "seq" | "date">>,
+  edge: Partial<DiagramEdge>,
+  notation?: Notation,
 ): Rect | undefined {
   if (!edge.label && !edge.tech && !edge.seq && !edge.date) return undefined;
+  if (edge.labelAlign && !geo.loop) {
+    const marks = lineEndMarks(edge, notation)[edge.labelAlign];
+    return alignedWords(geo, edge.labelAlign, marks, edge, WORDS_FONT, "mono").rect;
+  }
   if (geo.loop) {
     // A loop back to its own box: the words sit outside it, never wrapped to its width.
     const lines = edge.label ? wrapText(edge.label, WORDS_FONT, "mono", WORDS_SIDE_WRAP, WORDS_MAX_LINES) : [];
@@ -158,6 +173,13 @@ export function edgeWordsRect(
   const above = lines.length ? WORDS_FONT + 5 + rise : 0;
   const below = subLines ? 10 + (subLines - 1) * WORDS_SUB_PITCH : 0;
   return { x: x - w / 2, y: y - above, w, h: above + below };
+}
+
+/** The room an end of a drawn line takes along the side it is on: see `endRoom`. */
+export function roomOfEnd(line: SceneLine, which: "start" | "end", side: EdgeAnchorSide = sideOfEnd(line.geo, which)): EndRoom {
+  const { edge, geo, marks } = line;
+  const run = Math.abs(geo.tip.x - geo.at(0).x);
+  return endRoom(marks[which], side, edge.labelAlign === which ? { ...edge, run } : undefined);
 }
 
 /**
@@ -231,22 +253,30 @@ export function buildScene(
     return { x, y };
   };
 
+  /** What a box is drawn in: its parent or, on a box's own level, the frame that is the box. */
+  const level = template.nodes.find((n) => isBoundaryNodeId(n.id));
+  const framedBy = (n: DiagramNode): DiagramNode | undefined =>
+    n.parentId ? byId.get(n.parentId) : level && n !== level && inLevelFrame(n) ? level : undefined;
+
   const boxes: SceneBox[] = [];
   const boxById = new Map<string, SceneBox>();
   const parents = new Set(template.nodes.map((n) => n.parentId).filter(Boolean));
-  for (const n of template.nodes) {
-    if (frameOf(n.id) !== frame) continue;
+  for (const given of template.nodes) {
+    const { brief, card } = given as ViewNode;
+    // A side's card is a backdrop. An icon and a name is as big as its words: nothing hangs off it or is cut.
+    if (card || frameOf(given.id) !== frame) continue;
+    const n: DiagramNode = brief ? { ...given, kind: "service", label: "" } : given;
     if (!visible.nodes.has(n.id) || insideClosed(n)) continue;
     const { x, y } = positionOf(n);
     const chip = closed.has(n.id);
     const hasKids = parents.has(n.id);
     const ancestors: string[] = [];
-    let cursor = n.parentId ? byId.get(n.parentId) : undefined;
+    let cursor = framedBy(n);
     const guard = new Set<string>([n.id]);
     while (cursor && !guard.has(cursor.id) && !cardParents.has(cursor.id)) {
       ancestors.push(cursor.id);
       guard.add(cursor.id);
-      cursor = cursor.parentId ? byId.get(cursor.parentId) : undefined;
+      cursor = framedBy(cursor);
     }
     const box: SceneBox = {
       id: n.id,
@@ -278,9 +308,13 @@ export function buildScene(
 
   const drawn: Array<{ edge: DiagramEdge; source: SceneBox; target: SceneBox }> = [];
   const seenPairs = new Set<string>();
-  for (const edge of template.edges) {
-    // A dependency is drawn only while one of its ends is hovered.
-    if (edge.relation === DEPENDENCY_RELATION || !visible.edges.has(edge.id)) continue;
+  const levelOnly = levelOnlyEdges(template);
+  for (const given of template.edges) {
+    if (levelOnly.has(given.id)) continue;
+    const { hush } = given as ViewEdge;
+    // A dependency, and a line its view keeps back, is drawn only while one of its ends is hovered.
+    if (given.relation === DEPENDENCY_RELATION || hush === "line" || !visible.edges.has(given.id)) continue;
+    const edge: DiagramEdge = hush === "words" ? { ...given, label: "", tech: undefined, date: undefined } : given;
     const s = anchor(edge.source);
     const t = anchor(edge.target);
     if (!s || !t) continue;
@@ -302,6 +336,10 @@ export function buildScene(
       return b && { fields: b.node.fields, description: b.node.description, box: asBox(b) };
     },
     notation,
+    drawnFrames(boxes.map((b) => b.node), (id) => {
+      const b = boxById.get(id);
+      return b && asBox(b);
+    }),
   );
   const routing = resolveRouting(template.meta?.routing);
   const anchorNode = (b: SceneBox) => ({
@@ -319,10 +357,13 @@ export function buildScene(
       startShape: KIND_SHAPES[source.node.kind as string],
       endShape: KIND_SHAPES[target.node.kind as string],
     });
-    const coarse = sampleGeometry(geo, 16);
+    // What runs straight out of a group behind what is in it is meant to: the
+    // line that is judged starts where it comes out.
+    const seen = [geo.out?.start?.t ?? 0, geo.out?.end?.t ?? 1] as const;
+    const coarse = sampleGeometry(geo, 16, ...seen);
     const estimate = polylineLength(coarse);
     const samples = withCorners(
-      sampleGeometry(geo, Number.isFinite(estimate) ? Math.min(64, Math.max(10, Math.ceil(estimate / 14))) : 10),
+      sampleGeometry(geo, Number.isFinite(estimate) ? Math.min(64, Math.max(10, Math.ceil(estimate / 14))) : 10, ...seen),
       edge.points,
     );
     return {
@@ -332,7 +373,16 @@ export function buildScene(
       geo,
       samples,
       length: polylineLength(samples),
-      words: edgeWordsRect(geo, labelT, edge),
+      words: edgeWordsRect(geo, labelT, edge, notation),
+      marks: lineEndMarks(edge, notation),
+      ...(edge.startBadge || edge.endBadge
+        ? {
+            badges: [
+              ...(edge.startBadge ? [placeEndBadge(edge.startBadge, geo, "start")] : []),
+              ...(edge.endBadge ? [placeEndBadge(edge.endBadge, geo, "end")] : []),
+            ].map(({ x, y, w, h }) => ({ x, y, w, h })),
+          }
+        : {}),
     };
   });
 
@@ -368,9 +418,9 @@ function withCorners(samples: Pt[], points: DiagramEdge["points"]): Pt[] {
   return out;
 }
 
-export function sampleGeometry(geo: EdgeGeometry, count: number): Pt[] {
+export function sampleGeometry(geo: EdgeGeometry, count: number, from = 0, to = 1): Pt[] {
   const out: Pt[] = [];
-  for (let i = 0; i <= count; i += 1) out.push(geo.at(i / count));
+  for (let i = 0; i <= count; i += 1) out.push(geo.at(from + ((to - from) * i) / count));
   return out;
 }
 
@@ -1082,6 +1132,14 @@ function lintScene(scene: Scene, emit: Emit): void {
         emit("words-on-border", { message: `The words on ${describeLine(a)} straddle the edge of ${name(f)}`, edgeIds: [a.edge.id], nodeIds: [f.id] });
       }
     }
+    for (const b of lines) {
+      if (b.badges?.some((badge) => rectsOverlap(a.words!, badge))) {
+        emit("words-collision", {
+          message: `The words on ${describeLine(a)} sit on a badge${b === a ? "" : ` of ${describeLine(b)}`}`,
+          edgeIds: b === a ? [a.edge.id] : [a.edge.id, b.edge.id],
+        });
+      }
+    }
     for (let j = i + 1; j < worded.length; j += 1) {
       const b = worded[j]!;
       if (rectsOverlap(a.words!, b.words!)) {
@@ -1307,22 +1365,20 @@ function lintScene(scene: Scene, emit: Emit): void {
   }
 
   // ── Where lines meet boxes ──────────────────────────────────────────────────
-  const ends = new Map<string, Array<{ at: number; span: number; line: SceneLine; box: SceneBox }>>();
+  const ends = new Map<string, Array<{ at: number; room: EndRoom; line: SceneLine; box: SceneBox }>>();
   for (const l of lines) {
     if (l.source.id === l.target.id) continue;
-    const direction = l.edge.direction ?? "forward";
-    const startSpan = endGlyphSpan(l.edge.startHead ?? (direction === "both" ? "arrow" : undefined), endNotation(l.edge.startLabel, scene.notation).marker);
-    const endSpan = endGlyphSpan(l.edge.endHead ?? (direction !== "none" ? "arrow" : undefined), endNotation(l.edge.endLabel, scene.notation).marker);
-    for (const [box, p, span] of [[l.source, l.samples[0]!, startSpan], [l.target, l.samples[l.samples.length - 1]!, endSpan]] as const) {
-      const sides = [
+    for (const [box, p, which] of [[l.source, l.samples[0]!, "start"], [l.target, l.samples[l.samples.length - 1]!, "end"]] as const) {
+      const sides: Array<{ side: EdgeAnchorSide; gap: number; at: number }> = [
         { side: "left", gap: Math.abs(p.x - box.x), at: p.y },
         { side: "right", gap: Math.abs(p.x - box.x - box.w), at: p.y },
         { side: "top", gap: Math.abs(p.y - box.y), at: p.x },
         { side: "bottom", gap: Math.abs(p.y - box.y - box.h), at: p.x },
-      ].sort((a, b) => a.gap - b.gap);
+      ];
+      sides.sort((a, b) => a.gap - b.gap);
       const key = `${box.id}|${sides[0]!.side}`;
       const list = ends.get(key) ?? [];
-      list.push({ at: sides[0]!.at, span, line: l, box });
+      list.push({ at: sides[0]!.at, room: roomOfEnd(l, which, sides[0]!.side), line: l, box });
       ends.set(key, list);
     }
   }
@@ -1335,7 +1391,7 @@ function lintScene(scene: Scene, emit: Emit): void {
       // Exactly together is a bundle someone asked for. Side by side with their
       // glyphs clear of each other is how ends sharing a side are drawn
       // (`bundleSideEnds`); nearer than that, the glyphs sit on each other.
-      if (gap > 0.5 && gap < (list[i]!.span + list[i - 1]!.span) / 2 + CROWDED_SLACK) {
+      if (gap > 0.5 && gap < list[i - 1]!.room.after + list[i]!.room.before + CROWDED_SLACK) {
         crowded.add(list[i]!.line);
         crowded.add(list[i - 1]!.line);
       }

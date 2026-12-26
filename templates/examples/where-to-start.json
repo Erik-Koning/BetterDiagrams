@@ -1,0 +1,469 @@
+{
+  "version": 1,
+  "nodes": [
+    {
+      "id": "buyer",
+      "label": "Buyer",
+      "kind": "actor",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": 0,
+      "y": 165,
+      "w": 48,
+      "h": 48,
+      "fontSize": 13
+    },
+    {
+      "id": "web",
+      "label": "Web shop",
+      "kind": "client",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "data": {
+        "incidents": 4
+      },
+      "x": 179,
+      "y": 116,
+      "w": 186,
+      "h": 76,
+      "fontSize": 13
+    },
+    {
+      "id": "app",
+      "label": "Mobile app",
+      "kind": "client",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "data": {
+        "incidents": 3
+      },
+      "x": 179,
+      "y": 232,
+      "w": 186,
+      "h": 76,
+      "fontSize": 13
+    },
+    {
+      "id": "search",
+      "label": "Search",
+      "kind": "service",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "data": {
+        "incidents": 12
+      },
+      "x": 497,
+      "y": 116,
+      "w": 186,
+      "h": 76,
+      "fontSize": 13
+    },
+    {
+      "id": "checkout",
+      "label": "Checkout",
+      "kind": "service",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "data": {
+        "incidents": 6
+      },
+      "x": 497,
+      "y": 232,
+      "w": 186,
+      "h": 76,
+      "fontSize": 13
+    },
+    {
+      "id": "orders",
+      "label": "Orders",
+      "kind": "service",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "data": {
+        "incidents": 5
+      },
+      "x": 814,
+      "y": 232,
+      "w": 186,
+      "h": 76,
+      "fontSize": 13
+    },
+    {
+      "id": "refunds",
+      "label": "Refunds",
+      "kind": "service",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "data": {
+        "incidents": 2
+      },
+      "x": 814,
+      "y": 553,
+      "w": 186,
+      "h": 76,
+      "fontSize": 13
+    },
+    {
+      "id": "recs",
+      "label": "Recommendations",
+      "kind": "service",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "data": {
+        "incidents": 8
+      },
+      "x": 497,
+      "y": 0,
+      "w": 186,
+      "h": 76,
+      "fontSize": 13
+    },
+    {
+      "id": "tokens",
+      "label": "Token service",
+      "kind": "service",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "data": {
+        "incidents": 9
+      },
+      "x": 1211,
+      "y": 255,
+      "w": 186,
+      "h": 76,
+      "fontSize": 13
+    },
+    {
+      "id": "fraud",
+      "label": "Fraud scoring",
+      "kind": "service",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "data": {
+        "incidents": 3
+      },
+      "x": 814,
+      "y": 437,
+      "w": 186,
+      "h": 76,
+      "fontSize": 13
+    },
+    {
+      "id": "orderdb",
+      "label": "Order database",
+      "kind": "database",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "data": {
+        "incidents": 1
+      },
+      "x": 1211,
+      "y": 371,
+      "w": 186,
+      "h": 76,
+      "fontSize": 13
+    },
+    {
+      "id": "index",
+      "label": "Search index",
+      "kind": "database",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "data": {
+        "incidents": 4
+      },
+      "x": 814,
+      "y": 76,
+      "w": 186,
+      "h": 76,
+      "fontSize": 13
+    }
+  ],
+  "edges": [
+    {
+      "id": "buyer-web",
+      "source": "buyer",
+      "target": "web",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "start": {
+        "side": "right",
+        "t": 0.292,
+        "auto": true
+      }
+    },
+    {
+      "id": "buyer-app",
+      "source": "buyer",
+      "target": "app",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "start": {
+        "side": "right",
+        "t": 0.708,
+        "auto": true
+      }
+    },
+    {
+      "id": "web-search",
+      "source": "web",
+      "target": "search",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "start": {
+        "side": "right",
+        "auto": true
+      },
+      "end": {
+        "side": "left",
+        "auto": true
+      }
+    },
+    {
+      "id": "app-search",
+      "source": "app",
+      "target": "search",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "start": {
+        "side": "right",
+        "t": 0.237,
+        "auto": true
+      },
+      "end": {
+        "side": "left",
+        "t": 0.763,
+        "auto": true
+      }
+    },
+    {
+      "id": "web-recs",
+      "source": "web",
+      "target": "recs",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "start": {
+        "side": "right",
+        "t": 0.237,
+        "auto": true
+      }
+    },
+    {
+      "id": "web-checkout",
+      "source": "web",
+      "target": "checkout",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "start": {
+        "side": "right",
+        "t": 0.763,
+        "auto": true
+      },
+      "end": {
+        "side": "left",
+        "t": 0.237,
+        "auto": true
+      }
+    },
+    {
+      "id": "app-checkout",
+      "source": "app",
+      "target": "checkout",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "start": {
+        "side": "right",
+        "auto": true
+      },
+      "end": {
+        "side": "left",
+        "auto": true
+      }
+    },
+    {
+      "id": "checkout-tokens",
+      "source": "checkout",
+      "target": "tokens",
+      "label": "card token",
+      "labelT": 0.75,
+      "style": "solid",
+      "color": "slate",
+      "start": {
+        "side": "top",
+        "auto": true
+      },
+      "end": {
+        "side": "top",
+        "auto": true
+      },
+      "points": [
+        [
+          709,
+          218
+        ]
+      ]
+    },
+    {
+      "id": "checkout-orders",
+      "source": "checkout",
+      "target": "orders",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "start": {
+        "side": "right",
+        "auto": true
+      }
+    },
+    {
+      "id": "checkout-fraud",
+      "source": "checkout",
+      "target": "fraud",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "start": {
+        "side": "right",
+        "t": 0.763,
+        "auto": true
+      }
+    },
+    {
+      "id": "orders-tokens",
+      "source": "orders",
+      "target": "tokens",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "start": {
+        "side": "right",
+        "t": 0.368,
+        "auto": true
+      },
+      "end": {
+        "side": "left",
+        "t": 0.368,
+        "auto": true
+      }
+    },
+    {
+      "id": "orders-orderdb",
+      "source": "orders",
+      "target": "orderdb",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "start": {
+        "side": "right",
+        "t": 0.632,
+        "auto": true
+      },
+      "end": {
+        "side": "left",
+        "t": 0.368,
+        "auto": true
+      }
+    },
+    {
+      "id": "refunds-tokens",
+      "source": "refunds",
+      "target": "tokens",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "start": {
+        "side": "right",
+        "t": 0.368,
+        "auto": true
+      },
+      "end": {
+        "side": "left",
+        "t": 0.632,
+        "auto": true
+      }
+    },
+    {
+      "id": "refunds-orderdb",
+      "source": "refunds",
+      "target": "orderdb",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "start": {
+        "side": "right",
+        "t": 0.632,
+        "auto": true
+      },
+      "end": {
+        "side": "left",
+        "t": 0.632,
+        "auto": true
+      }
+    },
+    {
+      "id": "search-index",
+      "source": "search",
+      "target": "index",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate"
+    }
+  ],
+  "meta": {
+    "title": "Shop: where to start"
+  },
+  "settings": {
+    "dataFields": [
+      {
+        "key": "incidents",
+        "label": "Incidents",
+        "type": "number"
+      }
+    ]
+  }
+}

@@ -277,19 +277,24 @@ export function canvasStandIns(
   const reps = representatives(template, nodes.map((n) => n.id));
   const byPair = new Map<string, DiagramEdge[]>();
   for (const e of template.edges) {
-    const s = reps.get(e.source);
-    const t = reps.get(e.target);
+    const s = reps.get(e.sourcePart ?? e.source) ?? reps.get(e.source);
+    const t = reps.get(e.targetPart ?? e.target) ?? reps.get(e.target);
     if (s === undefined || t === undefined || s === t) continue; // no line: wiring inside one stand-in
     const key = `${s}\u0000${t}`;
     const list = byPair.get(key);
     if (list) list.push(e);
     else byPair.set(key, [e]);
   }
+  // Each canvas line stands for its own, and the first of a pair for whatever
+  // of the pair has no line here.
+  const drawn = new Set(edges.map((e) => documentEdgeId(e.id)));
   const lines = new Map<string, DiagramEdge[]>();
+  const spoken = new Set<string>();
   for (const e of edges) {
-    if (!isCollapsedEdgeId(e.id) && !isGhostEdgeId(e.id)) continue;
-    const bundle = byPair.get(`${e.source}\u0000${e.target}`);
-    if (bundle) lines.set(e.id, bundle);
+    const pair = `${e.source}\u0000${e.target}`;
+    const bundle = byPair.get(pair)?.filter((d) => d.id === documentEdgeId(e.id) || (!spoken.has(pair) && !drawn.has(d.id)));
+    spoken.add(pair);
+    if (bundle?.length && (bundle.length > 1 || bundle[0]!.id !== e.id)) lines.set(e.id, bundle);
   }
   return { nodes: reps, lines };
 }

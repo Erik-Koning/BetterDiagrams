@@ -1,0 +1,49 @@
+{
+  "version": 1,
+  "meta": { "title": "Customer & Orders context map" },
+  "settings": {
+    "arrange": "context-map",
+    "contextMap": { "hub": "orders" },
+    "legend": {
+      "symbols": "show",
+      "badges": {
+        "S": "Supplier",
+        "CF": "Conformist",
+        "ACL": "Anti-corruption layer",
+        "OHS": "Open host service"
+      }
+    }
+  },
+  "nodes": [
+    { "id": "desk", "kind": "frontend", "label": "Store Operations Desk", "w": 420 },
+    { "id": "sources", "kind": "text", "label": "MAJOR SOURCES", "w": 170, "h": 32 },
+    { "id": "interfaces", "kind": "text", "label": "MAJOR INTERFACES", "w": 200, "h": 32 },
+    { "id": "identity", "kind": "service", "label": "Identity & Access" },
+    { "id": "loyalty", "kind": "service", "label": "Loyalty" },
+    { "id": "catalogue", "kind": "external", "label": "Product Catalogue" },
+    { "id": "tills", "kind": "external", "label": "Till System" },
+    { "id": "crm", "kind": "external", "label": "CRM" },
+    { "id": "warehouse", "kind": "external", "label": "Warehouse" },
+    { "id": "orders", "kind": "group", "label": "Customer & Orders" },
+    { "id": "search", "kind": "service", "label": "Order Search", "parentId": "orders" },
+    { "id": "customer", "kind": "service", "label": "Customer Profile", "parentId": "orders" },
+    { "id": "history", "kind": "service", "label": "Order History", "parentId": "orders" },
+    { "id": "store", "kind": "database", "label": "PostgreSQL", "parentId": "orders" },
+    { "id": "search-api", "kind": "point", "label": "" },
+    { "id": "customer-api", "kind": "point", "label": "" },
+    { "id": "history-api", "kind": "point", "label": "" },
+    { "id": "returns", "kind": "service", "label": "Returns" }
+  ],
+  "edges": [
+    { "id": "identity-orders", "source": "identity", "target": "orders", "label": "Permissions", "tech": "API", "startBadge": { "text": "S", "shape": "circle", "fill": "solid" }, "endBadge": { "text": "CF" } },
+    { "id": "loyalty-orders", "source": "loyalty", "target": "orders", "label": "Members and tiers", "tech": "API", "startBadge": { "text": "S", "shape": "circle", "fill": "solid" }, "endBadge": { "text": "CF" } },
+    { "id": "catalogue-orders", "source": "catalogue", "target": "orders", "label": "Products and prices", "tech": "Bulk", "startBadge": { "text": "S", "shape": "circle", "fill": "solid" }, "endBadge": { "text": "ACL" } },
+    { "id": "tills-orders", "source": "tills", "target": "orders", "label": "Sales", "tech": "Topic", "startBadge": { "text": "S", "shape": "circle", "fill": "solid" }, "endBadge": { "text": "ACL" } },
+    { "id": "crm-orders", "source": "crm", "target": "orders", "label": "Customer records", "tech": "API", "startBadge": { "text": "S", "shape": "circle", "fill": "solid" }, "endBadge": { "text": "ACL" } },
+    { "id": "warehouse-orders", "source": "warehouse", "target": "orders", "label": "Stock and dispatch", "tech": "Bulk, Topic", "startBadge": { "text": "S", "shape": "circle", "fill": "solid" }, "endBadge": { "text": "ACL" } },
+    { "id": "orders-search", "source": "orders", "target": "search-api", "label": "Order search API", "startBadge": { "text": "OHS" }, "endBadge": { "shape": "circle" } },
+    { "id": "orders-customer", "source": "orders", "target": "customer-api", "label": "Customer profile API", "startBadge": { "text": "OHS" }, "endBadge": { "shape": "circle" } },
+    { "id": "orders-history", "source": "orders", "target": "history-api", "label": "Order history API", "startBadge": { "text": "OHS" }, "endBadge": { "shape": "circle" } },
+    { "id": "orders-returns", "source": "orders", "target": "returns", "label": "Order lookup API", "startBadge": { "text": "S", "shape": "circle", "fill": "solid" }, "endBadge": { "text": "CF" } }
+  ]
+}

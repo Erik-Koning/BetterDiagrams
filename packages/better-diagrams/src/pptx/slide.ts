@@ -23,9 +23,10 @@
  * — the dot grid, a picture icon's image, an interactive page's hit targets —
  * is left out.
  */
-import type { DiagramEdge, DiagramNode, DiagramTemplate } from "../contract/schema";
+import type { DiagramEdge, DiagramNode, DiagramTemplate, ViewNode } from "../contract/schema";
 import { CAPTION_FONT, isGlyphShape, isIconShape, laneBandRect, laneRuns, shapeInsets } from "../contract/shapes";
-import { endNotation, type Box } from "../contract/geometry";
+import { type Box } from "../contract/geometry";
+import { lineEndMarks, type EndMarks } from "../contract/line-ends";
 import { LANE_KINDS } from "../contract/schema";
 import { zoneCornerRadius, zoneOutline } from "../contract/zones";
 import type { DrawCmd, Emitted } from "../react/draw";
@@ -117,7 +118,9 @@ export function buildSlide(input: SlideInput): BuiltSlide {
     const def = kindDef(registry, node.kind);
     let preset: Preset;
     let glueBox: Box = box;
-    if (def.point) {
+    if ((node as ViewNode).brief) {
+      preset = { prst: "roundRect", adj: { adj: roundRectAdj(8, box.width, box.height) } };
+    } else if (def.point) {
       const dot = (byTag.get(`node:${node.id}`) ?? []).find((c): c is CircleCmd => c.op === "circle");
       preset = { prst: "ellipse" };
       if (dot) glueBox = { x: dot.cx - dot.r, y: dot.cy - dot.r, width: dot.r * 2, height: dot.r * 2 };
@@ -198,6 +201,7 @@ export function buildSlide(input: SlideInput): BuiltSlide {
       return out;
     };
     const preset = bodies.get(node.id)!.preset;
+    const outline = preset.outline && cmds[0]?.op === "path" ? (cmds[0] as PathCmd) : undefined;
     /**
      * The node's one shape. `text` insets are px from the BOX; the preset's
      * own text rectangle is taken off them, since that is what PowerPoint
@@ -222,16 +226,28 @@ export function buildSlide(input: SlideInput): BuiltSlide {
         link,
         txBox,
         box,
-        geom: prstGeomXml(preset),
+        geom: outline ? custGeom([{ segs: mapSegs(parsePath(outline.d), P), fill: true }], box, true) : prstGeomXml(preset),
         ...paint,
         text: txBody(text.paras, { wrap: true, inset, anchor: text.anchor, autofit: "norm" }),
       });
     };
 
+    // An icon and a name (contract/brief.ts): a shape to hold on to and to press, the words set where the picture has them.
+    if ((node as ViewNode).brief) {
+      if (cmds[0]?.op === "path") take(0);
+      const said = cmds.flatMap((c, i) => (c.op === "text" && c.weight === 600 ? [i] : []));
+      said.forEach((i) => used.add(i));
+      const words = textBox(said.map((i) => cmds[i] as TextCmd), `${name}: name`, link);
+      const body = bodySp({ fill: "<a:noFill/>", line: "<a:ln><a:noFill/></a:ln>" }, { paras: [], inset: { l: 0, t: 0, r: 0, b: 0 }, anchor: "ctr" });
+      return { body, extras: [...rest(), words] };
+    }
+
     // A dangling arrow's free end: the dot.
     if (def.point) {
       const dot = cmds.findIndex((c) => c.op === "circle");
-      const c = dot >= 0 ? (take(dot) as CircleCmd) : { op: "circle" as const, cx: boxPx.x + boxPx.width / 2, cy: boxPx.y + boxPx.height / 2, r: 3.5, fill: palette.textDim };
+      // With no dot drawn, the line's own badge stands there: nothing to see, but
+      // still a shape, for the connector to hold on to.
+      const c = dot >= 0 ? (take(dot) as CircleCmd) : { op: "circle" as const, cx: boxPx.x + boxPx.width / 2, cy: boxPx.y + boxPx.height / 2, r: 3.5, fill: "none" };
       return { body: ellipse(c, name, link, id), extras: rest() };
     }
 
@@ -409,6 +425,7 @@ export function buildSlide(input: SlideInput): BuiltSlide {
     diamond: { type: "diamond", size: "lg" },
     "diamond-filled": { type: "diamond", size: "lg" },
     circle: { type: "oval", size: "med" },
+    "circle-filled": { type: "oval", size: "med" },
   };
   const labelLayer: Array<El | null> = [];
   const edgeEl = (edge: DiagramEdge, geo: { path: string }): Array<El | null> => {
@@ -418,26 +435,22 @@ export function buildSlide(input: SlideInput): BuiltSlide {
     const stroke = strokeAt >= 0 ? (used.add(strokeAt), cmds[strokeAt] as PathCmd) : undefined;
     // The end glyphs follow the stroke, end first: the ones PowerPoint draws
     // itself are taken; a crow's foot or a tee stays as drawn.
-    const notation = picture.view.settings?.notation;
-    const startMarker = endNotation(edge.startLabel, notation).marker;
-    const endMarker = endNotation(edge.endLabel, notation).marker;
-    const direction = edge.direction ?? "forward";
-    const endHead = edge.endHead ?? (direction !== "none" ? "arrow" : undefined);
-    const startHead = edge.startHead ?? (direction === "both" ? "arrow" : undefined);
+    const marks = lineEndMarks(edge, picture.view.settings?.notation);
     // The emitter draws the end's glyph first, then the start's; each one
     // PowerPoint can draw as a line end is taken, the rest stay as drawn.
     let cursor = strokeAt + 1;
-    const lineEnd = (tag: "headEnd" | "tailEnd", head: string | undefined, marker: unknown): string => {
-      if (!head || marker) return `<a:${tag} type="none"/>`;
+    const lineEnd = (tag: "headEnd" | "tailEnd", { head, badge }: EndMarks): string => {
+      if (!head) return `<a:${tag} type="none"/>`;
       const at = cursor++;
-      const mapped = HEAD_TYPE[head];
+      // Behind a badge the head stands off the box, where a line end can't be.
+      const mapped = badge ? undefined : HEAD_TYPE[head];
       if (!mapped) return `<a:${tag} type="none"/>`;
       if (cmds[at]?.op === "path") used.add(at);
       return `<a:${tag} type="${mapped.type}" w="${mapped.size}" len="${mapped.size}"/>`;
     };
     // PowerPoint's head is the line's START, its tail the end.
-    const tailXml = lineEnd("tailEnd", endHead, endMarker);
-    const headXml = lineEnd("headEnd", startHead, startMarker);
+    const tailXml = lineEnd("tailEnd", marks.end);
+    const headXml = lineEnd("headEnd", marks.start);
 
     const route = mapSegs(parsePath(geo.path), P);
     const g = connectorFor(route);
@@ -470,6 +483,18 @@ export function buildSlide(input: SlideInput): BuiltSlide {
     const routeBox = segsBounds(route);
     const els: Array<El | null> = [{ xml, box: routeBox }];
 
+    // A badge and its word move as one.
+    const badges: Array<El | null> = [];
+    cmds.forEach((c, i) => {
+      if (c.op !== "path" || c.part !== "badge") return;
+      used.add(i);
+      const word = cmds[i + 1];
+      const said = word?.op === "text" && word.part === "badge" ? word : undefined;
+      if (said) used.add(i + 1);
+      const name = said ? `Badge: ${said.text}` : "Badge";
+      badges.push(group(name, [decor(c, name), said ? decor(said, name) : null]));
+    });
+
     // The words: the label's lines as one box, everything else as drawn.
     const labelLines = edge.label
       ? cmds.flatMap((c, i) => (!used.has(i) && c.op === "text" && pieceOf(c.text, edge.label) ? [i] : []))
@@ -487,12 +512,13 @@ export function buildSlide(input: SlideInput): BuiltSlide {
       if (c.op === "text" || c.op === "circle") labelLayer.push(el);
       else els.push(el);
     });
+    els.push(...badges);
     return els;
   };
 
   // ── The tree: zones, frames with their members, connectors, cards, words ──
   const placed = new Map(geometry.nodes.map((n) => [n.node.id, n]));
-  const isOpenFrame = (n: { node: DiagramNode; chip: boolean }) => !!kindDef(registry, n.node.kind).container && !n.chip;
+  const isOpenFrame = (n: { node: DiagramNode; chip: boolean }) => !!kindDef(registry, n.node.kind).container && !n.chip && !(n.node as ViewNode).brief;
   /** The open frames holding a node on this slide, outermost first. */
   const framesOf = (id: string): string[] => {
     const chain: string[] = [];

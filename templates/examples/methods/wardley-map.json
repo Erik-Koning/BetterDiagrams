@@ -1,0 +1,295 @@
+{
+  "version": 1,
+  "nodes": [
+    {
+      "id": "s1",
+      "label": "Genesis",
+      "kind": "lane",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": 0,
+      "y": 0,
+      "w": 131,
+      "h": 566,
+      "fontSize": 13
+    },
+    {
+      "id": "s2",
+      "label": "Custom built",
+      "kind": "lane",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": 131,
+      "y": 0,
+      "w": 103,
+      "h": 566,
+      "fontSize": 13
+    },
+    {
+      "id": "s3",
+      "label": "Product (+rental)",
+      "kind": "lane",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": 234,
+      "y": 0,
+      "w": 138,
+      "h": 566,
+      "fontSize": 13
+    },
+    {
+      "id": "s4",
+      "label": "Commodity (+utility)",
+      "kind": "lane",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": 372,
+      "y": 0,
+      "w": 157,
+      "h": 566,
+      "fontSize": 13
+    },
+    {
+      "id": "public",
+      "label": "Public",
+      "kind": "wardley-anchor",
+      "icon": "none",
+      "description": "",
+      "parentId": "s3",
+      "zoneId": null,
+      "x": 45,
+      "y": 60,
+      "w": 48,
+      "h": 48,
+      "fontSize": 13
+    },
+    {
+      "id": "cup",
+      "label": "Cup of tea",
+      "kind": "wardley-component",
+      "icon": "none",
+      "description": "",
+      "parentId": "s3",
+      "zoneId": null,
+      "x": 56,
+      "y": 184,
+      "w": 26,
+      "h": 26,
+      "fontSize": 13
+    },
+    {
+      "id": "tea",
+      "label": "Tea",
+      "kind": "wardley-component",
+      "icon": "none",
+      "description": "",
+      "parentId": "s4",
+      "zoneId": null,
+      "x": 25,
+      "y": 286,
+      "w": 26,
+      "h": 26,
+      "fontSize": 13
+    },
+    {
+      "id": "water",
+      "label": "Hot water",
+      "kind": "wardley-component",
+      "icon": "none",
+      "description": "",
+      "parentId": "s4",
+      "zoneId": null,
+      "x": 94,
+      "y": 286,
+      "w": 26,
+      "h": 26,
+      "fontSize": 13
+    },
+    {
+      "id": "kettle",
+      "label": "Kettle",
+      "kind": "wardley-component",
+      "icon": "none",
+      "description": "",
+      "parentId": "s2",
+      "zoneId": null,
+      "x": 39,
+      "y": 388,
+      "w": 26,
+      "h": 26,
+      "fontSize": 13
+    },
+    {
+      "id": "ekettle",
+      "label": "Electric kettle",
+      "kind": "wardley-component",
+      "icon": "none",
+      "description": "",
+      "parentId": "s3",
+      "zoneId": null,
+      "status": "planned",
+      "x": 56,
+      "y": 490,
+      "w": 26,
+      "h": 26,
+      "fontSize": 13
+    },
+    {
+      "id": "power",
+      "label": "Power",
+      "kind": "wardley-component",
+      "icon": "none",
+      "description": "",
+      "parentId": "s4",
+      "zoneId": null,
+      "x": 25,
+      "y": 490,
+      "w": 26,
+      "h": 26,
+      "fontSize": 13
+    },
+    {
+      "id": "blend",
+      "label": "Personal blend",
+      "kind": "wardley-component",
+      "icon": "none",
+      "description": "",
+      "parentId": "s1",
+      "zoneId": null,
+      "x": 53,
+      "y": 286,
+      "w": 26,
+      "h": 26,
+      "fontSize": 13
+    }
+  ],
+  "edges": [
+    {
+      "id": "e0",
+      "source": "public",
+      "target": "cup",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "relation": "wardley-needs",
+      "direction": "none"
+    },
+    {
+      "id": "e1",
+      "source": "cup",
+      "target": "tea",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "relation": "wardley-needs",
+      "direction": "none",
+      "start": {
+        "side": "bottom",
+        "auto": true
+      }
+    },
+    {
+      "id": "e2",
+      "source": "cup",
+      "target": "water",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "relation": "wardley-needs",
+      "direction": "none",
+      "start": {
+        "side": "right",
+        "auto": true
+      }
+    },
+    {
+      "id": "e3",
+      "source": "cup",
+      "target": "blend",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "relation": "wardley-needs",
+      "direction": "none",
+      "start": {
+        "side": "left",
+        "auto": true
+      }
+    },
+    {
+      "id": "e4",
+      "source": "water",
+      "target": "kettle",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "relation": "wardley-needs",
+      "direction": "none",
+      "start": {
+        "side": "left",
+        "auto": true
+      },
+      "end": {
+        "side": "right",
+        "auto": true
+      },
+      "points": [
+        [
+          449,
+          338
+        ]
+      ]
+    },
+    {
+      "id": "e5",
+      "source": "kettle",
+      "target": "power",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "relation": "wardley-needs",
+      "direction": "none",
+      "start": {
+        "side": "right",
+        "auto": true
+      }
+    },
+    {
+      "id": "e6",
+      "source": "kettle",
+      "target": "ekettle",
+      "label": "",
+      "labelT": 0.5,
+      "style": "dashed",
+      "color": "rose",
+      "relation": "wardley-evolves",
+      "endHead": "arrow",
+      "start": {
+        "side": "bottom",
+        "auto": true
+      }
+    }
+  ],
+  "meta": {
+    "title": "Tea shop: Wardley map"
+  },
+  "settings": {
+    "layout": {
+      "direction": "down"
+    }
+  }
+}

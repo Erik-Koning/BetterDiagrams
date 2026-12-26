@@ -16,8 +16,10 @@ import {
   type LintLayoutOptions,
 } from "../contract/layout-lint";
 import { layoutCandidates, layoutGaps, type ArrangeOptions, type LayoutCandidate } from "../contract/arrange";
+import { contextMapHub } from "../contract/context-map";
 import { directedLayout } from "../contract/directed";
 import {
+  ANNOTATION_KINDS,
   DIRECTED_METHODS,
   DIRECTED_PRIORITIES,
   LAYOUT_ALGORITHMS,
@@ -26,6 +28,7 @@ import {
   LAYOUT_GAP_RANGE,
   LAYOUT_SHAPES,
   LAYOUT_SPACINGS,
+  POINT_KINDS,
   type DiagramTemplate,
   type DirectedMethod,
   type DirectedPreferences,
@@ -224,6 +227,54 @@ export function DirectedControls({
           </select>
         </label>
       ) : null}
+    </div>
+  );
+}
+
+/**
+ * The box a context map goes round. Left alone it is the best-connected one,
+ * and the list says which that is.
+ */
+export function ContextMapControls({
+  template,
+  frame,
+  containerKinds,
+  onHub,
+  className,
+}: {
+  template: DiagramTemplate;
+  /** The card drilled into; null is the top level. */
+  frame: string | null | undefined;
+  containerKinds: readonly string[];
+  /** A box by id, or null for the best-connected one. */
+  onHub: (id: string | null) => void;
+  className?: string;
+}) {
+  const level = frame ?? null;
+  const { contextMap: asked, ...settings } = template.settings ?? {};
+  const best = contextMapHub({ ...template, settings }, { frame: level, containerKinds });
+  // On a box's own level the middle is the box, unless something in it was named.
+  const chosen =
+    asked?.hub === undefined || (level && !template.nodes.some((n) => n.id === asked.hub && n.parentId === level))
+      ? undefined
+      : contextMapHub(template, { frame: level, containerKinds });
+  const boxes = template.nodes.filter(
+    (n) => (n.parentId ?? null) === level && !ANNOTATION_KINDS.includes(n.kind as string) && !POINT_KINDS.includes(n.kind as string),
+  );
+  const nameOf = (id: string | undefined) => (template.nodes.find((n) => n.id === id) ?? template.zones?.find((z) => z.id === id))?.label.trim();
+  return (
+    <div className={`as-directed${className ? ` ${className}` : ""}`}>
+      <label className="as-directed__row" title="The box in the middle, with everything else set round it">
+        <span className="as-paths__caption">Around</span>
+        <select className="as-select" value={chosen ?? ""} aria-label="Around" onChange={(event) => onHub(event.target.value || null)}>
+          <option value="">{level ? `The box itself: ${nameOf(level) || level}` : nameOf(best) ? `Best connected: ${nameOf(best)}` : "Best connected"}</option>
+          {boxes.map((n) => (
+            <option key={n.id} value={n.id}>
+              {n.label.trim() || n.id}
+            </option>
+          ))}
+        </select>
+      </label>
     </div>
   );
 }

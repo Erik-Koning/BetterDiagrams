@@ -13,7 +13,8 @@
  *
  * It listens on 127.0.0.1 only, since every request it answers spends the
  * key: `HOST=0.0.0.0` (or an address of this machine) opens it to the
- * network — put your own auth in front first. `PORT` moves it.
+ * network — first say who may use it, with `authorize` as `serveAiRequest`'s
+ * last argument, or put your own auth in front. `PORT` moves it.
  */
 import { createServer } from "node:http";
 import { createDiagramRoute, serveAiRequest } from "@mosphere/better-diagrams/server";

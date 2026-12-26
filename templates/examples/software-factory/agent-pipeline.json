@@ -426,6 +426,7 @@
     "title": "Agent pipeline: checkout feature"
   },
   "settings": {
+    "inferBoundary": true,
     "styleRules": [
       {
         "id": "queued",

@@ -258,7 +258,7 @@ export const own = (obj: unknown, key: string): unknown =>
  * so dragging a box never restyles it (and the editor needn't re-judge the
  * rules for every frame of a drag).
  */
-export const GEOMETRY_FIELDS: ReadonlySet<string> = new Set(["x", "y", "w", "h", "points", "labelT", "start", "end"]);
+export const GEOMETRY_FIELDS: ReadonlySet<string> = new Set(["x", "y", "w", "h", "points", "labelT", "labelAlign", "start", "end"]);
 
 export function walk(start: unknown, segments: readonly string[]): unknown {
   let at = start;

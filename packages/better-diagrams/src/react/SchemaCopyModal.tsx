@@ -16,10 +16,10 @@
  */
 import { useMemo, useRef, useState, useEffect } from "react";
 import { Modal } from "./chrome";
-import { CloudScopePicker, scopeFor, type CloudScope } from "./CloudScopePicker";
+import { CloudScopePicker, MethodPicker, scopeFor, type CloudScope } from "./CloudScopePicker";
 import { copyText } from "./copy-text";
 import { UiIcon } from "./ui-icons";
-import type { CloudOption, CloudResourceOption } from "./template-prompt";
+import type { CloudOption, CloudResourceOption, MethodOption } from "./template-prompt";
 
 /** Which form of the schema the copy carries. */
 export type SchemaForm = "full" | "content";
@@ -43,6 +43,10 @@ export interface SchemaCopyModalProps {
   initialClouds?: readonly string[];
   /** The document's own cloud kinds, offered as a per-cloud preset. */
   usedResources?: readonly string[];
+  /** Diagramming methods to offer as chips (`methodOptions`). Their choice is `scope.methods`. */
+  methods?: MethodOption[];
+  /** The methods ticked at open — pass the document's `referencedMethods`. */
+  initialMethods?: readonly string[];
   /** The prompt for a scope. `geometry: false` asks for the elements-only form. */
   buildPrompt: (scope: CloudScope, opts: { geometry: boolean }) => string;
   /**
@@ -93,6 +97,8 @@ export function SchemaCopyModal({
   resources,
   initialClouds,
   usedResources,
+  methods,
+  initialMethods,
   buildPrompt,
   buildTaskPrompt,
   initialFocus = "architecture",
@@ -101,7 +107,10 @@ export function SchemaCopyModal({
   onCopied,
   copy = copyText,
 }: SchemaCopyModalProps) {
-  const [scope, setScope] = useState<CloudScope>(() => scopeFor(initialClouds ?? [], resources ?? []));
+  const [scope, setScope] = useState<CloudScope>(() => ({
+    ...scopeFor(initialClouds ?? [], resources ?? []),
+    ...(methods?.length ? { methods: [...(initialMethods ?? [])] } : {}),
+  }));
   const [form, setForm] = useState<SchemaForm>("full");
   const [focus, setFocus] = useState<SchemaFocus>(initialFocus);
   const tasks = focus === "tasks" && !!buildTaskPrompt;
@@ -169,6 +178,10 @@ export function SchemaCopyModal({
             onChange={setScope}
             usedResources={usedResources}
           />
+        ) : null}
+
+        {methods?.length && !tasks ? (
+          <MethodPicker methods={methods} value={scope.methods ?? []} onChange={(next) => setScope((was) => ({ ...was, methods: next }))} />
         ) : null}
 
         {!scoped || scope.clouds.length ? null : (

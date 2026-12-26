@@ -3,11 +3,13 @@ import { validateSequence, type SequenceTemplate } from "./sequence";
 import {
   insertMessage,
   messageSlotAt,
+  noteAcrossAt,
   nudgeMessages,
   retargetMessage,
   wrapMessages,
 } from "./sequence-edit";
-import { FIRST_MSG_Y, ROW_HEIGHT, rowY } from "./sequence-layout";
+import { COLUMN_SPACING, FIRST_MSG_Y, ROW_HEIGHT, lifelineX, rowY } from "./sequence-layout";
+import { NOTE_ACROSS_PAD } from "./sequence-rows";
 
 /** Three columns, four rows, a loop over the middle two. */
 const doc: SequenceTemplate = validateSequence({
@@ -25,19 +27,41 @@ const doc: SequenceTemplate = validateSequence({
   fragments: [{ id: "f", kind: "loop", label: "retry", from: "m2", to: "m3" }],
 });
 
+/** Its four rows, on the even grid: nothing in it needs room. */
+const GRID = [0, 1, 2, 3].map(rowY);
+
 const ids = (t: SequenceTemplate) => t.messages.map((m) => m.id);
 
 describe("messageSlotAt", () => {
   it("puts a message drawn above the first row first", () => {
-    expect(messageSlotAt(FIRST_MSG_Y - 30, 4)).toBe(0);
+    expect(messageSlotAt(FIRST_MSG_Y - 30, GRID)).toBe(0);
   });
 
   it("puts one drawn between two rows after the upper one", () => {
-    expect(messageSlotAt(rowY(1) + ROW_HEIGHT / 2, 4)).toBe(2);
+    expect(messageSlotAt(rowY(1) + ROW_HEIGHT / 2, GRID)).toBe(2);
   });
 
   it("puts one drawn below the last row last", () => {
-    expect(messageSlotAt(rowY(9), 4)).toBe(4);
+    expect(messageSlotAt(rowY(9), GRID)).toBe(4);
+  });
+});
+
+describe("noteAcrossAt", () => {
+  const over = (participant: string, across: string) => ({ id: "n", text: "", side: "over" as const, participant, across });
+  const edge = (column: number) => lifelineX(column) - NOTE_ACROSS_PAD;
+
+  it("stands where it stood when it hasn't moved, whichever way round it was said", () => {
+    expect(noteAcrossAt(doc, over("a", "b"), edge(0))).toEqual({ participant: "a", across: "b" });
+    expect(noteAcrossAt(doc, over("c", "b"), edge(1))).toEqual({ participant: "c", across: "b" });
+  });
+
+  it("moves along a column, as wide as it was", () => {
+    expect(noteAcrossAt(doc, over("a", "b"), edge(0) + COLUMN_SPACING * 0.6)).toEqual({ participant: "b", across: "c" });
+  });
+
+  it("stays on the diagram", () => {
+    expect(noteAcrossAt(doc, over("a", "b"), 9000)).toEqual({ participant: "b", across: "c" });
+    expect(noteAcrossAt(doc, over("b", "c"), -9000)).toEqual({ participant: "a", across: "b" });
   });
 });
 

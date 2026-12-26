@@ -286,6 +286,17 @@ describe("buildMultiViewHtml — the drill-down page", () => {
     expect(text).not.toMatch(/src="http|href="http|@import/);
   });
 
+  it("gives a box with only a boundary map a level where the document infers or one was made, and not otherwise", async () => {
+    const views = async (over: object) => {
+      const text = await (await BUILTIN_EXPORTERS.html.run({ template: { ...DOC, ...over } as typeof DOC, registry, filename: "drill" }))!.blob.text();
+      return { keys: [...text.matchAll(/data-view="([^"]*)"/g)].map((m) => m[1]), marks: [...text.matchAll(/class="bd-link" href="(#[^"]*)"/g)].map((m) => m[1]) };
+    };
+    expect(await views({})).toEqual({ keys: ["", "pay"], marks: [] });
+    // Its address says what it is inside, and each picture that draws the box has its ⊞.
+    expect(await views({ settings: { inferBoundary: true } })).toEqual({ keys: ["", "pay", "web", "api"], marks: ["#/web", "#/pay/api"] });
+    expect(await views({ meta: { ...DOC.meta, views: { web: { shown: { "ghost:pay": true } } } } })).toEqual({ keys: ["", "pay", "web"], marks: ["#/web"] });
+  });
+
   it("keeps the flat-document page byte-identical to the single-view builder", async () => {
     const flat = validateTemplate({
       version: 1,

@@ -90,14 +90,15 @@ searches the diagram (rather than starting a chord — ⌘K then W would close t
 
 The studio's toolbar has a **Settings** menu with what the web app keeps in its header:
 
-- **Copy schema…**: the format for an AI agent, scoped to the clouds you tick (or the task-flow
-  format). **Edit JSON…**: paste what an agent wrote, repaired and checked before it lands, or
+- **Copy schema…**: the format for an AI agent, scoped to the clouds and diagram methods you tick (or
+  the task-flow format). **Edit JSON…**: paste what an agent wrote, repaired and checked before it lands, or
   edit the whole document as text. **Derive sequence**: a new sequence file from the diagram's
   numbered connections (`seq`).
 - **View**: light or dark (or follow VS Code), marketing or technical, gradients, minimap, lines
   on hover, the AI panel and the accent colour. These are VS Code settings (below), so they hold
   for every diagram and window. **Read-only** is this editor's alone.
-- **Examples**: replace the diagram with the multi-cloud or plain example (⌘Z undoes it).
+- **Examples**: replace the diagram with the multi-cloud or plain example, or one for a use or a
+  diagram method (⌘Z undoes it).
 
 The title bar's ◐ button (**Better Diagrams: Toggle Light/Dark**) switches the theme too.
 
@@ -121,13 +122,14 @@ plus the diagram's **Checks**.
   `vscode.lm.invokeTool`) get these tools, which they use unasked or when you name them:
   - `#betterDiagramsSchema`: the format. It takes `kind` (`architecture`, `tasks` or
     `sequence`), `clouds` (`aws`, `azure`, `gcp`: their component kinds join the vocabulary),
+    `methods` (`idef0`, `dfd`, `archimate`, `uml`…: the elements and lines of that notation),
     `geometry: false` (no positions; the editor lays it out) and `file`: an existing diagram,
-    which tailors the format to its kind and the clouds it uses. Its answer goes to the agent
+    which tailors the format to its kind and the clouds and methods it uses. Its answer goes to the agent
     only: the chat shows the call, not the prompt.
   - `#betterDiagramsPrompt`: the same prompt, for you. Ask for it in the chat ("#betterDiagramsPrompt
     for a sequence diagram") and it opens in a read-only tab and goes on your clipboard, to paste
     into another AI. It is the prompt **Copy Schema & System Prompt** copies, and takes the same
-    `kind`, `clouds`, `geometry` and `file`. The agent hears only that you have it.
+    `kind`, `clouds`, `methods`, `geometry` and `file`. The agent hears only that you have it.
   - `#betterDiagramsValidate`: a check of a `file` (as VS Code has it, unsaved edits included)
     or of `json` text. It says whether the file opens, what the editor would repair or drop
     (unknown keys, values outside the vocabulary, edges to nothing) and lists the Checks. For a
@@ -136,7 +138,7 @@ plus the diagram's **Checks**.
   - `#betterDiagramsArrange`: lays a `file` out with the editor's own arrangements, as one edit
     Undo takes back. `scope: "all"` arranges the whole diagram: Best fit, which keeps a
     placement that already measures well, or the `mode` named (`flow`, `untangle`, `directed`,
-    `roadmap`), which is recorded so Tidy keeps it. `scope: "new"` places only the boxes in `ids`,
+    `roadmap`, `context-map`), which is recorded so Tidy keeps it. `scope: "new"` places only the boxes in `ids`,
     and any with no position, beside what they're wired to; nothing else moves. `scope: "polish"`
     keeps the arrangement and fixes it by the smallest moves.
   - `#betterDiagramsBuild`: builds up a `file`'s hierarchy by box id, the way the hierarchy view
@@ -156,8 +158,10 @@ plus the diagram's **Checks**.
   with the clouds you pick) and adds a short pointer to it to `AGENTS.md`, `CLAUDE.md` or
   `.github/copilot-instructions.md`, whichever you choose. Nothing else in those files changes,
   and running it again refreshes the file and leaves a single pointer. It never writes over a
-  file it didn't write. A script can skip the questions:
-  `executeCommand("betterDiagrams.addAgentInstructions", { clouds, target, pointers })`.
+  file it didn't write. When a new version of the extension teaches a different format, it offers to
+  refresh the file, once; a file a newer version wrote, or a formatter has been over, is left alone.
+  A script can skip the questions:
+  `executeCommand("betterDiagrams.addAgentInstructions", { clouds, methods, target, pointers })`.
 
 ## Settings
 

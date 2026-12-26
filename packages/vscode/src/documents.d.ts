@@ -3,17 +3,18 @@
  * editor shares so a file reads, renders and warns the same in both.
  */
 declare module "@app/documents.js" {
-  import type { DiagramTemplate, RegistryExtensions, SequenceTemplate, Theme } from "@mosphere/better-diagrams";
+  import type { DiagramTemplate, RegistryExtensions, SequenceTemplate, Theme, ValidateOptions } from "@mosphere/better-diagrams";
 
   export type DocumentKind = "architecture" | "sequence";
   export type ViewMode = "light" | "dark";
 
   export const registry: RegistryExtensions;
+  export const VALIDATE: ValidateOptions;
   export const kindOf: (doc: unknown) => DocumentKind;
   export function validateDoc(kind: "sequence", doc: unknown): SequenceTemplate;
-  export function validateDoc(kind: "architecture", doc: unknown): DiagramTemplate;
-  export function validateDoc(kind: DocumentKind, doc: unknown): DiagramTemplate | SequenceTemplate;
-  export function lossOf(kind: DocumentKind, raw: unknown, doc: DiagramTemplate | SequenceTemplate): string[];
+  export function validateDoc(kind: "architecture", doc: unknown, options?: ValidateOptions): DiagramTemplate;
+  export function validateDoc(kind: DocumentKind, doc: unknown, options?: ValidateOptions): DiagramTemplate | SequenceTemplate;
+  export const lossOf: (kind: DocumentKind, raw: unknown, options?: ValidateOptions) => string[];
   export const DEFAULT_VIEW: {
     mode: ViewMode;
     studioMode: "technical" | "marketing";

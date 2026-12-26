@@ -422,6 +422,77 @@ describe("the right-click menu", () => {
     await waitFor(() => expect(last(onChange).messages[1]).toMatchObject({ from: "c", to: "b" }));
   });
 
+  describe("on one of several picked messages", () => {
+    /** Pick each of these by its label, then right-click the last. */
+    const pickAndOpen = async (...texts: string[]) => {
+      for (const [i, text] of texts.entries()) press(await labelOf(text), { shiftKey: i > 0 });
+      await waitFor(() =>
+        expect(document.querySelectorAll(".as-seq-msg__label--selected")).toHaveLength(texts.length),
+      );
+      fireEvent.contextMenu(await labelOf(texts.at(-1)!), { clientX: 300, clientY: 200 });
+      return screen.findByRole("menu", { name: "Actions" });
+    };
+
+    it("sets the style of them all, as one undo step, and marks a style only when they share it", async () => {
+      const onChange = vi.fn();
+      const ref = createRef<SequenceStudioHandle>();
+      mount(<SequenceStudio ref={ref} defaultValue={doc} onChange={onChange} />);
+      await pickAndOpen("one", "three");
+      expect(screen.queryByRole("menuitemradio", { name: "sync", checked: true })).toBeNull();
+      expect(screen.queryByRole("menuitemradio", { name: "reply", checked: true })).toBeNull();
+
+      fireEvent.click(screen.getByRole("menuitemradio", { name: "async" }));
+      await waitFor(() => expect(last(onChange).messages.map((m) => m.style)).toEqual(["async", "sync", "async"]));
+
+      fireEvent.contextMenu(await labelOf("one"), { clientX: 300, clientY: 200 });
+      expect(await screen.findByRole("menuitemradio", { name: "async", checked: true })).toBeInTheDocument();
+      fireEvent.keyDown(window, { key: "Escape" });
+      fireEvent.keyDown(window, { key: "z", metaKey: true });
+      await waitFor(() => expect(ref.current!.getTemplate().messages.map((m) => m.style)).toEqual(["sync", "sync", "reply"]));
+    });
+
+    it("reverses them all where they stand, but not one to itself", async () => {
+      const onChange = vi.fn();
+      const withSelf = validateSequence({
+        ...doc,
+        messages: [...doc.messages, { id: "m4", from: "a", to: "a", label: "four" }],
+      });
+      mount(<SequenceStudio defaultValue={withSelf} onChange={onChange} />);
+      await pickAndOpen("one", "two", "four");
+      fireEvent.click(screen.getByRole("menuitem", { name: "Reverse 2 messages" }));
+      await waitFor(() =>
+        expect(last(onChange).messages.map((m) => `${m.label} ${m.from}>${m.to}`)).toEqual([
+          "one b>a",
+          "two c>b",
+          "three c>b",
+          "four a>a",
+        ]),
+      );
+    });
+
+    it("says how many it deletes, and leaves out what is for one", async () => {
+      const onChange = vi.fn();
+      mount(<SequenceStudio defaultValue={doc} onChange={onChange} />);
+      await pickAndOpen("one", "two");
+      expect(screen.queryByRole("menuitem", { name: /Rename|Insert message below|Add note beside/ })).toBeNull();
+      expect(screen.getByRole("menuitem", { name: /Duplicate 2 messages/ })).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("menuitem", { name: /Delete 2 messages/ }));
+      await waitFor(() => expect(labels(last(onChange))).toEqual(["three"]));
+    });
+
+    it("is for the pressed one alone when that is not among them", async () => {
+      const onChange = vi.fn();
+      mount(<SequenceStudio defaultValue={doc} onChange={onChange} />);
+      await pickAndOpen("one", "two");
+      fireEvent.keyDown(window, { key: "Escape" });
+      fireEvent.contextMenu(await labelOf("three"), { clientX: 300, clientY: 200 });
+      fireEvent.click(await screen.findByRole("menuitem", { name: /Reverse direction/ }));
+      await waitFor(() =>
+        expect(last(onChange).messages.map((m) => `${m.from}>${m.to}`)).toEqual(["a>b", "b>c", "b>c"]),
+      );
+    });
+  });
+
   it("on the canvas, adds a message between the columns either side, at that moment", async () => {
     const onChange = vi.fn();
     const { container } = mount(<SequenceStudio defaultValue={doc} onChange={onChange} />);
@@ -494,6 +565,23 @@ describe("the right-click menu", () => {
     fireEvent.contextMenu(screen.getByText("Retried", { selector: ".as-seq-note" }), { clientX: 500, clientY: 200 });
     fireEvent.click(await screen.findByRole("menuitem", { name: /Delete/ }));
     await waitFor(() => expect(last(onChange).notes ?? []).toEqual([]));
+  });
+
+  it("stretches a note over two participants and back, from the inspector", async () => {
+    const onChange = vi.fn();
+    const noted = validateSequence({ ...doc, notes: [{ id: "n", text: "Careful", side: "over", participant: "a", at: "m1" }] });
+    const { container } = mount(<SequenceStudio defaultValue={noted} onChange={onChange} />);
+
+    fireEvent.click((await screen.findByText("Careful", { selector: ".as-seq-note" })).closest(".react-flow__node")!);
+    const width = () => (container.querySelector('.react-flow__node[data-id="note:n"]') as HTMLElement).style.width;
+    const narrow = width();
+    fireEvent.change(await screen.findByLabelText("Stretch the note to"), { target: { value: "c" } });
+    await waitFor(() => expect(last(onChange).notes![0]).toMatchObject({ side: "over", participant: "a", across: "c" }));
+    expect(parseFloat(width())).toBeGreaterThan(parseFloat(narrow) * 2);
+
+    fireEvent.change(screen.getByLabelText("Note side"), { target: { value: "right" } });
+    await waitFor(() => expect(last(onChange).notes![0]!.across).toBeUndefined());
+    expect(screen.queryByLabelText("Stretch the note to")).toBeNull();
   });
 
   it("on a frame, changes its kind, and its branches leave with a kind that has none", async () => {

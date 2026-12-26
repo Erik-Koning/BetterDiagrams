@@ -30,7 +30,9 @@ import {
   LAYOUT_ENDS,
   LAYOUT_SHAPES,
   LAYOUT_SPACINGS,
+  LEVEL_SIDES,
   NOTATIONS,
+  BOUNDARY_VIEWS,
   HTML_LINES,
   HTML_TIMELINES,
   HTML_TIMELINE_DATES,
@@ -57,6 +59,7 @@ import {
 } from "../contract/schema";
 import { ZONE_KEYS, ZONE_OUTLINES, ZONE_SHAPES } from "../contract/zones";
 import { PATH_KEYS } from "../contract/paths";
+import { END_BADGE_FILLS, END_BADGE_KEYS, END_BADGE_SHAPES, LABEL_ALIGNS } from "../contract/line-ends";
 import {
   ACTIVATION_KEYS,
   FRAGMENT_ELSE_KEYS,
@@ -72,6 +75,7 @@ import {
   validateSequence,
 } from "../contract/sequence";
 import { ALL_CLOUD_KIND_IDS } from "../contract/cloud";
+import { ALL_METHOD_KIND_IDS } from "../contract/methods";
 
 /**
  * Allowed keys for the object at `path` (array indices normalised to "*"),
@@ -146,6 +150,9 @@ const architectureKeyLookup: KeyLookup = (path) => {
       return SETTINGS_KEYS;
     case "settings.roadmap":
       return ROADMAP_AXIS_KEYS;
+    case "edges.*.startBadge":
+    case "edges.*.endBadge":
+      return END_BADGE_KEYS;
     default:
       return null;
   }
@@ -262,7 +269,7 @@ export function buildArchitectureLint(
   } = {},
 ): JsonDocLint {
   // Cloud pack ids are base vocabulary, exactly as validateTemplate treats them.
-  const kinds = setOf(NODE_KINDS, ALL_CLOUD_KIND_IDS, vocab.kinds);
+  const kinds = setOf(NODE_KINDS, ALL_CLOUD_KIND_IDS, ALL_METHOD_KIND_IDS, vocab.kinds);
   const icons = setOf(ICON_NAMES, vocab.icons);
   const providers = setOf(PROVIDER_IDS, vocab.providers);
   const providersRule = (path: string): ValueRule => ({
@@ -288,6 +295,12 @@ export function buildArchitectureLint(
       { path: "edges.*", key: "direction", allowed: setOf(EDGE_DIRECTIONS), noun: "direction", describe: "a direction", consequence: "It will be ignored (the edge defaults to forward)." },
       { path: "edges.*", key: "startHead", allowed: setOf(EDGE_HEADS), noun: "end glyph", describe: "an end glyph", consequence: "It will be ignored (the end follows the direction setting)." },
       { path: "edges.*", key: "endHead", allowed: setOf(EDGE_HEADS), noun: "end glyph", describe: "an end glyph", consequence: "It will be ignored (the end follows the direction setting)." },
+      ...["edges.*.startBadge", "edges.*.endBadge"].flatMap((path) => [
+        { path, key: "shape", allowed: setOf(END_BADGE_SHAPES), noun: "badge shape", describe: "a badge shape", consequence: "It will be ignored (the badge is a squircle)." },
+        { path, key: "fill", allowed: setOf(END_BADGE_FILLS), noun: "badge fill", describe: "a badge fill", consequence: "It will be ignored (the badge is an outline)." },
+      ]),
+      { path: "edges.*", key: "labelAlign", allowed: setOf(LABEL_ALIGNS), noun: "label end", describe: "an end of the line", consequence: "It will be ignored (the label rides the line)." },
+      { path: "nodes.*", key: "outside", allowed: setOf(LEVEL_SIDES), noun: "side", describe: "a side of the box it is in", consequence: "It will be ignored (the node stands inside its parent)." },
       { path: "edges.*", key: "routing", allowed: setOf(EDGE_ROUTINGS), noun: "routing", describe: "a routing", consequence: "It will be ignored (the edge inherits the diagram default)." },
       { path: "zones.*", key: "shape", allowed: setOf(ZONE_SHAPES), noun: "zone shape", describe: "a zone shape", consequence: 'It will be inserted as "rounded".' },
       { path: "zones.*", key: "outline", allowed: setOf(ZONE_OUTLINES), noun: "zone outline", describe: "a zone outline", consequence: "It will be ignored (the outline stays solid)." },
@@ -301,6 +314,7 @@ export function buildArchitectureLint(
       { path: "settings.layout", key: "ends", allowed: setOf(LAYOUT_ENDS), noun: "line ends setting", describe: "a line ends setting", consequence: "It will be ignored (each line gets its own place on a box)." },
       { path: "settings.layout", key: "spacing", allowed: setOf(LAYOUT_SPACINGS), noun: "layout spacing", describe: "a layout spacing", consequence: "It will be ignored (normal spacing is used)." },
       { path: "settings", key: "notation", allowed: setOf(NOTATIONS), noun: "notation", describe: "a notation", consequence: "It will be ignored (ends show both the symbol and the text)." },
+      { path: "settings", key: "boundaryView", allowed: setOf(BOUNDARY_VIEWS), noun: "boundary view", describe: "a boundary view", consequence: "It will be ignored (the inside of a box is shown as a map)." },
       { path: "settings", key: "htmlLines", allowed: setOf(HTML_LINES), noun: "HTML lines setting", describe: "an HTML lines setting", consequence: "It will be ignored (the HTML page shows every line)." },
       { path: "settings", key: "htmlTimeline", allowed: setOf(HTML_TIMELINES), noun: "HTML timeline setting", describe: "an HTML timeline setting", consequence: "It will be ignored (the HTML page opens with its timeline bar)." },
       { path: "settings", key: "htmlTimelineDate", allowed: setOf(HTML_TIMELINE_DATES), noun: "HTML timeline date", describe: "an HTML timeline date", consequence: "It will be ignored (the HTML page's timeline opens on today)." },
@@ -313,8 +327,11 @@ export function buildArchitectureLint(
     refs: [
       { path: "edges.*", key: "source", pool: "node", noun: "node id", consequence: "The whole edge will be dropped on insert." },
       { path: "edges.*", key: "target", pool: "node", noun: "node id", consequence: "The whole edge will be dropped on insert." },
+      { path: "settings.contextMap", key: "hub", pool: "node", optional: true, noun: "node id", consequence: "It will be cleared on insert (the best-connected box is the middle)." },
       { path: "nodes.*", key: "parentId", pool: "node", optional: true, noun: "node id", consequence: "It will be cleared on insert." },
       { path: "nodes.*", key: "zoneId", pool: "zone", optional: true, noun: "zone id", consequence: "It will be cleared on insert." },
+      { path: "edges.*", key: "sourcePart", pool: "node", optional: true, noun: "node id", consequence: "It will be cleared on insert (the line goes to the box alone)." },
+      { path: "edges.*", key: "targetPart", pool: "node", optional: true, noun: "node id", consequence: "It will be cleared on insert (the line goes to the box alone)." },
       { path: "edges.*", key: "startField", pool: "field", optional: true, noun: "field id", consequence: "It will be cleared on insert (the line attaches to the box)." },
       { path: "edges.*", key: "endField", pool: "field", optional: true, noun: "field id", consequence: "It will be cleared on insert (the line attaches to the box)." },
       { path: "paths.*", key: "steps", pool: "element", each: true, noun: "node or edge id", consequence: "It will be dropped from the path on insert." },

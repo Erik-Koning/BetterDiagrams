@@ -21,14 +21,20 @@ dropping a file in (or copying it up from `scratch/`); it appears the next time
 the menu opens. The app never deletes a file here.
 
 A folder per use is welcome (`software-factory/`, `delivery/`, `architecture/`,
-`operations/`): the menu lists the examples at any depth, under a caption for
+`operations/`, `methods/`): the menu lists the examples at any depth, under a caption for
 each folder, and VS Code's **Settings → Examples** offers the ones in folders.
 
-Twelve sit at the top:
+Thirteen sit at the top:
 
 - `multi-cloud-deployment`: zones and provider toggles.
+- `where-to-start`: incidents per service, for the Hotspots view: what to fix first.
 - `order-flow`: a sequence.
 - `bakery-data-model`: entities, fields, and key paths.
+- `context-map`: one domain and what is round it. Six sources stand on its
+  left, its interfaces on its right and its store at its foot, with a badge at
+  each end of a line for the part each side plays (supplier, conformist,
+  anti-corruption layer) and a legend saying so. It has no coordinates: its
+  `settings.arrange` is `context-map`, and **Tidy** places it.
 - `task-flow`: a work plan, with tasks carrying points, assignees and done
   checks, prerequisite arrows, and hover-only dependencies.
 - `project-process`: a project run as phases. Four phase frames (Discover →
@@ -106,6 +112,21 @@ nested: a card with ⊞ opens onto the level inside it.
 - `nightly-data-pipeline`: jobs that run overnight, with a 30-minute
   heartbeat, a quality check failed three times, and a load waiting on
   warehouse maintenance.
+
+`methods/`: one for each diagramming method that has its own kinds. The README's
+*Diagramming methods* section says what each method is for.
+
+- `idef0-order-fulfilment` (nested): the context diagram (A-0), opening onto
+  four functions on the diagonal with feedback over and under them.
+- `dfd-threat-model`: a data flow diagram with two trust boundaries and STRIDE
+  tags.
+- `uml-class`, `uml-use-cases`, `sysml-requirements`, `archimate-layers`
+- `ddd-context-map`: seven bounded contexts, with each integration pattern as
+  badges. `event-storming`: commands, events, a policy and a hotspot.
+- `ai-agents`: an orchestrator, two agents, their tools and memory, a guardrail,
+  an evaluator and the person it escalates to.
+- `gsn-assurance-case`, `attack-tree`, `causal-loop`
+- `wardley-map`, `team-topologies`, `opportunity-tree`
 
 Every architecture here is also a round-trip case in
 `folder/generic.test.ts` — it must survive export → import unchanged, so a file

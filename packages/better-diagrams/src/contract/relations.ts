@@ -17,7 +17,10 @@
  * self-contained, a hand-edited line keeps its edit, and every renderer
  * draws exactly what is stored. The kind itself is what the legend counts.
  */
-import type { DiagramEdge, EdgeColor, EdgeHead, EdgeStyle } from "./schema";
+import type { EndBadge } from "./line-ends";
+import { METHOD_KIND_SHAPES, METHOD_RELATION_KINDS, methodOfKind, methodOfRelation, methodRelationFor } from "./methods";
+import { isPointedShape } from "./shapes";
+import type { DiagramEdge, EdgeAnchorSide, EdgeColor, EdgeDirection, EdgeHead, EdgeStyle } from "./schema";
 
 export interface RelationKindDef {
   /** The legend row and the inspector option. */
@@ -32,6 +35,22 @@ export interface RelationKindDef {
   /** Default cardinality at each end, in the crow's-foot text the canvas parses. */
   startLabel?: string;
   endLabel?: string;
+  /** Which ends are arrows, where it isn't the usual one at the target. */
+  direction?: EdgeDirection;
+  /** A mark at each end: "ACL" where a team translates, "+" where one thing raises another. */
+  startBadge?: EndBadge;
+  endBadge?: EndBadge;
+  /**
+   * The side of its box each end meets, where the side is what the line
+   * means: an IDEF0 control enters at the top. Tidy still says where along
+   * the side.
+   */
+  startSide?: EdgeAnchorSide;
+  endSide?: EdgeAnchorSide;
+  /** What the line says when nobody has written on it: "«satisfy»". */
+  keyword?: string;
+  /** The pack (methods.ts) it comes with: the picker and the prompts offer it with that pack. */
+  method?: string;
 }
 
 /**
@@ -121,6 +140,11 @@ export const RELATION_KIND_ORDER: readonly string[] = [
   "dependency",
 ];
 
+/** A line kind of the built-ins or of a pack: what `validateTemplate`, which has no registry, can look up. */
+export function knownRelation(id: string): RelationKindDef | undefined {
+  return Object.hasOwn(RELATION_KINDS, id) ? RELATION_KINDS[id] : Object.hasOwn(METHOD_RELATION_KINDS, id) ? METHOD_RELATION_KINDS[id] : undefined;
+}
+
 /** What an unregistered kind draws as: the plain reference line, named after its id. */
 export const FALLBACK_RELATION: RelationKindDef = {
   label: "Relationship",
@@ -129,10 +153,24 @@ export const FALLBACK_RELATION: RelationKindDef = {
   color: "slate",
 };
 
-/** The edge fields a kind dresses a line with, ready to spread onto the edge. */
-export function relationDressing(
-  def: RelationKindDef,
-): Pick<DiagramEdge, "style" | "color" | "startHead" | "endHead" | "startLabel" | "endLabel"> {
+/** The edge fields a kind can dress a line with. */
+export type RelationDressing = Pick<DiagramEdge, "style" | "color"> &
+  Partial<Pick<DiagramEdge, "startHead" | "endHead" | "startLabel" | "endLabel" | "direction" | "startBadge" | "endBadge" | "start" | "end">>;
+
+/** The kinds of the two boxes a line joins: a side only means something on a box of the pack that gives it a meaning. */
+export interface RelationEnds {
+  source: string;
+  target: string;
+}
+
+/**
+ * The edge fields a kind dresses a line with, ready to spread onto the edge.
+ * Given the kinds of the boxes it joins, a side is only given to an end on a
+ * box of the kind's own pack: a dot has no sides to choose between.
+ */
+export function relationDressing(def: RelationKindDef, ends?: RelationEnds): RelationDressing {
+  const sided = (kind: string | undefined) =>
+    kind === undefined || (methodOfKind(kind)?.id === def.method && !isPointedShape(METHOD_KIND_SHAPES[kind]));
   return {
     style: def.style,
     color: def.color,
@@ -140,7 +178,118 @@ export function relationDressing(
     ...(def.endHead ? { endHead: def.endHead } : {}),
     ...(def.startLabel ? { startLabel: def.startLabel } : {}),
     ...(def.endLabel ? { endLabel: def.endLabel } : {}),
+    ...(def.direction && def.direction !== "forward" ? { direction: def.direction } : {}),
+    ...(def.startBadge ? { startBadge: { ...def.startBadge } } : {}),
+    ...(def.endBadge ? { endBadge: { ...def.endBadge } } : {}),
+    // `auto`: Tidy is free to say where along the side, and a person to move it.
+    ...(def.startSide && sided(ends?.source) ? { start: { side: def.startSide, auto: true } } : {}),
+    ...(def.endSide && sided(ends?.target) ? { end: { side: def.endSide, auto: true } } : {}),
   };
+}
+
+/**
+ * The side a line's kind says that end of it meets, or undefined when any will
+ * do. What an arrow means in IDEF0 is the side it comes in by, so nothing that
+ * routes a line may choose another.
+ */
+export function heldSide(edge: Pick<DiagramEdge, "relation">, which: "start" | "end", kind: string | undefined): EdgeAnchorSide | undefined {
+  const pack = methodOfRelation(edge.relation);
+  if (!pack || kind === undefined || methodOfKind(kind) !== pack || isPointedShape(METHOD_KIND_SHAPES[kind])) return undefined;
+  const def = METHOD_RELATION_KINDS[edge.relation!];
+  return which === "start" ? def?.startSide : def?.endSide;
+}
+
+/** A line whose ends were let go of, with the sides its kind says put back. */
+export function withHeldSides(edge: DiagramEdge, kinds: ReadonlyMap<string, string>): DiagramEdge {
+  const start = edge.start ? undefined : heldSide(edge, "start", kinds.get(edge.source));
+  const end = edge.end ? undefined : heldSide(edge, "end", kinds.get(edge.target));
+  if (!start && !end) return edge;
+  return { ...edge, ...(start ? { start: { side: start, auto: true } } : {}), ...(end ? { end: { side: end, auto: true } } : {}) };
+}
+
+/** The fields a line still wears as its kind gave them: not the ones a person set by hand. */
+function wornOf(edge: Partial<DiagramEdge>, def: RelationKindDef, ends?: RelationEnds): string[] {
+  return Object.entries(relationDressing(def, ends)).flatMap(([key, value]) => {
+    const has = edge[key as keyof DiagramEdge];
+    // Where along its side an end stands is the layout's, so the side is what tells whose it is.
+    const same = key === "start" || key === "end"
+      ? !!(has as { auto?: boolean } | undefined)?.auto && (has as { side?: string }).side === (value as { side: string }).side
+      : JSON.stringify(has) === JSON.stringify(value);
+    return same ? [key] : [];
+  });
+}
+
+/** Whether where a line meets its boxes is part of what its kind means. */
+const hasSides = (def: RelationKindDef | undefined): def is RelationKindDef => !!def?.method && !!(def.startSide || def.endSide);
+
+type Kinds = Readonly<Record<string, RelationKindDef>>;
+const kindIn = (kinds: Kinds | undefined, id: string | undefined) => (id === undefined ? undefined : kinds ? kinds[id] : knownRelation(id));
+
+/**
+ * What changes on a line whose ends were moved, where its side is its meaning:
+ * an IDEF0 control whose end somebody put on the left of its box is an input
+ * now, and one let go of, or dropped on another box, goes back to the side
+ * its kind says. Nothing on any other line.
+ */
+export function sidesMeant(edge: Partial<DiagramEdge>, ends: RelationEnds, kinds?: Kinds): Partial<DiagramEdge> {
+  const was = kindIn(kinds, edge.relation);
+  if (!hasSides(was)) return {};
+  // Its box may be one that only takes another kind: what goes to a boundary arrow is an output.
+  const pinned = edge.end && !edge.end.auto && !edge.end.through && edge.end.side !== "right" ? edge.end.side : undefined;
+  const id = methodRelationFor(ends.source, ends.target, pinned ?? was.endSide) ?? edge.relation!;
+  const next = kindIn(kinds, id);
+  const change: Partial<DiagramEdge> = next && id !== edge.relation ? { relation: id, ...relationChange(edge, next, was, ends) } : {};
+  for (const which of ["start", "end"] as const) {
+    const held = heldSide({ relation: id }, which, ends[which === "start" ? "source" : "target"]);
+    // Where a person put it stays; where nobody did, the kind says.
+    if (edge[which] && !(edge[which]!.auto && held && edge[which]!.side !== held)) delete change[which];
+    else if (held) change[which] = { side: held, auto: true };
+  }
+  return change;
+}
+
+/**
+ * A line of a method's turned round. Such a kind reads from its source to its
+ * target ("realizes", "satisfies"), so what the line wears of it stays with
+ * the direction, where what a person gave an end goes with its box. `ends`
+ * are the boxes' kinds once it is turned. Undefined for any other line.
+ */
+export function relationTurned(edge: Partial<DiagramEdge>, turned: Partial<DiagramEdge>, ends: RelationEnds, kinds?: Kinds): Partial<DiagramEdge> | undefined {
+  const def = kindIn(kinds, edge.relation);
+  if (!def?.method) return undefined;
+  const worn = wornOf(edge, def, { source: ends.target, target: ends.source });
+  const OTHER: Record<string, string> = { startHead: "endHead", endHead: "startHead", startLabel: "endLabel", endLabel: "startLabel", startBadge: "endBadge", endBadge: "startBadge", start: "end", end: "start" };
+  const out: Record<string, unknown> = { ...turned };
+  for (const key of worn) if (key in OTHER) delete out[OTHER[key]!];
+  const dress = relationDressing(def, ends) as Record<string, unknown>;
+  for (const key of worn) if (dress[key] !== undefined && out[key] === undefined) out[key] = dress[key];
+  // A side that is a meaning is the new box's to say, whoever put the old one there.
+  if (hasSides(def)) {
+    delete out.start;
+    delete out.end;
+    Object.assign(out, sidesMeant(out as Partial<DiagramEdge>, ends, kinds));
+    for (const key of Object.keys(out)) if (out[key] === undefined) delete out[key];
+  }
+  return out as Partial<DiagramEdge>;
+}
+
+/**
+ * What changes on a line whose kind goes from `prev` to `next`: it takes the
+ * new kind's dress, and what it still wears of the old one's comes off, so a
+ * composition made a reference is not left with its diamond. What a person
+ * set by hand stays, since it isn't what the old kind gave.
+ */
+export function relationChange(
+  edge: Partial<DiagramEdge>,
+  next: RelationKindDef,
+  prev?: RelationKindDef,
+  ends?: RelationEnds,
+): Partial<DiagramEdge> {
+  const change: Record<string, unknown> = {};
+  for (const key of prev ? wornOf(edge, prev, ends) : []) change[key] = undefined;
+  const said = (edge.label ?? "").trim();
+  const label = next.keyword && (!said || said === prev?.keyword) ? next.keyword : said && said === prev?.keyword ? "" : undefined;
+  return { ...change, ...relationDressing(next, ends), ...(label === undefined ? {} : { label }) } as Partial<DiagramEdge>;
 }
 
 /**
@@ -153,7 +302,7 @@ export function relationDressing(
 export function resolveRelationKinds(
   extensions: Record<string, (Partial<RelationKindDef> & { label?: string }) | null> | undefined,
 ): { kinds: Record<string, RelationKindDef>; order: string[] } {
-  const kinds: Record<string, RelationKindDef> = { ...RELATION_KINDS };
+  const kinds: Record<string, RelationKindDef> = { ...RELATION_KINDS, ...METHOD_RELATION_KINDS };
   for (const [key, value] of Object.entries(extensions ?? {})) {
     if (value === null) {
       delete kinds[key];
@@ -164,9 +313,11 @@ export function resolveRelationKinds(
       ? { ...base, ...value }
       : { ...FALLBACK_RELATION, label: value.label ?? titleCase(key), ...value };
   }
+  // The built-ins, then a host's own. A method's are known but not listed: they
+  // are offered on that method's lines, not on every line there is.
   const order = [
     ...RELATION_KIND_ORDER.filter((k) => k in kinds),
-    ...Object.keys(kinds).filter((k) => !RELATION_KIND_ORDER.includes(k)),
+    ...Object.keys(kinds).filter((k) => !RELATION_KIND_ORDER.includes(k) && !(k in METHOD_RELATION_KINDS)),
   ];
   return { kinds, order };
 }

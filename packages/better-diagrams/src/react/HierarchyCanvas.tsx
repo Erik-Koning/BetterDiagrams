@@ -68,9 +68,10 @@ export type HierarchyAddPlace = "above" | "below" | "left" | "right";
 
 /**
  * Which way the canvas draws a level: the diagram as it is laid out, or the
- * same level as a hierarchy. View state — never in the document.
+ * same level as a hierarchy, or as a ranking of what to work on first. View
+ * state — never in the document.
  */
-export type StudioView = "diagram" | "hierarchy";
+export type StudioView = "diagram" | "hierarchy" | "hotspots";
 
 /** What the canvas tells its cells: what a press on one does. */
 interface CellData extends Record<string, unknown> {

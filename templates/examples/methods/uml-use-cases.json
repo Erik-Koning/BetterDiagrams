@@ -1,0 +1,269 @@
+{
+  "version": 1,
+  "nodes": [
+    {
+      "id": "member",
+      "label": "Member",
+      "kind": "actor",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": 0,
+      "y": 112,
+      "w": 48,
+      "h": 48,
+      "fontSize": 13
+    },
+    {
+      "id": "librarian",
+      "label": "Librarian",
+      "kind": "actor",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": 0,
+      "y": 208,
+      "w": 48,
+      "h": 48,
+      "fontSize": 13
+    },
+    {
+      "id": "lib",
+      "label": "Library system",
+      "kind": "group",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": 138,
+      "y": 0,
+      "w": 1028,
+      "h": 388,
+      "fontSize": 13
+    },
+    {
+      "id": "borrow",
+      "label": "Borrow a book",
+      "kind": "uml-usecase",
+      "icon": "none",
+      "description": "",
+      "parentId": "lib",
+      "zoneId": null,
+      "x": 382,
+      "y": 52,
+      "w": 264,
+      "h": 84,
+      "fontSize": 13
+    },
+    {
+      "id": "renew",
+      "label": "Renew a loan",
+      "kind": "uml-usecase",
+      "icon": "none",
+      "description": "",
+      "parentId": "lib",
+      "zoneId": null,
+      "x": 382,
+      "y": 164,
+      "w": 264,
+      "h": 84,
+      "fontSize": 13
+    },
+    {
+      "id": "fine",
+      "label": "Pay a fine",
+      "kind": "uml-usecase",
+      "icon": "none",
+      "description": "",
+      "parentId": "lib",
+      "zoneId": null,
+      "x": 28,
+      "y": 164,
+      "w": 264,
+      "h": 84,
+      "fontSize": 13
+    },
+    {
+      "id": "signin",
+      "label": "Sign in",
+      "kind": "uml-usecase",
+      "icon": "none",
+      "description": "",
+      "parentId": "lib",
+      "zoneId": null,
+      "x": 736,
+      "y": 164,
+      "w": 264,
+      "h": 84,
+      "fontSize": 13
+    },
+    {
+      "id": "catalogue",
+      "label": "Update the catalogue",
+      "kind": "uml-usecase",
+      "icon": "none",
+      "description": "",
+      "parentId": "lib",
+      "zoneId": null,
+      "x": 382,
+      "y": 276,
+      "w": 264,
+      "h": 84,
+      "fontSize": 13
+    }
+  ],
+  "edges": [
+    {
+      "id": "e0",
+      "source": "member",
+      "target": "borrow",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "direction": "none",
+      "start": {
+        "side": "right",
+        "t": 0.292,
+        "auto": true
+      },
+      "end": {
+        "side": "left",
+        "auto": true
+      }
+    },
+    {
+      "id": "e1",
+      "source": "member",
+      "target": "renew",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "direction": "none",
+      "start": {
+        "side": "right",
+        "t": 0.708,
+        "auto": true
+      },
+      "end": {
+        "side": "left",
+        "t": 0.262,
+        "auto": true
+      },
+      "points": [
+        [
+          456,
+          138
+        ]
+      ]
+    },
+    {
+      "id": "e2",
+      "source": "librarian",
+      "target": "catalogue",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "direction": "none",
+      "start": {
+        "side": "right",
+        "auto": true
+      },
+      "end": {
+        "side": "left",
+        "auto": true
+      },
+      "points": [
+        [
+          277,
+          314
+        ]
+      ]
+    },
+    {
+      "id": "e3",
+      "source": "borrow",
+      "target": "signin",
+      "label": "«include»",
+      "labelT": 0.5,
+      "style": "dashed",
+      "color": "slate",
+      "relation": "uml-include",
+      "endHead": "open",
+      "start": {
+        "side": "right",
+        "auto": true
+      },
+      "end": {
+        "side": "left",
+        "t": 0.262,
+        "auto": true
+      }
+    },
+    {
+      "id": "e4",
+      "source": "renew",
+      "target": "signin",
+      "label": "«include»",
+      "labelT": 0.5,
+      "style": "dashed",
+      "color": "slate",
+      "relation": "uml-include",
+      "endHead": "open",
+      "start": {
+        "side": "right",
+        "auto": true
+      },
+      "end": {
+        "side": "left",
+        "auto": true
+      }
+    },
+    {
+      "id": "e5",
+      "source": "catalogue",
+      "target": "signin",
+      "label": "«include»",
+      "labelT": 0.5,
+      "style": "dashed",
+      "color": "slate",
+      "relation": "uml-include",
+      "endHead": "open",
+      "start": {
+        "side": "right",
+        "auto": true
+      },
+      "end": {
+        "side": "left",
+        "t": 0.738,
+        "auto": true
+      }
+    },
+    {
+      "id": "e6",
+      "source": "fine",
+      "target": "renew",
+      "label": "«extend»",
+      "labelT": 0.5,
+      "style": "dashed",
+      "color": "slate",
+      "relation": "uml-extend",
+      "endHead": "open",
+      "start": {
+        "side": "right",
+        "auto": true
+      },
+      "end": {
+        "side": "left",
+        "auto": true
+      }
+    }
+  ],
+  "meta": {
+    "title": "Library: use cases"
+  }
+}

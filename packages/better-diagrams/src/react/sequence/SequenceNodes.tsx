@@ -7,6 +7,10 @@
  * overflow child, so it moves with its column for free — and because
  * absolutely-positioned children don't contribute to offsetHeight, React Flow
  * measures just the header.
+ *
+ * `nokey` on what can be pressed (here and on a message) keeps ⇧+click for
+ * adding to the selection: without it React Flow takes any press with ⇧ held
+ * as the start of a rubber band, and the press never arrives.
  */
 import { memo, useCallback, useState } from "react";
 import {
@@ -231,19 +235,14 @@ export const ParticipantNode = memo(function ParticipantNode({
         },
         alongEnd: () => commitSpanGeometry(barId),
         // A click: select this column, exactly as clicking its header does.
+        // With ⇧/⌘/Ctrl it is left to React Flow, whose click on the column
+        // follows: adding it here too would have that take it out again.
         click: (additive) => {
+          if (additive) return;
           setNodes((nodes) =>
-            nodes.map((n) =>
-              n.id === id
-                ? { ...n, selected: true }
-                : additive
-                  ? n
-                  : n.selected
-                    ? { ...n, selected: false }
-                    : n,
-            ),
+            nodes.map((n) => (n.id === id ? { ...n, selected: true } : n.selected ? { ...n, selected: false } : n)),
           );
-          if (!additive) setEdges((edges) => edges.map((e) => (e.selected ? { ...e, selected: false } : e)));
+          setEdges((edges) => edges.map((e) => (e.selected ? { ...e, selected: false } : e)));
         },
       });
     },
@@ -256,7 +255,7 @@ export const ParticipantNode = memo(function ParticipantNode({
     <>
       <ConnectHandles hidden={readOnly} />
       <div
-        className={`as-seq-head${selected ? " as-seq-head--selected" : ""}${p.status ? ` as-node--status-${p.status}` : ""}`}
+        className={`as-seq-head nokey${selected ? " as-seq-head--selected" : ""}${p.status ? ` as-node--status-${p.status}` : ""}`}
         style={{ "--as-seq-accent": accent } as CSSProperties}
         onDoubleClick={readOnly ? undefined : () => setRenamingId(id)}
       >
@@ -308,7 +307,7 @@ export const ParticipantNode = memo(function ParticipantNode({
         <div className="as-seq-lifeline__line" aria-hidden="true" />
         {!readOnly ? (
           <div
-            className="as-seq-lifeline__hit nodrag"
+            className="as-seq-lifeline__hit nodrag nokey"
             onPointerDown={startBar}
             title="Drag across to another lifeline for a message · down the lifeline for an activation bar"
           />
@@ -385,7 +384,7 @@ export const ActivationBarNode = memo(function ActivationBarNode({
         onResizeEnd={() => commitSpanGeometry(id)}
       />
       <div
-        className={`as-seq-bar${selected ? " as-seq-bar--selected" : ""}${readOnly ? "" : " nodrag"}`}
+        className={`as-seq-bar nokey${selected ? " as-seq-bar--selected" : ""}${readOnly ? "" : " nodrag"}`}
         style={{ "--as-seq-accent": accent } as CSSProperties}
         onPointerDown={readOnly ? undefined : pressBar}
         title={readOnly ? "Activation" : "Activation · drag up or down to move · drag across for a message"}
@@ -444,7 +443,7 @@ export const FragmentNode = memo(function FragmentNode({
         const fromIdx = index.get(frag.from) ?? 0;
         const toIdx = index.get(frag.to) ?? fromIdx;
         // A divider lives strictly inside (from .. to].
-        const wanted = Math.max(fromIdx + 1, Math.min(toIdx, messageRowAt(y + 20)));
+        const wanted = Math.max(fromIdx + 1, Math.min(toIdx, messageRowAt(y + 20, rows.map((r) => (r.data?.y as number) ?? 0))));
         // Two dividers on the same row is not a diagram — validation drops the
         // duplicate, so dropping one branch onto another used to DELETE that
         // branch. Land on the nearest row nobody else is holding instead.
@@ -510,7 +509,7 @@ export const FragmentNode = memo(function FragmentNode({
           />
         </>
       ) : null}
-      <div className={`as-seq-frag${selected ? " as-seq-frag--selected" : ""}`}>
+      <div className={`as-seq-frag nokey${selected ? " as-seq-frag--selected" : ""}`}>
         <div
           className="as-seq-frag__head"
           onDoubleClick={readOnly ? undefined : () => setRenamingId(id)}
@@ -560,7 +559,7 @@ export const SeqNoteNode = memo(function SeqNoteNode({
 
   return (
     <div
-      className={`as-seq-note${selected ? " as-seq-note--selected" : ""}`}
+      className={`as-seq-note nokey${selected ? " as-seq-note--selected" : ""}`}
       onDoubleClick={readOnly ? undefined : () => setRenamingId(id)}
       title={readOnly ? undefined : "Double-click to edit · drag to move"}
     >

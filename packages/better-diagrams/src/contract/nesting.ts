@@ -27,6 +27,9 @@ import {
   type IconName,
   type NodeKind,
 } from "./schema";
+import { hasOverlaps } from "./layout";
+import { placeAdded } from "./place-added";
+import { removeElements } from "./edit";
 
 /**
  * The inset a frame gives its children: room on three sides, and enough on top
@@ -123,7 +126,7 @@ export function inlineContents(
   const containers = new Set(opts.containerKinds ?? CONTAINER_KINDS);
   if (containers.has(target.kind as string)) return t;
 
-  const children = t.nodes.filter((n) => n.parentId === nodeId);
+  const children = t.nodes.filter((n) => n.parentId === nodeId && !n.outside);
   if (!children.length) return t;
 
   // Children are stored relative to their parent either way, so the shift is
@@ -155,8 +158,53 @@ export function inlineContents(
           h,
         };
       }
-      if (node.parentId === nodeId) return { ...node, x: node.x + dx, y: node.y + dy };
+      if (node.parentId === nodeId && !node.outside) return { ...node, x: node.x + dx, y: node.y + dy };
       return node;
     }),
   };
+}
+
+/**
+ * Take containers away and leave what they held where they were: a child keeps
+ * its place on the canvas, and its lines. One that stood outside a container
+ * stood by a frame that is gone, and goes beside what it is wired to; so does
+ * everything where the container was drawn shut, and its insides have no room.
+ */
+export function ungroup(
+  t: DiagramTemplate,
+  ids: readonly string[],
+  opts: { containerKinds?: readonly string[] } = {},
+): { template: DiagramTemplate; freed: string[] } {
+  const known = new Map(t.nodes.map((n) => [n.id, n]));
+  const containers = new Set(opts.containerKinds ?? CONTAINER_KINDS);
+  const gone = new Set(ids.filter((id) => known.has(id) && containers.has(known.get(id)!.kind as string)));
+  if (!gone.size) return { template: t, freed: [] };
+  const freed = t.nodes.filter((n) => n.parentId && gone.has(n.parentId) && !gone.has(n.id));
+  const homeless = new Set(freed.filter((n) => n.outside).map((n) => n.id));
+  const lifted = new Map(
+    freed.map((n) => {
+      let { x, y } = n;
+      let frame = known.get(n.parentId!);
+      const guard = new Set<string>();
+      for (; frame && gone.has(frame.id) && !guard.has(frame.id); frame = frame.parentId ? known.get(frame.parentId) : undefined) {
+        guard.add(frame.id);
+        x += frame.x;
+        y += frame.y;
+      }
+      const { outside: _outside, ...rest } = n;
+      // What the container stood outside of, what it held stands outside of.
+      const beside = known.get([...guard].at(-1)!)?.outside;
+      return [n.id, { ...rest, parentId: frame?.id ?? null, x, y, ...(beside && frame ? { outside: beside } : {}) }] as const;
+    }),
+  );
+  const open = removeElements({ ...t, nodes: t.nodes.map((n) => lifted.get(n.id) ?? n) }, { nodes: [...gone] }, { pointKinds: [] });
+  const opts2 = opts.containerKinds ? { containerKinds: opts.containerKinds } : {};
+  const settled = homeless.size ? placeAdded(open, [...homeless], opts2).template : open;
+  const parents = new Set([...lifted.values()].map((n) => n.parentId));
+  const crowded = [...parents].some((parent) => {
+    const row = settled.nodes.filter((n) => (n.parentId ?? null) === parent && !n.outside).map((n) => ({ ...n, parentId: null }));
+    const was = t.nodes.filter((n) => (n.parentId ?? null) === parent && !n.outside && !gone.has(n.id)).map((n) => ({ ...n, parentId: null }));
+    return hasOverlaps({ ...t, nodes: row, edges: [] }) && !hasOverlaps({ ...t, nodes: was, edges: [] });
+  });
+  return { template: crowded ? placeAdded(settled, [...lifted.keys()], opts2).template : settled, freed: [...lifted.keys()] };
 }

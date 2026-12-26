@@ -15,7 +15,7 @@ import {
   type DiagramTemplate,
   type RFEdgeLike,
 } from "./schema";
-import { drillableIds, focusPath, liftScopedReactFlow, scopedView } from "./scope";
+import { boundaryMapIds, drillableIds, focusPath, levelLineSources, liftScopedReactFlow, scopedView } from "./scope";
 
 const node = (over: Record<string, unknown> = {}) => ({
   id: "n",
@@ -42,8 +42,9 @@ const DOC: DiagramTemplate = validateTemplate({
   meta: {
     title: "Drill",
     routing: "orthogonal",
-    views: { pay: { nodes: { "ghost:web": { x: 120, y: 40, w: 170, h: 76 } } } },
+    views: { pay: { nodes: { "ghost:web": { x: -420, y: 40, w: 170, h: 76 } } } },
   },
+  settings: { inferBoundary: true },
   zones: [
     { id: "cloud", label: "Cloud", shape: "rect", provider: "aws", providers: ["aws"], x: 500, y: 0, w: 900, h: 700 },
   ],
@@ -139,7 +140,7 @@ describe("scopedView — nodes", () => {
     expect(web.label).toBe("N");
     expect(byId.get(`${GHOST_NODE_PREFIX}db`)!.label).toBe("N");
     // A ghost's saved per-view placement wins over the derived column.
-    expect([web.x, web.y]).toEqual([120, 40]);
+    expect([web.x, web.y]).toEqual([-420, 40]);
   });
 
   it("columns ghosts by direction — senders left, receivers right", () => {
@@ -253,12 +254,18 @@ describe("scopedView — edges", () => {
     expect(cross.start).toBeUndefined();
   });
 
-  it("converging externals summarize into one blank stand-in", () => {
-    const conv = view.edges.filter((e) => e.target === `${GHOST_NODE_PREFIX}ops`);
-    expect(conv).toHaveLength(1);
-    expect(conv[0].id).toBe("ghost:e-conv1");
-    expect(conv[0].source).toBe("workers");
-    expect(conv[0].label).toBe("");
+  it("draws a line between two elements on the level as itself, with what runs the same way inside them under it", () => {
+    const toOps = (t: DiagramTemplate) => scopedView(t, "pay").edges.filter((e) => e.target === `${GHOST_NODE_PREFIX}ops`).map((e) => [e.id, e.source, e.label]);
+    // e-conv1 starts at w1, inside the chip; e-conv2 at the chip itself.
+    expect(toOps(DOC)).toEqual([["ghost:e-conv2", "workers", "logs"]]);
+    expect(levelLineSources(DOC, "pay").get("ghost:e-conv2")).toEqual(["e-conv2", "e-conv1"]);
+    // With none of the level's own, those inside are drawn once for all of them.
+    const conv1 = DOC.edges.find((e) => e.id === "e-conv1")!;
+    const inside = { ...DOC, edges: [...DOC.edges.filter((e) => e.id !== "e-conv2"), { ...conv1, id: "e-conv3", label: "pages" }] };
+    expect(toOps(inside)).toEqual([["ghost:e-conv1", "workers", ""]]);
+    expect(levelLineSources(inside, "pay").get("ghost:e-conv1")).toEqual(["e-conv1", "e-conv3"]);
+    // Which says what they say, where they all say the same.
+    expect(toOps({ ...inside, edges: inside.edges.map((e) => (e.id === "e-conv3" ? { ...e, label: "alerts" } : e)) })).toEqual([["ghost:e-conv1", "workers", "alerts"]]);
   });
 
   it("the focus's own edges land on the boundary", () => {
@@ -273,9 +280,10 @@ describe("scopedView — edges", () => {
     expect(edge("e-grand")).toBeUndefined();
   });
 
-  it("every crossing edge appears exactly once", () => {
-    const keys = view.edges.map((e) => `${e.source}→${e.target}`);
-    expect(new Set(keys).size).toBe(keys.length);
+  it("every line of the document that shows on the level is said by exactly one line of it", () => {
+    const drawn = [...view.edges.filter((e) => !isGhostEdgeId(e.id)).map((e) => e.id), ...[...levelLineSources(DOC, "pay").values()].flat()];
+    expect(new Set(drawn).size).toBe(drawn.length);
+    expect(drawn.sort()).toEqual(DOC.edges.filter((e) => e.id !== "e-vpc").map((e) => e.id).sort());
   });
 
   it("the view doc renders through toReactFlow without collapse re-routing", () => {
@@ -365,6 +373,53 @@ describe("liftScopedReactFlow — edits write through", () => {
     const out = liftScopedReactFlow(rf.nodes, rf.edges, "pay", { base: DOC, meta: DOC.meta });
     // No boundary on this canvas — nothing gets re-anchored under pay.
     expect(out.nodes.find((n) => n.id === "web")!.parentId).toBeNull();
+  });
+});
+
+describe("boundaryMapIds", () => {
+  const shop = (over: Partial<DiagramTemplate> = {}) =>
+    validateTemplate({
+      version: 1,
+      nodes: [
+        node({ id: "crm", kind: "external" }),
+        node({ id: "orders" }),
+        node({ id: "vpc", kind: "group" }),
+        node({ id: "api", parentId: "vpc" }),
+        node({ id: "alone" }),
+        node({ id: "memo", kind: "text" }),
+      ],
+      edges: [
+        { id: "a", source: "crm", target: "orders", label: "" },
+        { id: "b", source: "orders", target: "api", label: "" },
+        { id: "c", source: "orders", target: "vpc", label: "" },
+        { id: "d", source: "memo", target: "orders", label: "" },
+      ],
+      ...over,
+    });
+  const closedKinds = ["text"];
+
+  it("is every box something is joined to, where the document infers", () => {
+    expect(boundaryMapIds(shop({ settings: { inferBoundary: true } }), { closedKinds })).toEqual(["crm", "orders", "vpc", "api"]);
+  });
+
+  it("is only those a map was made for, where it doesn't", () => {
+    expect(boundaryMapIds(shop(), { closedKinds })).toEqual([]);
+    const made = (view: object) => boundaryMapIds(shop({ meta: { views: { orders: view } } } as never), { closedKinds });
+    expect(made({ shown: { "ghost:crm": true } })).toEqual(["orders"]);
+    expect(made({ sides: { "ghost:crm": "right" } })).toEqual(["orders"]);
+    expect(made({ nodes: { "ghost:crm": { x: 0, y: 0, w: 170, h: 76 } } })).toEqual(["orders"]);
+    // Hidden from it, or pointing at nothing there: no map.
+    expect(made({ shown: { "ghost:crm": false } })).toEqual([]);
+    expect(made({ shown: { "ghost:gone": true } })).toEqual([]);
+    // A group's own arrangement of what it holds is not one.
+    expect(boundaryMapIds(shop({ meta: { views: { vpc: { nodes: { api: { x: 0, y: 0, w: 170, h: 76 } } } } } } as never), { closedKinds })).toEqual([]);
+  });
+
+  it("counts something added beside the box, and nothing when everything round it is hidden", () => {
+    const beside = shop();
+    expect(boundaryMapIds({ ...beside, nodes: [...beside.nodes, { ...beside.nodes[4]!, id: "feed", parentId: "alone", outside: "left" }] }, { closedKinds })).toEqual(["alone"]);
+    const hidden = shop({ settings: { inferBoundary: true }, meta: { views: { crm: { shown: { "ghost:orders": false } } } } } as never);
+    expect(boundaryMapIds(hidden, { closedKinds })).toEqual(["orders", "vpc", "api"]);
   });
 });
 

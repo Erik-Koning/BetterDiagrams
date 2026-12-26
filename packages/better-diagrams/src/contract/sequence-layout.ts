@@ -8,6 +8,8 @@
  * message time = array order. These helpers translate order to geometry
  * (`slotX`, `rowY`) and geometry back to order (`messageRowAt`) — the round
  * trip is exact, which is what makes the editor's inverse adapter total.
+ * `rowY` is the even grid rows stand on; sequence-rows.ts says where they stand
+ * once notes have the room they need.
  */
 
 // ── Constants ────────────────────────────────────────────────────────────────
@@ -46,7 +48,7 @@ export const slotX = (order: number): number => MARGIN_X + order * COLUMN_SPACIN
 /** The lifeline's x — centre of the participant column. */
 export const lifelineX = (order: number): number => slotX(order) + HEADER_W / 2;
 
-/** y of message row `index`. */
+/** y of message row `index` on the even grid: where it stands unless a note above it needs room (`sequenceRows`). */
 export const rowY = (index: number): number => FIRST_MSG_Y + index * ROW_HEIGHT;
 
 /** Whether an activation bar from `top` down `height` is on its lifeline at a message row's `y`. */
@@ -59,18 +61,13 @@ export const barCoversRow = (top: number, height: number, y: number): boolean =>
  */
 export const barReach = (onBar: boolean): number => (onBar ? BAR_W / 2 : 0);
 
-/** Nearest message row for a y — exact inverse of `rowY` at row centres. */
-export const messageRowAt = (y: number): number =>
-  Math.max(0, Math.round((y - FIRST_MSG_Y) / ROW_HEIGHT));
+/** Nearest of the rows standing at `rows` for a y; halfway between two, the lower one. */
+export const messageRowAt = (y: number, rows: readonly number[]): number =>
+  rows.reduce((best, at, i) => (Math.abs(at - y) <= Math.abs(rows[best]! - y) ? i : best), 0);
 
 /** Column order for an x — exact inverse of `slotX` at column origins. */
 export const columnAt = (x: number): number =>
   Math.max(0, Math.round((x - MARGIN_X) / COLUMN_SPACING));
-
-/** Total lifeline extent for a diagram with `messageCount` rows. */
-export function diagramHeight(messageCount: number): number {
-  return FIRST_MSG_Y + Math.max(messageCount, 1) * ROW_HEIGHT + BOTTOM_PAD;
-}
 
 /**
  * Stable ascending sort by a coordinate. `Array.prototype.sort` is stable, so

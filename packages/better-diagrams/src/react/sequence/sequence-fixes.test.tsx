@@ -472,8 +472,12 @@ describe("Insert ▸ Message", () => {
 
     const strips = container.querySelectorAll(".as-seq-lifeline__hit");
     press(strips[0] as HTMLElement);
+    // The key held, and the click a browser sends after the press: that click is what adds the column.
+    fireEvent.keyDown(document, { key: "Shift", code: "ShiftLeft", shiftKey: true });
     press(strips[4] as HTMLElement, { shiftKey: true });
-    await waitFor(() => expect(screen.queryByLabelText("Message label")).toBeNull());
+    fireEvent.click(strips[4] as HTMLElement, { shiftKey: true });
+    fireEvent.keyUp(document, { key: "Shift", code: "ShiftLeft" });
+    await waitFor(() => expect(container.querySelectorAll(".as-seq-head--selected")).toHaveLength(2));
 
     fireEvent.keyDown(window, { key: "m" });
 
@@ -544,6 +548,78 @@ describe("a model reply that was cut off", () => {
     await user.click(screen.getByRole("button", { name: "Generate sequence" }));
 
     expect(await screen.findByText(/cut off, so anything after/)).toBeInTheDocument();
+  });
+});
+
+describe("a model reply that asked for what isn't there", () => {
+  it("says so in the panel, and tells the model with the next refinement only", async () => {
+    const user = userEvent.setup();
+    const reply = (to: string) => ({
+      version: 1,
+      participants: [{ id: "a", label: "A", kind: "service" }, { id: "b", label: "B", kind: "service" }],
+      messages: [{ id: "m1", from: "a", to: "b", label: "one", style: "sync" }, { id: "m2", from: "b", to, label: "two", style: "sync" }],
+    });
+    // The first as text, the second as a document the host has parsed.
+    const generate = vi.fn().mockResolvedValueOnce(JSON.stringify(reply("gone"))).mockResolvedValueOnce(reply("nobody")).mockResolvedValue(reply("a"));
+    mount(<SequenceStudio defaultValue={example} generate={generate} />);
+
+    await user.click(screen.getByRole("button", { name: /AI/ }));
+    await user.type(screen.getByPlaceholderText(/Describe the sequence/), "a flow");
+    await user.click(screen.getByRole("button", { name: "Generate sequence" }));
+    expect(await screen.findByText('1 message left out: there\'s no participant "gone" for it to join.')).toBeInTheDocument();
+
+    const refine = async (text: string) => {
+      await user.type(screen.getByPlaceholderText(/add a retry loop/), text);
+      await user.click(screen.getByRole("button", { name: "Apply refinement" }));
+    };
+    await refine("fix that");
+    expect(await screen.findByText(/no participant "nobody"/)).toBeInTheDocument();
+    expect(screen.queryByText(/no participant "gone"/)).not.toBeInTheDocument();
+    expect(generate.mock.calls[0]![0].history).toBeUndefined();
+    expect(generate.mock.calls[1]![0].history).toEqual([
+      { role: "user", content: "a flow" },
+      { role: "assistant", content: expect.stringContaining('no participant "gone"') },
+    ]);
+    // Nothing lost: the panel closes, as it did.
+    await refine("and that");
+    await waitFor(() => expect(screen.queryByRole("heading", { name: "Generate sequence" })).not.toBeInTheDocument());
+    await user.click(screen.getByRole("button", { name: /AI/ }));
+    await refine("one more");
+    await waitFor(() => expect(generate).toHaveBeenCalledTimes(4));
+    expect(generate.mock.calls[3]![0].history).toBeUndefined();
+  });
+
+  it("is still what a request is about after one that failed, and not after another file is opened", async () => {
+    const user = userEvent.setup();
+    const stray = JSON.stringify({ version: 1, participants: [{ id: "a", label: "A" }], messages: [{ id: "m1", from: "a", to: "gone", label: "one" }] });
+    const generate = vi.fn().mockResolvedValueOnce(stray).mockRejectedValueOnce(new Error("Offline")).mockResolvedValue(stray);
+    const files = [{ id: "f1", name: "One", kind: "sequence" as const }, { id: "f2", name: "Two", kind: "sequence" as const }];
+    const two = { ...example, meta: { title: "Two" } };
+    const studio = (id: string, value: typeof example) => <SequenceStudio value={value} files={files} activeFileId={id} generate={generate} />;
+    const { rerender } = mount(studio("f1", example));
+    const apply = () => user.click(screen.getByRole("button", { name: "Apply refinement" }));
+
+    await user.click(screen.getByRole("button", { name: /AI/ }));
+    await user.type(screen.getByPlaceholderText(/add a retry loop/), "tidy");
+    await apply();
+    const lost = /no participant "gone"/;
+    await screen.findByText(lost);
+    await user.type(screen.getByPlaceholderText(/add a retry loop/), "fix that");
+    await apply();
+    await screen.findByText("Offline");
+    expect(screen.getByText(lost)).toBeInTheDocument();
+    await apply();
+    await waitFor(() => expect(generate).toHaveBeenCalledTimes(3));
+    expect(generate.mock.calls[2]![0].history).toEqual(generate.mock.calls[1]![0].history);
+    expect(generate.mock.calls[2]![0].history).toHaveLength(2);
+    await screen.findByText(lost);
+
+    rerender(studio("f2", two));
+    await waitFor(() => expect(screen.queryByText(lost)).not.toBeInTheDocument());
+    await user.type(screen.getByPlaceholderText(/add a retry loop/), "tidy");
+    await apply();
+    await waitFor(() => expect(generate).toHaveBeenCalledTimes(4));
+    expect(generate.mock.calls[3]![0].history).toBeUndefined();
   });
 });
 

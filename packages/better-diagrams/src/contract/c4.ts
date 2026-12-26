@@ -29,7 +29,9 @@
  * page, the scoped view an export is drawn from and the `c4-level` check all
  * read it, so they cannot disagree about which level a canvas is.
  */
+import { methodLevelLabel } from "./method-numbers";
 import { ALL_CLOUD_KIND_IDS } from "./cloud";
+import { ALL_METHOD_KIND_IDS, methodOfKind } from "./methods";
 import { ANNOTATION_KINDS, C4_LEVELS, CONTAINER_KINDS, hiddenInline, type C4Level, type DiagramTemplate } from "./schema";
 
 /**
@@ -81,6 +83,7 @@ const OTHER_PICTURE_KINDS: ReadonlySet<string> = new Set([
   "exclusive",
   "parallel",
   "inclusive",
+  ...ALL_METHOD_KIND_IDS.filter((kind) => !methodOfKind(kind)?.software),
 ]);
 
 export interface C4Options {
@@ -174,12 +177,14 @@ export function levelAt(template: DiagramTemplate, depth: number, opts: C4Option
 /**
  * What the level pill says `depth` drills below the top canvas:
  * "C2 · Containers", "C3 · Components", "C4+ · Code" past the last level —
- * or "Level 2" in a document with no C4 level.
+ * or "Level 2" in a document with no C4 level. Told which box is open, it says
+ * what a method that names its levels calls this one: IDEF0's "A1 ·
+ * Decomposition".
  */
-export function levelLabelAt(template: DiagramTemplate, depth: number, opts: C4Options = {}): string {
+export function levelLabelAt(template: DiagramTemplate, depth: number, opts: C4Options = {}, focusId: string | null = null): string {
   const { level } = topLevel(template, opts);
   const down = Math.max(0, depth);
-  if (!level) return `Level ${down + 1}`;
+  if (!level) return (focusId === null && down > 0 ? undefined : methodLevelLabel(template, focusId, down, opts.containerKinds)) ?? `Level ${down + 1}`;
   const index = C4_LEVELS.indexOf(level) + down;
   if (index >= C4_LEVELS.length) return `C4+ · ${C4_LEVEL_NAMES.code}`;
   return `C${index + 1} · ${C4_LEVEL_NAMES[C4_LEVELS[index]]}`;

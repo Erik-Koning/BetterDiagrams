@@ -225,7 +225,7 @@ export function addConnected(
     h: n.h + n.up + n.down,
   });
   const obstacles = template.nodes
-    .filter((n) => ownParent(n) === parentId)
+    .filter((n) => !n.outside && ownParent(n) === parentId)
     .map((n) => footprint({ ...n, up: hangAbove(n), down: hangBelow(n) }));
   const a = footprint({ ...anchor, up: hangAbove(anchor), down: hangBelow(anchor) });
 
@@ -322,7 +322,7 @@ export function addConnected(
     const frame = nodes[at.get(frameId) ?? -1];
     const child = nodes[at.get(childId) ?? -1];
     if (!frame || !child || !isOpen(frame)) return;
-    const others = nodes.filter((n) => n.parentId === frame.id && n.id !== child.id);
+    const others = nodes.filter((n) => n.parentId === frame.id && !n.outside && n.id !== child.id);
     const c = footprint({ ...child, up: hangAbove(child), down: hangBelow(child) });
     const runs = LANE_KINDS.includes(frame.kind as string) ? laneRuns(frame) : null;
 

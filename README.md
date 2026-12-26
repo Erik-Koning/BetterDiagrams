@@ -2,7 +2,8 @@
 
 Embeddable React diagram editors — **architecture** diagrams (nodes, groups, infra zones with
 provider switching) and **sequence** diagrams (participants, messages, activation bars,
-combined fragments). An LLM authors a JSON document, React Flow renders it, a human drags it
+combined fragments) — in C4, UML, BPMN, IDEF0, ArchiMate, data flow, event storming and
+[more methods](#diagramming-methods). An LLM authors a JSON document, React Flow renders it, a human drags it
 into shape, and the edits save back to the same JSON.
 
 ```bash
@@ -67,6 +68,131 @@ off. Behind a custom base URL only the model set for it is offered, since a gate
 own. The dev server says which model it found when it starts. The keys stay in the server
 (`@mosphere/better-diagrams/server`); the browser only ever sees `/api/diagram`.
 
+## Diagramming methods
+
+33 methods and notations, in 8 families. Some are drawn with the built-in kinds. The rest have a **method pack**: the
+node kinds and line kinds of that notation, ready to pick. All of them are the same document, so
+drill-down, the hierarchy view, Tidy, Checks, Compare, the timeline, folders and every export work on
+each. **Not covered** says where a notation goes further than this package does.
+
+#### Software architecture
+
+| Method | What it shows | How it is drawn here | Not covered |
+|---|---|---|---|
+| **C4 model (C1–C4)** | How a system fits its surroundings, and what it is made of, a level at a time | `actor`, `system`, `service`…; `meta.level`; drill into any box for the next level · [example](templates/examples/inside-a-box.json) |  |
+| **C4 system landscape** | Every system in an organisation, and who uses them | A context diagram with several `system` nodes, framed by `group` |  |
+| **C4 dynamic diagram** | Which parts work together, in what order, for one feature | Numbered lines (`seq`) and named `paths` |  |
+| **Deployment and cloud architecture** | What runs where | Zones, provider switching and the AWS, Azure and GCP packs · [example](templates/examples/multi-cloud-deployment.json) |  |
+| **UML sequence diagram** | Who calls whom, and when | The sequence editor: lifelines, activations, alt, opt, loop, par and break frames · [example](templates/examples/order-flow.json) | Not every UML fragment: no `critical`, `neg` or `ref` |
+| **UML class and object diagrams** | Types, what they hold and how they relate | `uml-class`, `uml-interface`; `settings.notation: "uml"` · [example](templates/examples/methods/uml-class.json) | Attributes and operations share one list, with no line between them |
+| **UML use case, component, package and deployment diagrams** | What a system does for whom, and how it is packaged and deployed | `uml-usecase`, `uml-component`, `uml-package`, `uml-node` · [example](templates/examples/methods/uml-use-cases.json) |  |
+| **State machines (UML, Harel)** | The states a thing can be in, and what moves it | `state`, `start`, `end`; a state's own machine is one drill in · [example](templates/examples/state-machine-turnstile.json) | No orthogonal regions or history states |
+| **AI agent architecture** | How agents, tools, memory, guardrails and people fit together | `ai-*` kinds beside the language-model kinds. There is no standard notation for this yet: the pack follows the workflow patterns practitioners name · [example](templates/examples/methods/ai-agents.json) |  |
+
+#### Process and function
+
+| Method | What it shows | How it is drawn here | Not covered |
+|---|---|---|---|
+| **Flow chart (ISO 5807)** | The steps and decisions of a procedure | `terminator`, `process`, `decision`, `io`, `document`, `subprocess` · [example](templates/examples/flowchart-euclid.json) |  |
+| **Business process models (BPMN 2.0)** | A business process, with its events and gateways | `start`, `end`, `event`, the three gateways, pools and lanes · [example](templates/examples/bpmn-shipment.json) | The commonest elements, not the whole standard: no choreographies or compensation, and no BPMN XML |
+| **Swimlane, cross-functional flow chart** | Who does which step | `lane` containers, across the page or down it · [example](templates/examples/swimlane-approvals.json) |  |
+| **IDEF0 function model** | What an operation does, and what feeds, governs and performs each function | `idef0-*` kinds; inputs left, controls top, outputs right, mechanisms below; numbered boxes on the diagonal; decomposition by drilling in · [example](templates/examples/methods/idef0-order-fulfilment.json) | No call arrows and no tunnel parentheses |
+| **Data flow diagram (Yourdon–DeMarco)** | Where data comes from, what changes it and where it rests | `dfd-*` kinds, numbered processes, context to level n by drilling in · [example](templates/examples/methods/dfd-threat-model.json) |  |
+
+#### Data
+
+| Method | What it shows | How it is drawn here | Not covered |
+|---|---|---|---|
+| **Entity–relationship diagram (crow's foot, UML)** | Entities, keys and cardinality | `table`, `enum` and `fields`; `settings.notation`; import from SQL, DBML, Prisma… · [example](templates/examples/bakery-data-model.json) |  |
+| **Data lineage** | Which column a column comes from | The document's `lineage`, traced field to field |  |
+
+#### Domain-driven design
+
+| Method | What it shows | How it is drawn here | Not covered |
+|---|---|---|---|
+| **Context map (strategic DDD)** | How bounded contexts, and the teams behind them, integrate | The seven integration patterns as line kinds; `settings.arrange: "context-map"` for one context · [example](templates/examples/methods/ddd-context-map.json) |  |
+| **Event storming** | What happens in a domain, found out together | `es-*` sticky notes in time order; a `group` per phase or context · [example](templates/examples/methods/event-storming.json) |  |
+| **Domain storytelling** | A domain, as its people tell it | `actor` and `icon` nodes, and lines numbered with `seq` |  |
+
+#### Enterprise architecture
+
+| Method | What it shows | How it is drawn here | Not covered |
+|---|---|---|---|
+| **ArchiMate 3.2 and 4** | Motivation, strategy, business, applications and technology in one model | `archimate-*` kinds and the eleven relationships · [example](templates/examples/methods/archimate-layers.json) | Which relationship may join which elements isn't checked, there are no junctions, and there is no Open Exchange file |
+| **Capability map, organisation chart** | What an organisation can do, or who reports to whom | Nested boxes in the hierarchy view, or the tree layout |  |
+| **4+1 views, arc42** | One architecture described for several readers | A document for each view: a context diagram, a component diagram, a sequence, a deployment | The views are separate documents; arc42's text belongs in your docs |
+
+#### Systems, safety and security
+
+| Method | What it shows | How it is drawn here | Not covered |
+|---|---|---|---|
+| **SysML requirement and block diagrams** | Hardware and software as one system, traced to its requirements | `sysml-*` kinds; satisfy, verify, derive, refine, trace · [example](templates/examples/methods/sysml-requirements.json) | The diagrams, not the SysML 2 language: no textual notation or parametrics |
+| **Threat model (STRIDE)** | Where a system can be attacked | A data flow diagram with trust boundaries (`group`) and threats as tags; the checks point at flows that cross one · [example](templates/examples/methods/dfd-threat-model.json) |  |
+| **Fault tree, attack tree** | What combination of causes leads to a failure, or to a breach | `ft-*` kinds with AND and OR gates · [example](templates/examples/methods/attack-tree.json) | Probabilities are written, not computed |
+| **Assurance case (GSN)** | Why a system, or an AI model, is safe enough: claims down to evidence | `gsn-*` kinds; the checks find a claim with no evidence · [example](templates/examples/methods/gsn-assurance-case.json) | No modules or patterns |
+| **Causal loop diagram** | The feedback that makes a system behave as it does | `cl-*` kinds; + and − at the lines' ends · [example](templates/examples/methods/causal-loop.json) |  |
+
+#### Strategy and organisation
+
+| Method | What it shows | How it is drawn here | Not covered |
+|---|---|---|---|
+| **Wardley map** | What users need, what that stands on, and how evolved each part is | `wardley-*` kinds in four `lane` columns, one for each stage of evolution · [example](templates/examples/methods/wardley-map.json) | A component's lane is its stage; where it stands within the lane is by hand |
+| **Team Topologies** | Which kind each team is, and how they work together | `tt-*` kinds and the three interaction modes · [example](templates/examples/methods/team-topologies.json) |  |
+| **Opportunity solution tree, impact map, OKR tree** | How the things a team builds serve an outcome | `ost-*` kinds and the tree layout · [example](templates/examples/methods/opportunity-tree.json) |  |
+
+#### Planning and delivery
+
+| Method | What it shows | How it is drawn here | Not covered |
+|---|---|---|---|
+| **Task graph (PERT, critical path)** | What has to be done before what | `task` and `milestone`; the critical path is lit · [example](templates/examples/task-flow.json) |  |
+| **Roadmap (Gantt)** | What happens when | Dates and `settings.arrange: "roadmap"` · [example](templates/examples/roadmap.json) |  |
+| **Software factory, agent work** | What agents are working on, and what waits for a person | Tasks with states, gates and events · [example](templates/examples/software-factory/agent-factory.json) |  |
+
+Whole frameworks such as TOGAF and Zachman are not notations: draw their diagrams with ArchiMate, BPMN
+and the entity–relationship kinds. There is no support for charts with two scaled axes (quadrants,
+technology radars), value stream maps, fishbone diagrams or Petri nets.
+
+### Method packs
+
+- **Picking one.** The node picker lists the methods a document already uses straight after the core
+  kinds, and the others under **Diagram methods**. Its lines are offered in **Relationship kind** when
+  either end is one of its boxes, and choosing one draws the line the way the notation does: dash,
+  colour, heads, badges and `«keyword»`. Changing the kind takes off what the last one put on.
+- **For an LLM.** The base prompt says nothing about them. The copy dialogs have a row of methods to
+  tick, starting with the ones the document uses; the AI panel teaches the ones it uses or that the
+  request names ("draw an IDEF0 of our intake"). In code: `promptForClouds([], { methods: ["idef0"] })`,
+  or `buildMethodPromptSections(["idef0"])` from the contract.
+- **Always valid data.** Their kinds validate without a registry, as the cloud packs' do. A partial
+  definition in `registry.nodeKinds` or `registry.relationKinds` changes one, and `null` removes it.
+- **As data.** `METHODS` is the table above. `METHOD_PACKS` is the packs, `referencedMethods(doc)` says
+  which a document uses, and `methodsNamedIn(text)` which a request asks for.
+
+**IDEF0** has rules of its own, and follows them:
+
+- An arrow's side is its meaning: inputs enter on the left, controls at the top and mechanisms from
+  below, and outputs leave on the right. Draw a line to the top of a function and it is a control;
+  move its end to the left and it is an input. No layout or router moves it to another side.
+- **Tidy** sets the functions on the diagonal in the order the document lists them, with right-angle
+  arrows: a control that comes back goes up and over, an input or a mechanism down and under.
+  Another **Algorithm** in Arrange lays it out as an ordinary diagram.
+- Boxes are numbered by that order (`A0`, `A1`, `A11`), and the level is named for the function that is
+  open: *A-0 · Context*, *A0 · Decomposition*. The numbers are worked out, never stored
+  (`methodNumbers`). Data flow diagrams number their processes the same way (`0`, `1`, `1.1`).
+- Inside a function, what stands above it is a control (`"outside": "top"`), with a **+** of its own.
+  A line that says which part it goes on to (`targetPart`) comes in at that part.
+
+**Checks** a method is firm on run by themselves, and say nothing about other diagrams:
+
+| Rule | Finds |
+|---|---|
+| `idef0-arrows` | a function with no control, or no output |
+| `idef0-box-count` | a function broken down into fewer than three others, or more than six |
+| `dfd-flow` | data moving between stores or external entities with no process |
+| `dfd-process-balance` | a process with flows only in, or only out |
+| `dfd-boundary` | a flow that crosses a trust boundary without saying how it is protected (`tech`) |
+| `gsn-unsupported` | a goal or strategy with nothing under it, unless tagged `undeveloped` |
+| `ft-gate-causes` | a gate with fewer than two causes |
+
 ## Using it
 
 ```jsx
@@ -116,7 +242,7 @@ shadow.
 | `legendFolded` / `defaultLegendFolded` / `onLegendFoldedChange` | `LegendSection[]`, callback | The legend's sections folded down to their titles. A click on a section's title folds it, and another opens it, for an editor and a reader alike. The sections are `LEGEND_SECTIONS`, top to bottom: `elements`, `lines` (the key to the notation), `infrastructure`, `relationships`, `paths`, `routes`, `critical`, `plan`, `people`, `styles`. A filter that is on (a Plan count, a person, a style) stays in view in a folded section, so there is always a way back. Controlled the same way as `view`: the callback fires for a click on a title and for the `ref`, with the whole list in the legend's order, and names a section can't have are dropped (`legendSections`). Only the screen: a picture exported keeps every row, and the interactive HTML page opens with the same sections folded and folds the same way. Default none. |
 | `highlightBar` | `boolean` | Show the **Highlighting** strip above the canvas while something is lighting or dimming it, with a way off for each ([What is highlighted, and the way out](#what-is-highlighted-and-the-way-out)). Defaults to `true`; pass `false` when the host lights the canvas itself and draws its own label. `Esc` and `clearHighlights()` on the ref work either way. |
 | `defaultShowHidden` | `boolean` | Start with provider-hidden nodes ghosted rather than omitted. Default `false`. |
-| `view` / `defaultView` / `onViewChange` | `"diagram" \| "hierarchy"`, callback | Which way the canvas draws the level it shows: the diagram as it is laid out, or the same level as a [hierarchy](#the-hierarchy-view-a-level-as-what-goes-through-what) — each element as wide as everything that is only reached through it. View state: nothing is authored for it and switching edits nothing. `view` is controlled (pair it with `onViewChange`, which fires for the toolbar's **Hierarchy** button and the `ref`); `defaultView` is where an editor that keeps its own starts. Default `"diagram"`. |
+| `view` / `defaultView` / `onViewChange` | `"diagram" \| "hierarchy" \| "hotspots"`, callback | Which way the canvas draws the level it shows: the diagram as it is laid out, or the same level as a [hierarchy](#the-hierarchy-view-a-level-as-what-goes-through-what) — each element as wide as everything that is only reached through it — or as [hotspots](#hotspots-what-to-work-on-first), what to work on first. View state: nothing is authored for it and switching edits nothing. `view` is controlled (pair it with `onViewChange`, which fires for the toolbar's **Hierarchy** and **Hotspots** buttons and the `ref`); `defaultView` is where an editor that keeps its own starts. Default `"diagram"`. |
 | `hierarchyShowAll` / `defaultHierarchyShowAll` / `onHierarchyShowAllChange` | `boolean`, callback | The hierarchy view's **Show all**: every element and line of the level rather than only what shapes the hierarchy. Controlled the same way as `view`; the callback fires for its buttons, a search that finds an element the shorter reading leaves out, and the `ref`. Default `false`. |
 | `hierarchyMaxCells` | `number` | How many boxes a level of the hierarchy view shows before it folds some away. Default `36` (`HIERARCHY_MAX_CELLS`); at least 4, and `Infinity` never folds. |
 | `diffBase` | `DiagramTemplate` | Baseline to compare against: the canvas becomes a read-only diff view (added/removed/changed) while set. The toolbar's Compare button offers the same via a file picker. |
@@ -134,7 +260,7 @@ shadow.
 | `onTaskDoneChange` | `(nodeId, state, detail) => void` | A task changed state. `state` is `"done"` or `"notDone"` unless the document or the task names its own states; `detail` is `{ previous, done, states, node }`. Fires once per task, whatever changed it: the corner check, the inspector, undo, an AI reply, the `ref`, or a new `value`. See [Task states and events](#task-states-and-events). |
 | `onDocumentChange` | `(diff: TemplateDiff, template) => void` | `onChange`, itemised: the nodes, edges and zones an edit added, removed or changed, and which of their fields (positions included). Fires for edits made in the editor or through the `ref`, not for a new `value`. |
 | `onNodesMove` | `(moves: NodeMove[], template) => void` | Nodes were moved. Fires **once per finished move** with every node it moved: when a drag is let go (never during it), and for an arrow-key nudge, Align, Distribute, Tidy or an undo. Each entry is `{ nodeId, from, to }`, where `from` and `to` are the document's `{ x, y, parentId }`, so a card carried inside a dragged frame isn't listed; the frame is. Not fired for a new `value`. `nodeMoves(before, after)` in the contract gives the same list for any two versions. |
-| `onNodeClick` / `onNodeDoubleClick` / `onEdgeClick` | `(id, event) => void` | A node or a connection was clicked, by its document id. A double-click still drills in or renames as well. |
+| `onNodeClick` / `onNodeDoubleClick` / `onEdgeClick` | `(id, event) => void` | A node or a connection was clicked, by its document id. A double-click still opens the box as well. |
 | `onBeforeChange` | `(next, previous) => false \| string \| DiagramTemplate \| void` | Asked before an edit lands. `false` refuses it (a string words the notice), a document is committed in its place, anything else lets it through. See [Host hooks](#host-hooks-rules-menus-marks-and-fields). |
 | `isValidConnection` | `({ source, target }, template) => boolean` | Whether a connection being drawn may be made, by the document ids of its ends. Asked for that gesture only; `onBeforeChange` sees every way a connection can arrive. |
 | `onNodesAdd` / `onNodesDelete` | `(nodes, template) => void` | Nodes were added or removed. One call per edit; an undo that brings nodes back reports them as added. Not fired for a new `value`. |
@@ -214,7 +340,7 @@ anything past that, every button is `.as-btn` (`--primary`, `--on`, `--danger`) 
 **The controls a host shows.** `controls` switches the editor's own controls off by name:
 `toolbar`, `brand` (the mark, or the file selector), `ai`, `tools`, `insert`, `arrange`, `view`,
 `hierarchy` (the Hierarchy and Show all buttons; off, the reader can't switch views or leave the
-hierarchy by double-clicking, though the host still can), `paths`, `analyses`, `scenario`, `history` (Undo and Redo), `checks`, `search`, `zoom`, `export`,
+hierarchy by double-clicking, though the host still can), `hotspots` (the Hotspots button), `paths`, `analyses`, `scenario`, `history` (Undo and Redo), `checks`, `search`, `zoom`, `export`,
 `import`, `timeline`, `compare`, `save`, `inspector`, `contextMenu`, `canvasControls` (the
 zoom buttons on the canvas) and `hints` (the line of gesture hints under the canvas, and `?`
 for the shortcuts sheet, which View → Keyboard shortcuts still opens). Everything is on unless it is named `false`, so a control added
@@ -495,6 +621,10 @@ against, so they cannot drift apart.
 import { buildSystemPrompt, validateTemplate, parseLlmTemplate } from "@mosphere/better-diagrams";
 ```
 
+`buildDiagramPrompt({ type, clouds, methods, kinds, geometry })` is the same prompt in one call for any
+diagram (`"architecture"`, `"tasks"`, `"sequence"`), with the components of the clouds and methods named:
+what the editor's Copy schema gives, without React. From a shell, `npx @mosphere/better-diagrams prompt`.
+
 `validateTemplate` never throws on recoverable input — an unknown kind becomes `service`, a
 duplicate id gets suffixed, an edge to a missing node is dropped, and **parent cycles are broken**
 so every consumer can assume the parent graph is a forest. It throws only when there is no
@@ -512,10 +642,25 @@ that isn't one. Rows are never truncated: a load/save round-trip that quietly de
 table's columns would be data loss with no error and no undo.
 
 `parseLlmTemplateReport` (and `parseLlmSequenceReport`) return the healer's notes alongside the
-document. The one a caller must not swallow is `truncated`: a reply cut off by `max_tokens`
+document. One a caller must not swallow is `truncated`: a reply cut off by `max_tokens`
 parses cleanly once its brackets are closed, so the elements that never arrived are
 indistinguishable from elements the model chose to delete — and a refine merges that as a
-deletion. The editor says so rather than applying it silently.
+deletion. The editor says so rather than applying it silently. The other is `issues`: what
+validation dropped or changed in what did arrive, as `validateTemplateReport` lists it for an
+architecture diagram and `validateSequenceReport` for a sequence.
+
+```ts
+const system = buildSystemPrompt({ kinds: ["vault"] });
+const { template, issues, truncated } = parseLlmTemplateReport(reply, { knownKinds: ["vault"] });
+// issues: [{ code: "missing-reference", path: "/edges/4", message: "The edge's target … names no node, …" }]
+```
+
+Kinds, icons and providers of your own go to both calls: a kind only the prompt was given is read
+back as a `service`, and `issues` says so.
+
+To write a repaired document back to its file, pass it through `keepUnplaced(template, raw)`.
+Validation stands a box without a position at `0,0`; this leaves it without one, so whatever
+arranges the file next places it rather than taking it for part of the picture.
 
 The export surface is curated. Everything importable from the root entry or
 `@mosphere/better-diagrams/contract` — the components, schema types, validators, migrations,
@@ -719,6 +864,11 @@ app, the npm component, the VS Code extension), each a document edit like the fo
   card. `"hide"` (**View → Show assignees**, off) leaves them off the canvas and every picture
   export. A read-only reader's tick is their own view, never written, like the fold's.
 
+A third there, **`boundaryView`**, is how the inside of a box shows what is round it: as a map, as
+icons and names close in (`"focus"`), or as a card a side (`"summary"`). **`inferBoundary`** (`true`,
+off when absent) puts there everything the box is joined to on the level above. See
+[Drill-down](#drill-down-c1c4-levels-in-one-document).
+
 ### The key to the notation
 
 The legend explains what a document adds to the picture — its providers, its relationship kinds,
@@ -731,7 +881,8 @@ explains the picture itself, for a reader who was never told what a cylinder or 
   "settings": {
     "legend": {
       "symbols": "show",
-      "lineColors": { "amber": "Patient data", "violet": "Notifications" }
+      "lineColors": { "amber": "Patient data", "violet": "Notifications" },
+      "badges": { "ACL": "Anti-corruption layer" }
     }
   }
 }
@@ -740,11 +891,11 @@ explains the picture itself, for a reader who was never told what a cylinder or 
 `symbols: "show"` (**View → Symbol key**) leads the legend with two sections. **Elements** lists
 every kind of element on the canvas with its own shape, colour and icon — a cylinder for a
 database, the figure for an actor — and how many there are. **Lines** says what the lines mean:
-each style in use, once there are two to tell apart, and each colour the document has given a
-meaning. A line's style has a usual meaning (solid synchronous, dashed asynchronous, dotted
+each style in use, once there are two to tell apart, and each colour and
+[badge](#badges-a-word-in-a-shape-at-a-lines-end) the document has given a meaning. A line's style has a usual meaning (solid synchronous, dashed asynchronous, dotted
 optional — the convention the system prompt gives a model); a colour has none until the
-document says, so only named colours are listed. In an editor, click a row's words to say what
-it means here; that is `lineStyles` and `lineColors`, and the only part of the key anyone writes.
+document says, so only named colours are listed, and badges likewise. In an editor, click a row's
+words to say what it means here; that is `lineStyles`, `lineColors` and `badges`, and the only part of the key anyone writes.
 Everything else is derived from what is drawn, so it is never out of date, and it is the
 canvas's: drilled into a system, the key lists that level's elements.
 
@@ -905,12 +1056,88 @@ resolve overlap by `z`, not by containment. If you want boxes inside boxes, they
 A node's children (`parentId`) are its next C4 level — any kind can have them, not just
 groups. A `group` still renders its children inline inside its frame; a **card of any other
 kind keeps its normal look** and its children live behind it, visible only by drilling in.
-Double-click a node that has something inside (it wears a `⊞ n` badge), or click the badge, to
-slide into its level; an empty box's level — where a breakdown starts — is *Open its level* on
-its right-click menu, because double-clicking an empty box names it. The focused node becomes an
-open boundary frame, its direct children render at their stored coordinates, and everything
-they talk to outside appears as dashed **ghost** stand-ins — double-click a ghost to visit the
-real thing. Breadcrumbs, a `C2 · Containers`-style level pill, and `Esc` step you back out.
+Double-click any box to open it, empty or not (one with something inside wears a `⊞ n` badge, which
+opens it too; a viewer opens a box with something in it or round it). `F2`, `Enter` or a right-click names it. The box becomes an
+open frame round its contents, and everything it talks to outside appears round the frame as dashed
+**ghost** stand-ins — double-click a ghost to visit the real thing. A ghost wears the colours and the
+style rules of what it stands for, answers a tag filter as that does, and is left out where the
+provider selection hides it. Breadcrumbs, a
+`C2 · Containers`-style level pill, and `Esc` step you back out.
+
+**A level is a boundary map of its box**: the box's own boundary in the middle, and round it everything
+that crosses it. What feeds the box stands on the left, what it serves on the
+right, and the databases, queues and other technology it runs on below, spaced so that the words on
+the lines fit. A line from inside it with other boxes in its way runs straight on behind them and
+turns only once it is out of the frame. It is laid out each time from what is there: the frame grows
+and shrinks with what is inside it, while you drag, and what stands round it makes way. Something
+dragged to a place of its own stays there, and dragged right off its side to another it belongs to
+that one; *Tidy* lets it all go again.
+
+**View → Boundary map** shows it three ways, each for a question of its own:
+
+- **Map** (the default): every neighbour a box, with what each line says on it. *How does this relate
+  to what is round it?*
+- **Focus**: every neighbour an icon and a name, close to the frame, with what its line says underneath.
+  The room goes to the middle. *What is in here?*
+- **Summary**: one card a side, listing what stands there, and one arrow for all of its lines. Point at a
+  name, or at a box inside, to see its own lines, and press the arrow for all of that side's. *What does
+  this depend on, and what depends on it?*
+
+It is the document's setting, `settings.boundaryView` (`"focus"` or `"summary"`; the map is never
+stored), so every level is seen that way and so is every export: PNG, SVG, PDF, PowerPoint and the web
+page, where pointing works too. A read-only reader's choice is their own view, never written. All three
+draw one document and edit it alike: the **+** buttons, names, copies, and dragging something to another
+side. The places things were dragged to are the map's, kept while you look another way.
+`scopedView(template, focusId, { boundaryView })` asks for one by hand.
+
+**Who is on a level.** What has a line to something *inside* the box is always there, and so is what
+you add or choose. What is joined only to the box itself, on the level above, is there when the
+document says so: **View → Boundary map → Infer from the level above**, `settings.inferBoundary`, off
+until you turn it on. With it on, a box drawn on C1 with nothing more said of it opens as a finished
+boundary map, and follows C1 as that changes. With it off, the pill's neighbour says **3 not shown** and lists
+them: click one to bring it in, or *Show all*. **Hide on this level**, in the inspector and on the
+right-click menu, takes one off this level and no other. A reader's tick is their own view, never written.
+
+**The detail is the level's own, and the level above keeps its picture.** Each thing added on a level is
+saved in the same document, where it says no more than it needs to:
+
+| You do this inside the box | The document keeps | The level above shows |
+| --- | --- | --- |
+| Add a part | a node with `parentId` | a count on the box |
+| Point an arrow of the level above at a part | `targetPart` (or `sourcePart`) on that edge | the same arrow, words and route |
+| Draw more arrows from a neighbour to parts | an edge for each | the arrow it had. With none of its own, one for them all |
+| Add a source, an API or a technology | a node with `parentId` and `outside`, and its edge | nothing, until *Show on the level above* |
+| Bring in or hide a neighbour | `meta.views[box].shown` | no change |
+| Move a neighbour, or put it on another side | `meta.views[box].nodes`, `.sides` | no change |
+
+An arrow on the level above that goes further in says where, under **Further in** in its inspector, and is
+edited there like any other: one drawn to a part alone becomes the arrow between the two boxes when you
+do, still going on to its part. Deleting the part gives it back to the box. Deleting an arrow deletes it on
+both levels, which it says; to clear only this one, hide the neighbour. *Select all* takes what is the
+level's own and no neighbours, so clearing out a box leaves it joined on the level above. An arrow drawn
+between two neighbours is theirs: it shows on their own level, not in here.
+
+A **+** on the left, the right and the foot of the frame fills that side:
+
+- **Choose existing…** steps out to the level above with this box ringed. Click an element and you are
+  back inside, with it connected; `⇧`-click takes several before you press *Done*, and `Esc` goes back.
+  The line is an ordinary one: into the box for a source, out of it for the rest, and drawn above too.
+- **New source / API / technology** adds something on that side with its arrow drawn, ready to be named,
+  on this level alone; *…, no arrow* leaves it standing free. *Show on the level above*, in the
+  inspector and on the right-click menu, puts it on the level above, joined to the box.
+
+To make several, press `⇧Enter` instead of `Enter` when you have named one: the next opens below it. A
+list pasted into the name makes one for each line. A copy (`⌘C` `⌘V`, or `⌘D`) goes to the same side,
+with an arrow if the first had one and free if it hadn't, and pastes onto another box's level too. The
+side arrows of something beside the frame add another like it; the one pointing away adds what it leads to.
+
+**The frame is the box.** Click its name or its edge to select it, and the inspector edits the box
+itself; double-click the name to rename it. Lines are drawn from it and to it like any other box's, and
+one let go in the open beside it ends loose there. A line crossing the frame that stands for one line
+is that line: its label, its badges and its style are edited here, and deleting it deletes it. How it
+runs on this level is the level's own. One standing for several says so, and is edited where both of
+its ends show. Something dragged from beside the frame into it becomes a part of the box, and the
+inspector's **Inside / Left / Right / Below** moves it back.
 
 **Which level is which.** The pill counts from the level the *top* canvas shows, which is not
 always C1. `meta.level` states it — `"context"`, `"container"`, `"component"` or `"code"` — and
@@ -934,9 +1161,10 @@ Levels are **views, never copies**: every derivation comes from `scopedView(temp
 and every edit inside a level writes straight back to the one document (a child's stored
 parent-relative x/y *are* its coordinates in the focused view). Cross-level consistency is
 derived rather than maintained — an edge from a grandchild to an outsider automatically appears
-on every level between them, rerouted to whatever box represents each end. Deleting a ghost is
-refused (it lives on another level); dragging one to tidy a view is saved per-view under
-`meta.views` and never counts as an architecture change in `diffTemplates`.
+on every level between them, rerouted to whatever box represents each end. Deleting a ghost
+disconnects it: the lines that bring it here go, and the element stays on its own level. Where one was
+dragged to, and the side it was given, are saved per-view under `meta.views` and never count as an
+architecture change in `diffTemplates`.
 
 **Moving between the two shapes.** A group draws its children on this level; any other kind's
 children are a level down. Those are the same relationship rendered two ways, so the editor
@@ -964,7 +1192,11 @@ drilled in and the request is scoped to that component ("split the parser" decom
 focused card, everything outside is untouched). The **Interactive HTML export** pre-renders
 every level into one self-contained page — click boxes to drill, breadcrumbs and `Esc` to come
 back, deep-linkable via `#/pay/workers`, with the timeline scrubber acting on every level at
-once. Flat documents keep the exact single-view page they always had. Mermaid / C4-PlantUML /
+once. A box with nothing inside has a level there too when it has a boundary map: with
+`settings.inferBoundary` on, every box that something is joined to, and otherwise those a map was
+made for. It wears a `⊞` on its corner; that, a double-click or *Open* on the right-click menu goes
+to it, and a click says what it is, as before (`boundaryMapIds(template)` lists them). Flat documents
+without one keep the exact single-view page they always had. Mermaid / C4-PlantUML /
 sequence derivations project drill detail onto its card, so flat formats stay flat.
 
 ```ts
@@ -973,6 +1205,22 @@ import { scopedView, liftScopedReactFlow, drillableIds, focusPath } from "@mosph
 const level = scopedView(template, "payments");   // an ordinary DiagramTemplate — render it anywhere
 drillableIds(template);                            // every node with internal detail
 focusPath(template, "retry-worker");               // ["payments", "workers"] — the stack that shows it
+```
+
+What stands on a box's level and nowhere else is a child of it with a side: `"outside": "left"`,
+`"right"`, `"bottom"` or `"top"` (which the editor offers inside an IDEF0 function). No other level draws it or counts it, and it has no position of its own;
+`templates/examples/inside-a-box.json` is one opened. The edits are functions too, each returning the changed document:
+
+```ts
+import { addAlike, addOutside, connectOnLevel, levelSides, leaveLevel, setLevelSide, showOnLevelAbove } from "@mosphere/better-diagrams";
+
+addOutside(template, "payments", "right", { node: { label: "Refunds API" }, line: {} });  // new, on this level only, with its arrow
+addAlike(template, "payments", "refunds-api", { names: ["Payouts API", "Disputes API"] }); // more like it
+connectOnLevel(template, "payments", "crm", "left");      // already in the diagram: a line, and its side
+setLevelSide(template, "payments", "ghost:crm", "right"); // or a child's own id, and null for inside
+showOnLevelAbove(template, "refunds-api");                // out to the level the box is on
+leaveLevel(template, "payments", "ghost:crm");            // take away the lines that bring it here
+levelSides(template, "payments");                         // what stands beside the frame, and where
 ```
 
 A host drives the drill the same way the reader does, through the component's `ref`
@@ -1274,7 +1522,7 @@ from a folder tree. A node added on the canvas has no source folder, so a sideca
 (`no-source-folder`) rather than writing it anywhere. The `bd-folder` CLI does the same from a shell —
 `bd-folder import <dir> --out t.json`, `bd-folder export t.json <dir>`, and `bd-folder check <dir>`
 (exit 1 when the sidecar on disk is out of date). The example app lists any tree dropped into
-`templates/folders/` under Settings ▾ → Templates.
+`templates/folders/` under Settings → Templates.
 
 Every entity node also carries its **full field list** in `data.model.fields` — compact
 (name, label, type, primary key, nullable, external-id/unique marks, formula, visibility, the
@@ -1339,6 +1587,18 @@ All three routings honour them: curved threads a smooth spline through every way
 orthogonal keeps every segment axis-aligned and always leaves/arrives square to a pinned side;
 straight runs direct point-to-point strokes, the classic flow-chart line. The same geometry
 function drives the screen and every image export, so a routed edge exports exactly as drawn.
+
+**Straight out of a group.** A box in a group often has others between it and the way out. An end
+pinned with `"through": true` (`{ "side": "bottom", "through": true }`) runs straight on from that side,
+behind whatever is in the way, to the border of the group, and only there bends, turns or slants
+toward its other end by the line's own routing. Either end can, in any of the four directions. The
+border is wherever the group's is when the line is drawn, so no waypoints are needed to force the
+route and none are left behind when something moves. Lines leaving by the same side get a lane each,
+in the order of where they go, clear of the lines between the boxes, so they don't cross. A badge at
+such an end stands at the border, where it can be seen. It says nothing for an end with no group to
+leave, and Tidy and the layout checks take the line as it is. In the editor: right-click the line and
+press an arrow beside *Straight out of the group*, or pick it from the start or end menu in the
+inspector. A box's own level and the context map do it by themselves.
 
 **Right-angle connectors are routed as right-angle connectors.** When an arrangement (Tidy, any
 Arrange mode, `settleLines`) settles the lines of a document whose routing is `"orthogonal"`, each
@@ -1408,6 +1668,42 @@ route in place, a **Tidy** discards all waypoints as stale (pinned anchors survi
 intent), pasting a fragment translates them with it, and zone scaling carries the routes whose
 endpoints both scaled.
 
+### Badges: a word in a shape at a line's end
+
+Either end of a line can carry a small shape with a short word in it: a role, a relationship
+pattern, a port. It stands against the box, where the arrowhead would be.
+
+```json
+{ "id": "e1", "source": "crm", "target": "orders", "label": "Customer records",
+  "startBadge": { "text": "S", "shape": "circle", "fill": "solid" },
+  "endBadge": { "text": "ACL" },
+  "labelAlign": "end" }
+```
+
+| Field | |
+|---|---|
+| `text` | Up to 24 characters; one to four read best. Without one, the shape stands alone: a small ring on a [dangling arrow](#dangling-arrows) is an interface nobody is drawn using yet |
+| `shape` | `squircle` (default), `circle`, `oval`, `square`, `rectangle` or `triangle`. It grows to fit its word |
+| `fill` | `outline` (default) or `solid`, in the line's own colour |
+
+A badged end has no default arrowhead, because the badge says what the end is; an arrowhead picked
+for that end (`startHead`, `endHead`) stands behind the badge. Turning a line round takes its badges
+with it. What a badge means here goes in `settings.legend.badges` (`{ "ACL": "Anti-corruption
+layer" }`), and [the key](#the-key-to-the-notation) lists each with its shape.
+
+**Words at an end of the line.** `labelAlign: "start"` or `"end"` keeps the label at that end, next
+to the badge, instead of at the middle, so the words of several lines into one box line up.
+Dragging the label sets its place by hand again (`labelT`).
+
+**Lines are spaced by what they carry.** Lines that share a side are bundled an arrowhead apart, as
+above, unless one has a badge, or words at that end. Then the gap beside it is as tall as they are,
+with the words nearer their own line than the next. A side too short for all of it closes up evenly.
+
+In the editor, select a line: **Badges** has the text, shape and fill of each end, and **Label
+position** (`words: at start` / `at end`) is beside the label. Badges are drawn the same on the
+canvas and in every picture, page and PowerPoint export, where they are shapes of their own. Mermaid
+and C4-PlantUML have nothing like them and leave them out.
+
 ### Dangling arrows
 
 Drag a connection out of a node and release it over empty canvas: instead of the drop being
@@ -1443,6 +1739,64 @@ remove — and every surviving element keeps its exact place; only genuinely new
 positions. The trade-off is explicit: spatial instructions to the model ("make this node wider")
 are no-ops, zones excepted, since their boxes are content. Generate mode is unchanged — a fresh
 document has no layout to protect.
+
+## Hotspots: what to work on first
+
+You can fix, test or harden one thing next. Which? A list of incidents per service says **Search**,
+with 12. The diagram says nothing goes through Search but two front ends, and that checkout, orders
+and refunds all go through the **Token service**, which has 9. The list has the numbers and not the
+connections; the diagram has the connections and not the numbers. **Hotspots**, on the toolbar, puts
+the level you are on into one table with both:
+
+```
+                      Rely on it │ Incidents
+  1  Token service  ▇▇▇▇▇▇▇▇▇  6 │ ▇▇▇▇▇▇▇       9
+  2  Search              ▇▇▇▇  3 │ ▇▇▇▇▇▇▇▇▇▇   12
+  3  Orders            ▇▇▇▇▇▇  4 │ ▇▇▇▇          5
+```
+
+The one to start with is long both ways, and a sentence above the table says so: *“Start with Token
+service: incidents 9, and 6 of the 11 others rely on it. Search has the most (12), but only 3 rely on
+it.”* Point at a row and what relies on it lights up, named, with what does so only through something
+else. **Show** goes to it in the diagram; **⊞** ranks what is inside it. Open
+`templates/examples/where-to-start.json` to try it.
+
+It is the same question for anything with parts that lean on each other, so nothing in it is about
+incidents:
+
+| To decide | Compare by | What relies on it is |
+|---|---|---|
+| What to fix or harden | incidents, errors, risk | what goes down with it |
+| What to refactor or test | complexity, churn, or test coverage with **Worse when** low | what a change could break |
+| Which task to do first | story points | the work waiting on it (finished tasks are left out, and one that can't be started yet comes after those that can) |
+| Which step holds a process up | minutes, attempts | the steps after it |
+
+- **The number** is any the document has: a number in a node's `data`, `storyPoints`, or a `metric`
+  node inside the element, by its name. **New number** makes one (a `settings.dataFields` entry) and
+  each value is typed into its row, an ordinary edit with undo; the rows stand still while you type.
+  With none, the level is compared by its lines, and the sentence claims no more than that. An element
+  nobody has given a number has a dash, which isn't a zero, and no rank.
+- **What relies on it** is everything that would feel it, near or far, once each: through a group's
+  own lines, through parts inside each box, and outside the level when you have opened a box. People
+  count here and aren't ranked.
+- **Which way a line runs** depends on the drawing: *Orders → Database* says Orders uses the database,
+  *Design → Build* says Build comes after Design. Each line is read by its relationship and the kinds
+  it joins; **An arrow points to** says it for all of them when that reading is wrong.
+- **The order** is the number × (1 + how many rely on it): an incident is felt by the element and by
+  each of those. It only orders the rows, and the other two headings order by one bar alone. It is a
+  place to start looking, not a measurement: it knows how much relies on something, not how badly.
+
+It is a view like the hierarchy: choosing it edits nothing, and picture exports are still of the
+diagram (**Download CSV** takes the table). `controls={{ hotspots: false }}` takes the button away. In
+code, from `@mosphere/better-diagrams/contract`, for a report or an agent:
+
+```ts
+import { hotspotHeadline, hotspotView } from "@mosphere/better-diagrams/contract";
+
+const view = hotspotView(doc, { number: "data.incidents" });
+hotspotHeadline(view);            // "Start with Token service: …"
+view.rows[0].reach;               // ids of everything that relies on it, nearest first
+```
 
 ## Data models: rows, keys, and cardinality
 
@@ -2222,7 +2576,10 @@ or a file watcher:
 | `dataFieldsFor(kind, host, document)` | The inspector's fields for a kind: the host's, then the document's |
 
 The model learns all of it from the system prompt, which is built from the same lists the
-validator checks, and the JSON Schema describes it for editors and structured output.
+validator checks, and the JSON Schema describes it for editors and other languages. The schema is not one
+to hand a model API as its structured output: those take a part of JSON Schema only, and Claude's refuses
+this one for its number limits and its maps with free keys. Give the model the prompt, and read its reply
+with `parseLlmTemplateReport`.
 
 ## Software factories: agents' work, gates, links and history
 
@@ -2308,9 +2665,12 @@ document. From a shell:
 ```sh
 npx bd-state set plan.json patch.json --by agent:coder   # or - to read the patch from stdin
 npx bd-state heartbeat plan.json build
-npx bd-state fix plan.json        # heal damaged JSON (fences, trailing commas, a cut-off end)
+npx bd-state fix plan.json        # heal damaged JSON (fences, trailing commas, a cut-off end), and list what was lost
 npx bd-state history plan.json api
 ```
+
+`fix` keeps a kind or an icon it doesn't know, and names it: it may be your registry's. A tool of your
+own that writes diagrams back does the same with `validateTemplate(raw, ownVocabulary(raw).options)`.
 
 In VS Code, agents get the same through the `update_better_diagram_state` language-model tool,
 and `validate_better_diagram` takes `fix: true` to repair a file as the editor would read it.
@@ -2342,15 +2702,15 @@ disagree with each other or the editor. The `palette` (see `ExportPalette`, `DAR
 derived from the active `theme`, so a light-mode app exports light images automatically.
 
 **PowerPoint (.pptx)** is a deck of native, editable shapes rather than a picture: one slide per
-level — the top canvas, then the inside of every card that has one — with each card linking to
-its inside's slide and back. Every box is one PowerPoint shape holding its own name (a cylinder
+level — the top canvas, then the inside of every card that has one, and the boundary map of every box
+or group that has one, inferred or made — with each linking to its slide and back. Every box is one PowerPoint shape holding its own name (a cylinder
 for a database, a diamond for a decision, the flowchart shapes for a process), every line a
 connector glued to the two boxes it joins, so PowerPoint re-routes it when a box is moved;
 groups are real groups, and icons are vector shapes. It is dressed in the same palette and look
 as the PNG and SVG. The slide is 16:9 and grows rather than set text under 8pt. The writer is
 hand-written OOXML with no dependency, loaded only when a deck is exported. The deck opens on a
-title slide — the title, `meta.description`, and a contents list linking to every level — and
-each slide carries speaker notes: the level's own description, and every box on it that has
+title slide — the title, `meta.description`, and a contents list linking to every level (past
+42 of them, to those with something inside) — and each slide carries speaker notes: the level's own description, and every box on it that has
 one. **PowerPoint, as a hierarchy (.pptx)** exports the levels as the hierarchy view reads them:
 cells as rounded rectangles holding their names, elbow connectors glued between them, and a
 slide for each level and fold the view drills into, linked as the view drills. Sequence diagrams
@@ -2481,20 +2841,47 @@ node:http (or Express, Connect, Vite):
 import { createDiagramRoute, serveAiRequest } from "@mosphere/better-diagrams/server";
 
 const route = createDiagramRoute(); // reads process.env
+const authorize = async (req) => !!(await getSession(req)); // your own sign-in
 http.createServer(async (req, res) => {
-  if (!(await serveAiRequest(route, req, res))) res.writeHead(404).end(); // not one of its two paths
+  if (!(await serveAiRequest(route, req, res, { authorize }))) res.writeHead(404).end(); // not one of its two paths
 });
-// Express / Connect: app.use((req, res, next) => serveAiRequest(route, req, res).then((ok) => ok || next(), next));
+// Express / Connect: app.use((req, res, next) => serveAiRequest(route, req, res, { authorize }).then((ok) => ok || next(), next));
 ```
 
 or as a Fetch API handler — a Next.js route handler, Hono, Bun, Deno:
 
 ```ts
 // app/api/diagram/route.ts
-import { createFetchHandler } from "@mosphere/better-diagrams/server";
-const handler = createFetchHandler();
+import { createDiagramRoute, createFetchHandler } from "@mosphere/better-diagrams/server";
+const handler = createFetchHandler(createDiagramRoute(), {
+  authorize: async (request) => !!(await getSession(request)), // your own sign-in
+});
 export { handler as GET, handler as POST }; // GET answers which model is configured
 ```
+
+**Say who may use it, with `authorize`, before anyone else can reach it.** Without one the route
+answers whoever asks. The system prompt arrives in the request (the editor builds it in the browser,
+from your registry), so they can run any prompt on your key, not only diagrams. What the route does
+check — a JSON body, so a page on another site can't post to it; a model it offers; at most 2 MB —
+limits neither who calls nor how often.
+
+`authorize` takes the request, as `serveAiRequest(route, req, res, { authorize })` does on node:http,
+and lets it through only on `true`; anything else is a 401, and a check that fails refuses. Read the
+headers and cookies, not the body. Throw a `RouteError` to answer something else, such as a limit on
+how often:
+
+```ts
+import { RouteError } from "@mosphere/better-diagrams/server";
+
+async function authorize(request: Request) {
+  const user = await getSession(request);
+  if (user && !(await withinLimit(user.id))) throw new RouteError(429, "That's a lot of diagrams. Try again in a minute.");
+  return !!user;
+}
+```
+
+In production a route with no `authorize` says so in the log, once. If something in front of it
+already checks (a gateway, a middleware), pass `authorize: false`.
 
 The provider SDKs are optional peer dependencies, loaded only when their provider answers:
 install `@anthropic-ai/sdk`, `openai`, or both. To answer with something else — a gateway's own
@@ -2511,12 +2898,15 @@ The schema and editor cover C4's notational essentials:
 | **Silhouettes** — `cylinder` (database), `pipe` (queue), `person` (opt-in), `icon` (an actor, a device: the icon alone) | Registry-level `shape` on a kind; identical geometry in exports |
 | **Actors and systems** — `actor` (C4's Person), `system` (a whole software system as one box), `icon` (anything else that isn't a box) | Insert, or the kind picker; see [Actors and icons](#actors-and-icons-what-is-not-a-box) |
 | **Levels** — which of C1–C4 each canvas is | `meta.level` for the top canvas, else its contents; View → Top level. See [Drill-down](#drill-down-c1c4-levels-in-one-document) |
+| **Boundary map** — the inside of a box with its sources, APIs and technology round it, as a map, in focus or summed up, taken from the level above or chosen | `settings.boundaryView`, `settings.inferBoundary`; View → Boundary map. See [Drill-down](#drill-down-c1c4-levels-in-one-document) |
 | **Key to the notation** — every kind's shape and colour, and what the lines mean | `settings.legend`; View → Symbol key. See [The key to the notation](#the-key-to-the-notation) |
 | **Legend** — hidden and shown, and folded a section at a time | View → Legend, and a click on a section's title; `legendShown` and `legendFolded` for a host. On screen only |
 | **Edge tech label** — C4's `[JSON/HTTPS]` | `edge.tech`, second line under the label |
 | **Numbered dynamic flows** | `edge.seq` renders a circled step badge; C4-PlantUML export prefixes `1.` |
 | **Direction** — `forward` / `both` / `none` arrowheads | `edge.direction` |
 | **End glyphs** — solid arrow, open chevron, hollow diamond (aggregation), filled diamond (composition), hollow triangle (generalization), circle, bar | `edge.startHead` / `edge.endHead`; an explicit `startHead` renders even on a `forward` edge. Drawn back from the attachment so nodes can't cover them |
+| **Badges** — a word in a squircle, circle, oval, square, rectangle or triangle at a line's end | `edge.startBadge` / `edge.endBadge`; select a line → Badges. Named in the key by `settings.legend.badges`. See [Badges](#badges-a-word-in-a-shape-at-a-lines-end) |
+| **Label position** — middle, start or end of the line | `edge.labelAlign`; select a line → Label position |
 | **Self-loops** | `source === target` draws a loop out of the right side and back into the top, round the corner a flow rarely uses, with its words outside the loop. Pin both ends to one side for a lobe on that side, or to opposite sides to go round the box; drag an edge's endpoint onto its own source to make one |
 | **Routing** — curved / right-angle / straight | `meta.routing` sets the diagram default (Arrange → connector picker); `edge.routing` overrides per edge. Right-angle elbows are rounded |
 | **Flow-chart kinds** — `decision` (diamond), `terminator` (stadium), `io` (parallelogram) | Insert or the kind picker; Mermaid exports each by its shape. The rest of a process (steps, events, gateways, states, swimlanes) is under [Processes](#processes-flow-charts-process-models-swimlanes-state-machines) |
@@ -2530,7 +2920,7 @@ The schema and editor cover C4's notational essentials:
 | **Lock** | `node.locked` / zone lock pins an element against drags and resizes |
 | **Search** | ⌘K, matches id/label/description/kind/tags, Enter cycles and centres |
 | **Snap & align** | Arrange: snap-to-grid, align left/centre/right/top/middle/bottom (2+ selected), distribute (3+), clear routes |
-| **Arrange modes** | Arrange: *Best fit* (default: the layout that measures best, in whatever shape that is), *Left to right* (proximity-based), *Untangle lines* (fewest crossings, lanes for long lines), *Directed flow* (a flow's lines kept from crossing first and running one way second, with a Priority slider for what to give up for what and a Method to look with; `settings.directed`) or, for a dated plan, *By date* (a roadmap); stored as `settings.arrange`, applied on pick, one `⌘Z` undoes both |
+| **Arrange modes** | Arrange: *Best fit* (default: the layout that measures best, in whatever shape that is), *Left to right* (proximity-based), *Untangle lines* (fewest crossings, lanes for long lines), *Directed flow* (a flow's lines kept from crossing first and running one way second, with a Priority slider for what to give up for what and a Method to look with; `settings.directed`), *Context map* (one box in the middle, sources left, interfaces right, technology below; `settings.contextMap`) or, for a dated plan, *By date* (a roadmap); stored as `settings.arrange`, applied on pick, one `⌘Z` undoes both |
 | **Layout panel** | Arrange → *Layout panel…*: a score out of 100 and what's behind it, *Polish* (keep the arrangement, fix what's wrong), *Selection* (arrange only what's selected), *Straighten* (the selected lines), Style, Direction, Inside groups, Shape, Spacing, Line ends and the two gaps, and thumbnails of the other arrangements to compare. Each one undo step. See [Auto-placement and layout lint](#auto-placement-and-layout-lint) |
 | **Notation** — symbols and numbers / crow's foot / UML | View: how a line's ends draw cardinality; `settings.notation`. UML shows the end glyphs a crow's-foot symbol would replace |
 | **HTML page** — how it opens | Export ▸ Interactive HTML ▸ Page settings…: every line shown or a box's lines on hover (with or without the lines to groups), the legend, and for a dated diagram the timeline bar, the date it opens on, and later elements ghosted or hidden; `settings.htmlLines`, `htmlLegend`, `htmlTimeline`, `htmlTimelineDate`, `htmlLater` |
@@ -2899,7 +3289,7 @@ save, theming, version tag) but sequence-style:
 | Messages | `messages[]` — `style` (sync/async/reply), `tech`, self-messages (`from === to`), lost/found (`null` endpoint, pick "(the environment)" as an end) | Horizontal arrows. **Drag across from one lifeline (or a bar on it) to another to draw one**, put in at the moment pressed; click the label to select, **drag it up/down to reorder time** (or `⌥↑`/`⌥↓`), double-click to rename. A picked arrow has a grip at each end: **drag one onto another lifeline to re-point it** (onto its own other end's lifeline, it calls itself) |
 | Activation bars | `activations[]` — anchored to message ids | **Press-drag down a lifeline to add one** (a click selects the column instead), drag it up or down to other rows, resize its ends, Delete to remove; drawn across, it starts a message |
 | Fragments | `fragments[]` — loop/alt/opt/par/break with else branches | Frames with operator tabs; wrap the selected messages via Insert or the right-click menu. Double-click the head to edit the guard. Branch guards are editable and removable one at a time, and `+ branch` is offered only on the kinds that can hold one. A frame takes presses only on its border, tab, guard and dividers: inside it, the lifelines and the canvas are as reachable as anywhere |
-| Notes | `notes[]` — side, anchor message | Dog-eared cards; double-click to edit the text; drag onto another lifeline to re-anchor, above the first row to float free |
+| Notes | `notes[]` — side, anchor message, `across` for a second participant | Dog-eared cards that never cover a message: the rows make room; double-click to edit the text; drag onto another lifeline to re-anchor, above the first row to float free; *Stretch the note to* in the inspector spans two |
 
 Everything new opens for its name or text — a participant, a message, a note, a frame's guard —
 so what is typed next names it; `Enter` keeps it and `Esc` leaves it as it was. `Enter` (or `F2`)
@@ -2973,7 +3363,8 @@ at the repo root, or beside the code of another repo:
 - **Editing on disk** — in an editor, a script, or an AI agent — reloads the open file live:
   the dev server watches both folders and tells the app over Vite's HMR socket. **The file on
   disk wins.** An outside edit replaces the app's copy, including an app edit still waiting
-  to be saved. The app's own saves aren't announced back, so they never bounce.
+  to be saved. A save also names the text of the file it was made from (`ETag` and `If-Match`), so
+  it is refused, and the file read again, when the edit is there before the news of it. The app's own saves aren't announced back, so they never bounce.
 - **At startup** each open file's disk copy is read before anything is written, and a copy
   edited while the app was closed wins there too.
 - **Linked folders** bring in a diagram that lives with another project, outside this repo.
@@ -3045,7 +3436,7 @@ at the repo root, or beside the code of another repo:
   else is symlinked into `templates/symlinks/`. From then on edits save there and edits made
   there reload. A new diagram's scratch copy goes, since it has a real home now. This is the
   way to put a diagram made here into another repo. Where the server has no save dialog to show
-  (Windows, a Linux without `zenity`), Save as… is still offered: the Settings menu asks for the
+  (Windows, a Linux without `zenity`), Save as… is still offered: Settings asks for the
   file's path, typed or pasted, writes and binds it the same way, and asks before replacing a
   diagram that is there (the button turns to **Replace**).
 - **Nothing is dropped without asking.** Validation repairs rather than rejects, so a key this
@@ -3088,6 +3479,20 @@ npx @mosphere/better-diagrams docs/arch/Context.json --new   # start one that is
 
 Installed once (`npm install -g @mosphere/better-diagrams`), it's `better-diagrams
 docs/BetterDiagram.json` from any folder.
+
+**For an agent, or a CI job: `prompt` and `check`.** Neither opens the editor or changes a file.
+
+```bash
+npx @mosphere/better-diagrams prompt                               # the format: the prompt the editor gives its own AI
+npx @mosphere/better-diagrams prompt tasks                         # or for a task flow; sequence for a sequence diagram
+npx @mosphere/better-diagrams prompt --clouds aws --methods idef0  # with a cloud's components, or a method's
+npx @mosphere/better-diagrams check docs/*.json                    # what the editor would drop or change as it saves each
+```
+
+`check` exits 1 when a file has a line to a box that isn't there, a misspelt key, a kind that isn't
+built in (`--kinds` names your own), or anything else that wouldn't survive a save, and 2 for a file
+that isn't a diagram; `--json` answers as JSON. It says nothing about how the picture looks: that is
+`bd-layout lint`. A folder that is really called `check` or `prompt` opens as `./check`.
 
 It links the folders it's given (this one by default) and opens the browser at the first file;
 everything above works the same — live files, Save as…, the question before a lossy save,
@@ -3303,6 +3708,33 @@ zones would drag nodes out of the region deciding whether they're visible, silen
 document's meaning. On a generated diagram, `arrangeBest` decides: the model's arrangement is kept,
 polished, unless the auto-placer's is clearly better. A document that chose one of these modes keeps
 to it, and is only tidied when `hasOverlaps` says the output is actually a mess.
+
+### Context map: one box and what is round it
+
+*Context map* (`"context-map"`) is for a picture of one thing's relationships, such as the context
+maps of domain-driven design. Where a box stands says what it is:
+
+- **Left**: the sources, whose lines run into the box in the middle.
+- **Right**: the interfaces, APIs and consumers it serves, whose lines run out of it.
+- **Below**: the technology it stands on: databases, queues, and a cloud's storage, caches and events.
+
+```json
+{ "settings": { "arrange": "context-map", "contextMap": { "hub": "orders" } } }
+```
+
+The box in the middle is `contextMap.hub`, a box, a group or a zone, or the best-connected one when
+it isn't given. In the editor, select it and pick **Arrange → Context map**, or choose it under
+**Around**. Every line runs level, a row each, with its words at the middle box's end, and a row is as
+tall as its badges and words need. Five or more boxes on a side stand in two staggered columns, each
+outer line passing between two inner boxes. In a group, the boxes inside are stacked with its
+technology at the foot. A short text note no line touches heads a column ("Sources", "Interfaces"), and
+other unlinked boxes stand above.
+
+To put a box on another side, drag its line's end to that side of the middle box: a side you chose
+is kept by every later Tidy. `templates/examples/context-map.json` is a worked example, and
+`contextMapLayout(doc)` and `contextMapHub(doc)` are the same for a host.
+
+### What Tidy leaves alone
 
 Two things Tidy leaves alone, because moving them would contradict what they mean. A **locked**
 node keeps its position and its size — a lock says the editor refuses to drag or resize it, and
@@ -3534,12 +3966,14 @@ bd-layout lint diagram.json --min-score 90   # A score and findings; exit 1 unde
 bd-layout fix diagram.json --write           # Keep the arrangement, fix what lint finds.
 bd-layout place diagram.json --direction down --algorithm tree --out placed.json
 bd-layout place diagram.json --mode directed --priority balanced --write
+bd-layout place diagram.json --mode context-map --hub orders --write
 bd-layout best diagram.json --write          # What to run after a model writes a diagram.
 ```
 
-`lint` and `fix` look at the top canvas unless `--all-canvases` is given. `place` arranges the way
+`lint` and `fix` look at the top canvas unless `--all-canvases` is given. `fix` first places any box
+the file gives no position, beside what it is wired to. `place` arranges the way
 the Arrange menu does: `--mode auto` (Best fit), `flow`, `untangle`, `directed` (with `--priority`
-and `--method`) or `roadmap`, and without `--mode` the way the document already says
+and `--method`), `context-map` (with `--hub`, the id of the box in the middle) or `roadmap`, and without `--mode` the way the document already says
 (`settings.arrange`), as Tidy does. It also takes `--shape` and `--spacing`, and what was chosen is
 written into the document's settings, so the next Tidy in the editor arranges it the same way. A
 diagram with kinds of your own wants them named, `--kinds a,b` (and
@@ -3701,7 +4135,8 @@ layout measures and how new it is) and `#betterDiagramsArrange` (the editor's ar
 applied to the file: all of a diagram the agent has just made, only the boxes it added to one a
 person has edited or committed, with `placeAdded`). For agents that read files instead, **Better Diagrams: Add Agent Instructions…** writes
 the same format into the repo and points `AGENTS.md`, `CLAUDE.md` or
-`.github/copilot-instructions.md` at it.
+`.github/copilot-instructions.md` at it, and the extension offers to refresh that file when a later
+version's format differs.
 
 ```bash
 npm run build:vscode     # packages/vscode/dist

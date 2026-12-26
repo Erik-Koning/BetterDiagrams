@@ -401,6 +401,33 @@ const tests = {
     assert.equal(await read(notes), "# My notes\n");
   },
 
+  async "offers to refresh agent instructions an earlier version wrote, once"(folder) {
+    const read = async (uri) => new TextDecoder().decode(await vscode.workspace.fs.readFile(uri));
+    const write = (uri, text) => vscode.workspace.fs.writeFile(uri, new TextEncoder().encode(text));
+    const target = vscode.Uri.joinPath(folder, "team", "diagrams.md");
+    await vscode.commands.executeCommand("betterDiagrams.addAgentInstructions", { folder, clouds: ["gcp"], methods: ["idef0"], target, pointers: ["CLAUDE.md"] });
+    const written = await read(target);
+    assert.match(written, /It carries the gcp component packs and the elements and lines of IDEF0\./);
+    const offer = (answer) => vscode.commands.executeCommand("betterDiagrams.test.instructions", answer);
+    assert.deepEqual(await offer(true), [], "nothing to say about a file just written");
+
+    // As 0.8.0 wrote it, found by the pointer in CLAUDE.md.
+    const old = written.replace(/ Version \S+, contents \w+\./, "").replace("## Task flows", "## Tasks");
+    await write(target, old);
+    const asked = await offer(false);
+    assert.equal(asked.length, 1);
+    assert.match(asked[0], /^team\/diagrams\.md teaches agents an older version/);
+    assert.equal(await read(target), old, "turned down, it is left as it was");
+    assert.deepEqual(await offer(true), [], "and isn't asked about again");
+
+    // Another file, at the usual place, with the same history: refreshed when told to.
+    const usual = vscode.Uri.joinPath(folder, "docs", "better-diagrams.md");
+    await write(usual, old);
+    assert.equal((await offer(true)).length, 1);
+    await until("the file to be written again", async () => (await read(usual)) === written);
+    assert.deepEqual(await offer(true), []);
+  },
+
   async "the editor's Settings menu writes VS Code's settings, and Toggle Light/Dark flips the theme"(folder) {
     const shop = vscode.Uri.joinPath(folder, "shop.json");
     await vscode.commands.executeCommand("vscode.openWith", shop, "betterDiagrams.editor");

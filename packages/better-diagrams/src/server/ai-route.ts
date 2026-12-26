@@ -147,7 +147,7 @@ export class RouteError extends Error {
   }
 }
 
-const processEnv = (): AiEnv => (typeof process !== "undefined" ? process.env : {});
+export const processEnv = (): AiEnv => (typeof process !== "undefined" ? process.env : {});
 
 /** The variable holding a provider's key — its name, never the key — or null with none set. */
 function keyVarOf(name: AiProviderName, env: AiEnv): string | null {

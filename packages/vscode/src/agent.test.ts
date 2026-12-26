@@ -1,5 +1,7 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { EMPTY_TEMPLATE, buildSequencePrompt, templatePromptContext } from "@mosphere/better-diagrams";
+import { EMPTY_TEMPLATE, buildSequencePrompt, templatePromptContext, validateTemplate } from "@mosphere/better-diagrams";
 import { registry } from "@app/documents.js";
 import {
   INSTRUCTIONS_MARK,
@@ -9,14 +11,19 @@ import {
   standingOf,
   unplacedIds,
   fixDiagram,
+  METHODS,
   instructionsMarkdown,
+  pointedAt,
+  refreshedInstructions,
   promptKindOf,
   schemaAnswer,
   schemaPrompt,
   updateDiagramState,
   withPointer,
 } from "./agent";
+import { buildDiagram } from "./build";
 
+const unplacedIn = (raw: unknown) => unplacedIds(validateTemplate(raw), raw);
 const json = (doc: unknown) => `${JSON.stringify(doc, null, 2)}\n`;
 const shop = {
   version: 1,
@@ -110,7 +117,7 @@ describe("checkDiagram", () => {
 
 describe("instructionsMarkdown", () => {
   it("carries the architecture prompt, the task brief and the sequence prompt", () => {
-    const text = instructionsMarkdown(["aws"]);
+    const text = instructionsMarkdown("0.9.0", ["aws"]);
     expect(text.startsWith(INSTRUCTIONS_MARK)).toBe(true);
     expect(text).toContain(schemaPrompt({ clouds: ["aws"] }));
     expect(text).toContain(buildSequencePrompt());
@@ -118,6 +125,71 @@ describe("instructionsMarkdown", () => {
     expect(text).toMatch(/## Task flows\n\nA task flow is an architecture document whose nodes are tasks\. On top of the above:\n\nTASK FLOW: this diagram is a work plan[^\n]*\n\n## Sequence diagrams/);
     expect(text.split("You convert software requirements").length).toBe(2);
     expect(text).toContain("#betterDiagramsValidate");
+  });
+
+  it("carries the diagramming methods asked for, and says so; none by itself", () => {
+    const text = instructionsMarkdown("0.9.0", ["aws", "idef0"], ["aws", "idef0"]);
+    expect(text).toContain(schemaPrompt({ clouds: ["aws"], methods: ["idef0"] }));
+    expect(text).toContain("It carries the aws component packs and the elements and lines of IDEF0.");
+    expect(instructionsMarkdown("0.9.0")).not.toContain("idef0-function");
+  });
+
+  it("offers the same methods as the tools' own descriptions do", () => {
+    const { contributes } = JSON.parse(readFileSync(join(__dirname, "../package.json"), "utf8"));
+    const lists = contributes.languageModelTools.flatMap((tool: any) => tool.inputSchema?.properties?.methods?.items?.enum ? [tool.inputSchema.properties.methods.items.enum] : []);
+    expect(lists).toHaveLength(2);
+    for (const list of lists) expect(list).toEqual(METHODS.map((method) => method.id));
+  });
+});
+
+describe("refreshedInstructions", () => {
+  const written = instructionsMarkdown("0.9.0", ["aws", "gcp"]);
+  /** The same file as a version whose format was different would have written it. */
+  const stale = (version: string) => written.replace(/Version \S+, contents \w+/, `Version ${version}, contents 00000000`);
+
+  it("leaves a file that is up to date, whatever wrote it over since", () => {
+    expect(refreshedInstructions(written, "0.9.0")).toBeUndefined();
+    // A release that changed nothing here, a checkout with other line endings, a formatter, a person.
+    expect(refreshedInstructions(written, "1.0.0")).toBeUndefined();
+    expect(refreshedInstructions(written.replace(/\n/g, "\r\n"), "0.9.0")).toBeUndefined();
+    expect(refreshedInstructions(written.replace(/^- /gm, "* ").replace(/_/g, "\\_"), "0.9.0")).toBeUndefined();
+    expect(refreshedInstructions(`${written}\nOur own note.\n`, "0.9.0")).toBeUndefined();
+  });
+
+  it("writes an older one again, for the clouds it had", () => {
+    expect(refreshedInstructions(stale("0.8.0"), "0.9.0")).toBe(written);
+    expect(refreshedInstructions(stale("0.10.0"), "0.11.0")).toBe(instructionsMarkdown("0.11.0", ["aws", "gcp"]));
+    expect(refreshedInstructions(stale("0.8.0").replace("It carries the aws, gcp component", "It\r\ncarries the aws, gcp\r\ncomponent"), "0.9.0")).toBe(written);
+    expect(refreshedInstructions(instructionsMarkdown("0.8.0").replace(/contents \w+/, "contents 00000000"), "0.9.0")).toBe(instructionsMarkdown("0.9.0"));
+  });
+
+  it("keeps the diagramming methods it had, each of them, with clouds or without", () => {
+    const old = (text: string) => text.replace(/Version \S+, contents \w+/, "Version 0.8.0, contents 00000000");
+    const ids = METHODS.map((method) => method.id);
+    for (const [clouds, methods] of [[["aws"], ["idef0"]], [[], ["fault-tree", "ddd"]], [["aws", "azure", "gcp"], ids], ...ids.map((id) => [[], [id]])] as [string[], string[]][]) {
+      const file = instructionsMarkdown("0.9.0", clouds, methods);
+      expect(refreshedInstructions(old(file), "0.9.0")).toBe(file);
+      expect(refreshedInstructions(old(file).replace(/ Version 0\.8\.0, contents \w+\./, "").replace("elements and lines of ", "elements and\nlines of\n"), "0.9.0")).toBe(file);
+    }
+  });
+
+  it("leaves one that carries something this version hasn't got, rather than lose it", () => {
+    const file = instructionsMarkdown("0.8.0", ["aws"], ["idef0"]).replace(/contents \w+/, "contents 00000000");
+    expect(refreshedInstructions(file.replace("lines of IDEF0.", "lines of IDEF0, Petri nets."), "0.9.0")).toBeUndefined();
+    expect(refreshedInstructions(file.replace("the aws component", "the aws, oracle component"), "0.9.0")).toBeUndefined();
+  });
+
+  it("writes one from before versions were recorded again", () => {
+    const before = written.replace(/ Version \S+, contents \w+\./, "");
+    expect(before).toMatch(/^<!-- Written by Better Diagrams for VS Code \(Better Diagrams: Add Agent Instructions\)\. Run it again to refresh; edits here are replaced\. -->\n/);
+    expect(refreshedInstructions(before, "0.9.0")).toBe(written);
+  });
+
+  it("leaves one a newer version wrote, and one that isn't ours", () => {
+    expect(refreshedInstructions(stale("0.10.0"), "0.9.0")).toBeUndefined();
+    expect(refreshedInstructions(stale("1.0.0"), "0.9.9")).toBeUndefined();
+    expect(refreshedInstructions("# Our own notes\n", "0.9.0")).toBeUndefined();
+    expect(refreshedInstructions("", "0.9.0")).toBeUndefined();
   });
 });
 
@@ -132,6 +204,12 @@ describe("withPointer", () => {
     expect(twice).toContain("../docs/better-diagrams.md");
     expect(twice.startsWith(original.trimEnd())).toBe(true);
     expect(withPointer(once, "docs/better-diagrams.md")).toBe(once);
+  });
+
+  it("can be followed back to the file", () => {
+    expect(pointedAt(withPointer("# Agents\n", "docs/better-diagrams.md"))).toBe("docs/better-diagrams.md");
+    expect(pointedAt(withPointer("", "../docs/for agents (v2).md"))).toBe("../docs/for agents (v2).md");
+    expect(pointedAt("# Agents\n\nSee [docs](docs/x.md) for the format.\n")).toBeUndefined();
   });
 
   it("starts an empty file with just the pointer", () => {
@@ -203,6 +281,78 @@ describe("fixDiagram", () => {
     expect(JSON.parse(text!).edges).toHaveLength(1);
     expect(report).toContain("What was repaired or dropped:");
   });
+
+  it("says what it dropped from a file it healed first, and keeps the app's own kinds", async () => {
+    const damaged = '{"version":1,"nodes":[{"id":"keys","label":"Keys","kind":"vault","colour":"red","x":0,"y":0,}],"edges":[]}';
+    const { text, report } = await fixDiagram("keys.json", damaged);
+    expect(JSON.parse(text!).nodes[0].kind).toBe("vault");
+    expect(report).toContain("its JSON was damaged and was healed first");
+    expect(report).toContain('"colour" isn\'t a node property');
+  });
+
+  it("reads the app's own frames and icons as the editor does", async () => {
+    const text = json({ version: 1, nodes: [{ id: "r", label: "R", kind: "region", collapsed: true, outline: "solid", x: 0, y: 0 }, { id: "v", label: "V", kind: "vault", icon: "vault", x: 300, y: 0 }], edges: [] });
+    expect(checkDiagram("a.json", text)).toContain("The editor reads it exactly as written");
+    const { text: fixed = text } = await fixDiagram("a.json", text, (doc) => json(doc));
+    expect(JSON.parse(fixed).nodes).toMatchObject([{ collapsed: true, outline: "solid" }, { icon: "vault" }]);
+  });
+
+  it("keeps a kind and an icon of another app's own, so the tools that write the file don't go round in circles", async () => {
+    const theirs = {
+      ...shop,
+      nodes: [
+        { ...shop.nodes[0], kind: "hsm", icon: "hsm-mark" },
+        { ...shop.nodes[1], x: 40, y: 10 },
+        { id: "zone", label: "Zone", kind: "enclave", collapsed: true, x: 900, y: 0 },
+      ],
+    };
+    const has = (text: string) => JSON.parse(text).nodes.map((n: { kind: string; icon?: string; collapsed?: boolean }) => [n.kind, n.icon, n.collapsed]);
+    const { text, report } = await fixDiagram("shop.json", json(theirs));
+    expect(has(text!)).toEqual([["hsm", "hsm-mark", undefined], ["service", "none", undefined], ["enclave", "none", true]]);
+    expect(report).toContain('Kept the kind "hsm"');
+    expect(report).not.toContain("became a");
+    const again = await fixDiagram("shop.json", text!);
+    expect(again.text).toBeUndefined();
+    expect(again.report).toMatch(/needed no repair\.\n.*Kept the kind "hsm"/);
+
+    const checked = checkDiagram("shop.json", text!);
+    expect(checked).toContain("The editor doesn't know the kinds hsm, enclave");
+    expect(checked).not.toContain("Fix them in the file");
+    expect(checked).not.toContain("exactly as written");
+
+    const arranged = await arrangeDiagram("shop.json", text!, { scope: "all" });
+    expect(arranged.report).not.toContain("wasn't arranged");
+    expect(has(arranged.text!)).toEqual(has(text!));
+    const built = await buildDiagram("shop.json", text!, { ops: [{ op: "add_below", id: "api", label: "Ledger" }] });
+    expect(built.report).not.toContain("Nothing was built");
+    expect(has(built.text!).slice(0, 3)).toEqual(has(text!));
+  });
+
+  it("says when a file it healed had been cut off", async () => {
+    const whole = json(shop);
+    const { text, report } = await fixDiagram("shop.json", whole.slice(0, whole.lastIndexOf('"api"')));
+    expect(JSON.parse(text!).nodes.length).toBeLessThanOrEqual(shop.nodes.length);
+    expect(report).toContain("The file ended before the diagram did");
+    expect((await fixDiagram("shop.json", whole.replace(/\}\s*$/, ",}"))).report).not.toContain("ended before");
+  });
+
+  it("leaves a box an agent added unplaced, so arranging places it and moves nothing else", async () => {
+    const history = { committedAt: "2026-12-01T00:00:00Z" };
+    const added = {
+      ...shop,
+      nodes: [...shop.nodes, { id: "cache", label: "A cache whose name is longer than the card it would be given", kind: "service", colour: "red" }],
+      edges: [...shop.edges, { id: "e2", source: "api", target: "cache" }],
+    };
+    for (const written of [json(added), json(added).replace(/\}\s*$/, ",}")]) {
+      const { text } = await fixDiagram("shop.json", written);
+      expect(unplacedIn(JSON.parse(text!))).toEqual(["cache"]);
+      const arranged = await arrangeDiagram("shop.json", text!, { history });
+      expect(arranged.scope).toBe("new");
+      const at = (id: string) => JSON.parse(arranged.text!).nodes.find((n: { id: string }) => n.id === id);
+      expect([at("web").x, at("web").y, at("api").x, at("api").y]).toEqual([0, 0, 320, 0]);
+      expect(at("cache").x).toBeGreaterThan(320);
+    }
+  });
 });
 
 // Three boxes piled on one another: what a model's guessed coordinates can come to.
@@ -247,9 +397,50 @@ describe("standingOf", () => {
 
 describe("unplacedIds", () => {
   it("is the boxes the file gives no x or no y", () => {
-    expect(unplacedIds(withCache)).toEqual(["cache"]);
-    expect(unplacedIds({ nodes: [{ id: "a", x: 1 }, { id: "b", x: 0, y: 0 }] })).toEqual(["a"]);
-    expect(unplacedIds({ participants: [] })).toEqual([]);
+    expect(unplacedIn(withCache)).toEqual(["cache"]);
+    expect(unplacedIn({ version: 1, nodes: [{ id: "a", x: 1 }, { id: "b", x: 0, y: 0 }], edges: [] })).toEqual(["a"]);
+    expect(unplacedIn(shop)).toEqual([]);
+  });
+
+  it("isn't one whose position is written as text, which the editor reads: arranging leaves it where it is", async () => {
+    const far = { id: "far", label: "Far", kind: "service", x: "700", y: "400" };
+    const raw = { ...shop, nodes: [...shop.nodes, far], edges: [...shop.edges, { id: "e2", source: "api", target: "far" }] };
+    expect(unplacedIn(raw)).toEqual([]);
+    expect(checkDiagram("shop.json", json(raw), committed)).not.toContain("without a position");
+    expect(arrangePlan(json(raw), { history: committed })).toEqual({ scope: "polish" });
+    const { text } = await arrangeDiagram("shop.json", json(raw), { history: committed });
+    const { x, y } = text ? JSON.parse(text).nodes[2] : { x: 700, y: 400 };
+    expect([x, y]).toEqual([700, 400]);
+  });
+});
+
+// A source standing outside the shop's API: only the API's own level draws it, and works out where.
+const withSource = {
+  ...shop,
+  nodes: [...shop.nodes, { id: "crm", label: "CRM", kind: "service", parentId: "api", outside: "left" }],
+};
+
+describe("a box standing outside its parent", () => {
+  it("isn't one still to be placed: there is nothing to arrange, and arranging changes nothing", async () => {
+    const report = checkDiagram("shop.json", json(withSource), arranged);
+    expect(report).not.toContain("without a position");
+    expect(report).toContain("Nothing to arrange.");
+    expect(arrangePlan(json(withSource), { history: arranged })).toEqual({ scope: "polish" });
+    expect((await arrangeDiagram("shop.json", json(withSource), { history: arranged })).text).toBeUndefined();
+  });
+
+  it("is said to be placed by its parent's level when it is asked for, not to be locked", async () => {
+    const { text, report } = await arrangeDiagram("shop.json", json(withSource), { history: arranged, ids: ["crm"] });
+    expect(text).toBeUndefined();
+    expect(report).toContain("Left crm as it is: a box standing outside its parent is placed by its parent's own level.");
+    expect(report).not.toContain("locked");
+  });
+
+  it("doesn't make a diagram with nothing placed look partly placed, or one box at the origin look like none", () => {
+    const beside = { id: "src", label: "Src", kind: "service", parentId: "a", outside: "left", x: 0, y: 0 };
+    expect(arrangePlan(json({ ...unplaced, nodes: [...unplaced.nodes, beside] }), { history: person })).toEqual({ scope: "all" });
+    const one = { version: 1, nodes: [{ id: "a", label: "A", kind: "service", x: 0, y: 0 }, beside], edges: [] };
+    expect(checkDiagram("one.json", json(one), arranged)).not.toContain("nothing in it has a position yet");
   });
 });
 

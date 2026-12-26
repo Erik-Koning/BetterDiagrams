@@ -1,7 +1,7 @@
 import { createServer, request as httpRequest, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createDiagramRoute, createFetchHandler, resolveProvider, serveAiRequest, type CompletionRequest } from "./index";
+import { RouteError, createDiagramRoute, createFetchHandler, resolveProvider, serveAiRequest, type CompletionRequest, type ServeOptions } from "./index";
 
 const BODY = { mode: "refine", input: "add a cache", systemPrompt: "You edit diagrams." };
 /** What the editor's own client (createProxyGenerator) declares its body as. */
@@ -449,5 +449,117 @@ describe("mounting the route", () => {
     expect(complete).not.toHaveBeenCalled();
     expect(await post("application/json; charset=utf-8")).toBe(200);
     expect(complete).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("who may use the route", () => {
+  const post = (headers: Record<string, string> = {}) =>
+    new Request("http://x/api/diagram", { method: "POST", headers: { ...JSON_TYPE, ...headers }, body: JSON.stringify(BODY) });
+  const answering = () => {
+    const complete = vi.fn(async () => "ok");
+    return { complete, route: createDiagramRoute({ env: {}, complete }) };
+  };
+  /** The route on node:http, and a client for it. */
+  async function served(route: ReturnType<typeof createDiagramRoute>, options?: ServeOptions) {
+    const done: Array<Promise<unknown>> = [];
+    const server = createServer((req, res) => void done.push(serveAiRequest(route, req, res, options)));
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    servers.push(server);
+    const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    return { base, done };
+  }
+
+  it("lets through only what authorize says true to, on both mounts, without calling the model otherwise", async () => {
+    const bySession = (cookie: string | null | undefined) => cookie === "session=1";
+    const { complete, route } = answering();
+    const handler = createFetchHandler(route, { authorize: async (request) => bySession(request.headers.get("cookie")) });
+    const refused = await handler(post());
+    expect([refused.status, await refused.json()]).toEqual([401, { error: "Sign in to use AI." }]);
+    expect((await handler(new Request("http://x/api/diagram"))).status).toBe(401);
+    expect(complete).not.toHaveBeenCalled();
+    expect(await (await handler(post({ cookie: "session=1" }))).json()).toEqual({ text: "ok" });
+    expect(await (await handler(new Request("http://x/api/diagram", { headers: { cookie: "session=1" } }))).json()).toMatchObject({ configured: true });
+
+    const node = answering();
+    // A look-up that takes a while, with the body long since arrived.
+    const { base } = await served(node.route, { authorize: (req) => new Promise((resolve) => setTimeout(() => resolve(bySession(req.headers.cookie)), 20)) });
+    const ask = (path: string, init: RequestInit = {}) => fetch(`${base}${path}`, init);
+    const body = JSON.stringify({ ...BODY, input: "x".repeat(200_000) });
+    expect((await ask("/api/ai")).status).toBe(401);
+    expect((await ask("/api/diagram", { method: "POST", headers: JSON_TYPE, body })).status).toBe(401);
+    expect(node.complete).not.toHaveBeenCalled();
+    expect((await ask("/api/ai", { headers: { cookie: "session=1" } })).status).toBe(200);
+    expect(await (await ask("/api/diagram", { method: "POST", headers: { ...JSON_TYPE, cookie: "session=1" }, body })).json()).toEqual({ text: "ok" });
+    expect(node.complete).toHaveBeenCalledTimes(1);
+  });
+
+  it("refuses when the check says anything but true, or fails", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { complete, route } = answering();
+    const answer = async (authorize: unknown) => (await createFetchHandler(route, { authorize: authorize as () => boolean })(post())).status;
+    // The way a middleware says no is a Response, which is truthy.
+    expect(await answer(() => new Response("Sign in", { status: 401 }))).toBe(401);
+    for (const said of [undefined, null, 1, "yes", {}, Promise.resolve(undefined)]) expect(await answer(() => said), String(said)).toBe(401);
+    expect(logged).not.toHaveBeenCalled();
+    expect(await answer(() => Promise.reject(new Error("the session store is down")))).toBe(500);
+    expect(await answer("not a function")).toBe(500);
+    expect(logged).toHaveBeenCalledTimes(2);
+    expect(complete).not.toHaveBeenCalled();
+  });
+
+  it("answers a RouteError with its own status and words", async () => {
+    const { route } = answering();
+    const handler = createFetchHandler(route, {
+      authorize: () => {
+        throw new RouteError(429, "Try again in a minute.");
+      },
+    });
+    const answer = await handler(post());
+    expect([answer.status, await answer.json()]).toEqual([429, { error: "Try again in a minute." }]);
+  });
+
+  it("doesn't call the model for a browser that left while it was being checked", async () => {
+    const { complete, route } = answering();
+    let asked!: () => void;
+    const checking = new Promise<void>((resolve) => (asked = resolve));
+    let allow!: (yes: boolean) => void;
+    const { base, done } = await served(route, {
+      authorize: () => {
+        asked();
+        return new Promise<boolean>((resolve) => (allow = resolve));
+      },
+    });
+    const leaving = new AbortController();
+    const gone = fetch(`${base}/api/diagram`, { method: "POST", headers: JSON_TYPE, body: JSON.stringify(BODY), signal: leaving.signal }).catch(() => "gone");
+    await checking;
+    leaving.abort();
+    expect(await gone).toBe("gone");
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    allow(true);
+    await Promise.all(done);
+    expect(complete).not.toHaveBeenCalled();
+  });
+
+  it("says once, in production only, that nobody is checking", async () => {
+    const warned = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { route } = answering();
+    const open = createFetchHandler(route);
+    vi.stubEnv("NODE_ENV", "development");
+    await open(post());
+    expect(warned).not.toHaveBeenCalled();
+    vi.stubEnv("NODE_ENV", "production");
+    // Making one is what a build does; asking its status costs nothing.
+    createFetchHandler(answering().route);
+    await open(new Request("http://x/api/diagram"));
+    expect(warned).not.toHaveBeenCalled();
+    expect((await open(post())).status).toBe(200);
+    await open(post());
+    expect(warned).toHaveBeenCalledTimes(1);
+    expect(warned.mock.calls[0]![0]).toContain("authorize");
+    for (const authorize of [false as const, () => true]) await createFetchHandler(answering().route, { authorize })(post());
+    expect(warned).toHaveBeenCalledTimes(1);
+    // A check that never arrived, from JavaScript, is no check: only `false` says there is one elsewhere.
+    await createFetchHandler(answering().route, { authorize: null as never })(post());
+    expect(warned).toHaveBeenCalledTimes(2);
   });
 });

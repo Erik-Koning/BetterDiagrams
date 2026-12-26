@@ -15,7 +15,7 @@
  *   except "dependency", which changes how a line is drawn.
  * - Geometry and the choices that decide the drawing are kept as they are:
  *   positions and sizes, kind and icon (the registry's vocabulary, not the
- *   author's), text alignment, frame styling, line style, heads, routing,
+ *   author's), the side of a box something stands on, text alignment, frame styling, line style, heads, routing,
  *   anchors and waypoints, a task's points, stage and priority.
  * - From `settings`, only how the document is arranged and drawn: `arrange`
  *   (not "roadmap", whose dates are gone), `layout`, `notation`,
@@ -78,11 +78,11 @@ const isNumber = (value) => typeof value === "number" && Number.isFinite(value);
 
 const NODE_NUMBERS = ["x", "y", "w", "h", "fontSize", "opacity", "storyPoints", "capacity"];
 const NODE_FLAGS = ["wrap", "fill", "locked", "plain", "collapsed", "done"];
-const NODE_TOKENS = ["kind", "icon", "textAlign", "textVAlign", "outline", "color", "stage", "priority"];
+const NODE_TOKENS = ["kind", "icon", "outside", "textAlign", "textVAlign", "outline", "color", "stage", "priority"];
 const FIELD_FLAGS = ["required", "unique", "derived"];
 const EDGE_NUMBERS = ["labelT", "seq"];
 const EDGE_FLAGS = ["secondary"];
-const EDGE_TOKENS = ["style", "color", "direction", "startHead", "endHead", "routing"];
+const EDGE_TOKENS = ["style", "color", "direction", "startHead", "endHead", "routing", "labelAlign"];
 const ZONE_NUMBERS = ["x", "y", "w", "h", "opacity", "z"];
 const ZONE_FLAGS = ["fill", "locked"];
 const ZONE_TOKENS = ["shape", "color", "outline"];
@@ -103,6 +103,7 @@ function anchorOf(value) {
   const out = { side: value.side };
   if (isNumber(value.t)) out.t = value.t;
   if (value.auto === true) out.auto = true;
+  if (value.through === true) out.through = true;
   return out;
 }
 
@@ -186,6 +187,12 @@ export function anonymise(doc, seed = 7) {
     for (const key of ["startLabel", "endLabel"]) {
       if (typeof e[key] === "string" && e[key]) out[key] = isMark(e[key]) ? e[key] : word(e[key]);
     }
+    for (const key of ["startBadge", "endBadge"]) {
+      const badge = e[key];
+      if (!badge || typeof badge !== "object") continue;
+      out[key] = typeof badge.text === "string" && badge.text ? { text: word(badge.text) } : {};
+      keep(badge, out[key], ["shape", "fill"], isToken);
+    }
     // A line tied to a row stays tied to it. One that names no row of its box
     // was tied to nothing, and its name is a word like any other: dropped.
     const startField = fieldIds.get(e.source)?.get(e.startField);
@@ -217,6 +224,7 @@ export function anonymise(doc, seed = 7) {
     keep(from.layout, layout, LAYOUT_NUMBERS, isNumber);
     if (Object.keys(layout).length) settings.layout = layout;
   }
+  if (nodeIds.has(from.contextMap?.hub)) settings.contextMap = { hub: nodeIds.get(from.contextMap.hub) };
   if (Object.keys(settings).length) result.settings = settings;
   if (isToken(doc.meta?.routing)) result.meta = { routing: doc.meta.routing };
   return result;

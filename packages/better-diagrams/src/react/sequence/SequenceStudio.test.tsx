@@ -222,6 +222,28 @@ describe("SequenceStudio", () => {
     expect(onFileCreate).toHaveBeenCalledTimes(1);
   });
 
+  it("Open file… hands an architecture diagram to the host as a new file, and says what it is without one", async () => {
+    const onFileCreate = vi.fn();
+    const onChange = vi.fn();
+    const shop = { version: 1, meta: { title: "Shop" }, nodes: [{ id: "web", label: "Web" }, { id: "db", label: "Store", kind: "database" }], edges: [{ id: "e", source: "web", target: "db" }] };
+    const pick = (container: HTMLElement) =>
+      fireEvent.change(container.querySelector('input[type="file"]') as HTMLInputElement, {
+        target: { files: [new File([JSON.stringify(shop)], "shop.json", { type: "application/json" })] },
+      });
+    const hosted = mount(<SequenceStudio defaultValue={example} onFileCreate={onFileCreate} onChange={onChange} />);
+    pick(hosted.container);
+    await waitFor(() => expect(onFileCreate).toHaveBeenCalledTimes(1));
+    const made = onFileCreate.mock.calls[0][0];
+    expect(made).toMatchObject({ name: "Shop", kind: "architecture", doc: { nodes: [{ id: "web" }, { id: "db", kind: "database" }] } });
+    // Laid out, as anything that comes without positions is.
+    expect(new Set(made.doc.nodes.map((n: { x: number; y: number }) => `${n.x},${n.y}`)).size).toBe(2);
+    hosted.unmount();
+    const alone = mount(<SequenceStudio defaultValue={example} onChange={onChange} />);
+    pick(alone.container);
+    expect(await screen.findByText(/Could not load shop\.json: it is an architecture diagram/)).toBeInTheDocument();
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
   it("without a host to link, Import is the one action and opens the picker straight away", async () => {
     const user = userEvent.setup();
     const { container } = mount(<SequenceStudio defaultValue={example} />);

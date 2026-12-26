@@ -34,12 +34,12 @@ export interface DropProbeFlow {
 export function topDropTarget(
   flow: DropProbeFlow,
   point: { x: number; y: number },
-  opts: { exclude?: ReadonlySet<string> } = {},
+  opts: { exclude?: ReadonlySet<string>; /** A ghost takes the line for what it stands for. */ ghosts?: boolean } = {},
 ): string | null {
   let hit: string | null = null;
   let hitZ = -Infinity;
   for (const node of flow.getNodes()) {
-    if (node.type === "zone" || isGhostNodeId(node.id) || isBoundaryNodeId(node.id)) continue;
+    if (node.type === "zone" || (!opts.ghosts && isGhostNodeId(node.id)) || isBoundaryNodeId(node.id)) continue;
     if (opts.exclude?.has(node.id)) continue;
     const internal = flow.getInternalNode(node.id);
     if (!internal) continue;

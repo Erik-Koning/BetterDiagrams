@@ -9,7 +9,10 @@
 import {
   DARK_THEME,
   LIGHT_THEME,
+  createRegistry,
+  registryValidateOptions,
   validateSequence,
+  validateSequenceReport,
   validateTemplate,
   validateTemplateReport,
 } from "@mosphere/better-diagrams";
@@ -21,47 +24,27 @@ export { registry };
  * Registry-aware, like the folder import in App.jsx: a plain
  * `validateTemplate` knows only the built-in kinds and rewrites every other
  * one to "service", so a data model read back from localStorage or a
- * template file would lose its entities before the studio ever saw it.
+ * template file would lose its entities before the studio ever saw it. The
+ * studio's own options, so nothing it keeps (an icon of the app's, a region
+ * folded away) is lost on the way to it.
  */
-export const VALIDATE = { knownKinds: Object.keys(registry.nodeKinds) };
+export const VALIDATE = registryValidateOptions(createRegistry(registry));
 
 /** Which editor a document read from a file belongs in — as the disk store's listing says. */
 export const kindOf = (doc) => (Array.isArray(doc?.participants) ? "sequence" : "architecture");
 
-export const validateDoc = (kind, doc) =>
-  kind === "sequence" ? validateSequence(doc) : validateTemplate(doc, VALIDATE);
+/** `options` other than the app's own: for a tool that writes the file back, `ownVocabulary(raw, VALIDATE).options`. */
+export const validateDoc = (kind, doc, options = VALIDATE) =>
+  kind === "sequence" ? validateSequence(doc) : validateTemplate(doc, options);
 
 /**
- * What saving `doc` — validated from `raw`, a file read from disk — would
- * drop from that file: one sentence each. Validation repairs rather than
- * rejects, so a key this editor doesn't know, a value outside its vocabulary
- * or an edge to nowhere loads fine and is simply gone from the next save.
- * Architecture files get the library's own report; a sequence, the keys that
- * didn't survive.
+ * What saving the document read from `raw`, a file on disk, would drop from
+ * that file: one sentence each. Validation repairs rather than rejects, so a
+ * key this editor doesn't know, a value outside its vocabulary or an edge to
+ * nowhere loads fine and is simply gone from the next save.
  */
-export function lossOf(kind, raw, doc) {
-  if (kind !== "sequence") return validateTemplateReport(raw, VALIDATE).issues.map((issue) => issue.message);
-  const lost = [];
-  const walk = (given, kept, at) => {
-    if (Array.isArray(given)) {
-      const keptById = new Map((Array.isArray(kept) ? kept : []).map((el) => [el?.id, el]));
-      given.forEach((el, i) => {
-        const match = el && typeof el === "object" && "id" in el ? keptById.get(el.id) : Array.isArray(kept) ? kept[i] : undefined;
-        if (match === undefined) lost.push(`${at}/${i} isn't something a sequence keeps, so it was dropped.`);
-        else walk(el, match, `${at}/${i}`);
-      });
-      return;
-    }
-    if (!given || typeof given !== "object") return;
-    for (const [key, value] of Object.entries(given)) {
-      if (value === undefined || value === null || value === "") continue;
-      if (!kept || typeof kept !== "object" || !(key in kept)) lost.push(`"${key}" at ${at || "/"} isn't a sequence property, so it was dropped.`);
-      else walk(value, kept[key], `${at}/${key}`);
-    }
-  };
-  walk(raw, doc, "");
-  return lost;
-}
+export const lossOf = (kind, raw, options = VALIDATE) =>
+  (kind === "sequence" ? validateSequenceReport(raw) : validateTemplateReport(raw, options)).issues.map((issue) => issue.message);
 
 /**
  * `Payments flow` → `payments-flow.json`. The client owns naming: the disk

@@ -23,7 +23,7 @@
  *   - on a selected edge, drag an endpoint to pin where it attaches — or drop
  *     it on another node to re-attach the edge there
  */
-import { kindDef } from "./registry-types";
+import { kindDef, type ResolvedRegistry } from "./registry-types";
 import { memo, useCallback, useRef, useState, type CSSProperties } from "react";
 import {
   EdgeLabelRenderer,
@@ -40,11 +40,8 @@ import {
   crowsFootPath,
   edgeGeometryFor,
   edgeHeadPath,
-  endGlyphInset,
-  endNotation,
   endLabelInset,
   nearestTOnCurve,
-  startAngle,
   strokePath,
   tAtDistance,
   type Box,
@@ -55,17 +52,20 @@ import {
   EDGE_COLOR_HEX,
   EDGE_DASH,
   fieldAnchors,
-  isCollapsedEdgeId,
-  isGhostEdgeId,
   MAX_EDGE_POINTS,
+  drawnFrames,
   lineEndSlots,
+  runsThrough,
   withEndSlots,
   type DiagramEdgeData,
   type DiagramNodeData,
   type EndSlots,
   type Notation,
 } from "../contract/schema";
+import { sidesMeant } from "../contract/relations";
+import { END_BADGE_FONT, badgeDepth, endInset, glyphPlace, lineEndMarks, placeEndBadge, sideOfEnd, type PlacedBadge } from "../contract/line-ends";
 import { topDropTarget } from "./dangling";
+import { isBundleEdge } from "./studio-utils";
 import { formatDiagramDate } from "../contract/timeline";
 import { edgeRuleStroke } from "./rule-style";
 import { useStudio } from "./context";
@@ -194,14 +194,39 @@ function endSlotsOf(state: ReactFlowState, notation: Notation | undefined): Map<
               endHead: data?.endHead,
               startLabel: data?.startLabel,
               endLabel: data?.endLabel,
+              startBadge: data?.startBadge,
+              endBadge: data?.endBadge,
+              label: data?.label,
+              labelAlign: data?.labelAlign,
+              tech: data?.tech,
+              date: data?.date,
+              seq: data?.seq,
+              hush: data?.hush,
             },
           ];
     }),
     nodeOf,
     notation,
+    state.edges.some((e) => e.data && runsThrough(e.data as DiagramEdgeData))
+      ? drawnFrames(
+          state.nodes.map((n) => ({ id: n.id, parentId: n.parentId, outside: (n.data as DiagramNodeData | undefined)?.outside })),
+          (id) => nodeOf(id)?.box,
+        )
+      : undefined,
   );
   endSlotsCache.set(state.nodes, { edges: state.edges, notation, slots });
   return slots;
+}
+
+/** The outline a line's end meets: a node's own, or none for one drawn as an icon and a name. */
+const shapeOf = (registry: ResolvedRegistry, data: DiagramNodeData | undefined) =>
+  data?.brief ? undefined : kindDef(registry, data?.kind as string).shape;
+
+/** Where along the whole of a line, its run out of a group included, a point is nearest to it. */
+function nearestT(geo: EdgeGeometry, point: { x: number; y: number }): number {
+  const off = (t: number) => Math.hypot(geo.at(t).x - point.x, geo.at(t).y - point.y);
+  const steps = Array.from({ length: 81 }, (_, i) => i / 80);
+  return steps.reduce((best, t) => (off(t) < off(best) ? t : best));
 }
 
 /** The nearest reference within snapping distance, or nothing. */
@@ -235,6 +260,9 @@ export const LabeledEdge = memo(function LabeledEdge({
   const endSlot = useStore((state) => endSlotsOf(state, notation).get(id)?.end);
   const startSide = useStore((state) => endSlotsOf(state, notation).get(id)?.startSide);
   const endSide = useStore((state) => endSlotsOf(state, notation).get(id)?.endSide);
+  const startThrough = useStore((state) => endSlotsOf(state, notation).get(id)?.startThrough);
+  const endThrough = useStore((state) => endSlotsOf(state, notation).get(id)?.endThrough);
+  const bend = useStore((state) => endSlotsOf(state, notation).get(id)?.bend);
   const draggingRef = useRef(false);
   /**
    * An endpoint mid-drag: its end of the line follows the pointer instead of
@@ -262,12 +290,11 @@ export const LabeledEdge = memo(function LabeledEdge({
    * point is currently snapped to, drawn as dashed hints.
    */
   const [guides, setGuides] = useState<{ x?: number; y?: number } | null>(null);
-  // A stand-in for other edges — collapse-rerouted, or a scoped view's
-  // projection of a connection crossing the level. `fromReactFlow` strips
-  // both, so any edit made through one would be silently discarded: offer
-  // none. (A route the user genuinely arranges on a ghost edge is per-view
-  // presentation and belongs in `meta.views`, not on the document edge.)
-  const synthetic = isCollapsedEdgeId(id) || isGhostEdgeId(id);
+  // A stand-in for SEVERAL edges — collapse-rerouted, or a level's projection
+  // of a bundle crossing its frame. There is no one line to edit through it,
+  // so offer none. A level's stand-in for one line is that line: what is said
+  // on it goes to the document, and how it runs here to the level's record.
+  const synthetic = isBundleEdge({ id, data });
 
   const box = (node: typeof sourceNode): Box | null => {
     if (!node) return null;
@@ -312,11 +339,11 @@ export const LabeledEdge = memo(function LabeledEdge({
           side(sourceNode, sBox),
           side(targetNode, tBox),
         ),
-        { start: startSlot, end: endSlot, startSide, endSide },
+        { start: startSlot, end: endSlot, startSide, endSide, startThrough, endThrough, bend },
       ),
       points: data?.points,
-      startShape: kindDef(registry, (sourceNode?.data as DiagramNodeData | undefined)?.kind as string).shape,
-      endShape: kindDef(registry, (targetNode?.data as DiagramNodeData | undefined)?.kind as string).shape,
+      startShape: shapeOf(registry, sourceNode?.data as DiagramNodeData | undefined),
+      endShape: shapeOf(registry, targetNode?.data as DiagramNodeData | undefined),
     };
   };
 
@@ -434,14 +461,12 @@ export const LabeledEdge = memo(function LabeledEdge({
           else points.splice(bendIndex, 0, at);
         }
         setEdges((edges) =>
-          edges.map((edge) =>
-            edge.id === id
-              ? {
-                  ...edge,
-                  data: { ...edge.data, labelT: nextT, ...(points ? { points } : {}) },
-                }
-              : edge,
-          ),
+          edges.map((edge) => {
+            if (edge.id !== id) return edge;
+            // Words that stood at an end of the line ride it from here on.
+            const { labelAlign: _end, ...rest } = (edge.data ?? {}) as DiagramEdgeData;
+            return { ...edge, data: { ...rest, labelT: nextT, ...(points ? { points } : {}) } };
+          }),
         );
       };
       const finish = (cancelled: boolean) => {
@@ -464,6 +489,7 @@ export const LabeledEdge = memo(function LabeledEdge({
                     data: {
                       ...edge.data,
                       labelT: data?.labelT,
+                      ...(data?.labelAlign ? { labelAlign: data.labelAlign } : {}),
                       ...(basePoints.length ? { points: basePoints } : {}),
                     },
                   }
@@ -568,7 +594,7 @@ export const LabeledEdge = memo(function LabeledEdge({
   // dragging an endpoint and dragging a NEW connection agree about what a
   // given release means.
   const nodeAt = (point: { x: number; y: number }, exclude?: ReadonlySet<string>) =>
-    topDropTarget({ getNodes, getInternalNode }, point, exclude ? { exclude } : {});
+    topDropTarget({ getNodes, getInternalNode }, point, { ghosts: true, ...(exclude ? { exclude } : {}) });
 
   // Rubber band: a dragged endpoint follows the pointer as a free point — a
   // zero-size box, which every router attaches to at the point itself. The
@@ -612,13 +638,17 @@ export const LabeledEdge = memo(function LabeledEdge({
   const ruledDash = ruled.dash === "none" ? undefined : (ruled.dash ?? ownDash);
   // A line whose dashes flow needs dashes to flow.
   const dash = ruled.animated && !ruledDash ? EDGE_DASH.dashed.join(" ") : ruledDash;
-  const direction = data?.direction ?? "forward";
-  // Which glyph each end draws. `direction` sets the defaults; an explicit
-  // head renders regardless of it — a diamond-at-source aggregation keeps its
-  // plain forward arrow at the target.
-  const endHead = data?.endHead ?? (direction !== "none" ? "arrow" : undefined);
-  const startHead = data?.startHead ?? (direction === "both" ? "arrow" : undefined);
-  const hasLabel = !!data?.label || !!data?.tech || !!data?.seq || !!data?.date;
+  // What each end draws (`lineEndMarks`, shared with the exporters). `direction`
+  // sets the default glyphs; an explicit head renders regardless of it — a
+  // diamond-at-source aggregation keeps its plain forward arrow at the target.
+  // A recognisable cardinality draws its crow's-foot symbol at the box and
+  // the text further in — or one of the two, as the document's notation says:
+  // UML keeps the numbers, crow's foot the symbol. A badge stands at the box
+  // before any of them.
+  const marks = lineEndMarks(data ?? {}, notation);
+  // What its neighbour says for it, it says itself only while it is picked.
+  const said: Partial<DiagramEdgeData> | undefined = data?.hush === "words" && !selected ? { seq: data.seq } : data;
+  const hasLabel = !!said?.label || !!said?.tech || !!said?.seq || !!said?.date;
   // Lit paths this edge is on (the view pass sets it; see DiagramEdgeData).
   // The halo and the dash flow are extra strokes of the SAME `d`, drawn under
   // the line, so they follow every bend the line takes. The ink variable is
@@ -639,34 +669,40 @@ export const LabeledEdge = memo(function LabeledEdge({
   const words = edgeLabelLayout(
     geo,
     data?.labelT ?? 0.5,
-    { label: data?.label, tech: !!data?.tech && !marketing, date: !!data?.date, seq: !!data?.seq },
+    {
+      label: said?.label,
+      tech: marketing ? undefined : said?.tech,
+      date: said?.date ? formatDiagramDate(said.date) : undefined,
+      seq: !!data?.seq,
+    },
     marketing ? 13 : 11,
     marketing ? "sans" : "mono",
+    data?.labelAlign ? { which: data.labelAlign, marks: marks[data.labelAlign] } : undefined,
   );
+  // Where the field that names the line opens: over its words.
+  const editAt =
+    data?.labelAlign && !geo.loop
+      ? { x: words.x, y: (words.baselines[0] ?? words.techY) - 4, shift: words.anchor === "end" ? "-100%" : "0%" }
+      : { x: geo.label.x, y: geo.label.y - 5, shift: "-50%" };
   const routeKeyTop = (data?.seq ? -36 : -24) - words.rise;
   const origin = geo.at(0);
-  // A recognisable cardinality draws its crow's-foot symbol at the box and
-  // the text further in — or one of the two, as the document's notation
-  // says (see `endNotation`): UML keeps the numbers, crow's foot the symbol.
-  const startEnd = endNotation(data?.startLabel, notation);
-  const endEnd = endNotation(data?.endLabel, notation);
-  const startMarker = startEnd.marker;
-  const endMarker = endEnd.marker;
+  const sides = { start: sideOfEnd(geo, "start"), end: sideOfEnd(geo, "end") };
   // What is stroked stops where an end glyph takes over: run to the point of
   // an arrow it buries the point and shows past the head. The grab area keeps
   // the whole line, box to box.
-  const stroked = strokePath(
-    geo,
-    endGlyphInset(startHead, startMarker),
-    endGlyphInset(endHead, endMarker),
-  );
+  const insets = { start: endInset(geo, "start", marks.start), end: endInset(geo, "end", marks.end) };
+  const stroked = strokePath(geo, insets.start, insets.end);
+  // Picked, a line is lifted over the boxes; where it runs behind them on its
+  // way out of a group it stays faint, or it would strike their names out.
+  const { out } = geo;
+  const inView = selected && out ? strokePath({ ...geo, path: out.path }, out.start ? 0 : insets.start, out.end ? 0 : insets.end) : undefined;
   // Cardinality sits a fixed distance in from each box — near the end it
   // describes, wherever the middle label happens to be.
-  const startLabelAt = startEnd.text
-    ? geo.at(tAtDistance(geo, endLabelInset(startMarker)))
+  const startLabelAt = marks.start.text
+    ? geo.at(tAtDistance(geo, endLabelInset(marks.start.marker) + badgeDepth(marks.start.badge, sides.start)))
     : null;
-  const endLabelAt = endEnd.text
-    ? geo.at(tAtDistance(geo, endLabelInset(endMarker), true))
+  const endLabelAt = marks.end.text
+    ? geo.at(tAtDistance(geo, endLabelInset(marks.end.marker) + badgeDepth(marks.end.badge, sides.end), true))
     : null;
 
   // Double-click means WORDS: name the connection right where it is —
@@ -691,6 +727,11 @@ export const LabeledEdge = memo(function LabeledEdge({
     if ((data?.points?.length ?? 0) >= MAX_EDGE_POINTS) {
       showToast(`A line holds at most ${MAX_EDGE_POINTS} bends — remove one first`);
       return;
+    }
+    // The run out of a group is straight: the line bends past it, not on it.
+    if (out && (out.start || out.end)) {
+      const at = nearestT(geo, screenToFlowPosition({ x: event.clientX, y: event.clientY }));
+      if (at < (out.start?.t ?? 0) || at > (out.end?.t ?? 1)) return;
     }
     event.stopPropagation();
     const element = event.currentTarget;
@@ -827,6 +868,16 @@ export const LabeledEdge = memo(function LabeledEdge({
           !getEdges().some((e) => e.id !== id && (e.source === ownId || e.target === ownId))
             ? ownId
             : null;
+        const kindAt = (nodeId: string) => (getNodes().find((n) => n.id === nodeId)?.data as DiagramNodeData | undefined)?.kind ?? "";
+        /** The line with what its new end makes it: an IDEF0 arrow's side is what it means. */
+        const meant = (edge: Edge): Edge => {
+          const data = { ...(edge.data as DiagramEdgeData) };
+          for (const [key, value] of Object.entries(sidesMeant(data, { source: kindAt(edge.source), target: kindAt(edge.target) }, registry.relationKinds))) {
+            if (value === undefined) delete data[key as keyof DiagramEdgeData];
+            else Object.assign(data, { [key]: value });
+          }
+          return { ...edge, data };
+        };
         setEdges((edges) =>
           edges.map((edge) => {
             if (edge.id !== id) return edge;
@@ -835,19 +886,20 @@ export const LabeledEdge = memo(function LabeledEdge({
               if (which === "start") {
                 delete nextData.start;
                 delete nextData.startField;
-                return { ...edge, source: dropId, data: nextData };
+                return meant({ ...edge, source: dropId, data: nextData });
               }
               delete nextData.end;
               delete nextData.endField;
-              return { ...edge, target: dropId, data: nextData };
+              return meant({ ...edge, target: dropId, data: nextData });
             }
-            nextData[which] = anchorFromPoint(ownBox, point);
+            // One that runs straight out of its group still does, by the side it was moved to.
+            nextData[which] = { ...anchorFromPoint(ownBox, point), ...(nextData[which]?.through ? { through: true } : {}) };
             // A field reference re-aims the pinned fraction back at its row
             // (fieldAnchors), which would visibly undo the drag — a hand-placed
             // pin replaces the semantic row attachment, exactly as a
             // re-attachment does. The inspector can re-link the row.
             delete nextData[which === "start" ? "startField" : "endField"];
-            return { ...edge, data: nextData };
+            return meant({ ...edge, data: nextData });
           }),
         );
         if (orphanedPoint) setNodes((nodes) => nodes.filter((n) => n.id !== orphanedPoint));
@@ -863,8 +915,9 @@ export const LabeledEdge = memo(function LabeledEdge({
       {/* Wide invisible path so the edge is easy to click — and to grab. */}
       <path
         className="as-edge__hit"
-        d={geo.path}
-        style={{ pointerEvents: "stroke" }}
+        d={selected && out ? out.path : geo.path}
+        // One that isn't drawn takes no press meant for one that is.
+        style={{ pointerEvents: data?.dormant ? "none" : "stroke" }}
         onDoubleClick={onPathDoubleClick}
         onPointerDown={onPathPointerDown}
       />
@@ -911,6 +964,9 @@ export const LabeledEdge = memo(function LabeledEdge({
           </text>
         </g>
       ) : null}
+      {inView !== undefined ? (
+        <path className={`as-edge__stroke ${colorClass}`} d={stroked} fill="none" stroke={color} strokeWidth={ruled.width ?? 1.8} strokeOpacity={0.3} strokeDasharray={dash} style={{ pointerEvents: "none", ...ruleStroke }} />
+      ) : null}
       <path
         className={[
           "as-edge__stroke",
@@ -921,7 +977,7 @@ export const LabeledEdge = memo(function LabeledEdge({
         ]
           .filter(Boolean)
           .join(" ")}
-        d={stroked}
+        d={inView ?? stroked}
         fill="none"
         stroke={color}
         strokeWidth={(ruled.width ?? 1.8) + (selected ? 0.8 : 0)}
@@ -942,56 +998,30 @@ export const LabeledEdge = memo(function LabeledEdge({
           `direction` decides which ends carry a glyph by default and
           startHead/endHead choose which one — filled glyphs theme like the
           classic arrow, hollow ones like the (also stroked) crow's feet. */}
-      {endHead && !endMarker
-        ? (() => {
-            const glyph = edgeHeadPath(endHead, geo.tip, geo.angle);
-            return (
-              <path
-                className={`${glyph.filled ? "as-edge__arrow" : "as-edge__crow"} ${colorClass}`}
-                d={glyph.d}
-                fill={glyph.filled ? color : "none"}
-                stroke={glyph.filled ? undefined : color}
-                strokeWidth={glyph.filled ? undefined : 1.8}
-                style={{ pointerEvents: "none", ...(glyph.filled ? ruleFill : ruleStroke) }}
-              />
-            );
-          })()
-        : null}
-      {startHead && !startMarker
-        ? (() => {
-            const glyph = edgeHeadPath(startHead, origin, startAngle(geo));
-            return (
-              <path
-                className={`${glyph.filled ? "as-edge__arrow" : "as-edge__crow"} ${colorClass}`}
-                d={glyph.d}
-                fill={glyph.filled ? color : "none"}
-                stroke={glyph.filled ? undefined : color}
-                strokeWidth={glyph.filled ? undefined : 1.8}
-                style={{ pointerEvents: "none", ...(glyph.filled ? ruleFill : ruleStroke) }}
-              />
-            );
-          })()
-        : null}
-      {endMarker ? (
-        <path
-          className={`as-edge__crow ${colorClass}`}
-          d={crowsFootPath(endMarker, geo.tip, geo.angle)}
-          fill="none"
-          stroke={color}
-          strokeWidth={1.8}
-          style={{ pointerEvents: "none", ...ruleStroke }}
-        />
-      ) : null}
-      {startMarker ? (
-        <path
-          className={`as-edge__crow ${colorClass}`}
-          d={crowsFootPath(startMarker, origin, startAngle(geo))}
-          fill="none"
-          stroke={color}
-          strokeWidth={1.8}
-          style={{ pointerEvents: "none", ...ruleStroke }}
-        />
-      ) : null}
+      {(["end", "start"] as const).map((which) => {
+        const { head, marker } = marks[which];
+        if (!head && !marker) return null;
+        const at = glyphPlace(geo, which, marks[which]);
+        const glyph = marker ? { d: crowsFootPath(marker, at.point, at.angle), filled: false } : edgeHeadPath(head!, at.point, at.angle);
+        return (
+          <path
+            key={which}
+            className={`${glyph.filled ? "as-edge__arrow" : "as-edge__crow"} ${colorClass}`}
+            d={glyph.d}
+            fill={glyph.filled ? color : "none"}
+            stroke={glyph.filled ? undefined : color}
+            strokeWidth={glyph.filled ? undefined : 1.8}
+            style={{ pointerEvents: "none", ...(glyph.filled ? ruleFill : ruleStroke) }}
+          />
+        );
+      })}
+      {/* The badges stand over the line, against the box, and stay upright. */}
+      {(["start", "end"] as const).map((which) => {
+        const { badge } = marks[which];
+        return badge ? (
+          <EndBadgeMark key={which} at={placeEndBadge(badge, geo, which)} color={color} colorClass={colorClass} ruled={ruled.color} />
+        ) : null;
+      })}
       {selected && !readOnly && !synthetic
         ? (data?.points ?? []).map(([px, py], index) => (
             <circle
@@ -1080,7 +1110,7 @@ export const LabeledEdge = memo(function LabeledEdge({
             className="as-edge__labeledit nodrag nopan"
             style={{
               position: "absolute",
-              transform: `translate(-50%, -50%) translate(${geo.label.x}px, ${geo.label.y - 5}px)`,
+              transform: `translate(${editAt.shift}, -50%) translate(${editAt.x}px, ${editAt.y}px)`,
               pointerEvents: "all",
             }}
             value={data?.label ?? ""}
@@ -1149,7 +1179,7 @@ export const LabeledEdge = memo(function LabeledEdge({
                 textAnchor="middle"
                 style={{ pointerEvents: "none" }}
               >
-                {startEnd.text}
+                {marks.start.text}
               </text>
             ) : null}
             {endLabelAt ? (
@@ -1160,7 +1190,7 @@ export const LabeledEdge = memo(function LabeledEdge({
                 textAnchor="middle"
                 style={{ pointerEvents: "none" }}
               >
-                {endEnd.text}
+                {marks.end.text}
               </text>
             ) : null}
             {hasLabel && !editingLabel ? (
@@ -1204,19 +1234,19 @@ export const LabeledEdge = memo(function LabeledEdge({
                       ))}
                 </text>
               ) : null}
-              {data?.tech ? (
+              {said?.tech ? (
                 <text
                   className="as-edge__tech"
                   x={words.subX}
                   y={words.techY}
                   textAnchor={words.anchor}
                 >
-                  [{data.tech}]
+                  [{said.tech}]
                 </text>
               ) : null}
-              {data?.date ? (
+              {said?.date ? (
                 <text className="as-edge__date" x={words.subX} y={words.dateY} textAnchor={words.anchor}>
-                  {formatDiagramDate(data.date)}
+                  {formatDiagramDate(said.date)}
                 </text>
               ) : null}
             </g>
@@ -1228,5 +1258,39 @@ export const LabeledEdge = memo(function LabeledEdge({
   );
 });
 
+
+/**
+ * A badge at a line's end: its shape in the line's colour, filled with it or
+ * with the page's own card colour, and its word. The legend's key draws its
+ * samples with this too.
+ */
+export function EndBadgeMark({ at, color, colorClass, ruled }: { at: PlacedBadge; color: string; colorClass: string; ruled?: string }) {
+  return (
+    <g className="as-edge__badge" style={{ pointerEvents: "none" }}>
+      <path
+        // The classes the arrowheads wear, so themes, Compare and lit paths colour it as they do them.
+        className={`${at.solid ? "as-edge__arrow" : "as-edge__crow"} as-edge__badgeshape ${colorClass}`}
+        d={at.d}
+        stroke={at.solid ? undefined : color}
+        strokeWidth={at.solid ? undefined : 1.5}
+        strokeLinejoin="round"
+        fill={at.solid ? color : "var(--as-surface)"}
+        style={ruled ? (at.solid ? { fill: ruled } : { stroke: ruled }) : undefined}
+      />
+      {at.text ? (
+        <text
+          className={`as-edge__badgetext${at.solid ? " as-edge__badgetext--solid" : ""}`}
+          x={at.text.x}
+          y={at.text.y}
+          textAnchor="middle"
+          // The stylesheet's size is the canvas's; a legend sample's is smaller.
+          style={at.text.size === END_BADGE_FONT ? undefined : { fontSize: at.text.size }}
+        >
+          {at.text.value}
+        </text>
+      ) : null}
+    </g>
+  );
+}
 
 export const EDGE_TYPES = { labeled: LabeledEdge };

@@ -28,9 +28,12 @@ import { COLLAPSED_SIZE, CONTAINER_KINDS, hangBelow, processReads, visibleElemen
 import type { ArrangeMode, DiagramNode, DiagramTemplate } from "./schema";
 import { DEPENDENCY_RELATION } from "./tasks";
 import { roadmapLayout } from "./roadmap";
+import { arrangeFunctionModels, hasFunctionModel } from "./function-model";
 import { hasLanes, laneLayout } from "./lanes";
 import { bilayerCrossings, cardParentIdsOf, frameResolver, isotonic, variantGroups } from "./layout-frames";
 import { autoPlace, draftsWorthIt, finishLines, roomForWords, type ArrangeOptions } from "./arrange";
+import { besideOutside } from "./outside";
+import { contextMapLayout } from "./context-map";
 import { directedLayout } from "./directed";
 import { settleLines } from "./route-lines";
 import { lintLayout } from "./layout-lint";
@@ -786,6 +789,10 @@ function layoutUntangled(
  * their origin.
  */
 export function autoLayout(template: DiagramTemplate, options: LayoutOptions = {}): DiagramTemplate {
+  return besideOutside(template, options.frames, (doc, frames) => layOut(doc, { ...options, frames }));
+}
+
+function layOut(template: DiagramTemplate, options: LayoutOptions): DiagramTemplate {
   const mode = options.mode ?? template.settings?.arrange ?? "auto";
   // Swimlanes are an arrangement of their own, whichever way of arranging is
   // asked for: a lane is as long as its process and lies against the next, which
@@ -813,6 +820,10 @@ export function autoLayout(template: DiagramTemplate, options: LayoutOptions = {
   if (mode === "directed") {
     const { mode: _mode, aspect: _aspect, ...arrange } = options;
     return directedLayout(template, arrange);
+  }
+  if (mode === "context-map") {
+    const { mode: _mode, aspect: _aspect, ...arrange } = options;
+    return contextMapLayout(template, arrange);
   }
   if (mode === "roadmap") {
     // A plan laid out by date is placed by its dates, on an axis refitted to
@@ -995,8 +1006,14 @@ const COMPARE_PAST = 100;
  * asked for.
  */
 export function bestFit(template: DiagramTemplate, options: ArrangeOptions = {}): DiagramTemplate {
+  if (template.nodes.some((n) => n.outside)) return besideOutside(template, options.frames, (doc, frames) => bestFit(doc, { ...options, frames }));
   const asked = { ...template.settings?.layout, ...options };
   const chose = (value: unknown, neutral: string) => value !== undefined && value !== neutral;
+  // An IDEF0 diagram has an arrangement of its own, which its standard gives:
+  // see function-model.ts. A document that asks for another family gets that.
+  if (!chose(asked.algorithm, "auto") && hasFunctionModel(template, options.frames, options.containerKinds)) {
+    return arrangeFunctionModels(template, options, (doc, frames) => bestFit(doc, { ...options, frames }));
+  }
   // A process is a directed flow, and which way it reads is settled by what
   // kind of chart it is: a flow chart down the page, a process model across
   // it. Nothing is compared: the conventions are what a reader expects. A
@@ -1336,7 +1353,8 @@ export function placeUnpositioned(
   const nById = new Map(nodes.map((n) => [n.id, n]));
   const zones = (template.zones ?? []).map((z) => ({ ...z }));
   const zById = new Map(zones.map((z) => [z.id, z]));
-  const pending = new Set([...wanted].filter((id) => nById.has(id)));
+  // One standing outside its parent is placed by its level, not here.
+  const pending = new Set([...wanted].filter((id) => nById.has(id) && !nById.get(id)!.outside));
 
   const depthOf = (n: DiagramNode): number => {
     let d = 0;
@@ -1395,7 +1413,7 @@ export function placeUnpositioned(
     if (key.startsWith("group:")) {
       const gid = key.slice(6);
       // Positioned siblings, in the group's parent-relative space.
-      const siblings = nodes.filter((n) => n.parentId === gid && !pending.has(n.id));
+      const siblings = nodes.filter((n) => n.parentId === gid && !n.outside && !pending.has(n.id));
       let y = bottomOf(siblings, opts.headerGap);
       for (const m of members) {
         m.x = opts.padding;

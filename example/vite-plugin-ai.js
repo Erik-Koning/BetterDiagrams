@@ -52,7 +52,8 @@ export function aiPlugin(env = process.env) {
         res.end(JSON.stringify({ error: "The AI route answers only this app's own page." }));
         return;
       }
-      serveAiRequest(route, req, res)
+      // Checked just above, so the route needn't warn that nothing does (`vite preview` is production).
+      serveAiRequest(route, req, res, { authorize: false })
         .then((served) => {
           if (!served) next();
         })

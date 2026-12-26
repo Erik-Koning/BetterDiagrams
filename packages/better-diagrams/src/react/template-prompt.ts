@@ -16,11 +16,19 @@
  */
 import { buildSystemPrompt, type DiagramTemplate } from "../contract/schema";
 import { CLOUD_PROVIDER_IDS, buildCloudPromptSections, cloudResources } from "../contract/cloud";
+import { METHOD_PACK_IDS, METHOD_PACKS, buildMethodPromptSections, referencedMethods } from "../contract/methods";
 import { resolveRegistry } from "./registry";
-import type { RegistryExtensions, ResolvedRegistry } from "./registry-types";
+import { everyRelation, type RegistryExtensions, type ResolvedRegistry } from "./registry-types";
 
 /** A cloud the modal can offer as a toggle chip. */
 export interface CloudOption {
+  id: string;
+  label: string;
+  color: string;
+}
+
+/** A diagramming method whose pack a copy dialog can offer as a toggle chip. */
+export interface MethodOption {
   id: string;
   label: string;
   color: string;
@@ -47,6 +55,12 @@ export interface PromptScopeOptions {
    * and no kinds, exactly as if it had never been selected.
    */
   components?: readonly string[];
+  /**
+   * The diagramming methods to teach, by pack id (contract/methods.ts):
+   * "idef0", "archimate"… Absent = none from `promptForCloudSelection`, and
+   * the ones the document uses from a document's own context.
+   */
+  methods?: readonly string[];
   /** "tasks" steers the model toward a task graph — see `PromptOptions.focus`. */
   focus?: "tasks";
 }
@@ -68,6 +82,10 @@ export interface TemplatePromptContext {
   cloudResources: CloudResourceOption[];
   /** The cloud kinds this document actually uses — the "what's here" preset. */
   usedResources: string[];
+  /** Chip list for a method toggle UI. */
+  methodOptions: MethodOption[];
+  /** The methods whose elements or lines the document uses, in pack order. */
+  referencedMethods: string[];
   /** Re-tailor for a manual cloud selection; `geometry: false` = content form. */
   promptForClouds: (clouds: readonly string[], opts?: PromptScopeOptions) => string;
 }
@@ -121,7 +139,10 @@ export function promptForCloudSelection(
   opts?: PromptScopeOptions,
 ): string {
   const wanted = opts?.components ? new Set(opts.components) : null;
+  const methods = opts?.methods ?? [];
+  const taught = (method: string | undefined) => !method || methods.includes(method);
   const kinds = registry.kindOrder.filter((kind) => {
+    if (!taught(registry.nodeKinds[kind]?.method)) return false;
     const provider = registry.nodeKinds[kind]?.provider;
     if (!provider) return true;
     if (!clouds.includes(provider)) return false;
@@ -136,11 +157,12 @@ export function promptForCloudSelection(
     kinds,
     icons: registry.iconNames,
     providers: registry.providerOrder,
-    relations: registry.relationOrder,
+    relations: everyRelation(registry).filter((id) => taught(registry.relationKinds[id]?.method)),
     exampleProviders: live,
     extraRules: [
       registry.promptExtraRules,
       buildCloudPromptSections(clouds, opts?.components ? { components: opts.components } : {}),
+      buildMethodPromptSections(methods),
     ]
       .filter(Boolean)
       .join("\n"),
@@ -192,6 +214,15 @@ export function cloudOptionsFor(registry: ResolvedRegistry): CloudOption[] {
   }));
 }
 
+/** Method chips, in pack order. A pack whose every kind an extension removed is skipped. */
+export function methodOptionsFor(registry: ResolvedRegistry): MethodOption[] {
+  return METHOD_PACK_IDS.filter((id) => METHOD_PACKS[id].kinds.some((kind) => kind.id in registry.nodeKinds)).map((id) => ({
+    id,
+    label: METHOD_PACKS[id].label,
+    color: METHOD_PACKS[id].color,
+  }));
+}
+
 /**
  * The full prompt context for a document — the host-facing entry.
  * Recompute whenever the document changes; it is pure and cheap.
@@ -202,14 +233,19 @@ export function templatePromptContext(
 ): TemplatePromptContext {
   const registry = resolveRegistry(extensions ?? {});
   const referencedClouds = referencedCloudIds(template, registry);
+  const methods = referencedMethods(template);
   return {
-    systemPrompt: promptForCloudSelection(registry, referencedClouds),
-    systemPromptContent: promptForCloudSelection(registry, referencedClouds, { geometry: false }),
+    systemPrompt: promptForCloudSelection(registry, referencedClouds, { methods }),
+    systemPromptContent: promptForCloudSelection(registry, referencedClouds, { geometry: false, methods }),
     referencedClouds,
     cloudOptions: cloudOptionsFor(registry),
     cloudResources: cloudResourceOptions(registry),
     usedResources: usedCloudResources(template, registry),
-    promptForClouds: (clouds, opts) => promptForCloudSelection(registry, clouds, opts),
+    methodOptions: methodOptionsFor(registry),
+    referencedMethods: methods,
+    // A plan of tasks is drawn with none of them, unless one is asked for.
+    promptForClouds: (clouds, opts) =>
+      promptForCloudSelection(registry, clouds, { ...opts, methods: opts?.methods ?? (opts?.focus === "tasks" ? [] : methods) }),
   };
 }
 

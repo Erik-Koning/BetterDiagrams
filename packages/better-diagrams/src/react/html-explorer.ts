@@ -42,6 +42,9 @@ export interface ExplorerEdge {
   id: string;
   source: string;
   target: string;
+  /** What it goes on to inside those, drawn on their own levels. */
+  sourcePart?: string;
+  targetPart?: string;
   direction?: string;
   startField?: string;
   endField?: string;
@@ -174,6 +177,8 @@ export function explorerDocument(template: Pick<DiagramTemplate, "nodes" | "edge
         id: e.id,
         source: e.source,
         target: e.target,
+        ...(e.sourcePart ? { sourcePart: e.sourcePart } : {}),
+        ...(e.targetPart ? { targetPart: e.targetPart } : {}),
         ...(e.direction !== undefined ? { direction: e.direction } : {}),
         ...(e.startField !== undefined ? { startField: e.startField } : {}),
         ...(e.endField !== undefined ? { endField: e.endField } : {}),

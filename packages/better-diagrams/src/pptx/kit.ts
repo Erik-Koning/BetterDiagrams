@@ -62,6 +62,11 @@ export interface KitPalette {
   surface: string;
 }
 
+/** The middle of each side, in the order a rectangle numbers its own (`presetSites`): top, left, bottom, right. */
+const SIDE_SITES =
+  '<a:cxnLst><a:cxn ang="3cd4"><a:pos x="hc" y="t"/></a:cxn><a:cxn ang="cd2"><a:pos x="l" y="vc"/></a:cxn>' +
+  '<a:cxn ang="cd4"><a:pos x="hc" y="b"/></a:cxn><a:cxn ang="0"><a:pos x="r" y="vc"/></a:cxn></a:cxnLst>';
+
 /**
  * How wide a text box must be for a line PowerPoint sets unwrapped. The
  * picture's estimate is a mean glyph, and capitals (an eyebrow, a chip's
@@ -240,8 +245,9 @@ export function createKit(fit: SlideFit, palette: KitPalette) {
       box,
     };
   };
-  const custGeom = (paths: Array<{ segs: Seg[]; fill: boolean }>, box: Rect) =>
-    `<a:custGeom><a:avLst/><a:gdLst/><a:ahLst/><a:cxnLst/><a:rect l="l" t="t" r="r" b="b"/><a:pathLst>` +
+  /** `sites` gives it a rectangle's connection sites, in a rectangle's order: something to glue a line to. */
+  const custGeom = (paths: Array<{ segs: Seg[]; fill: boolean }>, box: Rect, sites = false) =>
+    `<a:custGeom><a:avLst/><a:gdLst/><a:ahLst/>${sites ? SIDE_SITES : "<a:cxnLst/>"}<a:rect l="l" t="t" r="r" b="b"/><a:pathLst>` +
     paths.map((p) => drawingPath(p.segs, { x: box.x, y: box.y }, box, { fill: p.fill })).join("") +
     "</a:pathLst></a:custGeom>";
 

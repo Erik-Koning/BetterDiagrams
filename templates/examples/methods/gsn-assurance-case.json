@@ -1,0 +1,266 @@
+{
+  "version": 1,
+  "nodes": [
+    {
+      "id": "top",
+      "label": "The triage model is safe to use in the clinic",
+      "kind": "gsn-goal",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "wrap": true,
+      "x": 218,
+      "y": 0,
+      "w": 200,
+      "h": 99,
+      "fontSize": 13
+    },
+    {
+      "id": "ctx",
+      "label": "Adults only, nurse present",
+      "kind": "gsn-context",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "wrap": true,
+      "x": 108,
+      "y": 195,
+      "w": 180,
+      "h": 81,
+      "fontSize": 13
+    },
+    {
+      "id": "arg",
+      "label": "Argue over each identified hazard",
+      "kind": "gsn-strategy",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "wrap": true,
+      "x": 328,
+      "y": 195,
+      "w": 220,
+      "h": 81,
+      "fontSize": 13
+    },
+    {
+      "id": "just",
+      "label": "Hazards from a structured review",
+      "kind": "gsn-justification",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "wrap": true,
+      "x": 0,
+      "y": 436,
+      "w": 170,
+      "h": 130,
+      "fontSize": 13
+    },
+    {
+      "id": "g1",
+      "label": "Urgent cases are not missed",
+      "kind": "gsn-goal",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "wrap": true,
+      "x": 210,
+      "y": 451,
+      "w": 200,
+      "h": 99,
+      "fontSize": 13
+    },
+    {
+      "id": "g2",
+      "label": "Staff can see and override every decision",
+      "kind": "gsn-goal",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "wrap": true,
+      "x": 450,
+      "y": 451,
+      "w": 200,
+      "h": 99,
+      "fontSize": 13
+    },
+    {
+      "id": "g3",
+      "label": "Performance does not drift unnoticed",
+      "kind": "gsn-goal",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "tags": [
+        "undeveloped"
+      ],
+      "wrap": true,
+      "x": 690,
+      "y": 451,
+      "w": 200,
+      "h": 99,
+      "fontSize": 13
+    },
+    {
+      "id": "s1",
+      "label": "Trial results",
+      "kind": "gsn-solution",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "wrap": true,
+      "x": 245,
+      "y": 662,
+      "w": 130,
+      "h": 110,
+      "fontSize": 13
+    },
+    {
+      "id": "s2",
+      "label": "Usability study",
+      "kind": "gsn-solution",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "wrap": true,
+      "x": 485,
+      "y": 662,
+      "w": 130,
+      "h": 110,
+      "fontSize": 13
+    }
+  ],
+  "edges": [
+    {
+      "id": "e0",
+      "source": "top",
+      "target": "ctx",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "relation": "gsn-in-context-of",
+      "endHead": "triangle",
+      "start": {
+        "side": "bottom",
+        "t": 0.45,
+        "auto": true
+      }
+    },
+    {
+      "id": "e1",
+      "source": "top",
+      "target": "arg",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "relation": "gsn-supported-by",
+      "endHead": "arrow",
+      "start": {
+        "side": "bottom",
+        "t": 0.55,
+        "auto": true
+      }
+    },
+    {
+      "id": "e2",
+      "source": "arg",
+      "target": "just",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "relation": "gsn-in-context-of",
+      "endHead": "triangle",
+      "start": {
+        "side": "bottom",
+        "t": 0.364,
+        "auto": true
+      }
+    },
+    {
+      "id": "e3",
+      "source": "arg",
+      "target": "g1",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "relation": "gsn-supported-by",
+      "endHead": "arrow",
+      "start": {
+        "side": "bottom",
+        "t": 0.455,
+        "auto": true
+      }
+    },
+    {
+      "id": "e4",
+      "source": "arg",
+      "target": "g2",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "relation": "gsn-supported-by",
+      "endHead": "arrow",
+      "start": {
+        "side": "bottom",
+        "t": 0.545,
+        "auto": true
+      }
+    },
+    {
+      "id": "e5",
+      "source": "arg",
+      "target": "g3",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "relation": "gsn-supported-by",
+      "endHead": "arrow",
+      "start": {
+        "side": "bottom",
+        "t": 0.636,
+        "auto": true
+      }
+    },
+    {
+      "id": "e6",
+      "source": "g1",
+      "target": "s1",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "relation": "gsn-supported-by",
+      "endHead": "arrow"
+    },
+    {
+      "id": "e7",
+      "source": "g2",
+      "target": "s2",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "relation": "gsn-supported-by",
+      "endHead": "arrow"
+    }
+  ],
+  "meta": {
+    "title": "Triage model: assurance case (GSN)"
+  }
+}

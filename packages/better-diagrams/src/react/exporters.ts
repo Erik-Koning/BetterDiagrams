@@ -12,8 +12,9 @@
  */
 import {
   hiddenInline,
+  levelOnlyEdges,
   LANE_KINDS,
-  onlyEdgeBetween,
+  rollUpLines,
   POINT_KINDS,
   processReads,
   toReactFlow,
@@ -29,6 +30,7 @@ import { splitTemplate } from "../contract/presentation";
 import { exportFolder } from "../contract/folder";
 import { buildZip, type ZipEntry } from "./zip";
 import { CLOUD_NODE_KINDS } from "./cloud-kinds";
+import { METHOD_NODE_KINDS } from "./method-kinds";
 // Imports `./registry-types`, not `./registry` — registry.ts imports
 // BUILTIN_EXPORTERS from here, so depending on it directly would be a cycle.
 import type { ExportContext, ExporterDef, ResolvedRegistry } from "./registry-types";
@@ -113,34 +115,18 @@ function rootLevelProjection(template: DiagramTemplate): DiagramTemplate {
   const hidden = hiddenInline(template);
   if (!hidden.size) return template;
   const byId = new Map(template.nodes.map((n) => [n.id, n]));
-  const seen = new Set<string>();
-  // Asked of the edges that will actually be emitted, as the canvas and the
-  // image emitter ask it: a provider-hidden sibling must not talk a visible
-  // edge out of its own label. (The projection keeps every edge; the caller
-  // applies visibility afterwards — but the COUNT has to see it now.)
+  // Rolled up from the edges that will actually be emitted, as the canvas and
+  // the image emitter do it: a provider-hidden sibling must not talk a visible
+  // edge out of its own label, or stand for it.
   const shownEdges = visibleElements(template).edges;
-  const alone = onlyEdgeBetween(
-    template.edges.filter((e) => shownEdges.has(e.id)),
-    (id) => visibleAnchor(id, byId, hidden),
-  );
+  const levelOnly = levelOnlyEdges(template);
   return {
     ...template,
     nodes: template.nodes.filter((n) => !hidden.has(n.id)),
-    edges: template.edges.flatMap((e) => {
-      const source = visibleAnchor(e.source, byId, hidden);
-      const target = visibleAnchor(e.target, byId, hidden);
-      // Both ends re-anchored onto one card: internal wiring, not shown. A
-      // loop the document states is a retry arrow and survives the projection
-      // — the same test toReactFlow and the image emitter apply.
-      if (source === target && (source !== e.source || target !== e.target)) return [];
-      if (source === e.source && target === e.target) return [e];
-      const key = `${source}→${target}`;
-      if (seen.has(key)) return [];
-      seen.add(key);
-      // A stand-in summarising SEVERAL hidden originals shows none of their
-      // labels; standing in for one, it keeps that one's.
-      return [alone(e) ? { ...e, source, target } : { ...e, source, target, label: "" }];
-    }),
+    edges: rollUpLines(
+      template.edges.filter((e) => shownEdges.has(e.id) && !levelOnly.has(e.id)),
+      (id) => visibleAnchor(id, byId, hidden),
+    ).map(({ edge, source, target, rerouted, label }) => (rerouted ? { ...edge, source, target, label } : edge)),
   };
 }
 
@@ -241,9 +227,9 @@ export function renderTemplateToC4Puml(rawTemplate: DiagramTemplate): string {
   }
 
   const emitElement = (n: DiagramNode, indent: string) => {
-    // Cloud pack kinds carry their semantics in their shape: aws-dynamodb is
+    // A pack's kinds carry their semantics in their shape: aws-dynamodb is
     // a cylinder, azure-service-bus a pipe — export them as what they are.
-    const cloudShape = CLOUD_NODE_KINDS[n.kind as string]?.shape;
+    const packShape = (CLOUD_NODE_KINDS[n.kind as string] ?? METHOD_NODE_KINDS[n.kind as string])?.shape;
     if (n.kind === ICON_KIND) {
       // A device, a building, a vehicle: not a C4 element, so plain PlantUML,
       // which the C4 macros' relations still connect by its alias.
@@ -253,7 +239,7 @@ export function renderTemplateToC4Puml(rawTemplate: DiagramTemplate): string {
     const mapped =
       (n.kind === "client" && clientIsPerson ? "Person" : undefined) ??
       C4_MACRO[n.kind as string] ??
-      (cloudShape === "cylinder" ? "ContainerDb" : cloudShape === "pipe" ? "ContainerQueue" : "Container");
+      (packShape === "cylinder" ? "ContainerDb" : packShape === "pipe" ? "ContainerQueue" : "Container");
     // `ContainerDb` → `SystemDb` / `ComponentDb`: the same three shapes exist
     // at every level, under that level's name.
     const macro = mapped.startsWith("Container") ? `${flavour}${mapped.slice("Container".length)}` : mapped;
@@ -487,9 +473,9 @@ export function renderTemplateToMermaid(rawTemplate: DiagramTemplate): string {
       .join(" · ");
     const label = sub ? `${n.label}<br/><small>${sub}</small>` : n.label;
     const text = `"${oneLine(label).replace(/"/g, "'")}"`;
-    // Cloud pack kinds export by their silhouette (aws-dynamodb → cylinder).
-    const cloudShape = CLOUD_NODE_KINDS[n.kind as string]?.shape;
-    if (n.kind === "database" || cloudShape === "cylinder") lines.push(`${indent}${safe(n.id)}[(${text})]`);
+    // A pack's kinds export by their silhouette (aws-dynamodb → cylinder).
+    const packShape = (CLOUD_NODE_KINDS[n.kind as string] ?? METHOD_NODE_KINDS[n.kind as string])?.shape;
+    if (n.kind === "database" || packShape === "cylinder") lines.push(`${indent}${safe(n.id)}[(${text})]`);
     else if (n.kind === "decision") lines.push(`${indent}${safe(n.id)}{${text}}`);
     // A gateway is a diamond that holds its mark; Mermaid has the diamond, and
     // the mark stands in for a name it wasn't given.
@@ -497,12 +483,17 @@ export function renderTemplateToMermaid(rawTemplate: DiagramTemplate): string {
     // An event is a ring: one for a start or something on the way, two for an end.
     else if (n.kind === "start" || n.kind === "event") lines.push(`${indent}${safe(n.id)}((${n.label.trim() ? text : '" "'}))`);
     else if (n.kind === "end") lines.push(`${indent}${safe(n.id)}(((${n.label.trim() ? text : '" "'})))`);
+    else if (packShape === "ellipse" || packShape === "circle") lines.push(`${indent}${safe(n.id)}((${n.label.trim() ? text : '" "'}))`);
+    else if (packShape === "gate-and" || packShape === "gate-or") lines.push(`${indent}${safe(n.id)}{${n.label.trim() ? text : packShape === "gate-and" ? '"AND"' : '"OR"'}}`);
+    else if (packShape === "diamond" || packShape === "octagon") lines.push(`${indent}${safe(n.id)}{{${text}}}`);
+    else if (packShape === "rounded") lines.push(`${indent}${safe(n.id)}(${text})`);
+    else if (packShape === "parallelogram") lines.push(`${indent}${safe(n.id)}[/${text}/]`);
     else if (n.kind === "state") lines.push(`${indent}${safe(n.id)}(${text})`);
     else if (n.kind === "subprocess") lines.push(`${indent}${safe(n.id)}[[${text}]]`);
     else if (n.kind === "terminator" || n.kind === "client" || n.kind === "actor" || n.kind === "external")
       lines.push(`${indent}${safe(n.id)}([${text}])`);
     else if (n.kind === "io") lines.push(`${indent}${safe(n.id)}[/${text}/]`);
-    else if (n.kind === "queue" || cloudShape === "pipe") lines.push(`${indent}${safe(n.id)}[[${text}]]`);
+    else if (n.kind === "queue" || packShape === "pipe") lines.push(`${indent}${safe(n.id)}[[${text}]]`);
     else lines.push(`${indent}${safe(n.id)}[${text}]`);
   };
 

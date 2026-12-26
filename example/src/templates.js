@@ -69,13 +69,14 @@ async function movedOf(res) {
 
 /**
  * The document at a binding — what the dropdown loads back into the editor.
- * Resolves to `{ doc }`, to `{ moved: { target } }` when the binding's link
- * points at another file now, or to null.
+ * Resolves to `{ doc, revision }`, to `{ moved: { target } }` when the
+ * binding's link points at another file now, or to null. `revision` names the
+ * exact text read; a save made from it hands it back (see `writeTemplate`).
  */
 export async function readTemplate(path) {
   try {
     const res = await fetch(pathOf(path));
-    if (res.ok) return { doc: await res.json() };
+    if (res.ok) return { doc: await res.json(), revision: res.headers.get("etag") ?? undefined };
     const moved = await movedOf(res);
     return moved ? { moved } : null;
   } catch {
@@ -97,25 +98,27 @@ export async function readFolderTree(name) {
 
 /**
  * Auto-save's write — to scratch, or back to the file a document was opened
- * from. Resolves to `{ ok, status, error, moved? }`: `status` 0 is no server
- * at all (a restart, a built app), anything else is the server refusing — a
- * linked folder gone missing (404), a file there that isn't a diagram (409),
- * a link that points at another file now (409, with `moved`).
+ * from. `revision` is the text of the file this copy was last in sync with.
+ * Resolves to `{ ok, status, revision?, error, moved?, changed? }`: `status` 0
+ * is no server at all (a restart, a built app), anything else is the server
+ * refusing — a linked folder gone missing (404), a file there that isn't a
+ * diagram (409), a link that points at another file now (409, with `moved`),
+ * a file another program has changed since `revision` (412, with `changed`).
  */
-export async function writeTemplate(path, doc) {
+export async function writeTemplate(path, doc, revision) {
   try {
     const res = await fetch(pathOf(path), {
       method: "PUT",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json", ...(revision ? { "if-match": revision } : {}) },
       body: JSON.stringify(doc),
     });
-    if (res.ok) return { ok: true, status: res.status };
+    if (res.ok) return { ok: true, status: res.status, revision: res.headers.get("etag") ?? undefined };
     const body = await res
       .clone()
       .json()
       .catch(() => null);
     const moved = await movedOf(res);
-    return { ok: false, status: res.status, error: body?.error ?? res.statusText, ...(moved ? { moved } : {}) };
+    return { ok: false, status: res.status, error: body?.error ?? res.statusText, ...(moved ? { moved } : {}), ...(body?.changed ? { changed: true } : {}) };
   } catch {
     return { ok: false, status: 0, error: "the dev server isn't answering" };
   }
@@ -192,11 +195,11 @@ export async function unlinkFolder(folder) {
  * Best effort by nature: browsers cap a keepalive body at 64 KB, so a very
  * large diagram closed inside the debounce can still miss its final second.
  */
-export function flushTemplate(path, doc) {
+export function flushTemplate(path, doc, revision) {
   try {
     void fetch(pathOf(path), {
       method: "PUT",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json", ...(revision ? { "if-match": revision } : {}) },
       body: JSON.stringify(doc),
       keepalive: true,
     }).catch(() => undefined);

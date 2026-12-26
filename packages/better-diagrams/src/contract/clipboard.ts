@@ -6,9 +6,14 @@
  * anything already able to read the schema can read a clipboard fragment too.
  */
 import {
+  CONTAINER_KINDS,
+  GHOST_NODE_PREFIX,
+  isGhostNodeId,
   validateTemplate,
+  type DiagramEdge,
   type DiagramNode,
   type DiagramTemplate,
+  type LevelSide,
   type ValidateOptions,
 } from "./schema";
 
@@ -26,8 +31,20 @@ export interface Fragment extends DiagramTemplate {
      * keep the reuse-by-id behaviour.
      */
     zoneSubjects?: string[];
+    /** Where a node whose parent stayed behind stood in it, by the node's id. */
+    homes?: Record<string, FragmentHome>;
     [key: string]: unknown;
   };
+}
+
+export interface FragmentHome {
+  parentId: string;
+  x: number;
+  y: number;
+  /** The side of the parent's frame it stood on, on the parent's own level. */
+  outside?: LevelSide;
+  /** The lines that joined it to that frame, which a copy on a level has too. */
+  lines?: DiagramEdge[];
 }
 
 /**
@@ -105,6 +122,16 @@ export function copyFragment(
     });
   const edges = template.edges.filter((e) => selected.has(e.source) && selected.has(e.target));
 
+  // Where each one that leaves its parent behind stood in it, for a paste back
+  // onto a box's own level: neither its place there nor the side of the frame
+  // it stood on can be read off a copy that is at the root.
+  const homes: Record<string, FragmentHome> = {};
+  for (const { id, parentId, x, y, outside } of template.nodes) {
+    if (!parentId || !selected.has(id) || selected.has(parentId)) continue;
+    const lines = outside ? template.edges.filter((e) => (e.source === id && e.target === parentId) || (e.source === parentId && e.target === id)) : [];
+    homes[id] = { parentId, x, y, ...(outside ? { outside } : {}), ...(lines.length ? { lines } : {}) };
+  }
+
   // Carry the zones the fragment references, so pasting into an empty diagram
   // keeps the provider semantics rather than silently unzoning everything.
   const referenced = new Set(nodes.map((n) => n.zoneId).filter(Boolean) as string[]);
@@ -113,7 +140,7 @@ export function copyFragment(
 
   return {
     version: 1,
-    meta: { [FRAGMENT_MARKER]: true, ...(subjects.length ? { zoneSubjects: subjects } : {}) },
+    meta: { [FRAGMENT_MARKER]: true, ...(subjects.length ? { zoneSubjects: subjects } : {}), ...(Object.keys(homes).length ? { homes } : {}) },
     ...(zones.length ? { zones } : {}),
     nodes,
     edges,
@@ -141,7 +168,12 @@ export interface PasteResult {
 export function pasteFragment(
   template: DiagramTemplate,
   fragment: DiagramTemplate,
-  options: { offset?: number; makeId?: (prefix: string) => string } & ValidateOptions = {},
+  options: {
+    offset?: number;
+    makeId?: (prefix: string) => string;
+    /** The box whose own level the copies land on; the top level when left out. */
+    into?: string | null;
+  } & ValidateOptions = {},
 ): PasteResult {
   const offset = options.offset ?? 28;
   let counter = 0;
@@ -193,30 +225,101 @@ export function pasteFragment(
 
   const inFragment = new Set(fragment.nodes.map((n) => n.id));
 
-  const nodes = fragment.nodes.map((node) => ({
-    ...node,
-    id: nodeMap.get(node.id)!,
-    // Keep the parent only if it came along; otherwise the copy becomes root.
-    parentId: node.parentId && inFragment.has(node.parentId) ? nodeMap.get(node.parentId)! : null,
-    zoneId: node.zoneId ? (zoneMap.get(node.zoneId) ?? null) : null,
-    // Offset only the roots — a child is positioned relative to its parent,
-    // which has already moved, so offsetting it too would double the shift.
-    ...(node.parentId && inFragment.has(node.parentId)
-      ? {}
-      : { x: node.x + offset, y: node.y + offset }),
-  }));
+  // A box's own level is a canvas of its own. What was copied off it goes back
+  // where it was, a step along; what comes from anywhere else has no place on
+  // it yet, and goes to the right of what is there.
+  const into = options.into && template.nodes.some((n) => n.id === options.into) ? options.into : null;
+  const homes = (fragment as Fragment).meta?.homes ?? {};
+  const isRoot = (node: DiagramNode) => !node.parentId || !inFragment.has(node.parentId);
+  const strangers = into ? fragment.nodes.filter((n) => isRoot(n) && homes[n.id]?.parentId !== into && !homes[n.id]?.outside) : [];
+  const there = template.nodes.filter((n) => n.parentId === into && !n.outside);
+  const shift = strangers.length
+    ? {
+        x: (there.length ? Math.max(...there.map((n) => n.x + n.w)) + offset : 0) - Math.min(...strangers.map((n) => n.x)),
+        y: (there.length ? Math.min(...there.map((n) => n.y)) : 0) - Math.min(...strangers.map((n) => n.y)),
+      }
+    : { x: 0, y: 0 };
+  // Without a level to stand beside, those that stood outside a parent are in
+  // the open: one under another, past what else came.
+  const open = new Map<string, { x: number; y: number }>();
+  if (!into) {
+    const [stood, others] = [true, false].map((is) => fragment.nodes.filter((n) => isRoot(n) && !!homes[n.id]?.outside === is));
+    const at = others!.length
+      ? { x: Math.max(...others!.map((n) => n.x + n.w)) + 60, y: Math.min(...others!.map((n) => n.y)) }
+      : { x: stood![0]?.x ?? 0, y: stood![0]?.y ?? 0 };
+    for (const n of stood!) {
+      open.set(n.id, { x: at.x + offset, y: at.y + offset });
+      at.y += n.h + 28;
+    }
+  }
+  const rootPlace = (node: DiagramNode): Partial<DiagramNode> => {
+    if (!into) return open.get(node.id) ?? { x: node.x + offset, y: node.y + offset };
+    const home = homes[node.id];
+    if (home?.outside) return { x: 0, y: 0, outside: home.outside };
+    return home?.parentId === into ? { x: home.x + offset, y: home.y + offset } : { x: node.x + shift.x, y: node.y + shift.y };
+  };
 
+  const nodes = fragment.nodes.map((source) => {
+    const { outside, ...node } = source;
+    const rooted = isRoot(source);
+    return {
+      ...node,
+      ...(outside && !rooted ? { outside } : {}),
+      id: nodeMap.get(node.id)!,
+      // Keep the parent only if it came along; otherwise the copy is on the
+      // canvas it was pasted onto.
+      parentId: rooted ? into : nodeMap.get(node.parentId!)!,
+      zoneId: node.zoneId ? (zoneMap.get(node.zoneId) ?? null) : null,
+      // Offset only the roots — a child is positioned relative to its parent,
+      // which has already moved, so offsetting it too would double the shift.
+      ...(rooted ? rootPlace(source) : {}),
+    };
+  });
+
+  // Waypoints are places on the canvas the line is drawn on. On this one, they
+  // go where the boxes at its ends went, and nowhere if those went apart; in a
+  // box that came along whole, its canvas came with it.
+  const sources = new Map(fragment.nodes.map((n) => [n.id, n]));
+  const placed = new Map(nodes.map((n) => [n.id, n]));
+  const frames = new Set<string>(options.containerKinds ?? CONTAINER_KINDS);
+  const shiftOf = (id: string): { x: number; y: number } => {
+    let at = sources.get(id)!;
+    for (const guard = new Set<string>(); !isRoot(at) && !guard.has(at.id); at = sources.get(at.parentId!)!) {
+      guard.add(at.id);
+      if (!frames.has(sources.get(at.parentId!)!.kind as string)) return { x: 0, y: 0 };
+    }
+    const now = placed.get(nodeMap.get(at.id)!)!;
+    return { x: now.x - at.x, y: now.y - at.y };
+  };
+  const routeOf = (edge: DiagramEdge): DiagramEdge["points"] => {
+    const [a, b] = [shiftOf(edge.source), shiftOf(edge.target)];
+    return a.x === b.x && a.y === b.y ? edge.points!.map(([x, y]): [number, number] => [x + a.x, y + a.y]) : undefined;
+  };
   const edges = fragment.edges.map((edge) => ({
     ...edge,
     id: edgeMap.get(edge.id)!,
     source: nodeMap.get(edge.source)!,
     target: nodeMap.get(edge.target)!,
-    // Waypoints are canvas-absolute; both endpoints moved by the offset
-    // (fragment edges are wholly inside the selection), so the route must too.
-    ...(edge.points
-      ? { points: edge.points.map(([x, y]): [number, number] => [x + offset, y + offset]) }
-      : {}),
+    // A part came with the box it is in.
+    ...(edge.sourcePart ? { sourcePart: nodeMap.get(edge.sourcePart) } : {}),
+    ...(edge.targetPart ? { targetPart: nodeMap.get(edge.targetPart) } : {}),
+    ...(edge.points ? { points: routeOf(edge) } : {}),
   }));
+
+  // One that stood beside a box's frame joined to it is joined to the frame it
+  // lands beside. How the line was drawn there went with the place it had.
+  for (const { id: old } of into ? fragment.nodes : []) {
+    const { outside, lines } = homes[old] ?? {};
+    if (!outside || !Array.isArray(lines)) continue;
+    for (const said of lines as unknown[]) {
+      if (!said || typeof said !== "object") continue;
+      const { points: _points, start: _start, end: _end, ...line } = said as DiagramEdge;
+      if (line.source !== old && line.target !== old) continue;
+      const mine = nodeMap.get(old)!;
+      const [source, target] = line.source === old ? [mine, into!] : [into!, mine];
+      edges.push({ ...line, id: fresh(edgeMap, line.id, line.id), source, target });
+    }
+  }
 
   // A cloned region has to be able to CLAIM the members pasted into it. The
   // editor re-derives zone membership from geometry after every change, and
@@ -276,6 +379,8 @@ export function duplicateWithConnections(
     makeId?: (prefix: string) => string;
     /** Zone ids to duplicate as subjects — the zone plus its members. */
     zones?: readonly string[];
+    /** The box whose own level the copies land on; the top level when left out. */
+    into?: string | null;
   } & ValidateOptions = {},
 ): PasteResult {
   const fragment = copyFragment(template, selectedIds, { zones: options.zones });
@@ -283,10 +388,20 @@ export function duplicateWithConnections(
 
   // Boundary edges: exactly one endpoint in the copied set. Collected from
   // the ORIGINAL document — the fragment dropped them by design.
-  const boundary = template.edges.filter(
-    (e) => copied.has(e.source) !== copied.has(e.target),
-  );
+  // A line that goes on to a copied part of a box that isn't copied is one of
+  // that part's: its copy has one too, on the levels the part is on.
+  const boundary = template.edges.flatMap((e) => {
+    const { sourcePart, targetPart, ...line } = e;
+    const own: DiagramEdge = {
+      ...line,
+      ...(sourcePart ? (copied.has(sourcePart) && !copied.has(e.source) ? { source: sourcePart } : { sourcePart }) : {}),
+      ...(targetPart ? (copied.has(targetPart) && !copied.has(e.target) ? { target: targetPart } : { targetPart }) : {}),
+    };
+    return copied.has(own.source) !== copied.has(own.target) ? [own] : [];
+  });
 
+  // Those lines are among the boundary ones here, and are not to be copied twice.
+  for (const home of Object.values(fragment.meta?.homes ?? {})) delete home.lines;
   const pasted = pasteFragment(template, fragment, options);
 
   const taken = new Set([
@@ -313,13 +428,31 @@ export function duplicateWithConnections(
       id: freshEdgeId(e.id),
       source: pasted.idMap[e.source] ?? e.source,
       target: pasted.idMap[e.target] ?? e.target,
+      ...(e.sourcePart ? { sourcePart: pasted.idMap[e.sourcePart] ?? e.sourcePart } : {}),
+      ...(e.targetPart ? { targetPart: pasted.idMap[e.targetPart] ?? e.targetPart } : {}),
     };
   });
+
+  // The copy of a box opens as the box does: who is on its level, on which
+  // side and where. How its lines ran there was those lines', and starts again.
+  const alike = <T,>(record: Record<string, T> | undefined) =>
+    record &&
+    Object.fromEntries(
+      Object.entries(record).map(([key, value]) => {
+        const id = isGhostNodeId(key) ? key.slice(GHOST_NODE_PREFIX.length) : key;
+        return [key.slice(0, key.length - id.length) + (pasted.idMap[id] ?? id), value];
+      }),
+    );
+  const views = Object.entries(template.meta?.views ?? {}).flatMap(([focus, { nodes, sides, shown }]) => {
+    if (!copied.has(focus) || !(nodes || sides || shown)) return [];
+    return [[pasted.idMap[focus]!, { nodes: alike(nodes), sides: alike(sides), shown: alike(shown) }] as const];
+  });
+  const meta = views.length ? { ...pasted.template.meta, views: { ...pasted.template.meta?.views, ...Object.fromEntries(views) } } : pasted.template.meta;
 
   return {
     ...pasted,
     template: validateTemplate(
-      { ...pasted.template, edges: [...pasted.template.edges, ...reattached] },
+      { ...pasted.template, meta, edges: [...pasted.template.edges, ...reattached] },
       options,
     ),
   };

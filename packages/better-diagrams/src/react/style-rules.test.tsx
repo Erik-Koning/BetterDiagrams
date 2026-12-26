@@ -296,6 +296,24 @@ describe("style rules in the picture exports", () => {
     expect(page).toContain("Core team");
   });
 
+  it("dresses a neighbour on a drilled level as where it lives, and counts it in the key", async () => {
+    const { scopedView } = await import("../contract/scope");
+    const doc = validateTemplate({
+      version: 1,
+      nodes: [
+        { id: "crm", label: "CRM", kind: "external", x: 0, y: 0 },
+        { id: "app", label: "App", kind: "service", x: 400, y: 0 },
+        { id: "part", label: "Part", kind: "service", parentId: "app", x: 0, y: 0 },
+      ],
+      edges: [{ id: "feeds", source: "crm", target: "app" }],
+      settings: { inferBoundary: true, styleRules: [{ label: "Outside us", when: { field: "kind", equals: "external" }, style: { badge: "Theirs" } }] },
+    });
+    const cmds = emitTemplate(scopedView(doc, "app", { containerKinds: registry.containerKinds }), registry, {}, { wholeDocument: doc }).cmds;
+    const texts = cmds.flatMap((c) => (c.op === "text" ? [c.text] : []));
+    expect(texts).toContain("Theirs");
+    expect(texts[texts.indexOf("Outside us") + 1]).toBe("1");
+  });
+
   it("a picture of part of the document counts only what it draws", () => {
     const doc = factory();
     const part = { ...doc, nodes: doc.nodes.filter((n) => n.id !== "ui"), edges: [] };

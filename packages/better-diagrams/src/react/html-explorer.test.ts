@@ -177,7 +177,12 @@ describe("htmlExplorerData", () => {
   it("maps every level the page renders, by what its SVG draws", () => {
     const doc = bakery();
     const data = htmlExplorerData(doc, registry);
-    expect(Object.keys(data.levels).sort()).toEqual(["", "customers"]);
+    // Customers has an inside; the rest have what is round them, which this document infers.
+    const joined = new Set(doc.edges.flatMap((e) => [e.source, e.target]));
+    expect(Object.keys(data.levels).sort()).toEqual(["", ...new Set(["customers", ...joined])].sort());
+    expect(data.levels.bread!.nodes).toContain("boundary:bread");
+    const { inferBoundary: _, ...settings } = doc.settings!;
+    expect(Object.keys(htmlExplorerData({ ...doc, settings }, registry).levels).sort()).toEqual(["", "customers"]);
     // The root draws Customers as a card; its child lives on the next level.
     expect(data.levels[""]!.nodes).toContain("customers");
     expect(data.levels[""]!.nodes).not.toContain("customers/loyalty-members");

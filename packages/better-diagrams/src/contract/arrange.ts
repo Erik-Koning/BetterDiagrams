@@ -35,7 +35,9 @@ import { settleLines } from "./route-lines";
 import { resolveRouting } from "./schema";
 // A cycle with layout.ts, which is fine: each uses the other only when called.
 import { autoLayout, bestFit } from "./layout";
+import { hasFunctionModel } from "./function-model";
 import { hasLanes } from "./lanes";
+import { withHeldSides } from "./relations";
 import { floatingSides } from "./geometry";
 import { isDiamondShape, isPointedShape, shapeInsets, type NodeShape } from "./shapes";
 import {
@@ -62,10 +64,12 @@ import {
   type LayoutShape,
   type LayoutSpacing,
 } from "./schema";
+import { lineWordsRoom } from "./line-ends";
 import { approxTextWidth, wrappedLineCount } from "./text";
 import type { DiagramZone } from "./zones";
 import { DEPENDENCY_RELATION, TASK_KIND } from "./tasks";
 import { cardParentIdsOf, frameResolver, variantGroups } from "./layout-frames";
+import { besideOutside } from "./outside";
 
 export interface ArrangeOptions {
   containerKinds?: readonly string[];
@@ -391,16 +395,6 @@ export function canvasModel(
   };
 }
 
-function wordsRoom(edge: { label?: string; tech?: string; seq?: number }): { labelW?: number; labelH?: number } {
-  // How far a line's words reach; the rank gap it crosses makes room for them.
-  if (!edge.label && !edge.tech && !edge.seq) return {};
-  const text = Math.max(
-    edge.label ? approxTextWidth(edge.label, 11, "mono") : 0,
-    edge.tech ? approxTextWidth(`[${edge.tech}]`, 9, "mono") : 0,
-  );
-  return { labelW: Math.min(text, 176), labelH: 44 };
-}
-
 // ─── Composing one canvas ────────────────────────────────────────────────────
 
 interface Composed {
@@ -596,7 +590,8 @@ function composeCanvas(
       placeLinks.push({
         source: a,
         target: b,
-        ...wordsRoom(e),
+        // How far a line's words and badges reach; the rank gap it crosses makes room for them.
+        ...lineWordsRoom(e),
         ...(e.relation === DEPENDENCY_RELATION || e.secondary ? { tether: true } : {}),
         ...(e.direction === "none" || e.direction === "both" ? { undirected: true } : {}),
         ...(sourcePort ? { sourcePort } : {}),
@@ -1137,6 +1132,7 @@ function composeDocument(
   const boxAfter = boxOn(placedNodes);
   const stayed = (id: string) => boxBefore(id) === boxAfter(id);
   const keptRoutes = new Set<string>();
+  const kindsById = new Map(sized.nodes.map((n) => [n.id, n.kind as string]));
   const edges = sized.edges.map((e) => {
     if (!touched(e.source) && !touched(e.target)) return e;
     if (!e.points && !e.start?.auto && !e.end?.auto) return e;
@@ -1147,7 +1143,7 @@ function composeDocument(
     const { points: _stale, ...rest } = e;
     if (rest.start?.auto) delete rest.start;
     if (rest.end?.auto) delete rest.end;
-    return rest;
+    return withHeldSides(rest, kindsById);
   });
 
   const placedDoc: DiagramTemplate = {
@@ -1768,7 +1764,7 @@ function pinFlowSides(
  * the cheapest wins.
  */
 export function autoPlace(template: DiagramTemplate, options: ArrangeOptions = {}): DiagramTemplate {
-  return autoPlaceWith(template, options, {});
+  return besideOutside(template, options.frames, (doc, frames) => autoPlaceWith(doc, { ...options, frames }, {}));
 }
 
 /** What an arrangement from outside the families brings: how it places, and how it tells a good picture from a bad one. */
@@ -1902,6 +1898,7 @@ function drawnBox(n: DiagramNode, leaf: boolean): { x: number; y: number; w: num
  * it was given: an arrangement polish can't help comes back unchanged.
  */
 export function polishLayout(template: DiagramTemplate, options: PolishOptions = {}): DiagramTemplate {
+  if (template.nodes.some((n) => n.outside)) return besideOutside(template, options.frames, (doc, frames) => polishLayout(doc, { ...options, frames }));
   const prefs = resolvePrefs(template, options);
   const containerKinds = options.containerKinds ?? CONTAINER_KINDS;
   const alignWithin = options.alignWithin ?? 12;
@@ -2246,6 +2243,21 @@ export function arrangeBest(template: DiagramTemplate, options: ArrangeOptions =
     const lanes = autoLayout(template, options);
     return { template: lanes, source: "placed", report: lintLayout(lanes, lintOptions) };
   }
+  // Where an IDEF0 function stands, and which side an arrow meets, is the diagram: placed by its own rules or not at all.
+  if (
+    (template.settings?.arrange ?? "auto") === "auto" &&
+    (options.algorithm ?? template.settings?.layout?.algorithm ?? "auto") === "auto" &&
+    hasFunctionModel(template, options.frames, options.containerKinds)
+  ) {
+    const model = autoLayout(template, options);
+    return { template: model, source: "placed", report: lintLayout(model, lintOptions) };
+  }
+  // Which side of the middle box a thing stands on is what a context map says,
+  // so a placement of its own is no more to be kept than a lane's.
+  if (template.settings?.arrange === "context-map") {
+    const mapped = autoLayout(template, options);
+    return { template: mapped, source: "placed", report: lintLayout(mapped, lintOptions) };
+  }
   const placed = autoPlace(template, options);
   const placedReport = lintLayout(placed, lintOptions);
   if (!hasPlacement(template)) return { template: placed, source: "placed", report: placedReport };
@@ -2329,7 +2341,7 @@ export function arrangeSelection(
   const cardParents = cardParentIdsOf(template, options.containerKinds ?? CONTAINER_KINDS);
   const byParent = new Map<string, DiagramNode[]>();
   for (const n of template.nodes) {
-    if (!wanted.has(n.id) || n.locked) continue;
+    if (!wanted.has(n.id) || n.locked || n.outside) continue;
     const key = n.parentId ? `group\u0000${n.parentId}` : n.zoneId && zoneById.has(n.zoneId) ? `zone\u0000${n.zoneId}` : "";
     const group = byParent.get(key);
     if (group) group.push(n);
@@ -2344,7 +2356,7 @@ export function arrangeSelection(
     const memberIds = new Set(members.map((n) => n.id));
     const links: PlaceLink[] = template.edges
       .filter((e) => memberIds.has(e.source) && memberIds.has(e.target))
-      .map((e) => ({ source: e.source, target: e.target, ...wordsRoom(e), ...(e.secondary ? { tether: true } : {}) }));
+      .map((e) => ({ source: e.source, target: e.target, ...lineWordsRoom(e), ...(e.secondary ? { tether: true } : {}) }));
     const flow: Flow = prefs.direction === "auto" ? candidateFlows(template)[0]! : prefs.direction;
     const placement = placeItems(
       members.map((n) => ({ id: n.id, w: n.w, h: n.h })),
@@ -2435,6 +2447,7 @@ export function straightenLines(template: DiagramTemplate, edgeIds: readonly str
         o !== moved &&
         o.id !== moved.parentId &&
         o.parentId === moved.parentId &&
+        !o.outside &&
         moved.x < o.x + o.w &&
         o.x < moved.x + moved.w &&
         moved.y < o.y + o.h &&
@@ -2446,7 +2459,7 @@ export function straightenLines(template: DiagramTemplate, edgeIds: readonly str
     if (!edge) continue;
     const s = byId.get(edge.source);
     const t = byId.get(edge.target);
-    if (!s || !t || s === t || s.parentId !== t.parentId) continue;
+    if (!s || !t || s === t || s.parentId !== t.parentId || s.outside || t.outside) continue;
     const dx = Math.abs(t.x + t.w / 2 - (s.x + s.w / 2));
     const dy = Math.abs(t.y + t.h / 2 - (s.y + s.h / 2));
     // Whichever way it's nearer to straight already.

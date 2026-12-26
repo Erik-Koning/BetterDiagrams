@@ -94,6 +94,11 @@ export function cardParentIdsOf(
  * Which drilled canvas a node is positioned in — the nearest card ancestor,
  * or null for the visible root canvas. Coordinates only ever mean something
  * relative to their own frame, so every geometric comparison starts here.
+ *
+ * A node standing outside its parent (`DiagramNode.outside`) is positioned on
+ * no canvas: its level places it afresh each time it is drawn. It answers with
+ * a frame of its own that no canvas has, and so does what is in it. On that
+ * level (`scopedView`), where it has a place, it has no parent.
  */
 export function frameResolver(
   template: DiagramTemplate,
@@ -106,17 +111,39 @@ export function frameResolver(
     if (hit !== undefined) return hit;
     let cursor = byId.get(id)?.parentId ?? null;
     const guard = new Set<string>([id]);
-    let frame: string | null = null;
-    while (cursor && !guard.has(cursor)) {
+    const stands = (n: DiagramNode | undefined) => !!n?.outside && !!n.parentId;
+    let frame: string | null = stands(byId.get(id)) ? limbo(id) : null;
+    while (frame === null && cursor && !guard.has(cursor)) {
       guard.add(cursor);
       if (cardParents.has(cursor)) {
         frame = cursor;
+        break;
+      }
+      if (stands(byId.get(cursor))) {
+        frame = limbo(cursor);
         break;
       }
       cursor = byId.get(cursor)?.parentId ?? null;
     }
     cache.set(id, frame);
     return frame;
+  };
+}
+
+const LIMBO = "\u0000outside:";
+/** The frame of a node positioned on no canvas. No id has a NUL in it. */
+const limbo = (id: string) => `${LIMBO}${id}`;
+
+/**
+ * Which level a node is drawn on: the canvas it is positioned in, or, for one
+ * standing outside its parent and what is in it, the parent's own.
+ */
+export function levelResolver(template: DiagramTemplate, cardParents: ReadonlySet<string>): (id: string) => string | null {
+  const frameOf = frameResolver(template, cardParents);
+  const parents = new Map(template.nodes.map((n) => [n.id, n.parentId ?? null]));
+  return (id) => {
+    const frame = frameOf(id);
+    return frame?.startsWith(LIMBO) ? (parents.get(frame.slice(LIMBO.length)) ?? null) : frame;
   };
 }
 

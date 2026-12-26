@@ -1,0 +1,262 @@
+{
+  "version": 1,
+  "nodes": [
+    {
+      "id": "customer",
+      "label": "Policyholder",
+      "kind": "archimate-stakeholder",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": 317,
+      "y": 172,
+      "w": 232,
+      "h": 76,
+      "fontSize": 13
+    },
+    {
+      "id": "faster",
+      "label": "Pay claims in two days",
+      "kind": "archimate-goal",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": 0,
+      "y": 0,
+      "w": 232,
+      "h": 76,
+      "fontSize": 13
+    },
+    {
+      "id": "handle",
+      "label": "Handle claim",
+      "kind": "archimate-process",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": 0,
+      "y": 172,
+      "w": 232,
+      "h": 76,
+      "fontSize": 13
+    },
+    {
+      "id": "handler",
+      "label": "Claim handler",
+      "kind": "archimate-role",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": 544,
+      "y": 459,
+      "w": 232,
+      "h": 76,
+      "fontSize": 13
+    },
+    {
+      "id": "claimsvc",
+      "label": "Claim registration",
+      "kind": "archimate-service",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": 0,
+      "y": 459,
+      "w": 232,
+      "h": 76,
+      "fontSize": 13
+    },
+    {
+      "id": "claims",
+      "label": "Claims system",
+      "kind": "archimate-application-component",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": 0,
+      "y": 631,
+      "w": 232,
+      "h": 76,
+      "fontSize": 13
+    },
+    {
+      "id": "claim",
+      "label": "Claim file",
+      "kind": "archimate-data-object",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": 272,
+      "y": 459,
+      "w": 232,
+      "h": 76,
+      "fontSize": 13
+    },
+    {
+      "id": "cluster",
+      "label": "Application cluster",
+      "kind": "archimate-node",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": 0,
+      "y": 975,
+      "w": 232,
+      "h": 76,
+      "fontSize": 13
+    },
+    {
+      "id": "os",
+      "label": "Container platform",
+      "kind": "archimate-system-software",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": 0,
+      "y": 803,
+      "w": 232,
+      "h": 76,
+      "fontSize": 13
+    }
+  ],
+  "edges": [
+    {
+      "id": "e0",
+      "source": "customer",
+      "target": "faster",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "relation": "archimate-association",
+      "direction": "none",
+      "end": {
+        "side": "bottom",
+        "t": 0.586,
+        "auto": true
+      }
+    },
+    {
+      "id": "e1",
+      "source": "handle",
+      "target": "faster",
+      "label": "",
+      "labelT": 0.5,
+      "style": "dotted",
+      "color": "slate",
+      "relation": "archimate-realization",
+      "endHead": "triangle",
+      "end": {
+        "side": "bottom",
+        "auto": true
+      }
+    },
+    {
+      "id": "e2",
+      "source": "handler",
+      "target": "handle",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "relation": "archimate-assignment",
+      "startHead": "circle-filled",
+      "endHead": "arrow",
+      "start": {
+        "side": "top",
+        "auto": true
+      },
+      "end": {
+        "side": "bottom",
+        "t": 0.586,
+        "auto": true
+      }
+    },
+    {
+      "id": "e3",
+      "source": "claimsvc",
+      "target": "handle",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "relation": "archimate-serving",
+      "endHead": "open",
+      "end": {
+        "side": "bottom",
+        "auto": true
+      }
+    },
+    {
+      "id": "e4",
+      "source": "claims",
+      "target": "claimsvc",
+      "label": "",
+      "labelT": 0.5,
+      "style": "dotted",
+      "color": "slate",
+      "relation": "archimate-realization",
+      "endHead": "triangle",
+      "start": {
+        "side": "top",
+        "auto": true
+      }
+    },
+    {
+      "id": "e5",
+      "source": "claims",
+      "target": "claim",
+      "label": "writes",
+      "labelT": 0.5,
+      "style": "dotted",
+      "color": "slate",
+      "relation": "archimate-access",
+      "endHead": "open",
+      "start": {
+        "side": "top",
+        "t": 0.586,
+        "auto": true
+      }
+    },
+    {
+      "id": "e6",
+      "source": "os",
+      "target": "claims",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "relation": "archimate-serving",
+      "endHead": "open"
+    },
+    {
+      "id": "e7",
+      "source": "cluster",
+      "target": "os",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "relation": "archimate-composition",
+      "direction": "none",
+      "startHead": "diamond-filled"
+    }
+  ],
+  "meta": {
+    "title": "Claims handling (ArchiMate 4)"
+  },
+  "settings": {
+    "layout": {
+      "direction": "up"
+    }
+  }
+}

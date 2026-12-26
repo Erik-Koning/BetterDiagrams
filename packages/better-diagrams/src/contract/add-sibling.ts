@@ -149,7 +149,7 @@ export function addSibling(template: DiagramTemplate, nodeId: string, options: A
   const here = centreOf(anchor);
   const fedBy = new Set(feeds.map((e) => e.source));
   const besideIt = (n: DiagramNode | undefined): n is DiagramNode =>
-    !!n && n.id !== anchor.id && (n.parentId ?? null) === (anchor.parentId ?? null) && frameOf(n.id) === canvas;
+    !!n && n.id !== anchor.id && !n.outside && (n.parentId ?? null) === (anchor.parentId ?? null) && frameOf(n.id) === canvas;
   // A top box's siblings are the other top boxes beside it: what nothing leads into.
   const fedAtAll = new Set(template.edges.filter((e) => e.source !== e.target && e.secondary !== true).map((e) => e.target));
   const siblings = feeds.length

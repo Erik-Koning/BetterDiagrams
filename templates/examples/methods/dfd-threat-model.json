@@ -1,0 +1,226 @@
+{
+  "version": 1,
+  "nodes": [
+    {
+      "id": "buyer",
+      "label": "Buyer",
+      "kind": "dfd-entity",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "tags": [
+        "spoofing"
+      ],
+      "x": 0,
+      "y": 72,
+      "w": 160,
+      "h": 68,
+      "fontSize": 13
+    },
+    {
+      "id": "shop",
+      "label": "Shop network",
+      "kind": "group",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "fill": false,
+      "color": "#fb7185",
+      "x": 323,
+      "y": -12,
+      "w": 518,
+      "h": 188,
+      "fontSize": 13
+    },
+    {
+      "id": "vault",
+      "label": "Card vault",
+      "kind": "group",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "fill": false,
+      "color": "#fb7185",
+      "x": 938,
+      "y": -12,
+      "w": 846,
+      "h": 188,
+      "fontSize": 13
+    },
+    {
+      "id": "checkout",
+      "label": "Take payment",
+      "kind": "dfd-process",
+      "icon": "none",
+      "description": "",
+      "parentId": "shop",
+      "zoneId": null,
+      "tags": [
+        "tampering",
+        "denial-of-service"
+      ],
+      "x": 32,
+      "y": 56,
+      "w": 188,
+      "h": 100,
+      "fontSize": 13
+    },
+    {
+      "id": "orders",
+      "label": "Orders",
+      "kind": "dfd-store",
+      "icon": "none",
+      "description": "",
+      "parentId": "shop",
+      "zoneId": null,
+      "x": 316,
+      "y": 76,
+      "w": 170,
+      "h": 60,
+      "fontSize": 13
+    },
+    {
+      "id": "tokenise",
+      "label": "Tokenise card",
+      "kind": "dfd-process",
+      "icon": "none",
+      "description": "",
+      "parentId": "vault",
+      "zoneId": null,
+      "tags": [
+        "elevation-of-privilege"
+      ],
+      "x": 32,
+      "y": 56,
+      "w": 210,
+      "h": 100,
+      "fontSize": 13
+    },
+    {
+      "id": "cards",
+      "label": "Card tokens",
+      "kind": "dfd-store",
+      "icon": "none",
+      "description": "",
+      "parentId": "vault",
+      "zoneId": null,
+      "tags": [
+        "information-disclosure"
+      ],
+      "x": 338,
+      "y": 76,
+      "w": 170,
+      "h": 60,
+      "fontSize": 13
+    },
+    {
+      "id": "bank",
+      "label": "Acquiring bank",
+      "kind": "dfd-entity",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": 1881,
+      "y": 60,
+      "w": 160,
+      "h": 68,
+      "fontSize": 13
+    },
+    {
+      "id": "settle",
+      "label": "Settle payments",
+      "kind": "dfd-process",
+      "icon": "none",
+      "description": "",
+      "parentId": "vault",
+      "zoneId": null,
+      "x": 604,
+      "y": 56,
+      "w": 210,
+      "h": 100,
+      "fontSize": 13
+    }
+  ],
+  "edges": [
+    {
+      "id": "e0",
+      "source": "buyer",
+      "target": "checkout",
+      "label": "Card details, receipt",
+      "labelT": 0.35,
+      "style": "solid",
+      "color": "slate",
+      "tech": "HTTPS",
+      "direction": "both"
+    },
+    {
+      "id": "e1",
+      "source": "checkout",
+      "target": "orders",
+      "label": "Paid order",
+      "labelT": 0.65,
+      "style": "solid",
+      "color": "slate",
+      "start": {
+        "side": "right",
+        "auto": true
+      }
+    },
+    {
+      "id": "e2",
+      "source": "checkout",
+      "target": "tokenise",
+      "label": "Card number",
+      "labelT": 0.7,
+      "style": "solid",
+      "color": "slate",
+      "tech": "mTLS",
+      "start": {
+        "side": "right",
+        "t": 0.3,
+        "auto": true
+      },
+      "points": [
+        [
+          762,
+          -68
+        ]
+      ]
+    },
+    {
+      "id": "e3",
+      "source": "tokenise",
+      "target": "cards",
+      "label": "Token",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate"
+    },
+    {
+      "id": "e4",
+      "source": "cards",
+      "target": "settle",
+      "label": "Token",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate"
+    },
+    {
+      "id": "e5",
+      "source": "settle",
+      "target": "bank",
+      "label": "Charge",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "tech": "mTLS"
+    }
+  ],
+  "meta": {
+    "title": "Card payments: threat model"
+  }
+}

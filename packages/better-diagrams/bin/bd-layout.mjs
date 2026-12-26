@@ -9,13 +9,16 @@
  *
  *   bd-layout fix <file.json> [--write | --out <file>]
  *       Keep the arrangement, fix what lint finds: line up what's nearly in line,
- *       clear overlaps, route lines and labels around what's in the way.
+ *       clear overlaps, route lines and labels around what's in the way. A box
+ *       without a position is placed first, beside what it's wired to.
  *
  *   bd-layout place <file.json> [--mode <m>] [--algorithm <a>] [--direction <d>]
  *                               [--shape <s>] [--spacing <s>] [--write | --out <file>]
  *       Place everything from the graph, ignoring where things are now, the way
  *       the editor's Arrange menu does: --mode auto (Best fit), flow (left to
- *       right), untangle, directed or roadmap. Without --mode, the document's own
+ *       right), untangle, directed, roadmap or context-map (one box in the
+ *       middle, its sources left of it, its interfaces right and its technology
+ *       below; --hub <id> says which box). Without --mode, the document's own
  *       arrangement (settings.arrange), as Tidy does. --mode directed places it
  *       as a flow (lines kept from crossing first, running one way second), with
  *       --priority <p> for what to give up for what and --method <m> for how to
@@ -59,13 +62,16 @@ const {
   LAYOUT_SPACINGS,
   arrangeBest,
   autoLayout,
+  keepUnplaced,
   lintLayout,
+  ownVocabulary,
+  placeAdded,
   polishLayout,
   validateTemplate,
   validateTemplateReport,
 } = contract;
 
-const VALUE_FLAGS = new Set(["min-score", "out", "algorithm", "direction", "shape", "spacing", "kinds", "container-kinds", "mode", "priority", "method"]);
+const VALUE_FLAGS = new Set(["min-score", "out", "algorithm", "direction", "shape", "spacing", "kinds", "container-kinds", "mode", "priority", "method", "hub"]);
 const SWITCHES = new Set(["json", "write", "all-canvases", "help", "force"]);
 
 function parseArgs(argv) {
@@ -106,8 +112,9 @@ function fail(message) {
 const USAGE = [
   "usage: bd-layout lint <file.json> [--json] [--min-score <n>] [--all-canvases]",
   "       bd-layout fix <file.json> [--write | --out <file>] [--all-canvases]",
-  "       bd-layout place <file.json> [--mode auto|flow|untangle|directed|roadmap] [--algorithm <a>] [--direction <d>] [--shape <s>] [--spacing <s>] [--write | --out <file>]",
+  "       bd-layout place <file.json> [--mode auto|flow|untangle|directed|roadmap|context-map] [--algorithm <a>] [--direction <d>] [--shape <s>] [--spacing <s>] [--write | --out <file>]",
   "       bd-layout place <file.json> --mode directed [--priority <p>] [--method <m>] [--direction <d>] [--write | --out <file>]",
+  "       bd-layout place <file.json> --mode context-map [--hub <id>] [--spacing <s>] [--write | --out <file>]",
   "       bd-layout best <file.json> [--write | --out <file>]",
   "       each also takes --kinds <a,b> and --container-kinds <a,b> for kinds of your own,",
   "       and fix, place and best take --force to write a file that reading changed",
@@ -139,8 +146,11 @@ const ownContainers = list(flags["container-kinds"]);
 const knownKinds = [...list(flags.kinds), ...ownContainers];
 const containerKinds = ownContainers.length ? [...CONTAINER_KINDS, ...ownContainers] : undefined;
 let doc;
+let reading;
 try {
-  doc = validateTemplate(raw, { knownKinds, ...(containerKinds ? { containerKinds } : {}) });
+  // An icon it doesn't know has no bearing on the layout, so it needs no flag: it is kept as written.
+  reading = { knownKinds, knownIcons: ownVocabulary(raw).icons, ...(containerKinds ? { containerKinds } : {}) };
+  doc = validateTemplate(raw, reading);
 } catch (error) {
   fail(`${file} isn't a diagram: ${error.message}`);
 }
@@ -154,7 +164,7 @@ if (lost.length) {
 }
 if (flags.write && flags.out) fail("--write and --out are two places to put one result; give one");
 // What reading the file dropped or changed would be lost from it for good once the result is written.
-const issues = command === "lint" ? [] : validateTemplateReport(raw, { knownKinds, ...(containerKinds ? { containerKinds } : {}) }).issues;
+const issues = command === "lint" ? [] : validateTemplateReport(raw, reading).issues;
 if (issues.length && (flags.write || flags.out) && !flags.force) {
   const shown = issues.slice(0, 12).map((i) => `  ${i.path || "/"}: ${i.message}`);
   if (issues.length > shown.length) shown.push(`  …and ${issues.length - shown.length} more`);
@@ -196,13 +206,23 @@ for (const key of Object.keys(options)) if (options[key] === undefined) delete o
 let result;
 let note;
 if (command === "fix") {
-  result = polishLayout(doc, options);
-  note = result === doc ? "nothing a polish could improve" : "polished";
+  // A box without a position isn't part of the arrangement: it is placed first, beside what
+  // it's wired to. With none placed at all there is no arrangement to place it in. One standing
+  // outside its parent never has a position: its parent's level works out where it goes.
+  const boxes = keepUnplaced(doc, raw).nodes.filter((n) => !n.outside);
+  const unplaced = boxes.filter((n) => n.x === undefined || n.y === undefined).map((n) => n.id);
+  const first = unplaced.length && unplaced.length < boxes.length ? placeAdded(doc, unplaced, kindOptions) : { template: doc, beside: [], stacked: [] };
+  const added = [...first.beside, ...first.stacked];
+  result = polishLayout(first.template, options);
+  const polished = result === first.template ? "nothing a polish could improve" : "polished";
+  note = added.length ? `placed ${added.join(", ")}, which had no position; ${polished}` : polished;
 } else if (command === "place") {
   const mode = oneOf(flags.mode, ARRANGE_MODES, "mode") ?? doc.settings?.arrange ?? "auto";
   const priority = oneOf(flags.priority, DIRECTED_PRIORITIES, "priority");
   const method = oneOf(flags.method, DIRECTED_METHODS, "method");
   if (mode !== "directed" && (priority || method)) fail("--priority and --method go with --mode directed");
+  if (flags.hub && mode !== "context-map") fail("--hub goes with --mode context-map");
+  if (flags.hub && !doc.nodes.some((n) => n.id === flags.hub)) fail(`--hub: ${file} has no box "${flags.hub}"`);
   if (mode !== "auto" && options.algorithm) {
     fail(mode === "directed" ? "--algorithm picks a family for Best fit; a directed flow has --method" : `--algorithm picks a family for Best fit, not for --mode ${mode}`);
   }
@@ -222,11 +242,12 @@ if (command === "fix") {
       ...(mode !== "auto" || doc.settings?.arrange ? { arrange: mode } : {}),
       ...(Object.keys(layout).length ? { layout } : {}),
       ...(Object.keys(directed).length ? { directed } : {}),
+      ...(flags.hub ? { contextMap: { hub: flags.hub } } : {}),
     },
   };
   if (!Object.keys(recorded.settings).length) delete recorded.settings;
   result = autoLayout(recorded, { ...kindOptions, frames: options.frames, mode });
-  note = { auto: "placed from the graph", flow: "placed left to right", untangle: "placed to untangle the lines", directed: "placed as a directed flow", roadmap: "placed by date" }[mode];
+  note = { auto: "placed from the graph", flow: "placed left to right", untangle: "placed to untangle the lines", directed: "placed as a directed flow", roadmap: "placed by date", "context-map": "placed as a context map" }[mode];
 } else {
   const best = arrangeBest(doc, options);
   result = best.template;

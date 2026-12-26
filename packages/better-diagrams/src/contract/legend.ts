@@ -11,9 +11,9 @@
  * draws these every day doesn't need it and a picture is better without a
  * box it doesn't need. It is derived, never written: the rows are whatever
  * the canvas in front of the reader draws, counted. The one thing a person
- * (or a model) writes is what a line style or colour MEANS here
- * (`lineStyles`, `lineColors`), because that is a fact about the document,
- * not about the notation.
+ * (or a model) writes is what a line style, a line colour or the word in a
+ * badge MEANS here (`lineStyles`, `lineColors`, `badges`), because that is a
+ * fact about the document, not about the notation.
  */
 import {
   ANNOTATION_KINDS,
@@ -25,6 +25,7 @@ import {
   type EdgeStyle,
   type LegendSettings,
 } from "./schema";
+import { MAX_END_BADGE_TEXT, type EndBadge } from "./line-ends";
 
 /**
  * What each line style means when the document doesn't say: the convention
@@ -61,11 +62,23 @@ export interface SymbolKeyColor {
   label: string;
 }
 
-/** The key's rows: kinds of element, then what the lines' styles and colours mean. */
+/** A badge the lines' ends wear, listed once by its word. */
+export interface SymbolKeyBadge {
+  text: string;
+  /** How it is drawn, and in which line colour, where it is first seen. */
+  badge: EndBadge;
+  color: string;
+  count: number;
+  /** What the word stands for; "" for one nobody has explained. */
+  label: string;
+}
+
+/** The key's rows: kinds of element, then what the lines' styles, colours and badges mean. */
 export interface SymbolKey {
   kinds: SymbolKeyKind[];
   styles: SymbolKeyStyle[];
   colors: SymbolKeyColor[];
+  badges: SymbolKeyBadge[];
 }
 
 export interface SymbolKeyOptions {
@@ -76,9 +89,9 @@ export interface SymbolKeyOptions {
   /** Kinds that are a bare arrow end. Defaults to POINT_KINDS. */
   pointKinds?: readonly string[];
   /**
-   * Also list the colours in use that have no meaning yet, with an empty
-   * label — for an editor, where the row is where the meaning is typed. A
-   * picture lists only what it can explain.
+   * Also list the colours and badges in use that have no meaning yet, with
+   * an empty label — for an editor, where the row is where the meaning is
+   * typed. A picture lists only what it can explain.
    */
   unnamedColors?: boolean;
 }
@@ -101,11 +114,13 @@ export function symbolsShown(settings: DiagramSettings | undefined): boolean {
  * - The line colours the document gives a meaning (and, for an editor, the
  *   others in use; see `unnamedColors`). The neutral grey says nothing
  *   unless it is named.
+ * - The badges at the lines' ends the document explains (for an editor, the
+ *   others too), one row a word, whichever kind of line wears it.
  */
 export function symbolKey(
   drawn: {
     nodes: ReadonlyArray<{ kind: string }>;
-    edges: ReadonlyArray<{ style?: string; color?: string; relation?: string }>;
+    edges: ReadonlyArray<{ style?: string; color?: string; relation?: string; startBadge?: EndBadge; endBadge?: EndBadge }>;
   },
   settings: DiagramSettings | undefined,
   opts: SymbolKeyOptions = {},
@@ -153,12 +168,26 @@ export function symbolKey(
     }))
     .filter((row) => row.label || (opts.unnamedColors && row.color !== "slate"));
 
-  return { kinds, styles, colors };
+  const badgeRows = new Map<string, SymbolKeyBadge>();
+  for (const edge of drawn.edges) {
+    for (const badge of [edge.startBadge, edge.endBadge]) {
+      if (!badge?.text) continue;
+      const row = badgeRows.get(badge.text);
+      if (row) row.count += 1;
+      else {
+        const label = meanings?.badges && Object.hasOwn(meanings.badges, badge.text) ? meanings.badges[badge.text]! : "";
+        badgeRows.set(badge.text, { text: badge.text, badge, color: edge.color || "slate", count: 1, label });
+      }
+    }
+  }
+  const badges = [...badgeRows.values()].filter((row) => row.label || opts.unnamedColors);
+
+  return { kinds, styles, colors, badges };
 }
 
 /** How many rows a key has, across its sections. */
 export function symbolKeySize(key: SymbolKey): number {
-  return key.kinds.length + key.styles.length + key.colors.length;
+  return key.kinds.length + key.styles.length + key.colors.length + key.badges.length;
 }
 
 /** `settings` with its `legend` replaced, and dropped when it says nothing. */
@@ -167,6 +196,7 @@ function withLegend(template: DiagramTemplate, legend: LegendSettings): DiagramT
     ...(legend.symbols === "show" ? { symbols: "show" } : {}),
     ...(legend.lineStyles && Object.keys(legend.lineStyles).length ? { lineStyles: legend.lineStyles } : {}),
     ...(legend.lineColors && Object.keys(legend.lineColors).length ? { lineColors: legend.lineColors } : {}),
+    ...(legend.badges && Object.keys(legend.badges).length ? { badges: legend.badges } : {}),
   };
   const { legend: _old, ...rest } = template.settings ?? {};
   const settings = Object.keys(kept).length ? { ...rest, legend: kept } : rest;
@@ -182,20 +212,22 @@ export function setLegendSymbols(template: DiagramTemplate, show: boolean): Diag
 }
 
 /**
- * Say what a line style or a line colour means in this document; an empty
- * meaning takes the document's own word back (a style then reads its default
- * again). The same document comes back when nothing changes, or when `key`
- * is not a line style (`EDGE_STYLES`) or colour (`EDGE_COLORS`), which a
- * document could not keep.
+ * Say what a line style, a line colour or a badge's word means in this
+ * document; an empty meaning takes the document's own word back (a style then
+ * reads its default again). The same document comes back when nothing changes,
+ * or when `key` is not a line style (`EDGE_STYLES`), a colour (`EDGE_COLORS`)
+ * or a word a badge can hold, which a document could not keep.
  */
 export function setLegendMeaning(
   template: DiagramTemplate,
-  what: "style" | "color",
+  what: "style" | "color" | "badge",
   key: string,
   meaning: string,
 ): DiagramTemplate {
-  const field = what === "style" ? "lineStyles" : "lineColors";
-  if (!(what === "style" ? (EDGE_STYLES as readonly string[]) : (EDGE_COLORS as readonly string[])).includes(key)) return template;
+  const field = what === "style" ? "lineStyles" : what === "color" ? "lineColors" : "badges";
+  if (what === "badge") {
+    if (!key.trim() || [...key].length > MAX_END_BADGE_TEXT || key === "__proto__") return template;
+  } else if (!(what === "style" ? (EDGE_STYLES as readonly string[]) : (EDGE_COLORS as readonly string[])).includes(key)) return template;
   const current = (template.settings?.legend?.[field] ?? {}) as Record<string, string>;
   // Cut by characters, never in half of one (an emoji is two code units).
   const text = [...meaning.replace(/\s+/g, " ").trim()].slice(0, MAX_LEGEND_MEANING).join("");

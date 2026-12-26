@@ -262,7 +262,10 @@ function checkContent(doc: DiagramTemplate, palette = {}, options = {}) {
       const shapes = shapeById(slides[i]!, shapeId);
       expect(shapes.length, nodeId).toBe(1);
       expect(shapes[0]!.localName, nodeId).toBe("sp");
-      expect(shapes[0]!.getElementsByTagNameNS(NS_A, "prstGeom").length, nodeId).toBe(1);
+      // One of PowerPoint's shapes, or an outline of its own with places for a connector to be glued to.
+      const [preset, own] = ["prstGeom", "custGeom"].map((name) => shapes[0]!.getElementsByTagNameNS(NS_A, name).length);
+      expect(preset! + own!, nodeId).toBe(1);
+      if (own) expect(shapes[0]!.getElementsByTagNameNS(NS_A, "cxn").length, nodeId).toBeGreaterThanOrEqual(4);
     }
     expect([...slide.edgeShapes.keys()].sort()).toEqual(drawn.edges.map((e) => e.edge.id).sort());
     expect(slides[i]!.getElementsByTagNameNS(NS_P, "cxnSp").length).toBe(drawn.edges.length);
@@ -377,7 +380,9 @@ describe("what is on the slides", () => {
   });
 
   it("gives every card with an inside a slide, linked both ways", () => {
-    const doc = example("architecture/platform-migration.json");
+    const migration = example("architecture/platform-migration.json");
+    // Without the maps it infers, which have slides of their own.
+    const doc = { ...migration, settings: { ...migration.settings, inferBoundary: undefined } };
     const { deck, slides } = checkContent(doc);
     const cards = doc.nodes.filter((n) => doc.nodes.some((m) => m.parentId === n.id) && n.kind !== "group");
     expect(deck.slides.map((s) => s.focus)).toEqual([null, ...cards.map((c) => c.id)]);
@@ -395,6 +400,29 @@ describe("what is on the slides", () => {
       expect(title.parentElement!.parentElement!.textContent).toContain(card.label);
       expect(title.getElementsByTagNameNS(NS_A, "hlinkClick").length).toBe(1);
     });
+  });
+
+  it("draws a level as its boundary map is seen: icons and names, or cards that nothing is named after", () => {
+    const box = (id: string, label: string, x: number, more = {}) => ({ id, label, kind: "service", icon: "none", description: "", parentId: null, x, y: 0, w: 170, h: 76, ...more });
+    const nodes = [box("crm", "CRM", 0), box("orders", "Orders", 400), box("search", "Order Search", 0, { parentId: "orders" })];
+    const edges = [{ id: "e", source: "crm", target: "search", label: "customers", style: "solid", color: "slate" }];
+    const seen = (boundaryView: "focus" | "summary") => {
+      const { deck, slides } = checkContent(validateTemplate({ version: 1, settings: { boundaryView }, nodes, edges }));
+      const at = deck.slides.findIndex((s) => s.focus === "orders");
+      const named = (name: string) => [...slides[at]!.getElementsByTagNameNS(NS_P, "cNvPr")].find((c) => c.getAttribute("name") === name)?.parentElement?.parentElement;
+      return { slide: slides[at]!, shapes: deck.slides[at]!.nodeShapes, named };
+    };
+    const focus = seen("focus");
+    // The name stands clear of the shape a line holds on to: as wide as it needs to be, on one line.
+    const name = focus.named("CRM: name")!;
+    expect(name.textContent).toBe("CRM");
+    expect(focus.shapes.has("ghost:crm")).toBe(true);
+    expect(name.getElementsByTagNameNS(NS_A, "bodyPr")[0]!.getAttribute("wrap")).toBe("none");
+    const [body] = shapeById(focus.slide, focus.shapes.get("ghost:crm")!);
+    expect(body!.textContent).toBe("");
+    const summary = seen("summary");
+    expect(summary.slide.documentElement.textContent).toMatch(/Sources/);
+    expect(summary.named("CRM: name")!.textContent).toBe("CRM");
   });
 
   it("is offered for architecture documents — as the diagram and as its hierarchy — and for sequence diagrams", async () => {
@@ -436,6 +464,48 @@ describe("every shipped diagram", () => {
   });
 });
 
+// ─── Boundary maps ───────────────────────────────────────────────────────────
+
+describe("a box with only a boundary map", () => {
+  const shop = (over: object = {}) =>
+    validateTemplate({
+      version: 1,
+      nodes: [
+        { id: "crm", label: "CRM", kind: "external" },
+        { id: "orders", label: "Orders", x: 300 },
+        { id: "vpc", label: "Network", kind: "group", x: 600, w: 300, h: 200 },
+        { id: "api", label: "API", parentId: "vpc", x: 30, y: 60 },
+        { id: "db", label: "Store", kind: "database", x: 300, y: 300 },
+      ],
+      edges: [
+        { id: "a", source: "crm", target: "orders" },
+        { id: "b", source: "orders", target: "vpc" },
+        { id: "c", source: "api", target: "db" },
+      ],
+      ...over,
+    } as never);
+  const focuses = (doc: DiagramTemplate) => buildDeck(doc, registry).slides.map((s) => s.focus);
+
+  it("has a slide where the document infers, or a map was made, and not otherwise", () => {
+    expect(focuses(shop())).toEqual([null]);
+    expect(focuses(shop({ settings: { inferBoundary: true } }))).toEqual([null, "crm", "orders", "vpc", "api", "db"]);
+    expect(focuses(shop({ meta: { views: { orders: { shown: { "ghost:crm": true } } } } }))).toEqual([null, "orders"]);
+    // A group's inside is on the slide the group is on; its map is not.
+    expect(focuses(shop({ meta: { views: { vpc: { shown: { "ghost:orders": true } } } } }))).toEqual([null, "vpc"]);
+  });
+
+  it("is a click from its box, which wears a ⊞, and leads back", () => {
+    const deck = buildDeck(shop({ meta: { title: "Shop", views: { orders: { shown: { "ghost:crm": true } } } } }), registry);
+    const { parts, slides } = checkPackage(deck.bytes);
+    const [top, map] = deck.slides;
+    const shape = (slide: number, id: number) => [...slides[slide - 1]!.getElementsByTagNameNS(NS_P, "cNvPr")].find((c) => c.getAttribute("id") === String(id))!.parentElement!.parentElement!;
+    expect(linkTarget(parts, top!.number, shape(top!.number, top!.nodeShapes.get("orders")!))).toBe(map!.number);
+    expect(linkTarget(parts, map!.number, shape(map!.number, map!.nodeShapes.get("boundary:orders")!))).toBe(top!.number);
+    expect(slides[top!.number - 1]!.documentElement.textContent!.match(/⊞/g)).toHaveLength(1);
+    expect(slides[map!.number - 1]!.documentElement.textContent).not.toContain("⊞");
+  });
+});
+
 // ─── The title slide and the speaker notes ───────────────────────────────────
 
 const shapeNamed = (doc: Document, name: string) =>
@@ -452,7 +522,11 @@ describe("the title slide", () => {
     expect(shapeNamed(title, "Title")!.textContent).toBe(doc.meta!.title);
     expect(shapeNamed(title, "Subtitle")!.textContent).toBe("From one deployable to five");
     expect(shapeNamed(title, "Facts")!.textContent).toContain("v3");
-    expect(shapeNamed(title, "Facts")!.textContent).toContain(`${deck.slides.length} levels`);
+    // It has the inferring on: boxes with nothing inside have a slide of what is round them, counted apart.
+    const inside = new Set(doc.nodes.map((n) => n.parentId));
+    const maps = deck.slides.filter((s) => s.focus !== null && !inside.has(s.focus)).length;
+    expect(maps).toBeGreaterThan(0);
+    expect(shapeNamed(title, "Facts")!.textContent).toContain(`${deck.slides.length - maps} levels  ·  ${maps} boundary maps`);
     // The title starts the show; each contents line opens its level.
     expect(linkTarget(parts, 1, shapeNamed(title, "Title")!)).toBe(2);
     const labels = deck.slides.map((s) => (s.focus === null ? doc.meta!.title! : doc.nodes.find((n) => n.id === s.focus)!.label));
@@ -472,6 +546,20 @@ describe("the title slide", () => {
     expect(title.getElementsByTagNameNS(NS_P, "bg")[0]!.getElementsByTagNameNS(NS_A, "srgbClr")[0]!.getAttribute("val")).toBe("0F172A");
     const light = checkPackage(buildDeck(described, registry, LIGHT_EXPORT_PALETTE).bytes).slides[0]!;
     expect(light.getElementsByTagNameNS(NS_P, "bg")[0]!.getElementsByTagNameNS(NS_A, "srgbClr")[0]!.getAttribute("val")).toBe("F8FAFC");
+  });
+
+  it("leaves the maps out of the contents when there are too many to read", () => {
+    const doc = validateTemplate({
+      version: 1,
+      settings: { inferBoundary: true },
+      nodes: [{ id: "hub", label: "Hub" }, { id: "in", label: "Inside", parentId: "hub" }, ...Array.from({ length: 60 }, (_, i) => ({ id: `n${i}`, label: `Box ${i}`, x: i * 200, y: 300 }))],
+      edges: Array.from({ length: 60 }, (_, i) => ({ id: `e${i}`, source: `n${i}`, target: "hub" })),
+    } as never);
+    const deck = buildDeck(doc, registry);
+    expect(deck.slides).toHaveLength(62);
+    const title = checkPackage(deck.bytes).slides[0]!;
+    const listed = [...title.getElementsByTagNameNS(NS_P, "cNvPr")].map((c) => c.getAttribute("name")!).filter((n) => n.startsWith("Contents: "));
+    expect(listed).toEqual(["Contents: Overview", "Contents: Hub"]);
   });
 
   it("has no contents list for a deck of one level, and goes with titleSlide: false", () => {
@@ -908,6 +996,10 @@ describe("connector geometry", () => {
 
   it("keeps a route no preset draws as custom geometry", () => {
     expect(connectorFor(parsePath("M 0 0 L 100 50 L 200 0")).prst).toBeNull();
+    // Straight all the way in two pieces is one straight line; one that then bends isn't.
+    const plumb = connectorFor(parsePath("M 500000 0 L 500000 400000 C 500000 500000, 500000 600000, 500000 800000"));
+    expect(plumb).toMatchObject({ prst: "straightConnector1", x: 500000, y: 0, w: 0, h: 800000 });
+    expect(connectorFor(parsePath("M 500000 0 L 500000 400000 C 500000 600000, 0 600000, 0 800000")).prst).toBeNull();
     expect(connectorFor(parsePath("M 0 0 C 10 -40, 60 -40, 70 0 C 80 40, 130 40, 140 0")).prst).toBeNull();
   });
 });

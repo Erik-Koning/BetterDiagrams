@@ -13,7 +13,7 @@
  * position as a fraction of the shape's box so the nearest one can be picked.
  */
 import type { NodeShape } from "../contract/shapes";
-import { cylinderLidRadius, pipeEndRadius, roundedRadius } from "../contract/shapes";
+import { cubeDepth, cylinderLidRadius, pipeEndRadius, roundedRadius } from "../contract/shapes";
 import type { Primitive } from "./path";
 
 export interface Preset {
@@ -21,6 +21,13 @@ export interface Preset {
   prst: string;
   /** Adjust values, in the preset's own units (`<a:gd name fmla="val …">`). */
   adj?: Record<string, number>;
+  /**
+   * Draw the picture's own outline (`a:custGeom`) with a connection site at
+   * the middle of each side: for a shape PowerPoint has no preset of, or only
+   * one a connector can't meet where the picture's line does. `prst` is then
+   * the box it is laid out as.
+   */
+  outline?: boolean;
 }
 
 /** A connection site: its position as fractions of the box (0..1 across, 0..1 down). */
@@ -66,6 +73,13 @@ export function presetSites(prst: string, w: number, h: number, adj?: Record<str
       return [[0.5, 0], [0, 0.5], [0.5, 1], [2 / 3, 0.5], [1, 0.5]];
     case "flowChartDocument":
       return [[0.5, 0], [0, 0.5], [0.5, 20172 / 21600], [1, 0.5]];
+    case "cube": {
+      // The top's back edge, the front's top edge, then left, bottom, the front's right, the right.
+      const d = ((adj?.adj ?? 25000) / 100000) * Math.min(w, h);
+      const x = w > 0 ? d / w : 0;
+      const y = h > 0 ? d / h : 0;
+      return [[(1 + x) / 2, 0], [(1 - x) / 2, y], [0, (1 + y) / 2], [(1 - x) / 2, 1], [1 - x, (1 + y) / 2], [1, (1 - y) / 2]];
+    }
     default:
       // rect, roundRect, diamond, flowChartProcess / AlternateProcess /
       // Decision / Terminator / PredefinedProcess: top, left, bottom, right.
@@ -113,6 +127,10 @@ export function presetTextRect(preset: Preset, w: number, h: number): { l: numbe
       return { l: 0, t: 0, r: 0, b: h * (1 - 17322 / 21600) };
     case "flowChartPredefinedProcess":
       return { l: w / 8, t: 0, r: w / 8, b: 0 };
+    case "cube": {
+      const d = (ss * pin(0, preset.adj?.adj ?? 25000, 100000)) / 100000;
+      return { l: 0, t: d, r: d, b: 0 };
+    }
     default:
       return { l: 0, t: 0, r: 0, b: 0 };
   }
@@ -174,7 +192,18 @@ export function nodePreset(kind: string, shape: NodeShape | undefined, w: number
     case "circle":
     case "circle-bold":
     case "circle-double":
+    case "ellipse":
       return { prst: "ellipse" };
+    case "store":
+      return { prst: "rect" };
+    case "cube":
+      return { prst: "cube", adj: { adj: Math.round((cubeDepth(w, h) / Math.max(1, Math.min(w, h))) * 100000) } };
+    case "folder":
+    case "octagon":
+    case "note":
+    case "gate-and":
+    case "gate-or":
+      return { prst: "rect", outline: true };
     case "icon":
       // The icon IS the mark; the box under it is an invisible rectangle a
       // connector can still be glued to.

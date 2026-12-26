@@ -14,13 +14,21 @@
  *   pipe          — queue/bus AND flow-chart terminator: stadium ends
  *   diamond       — flow-chart decision
  *   parallelogram — flow-chart input/output
+ *
+ * and the rest of `NODE_SHAPES`, which contract/shapes.ts describes.
  */
 import type { NodeShape } from "./registry-types";
 import { approxTextWidth, wrapText, type TextFont } from "../contract/text";
 import { runsVerticallyAt, type EdgeGeometry } from "../contract/geometry";
+import { alignedWords, type EndMarks, type LabelAlign } from "../contract/line-ends";
 import {
+  cubeDepth,
   cylinderLidRadius,
   documentWave,
+  folderTab,
+  gateHollow,
+  noteFold,
+  octagonCut,
   parallelogramSkew,
   personHeadRadius,
   pipeEndRadius,
@@ -205,6 +213,56 @@ export function silhouettePath(
       const detail = `M ${x + SUBROUTINE_BAR} ${y} V ${y + h} M ${x + w - SUBROUTINE_BAR} ${y} V ${y + h}`;
       return { body, detail, ...room };
     }
+    case "ellipse":
+      return { body: circlePath(x + w / 2, y + h / 2, w / 2, h / 2), ...room };
+    case "store": {
+      // The two rules a data flow's store is drawn with; its sides stay faint.
+      const mark = { d: `M ${x} ${y} H ${x + w} M ${x} ${y + h} H ${x + w}`, fill: false, width: 2 };
+      return { body: `M ${x} ${y} H ${x + w} V ${y + h} H ${x} Z`, mark, ...room };
+    }
+    case "folder": {
+      const tab = folderTab(w, h);
+      const slant = Math.min(8, tab.h);
+      const top = y + tab.h;
+      const body = `M ${x} ${y} H ${x + tab.w - slant} L ${x + tab.w} ${top} H ${x + w} V ${y + h} H ${x} Z`;
+      return { body, detail: `M ${x} ${top} H ${x + tab.w}`, ...room };
+    }
+    case "cube": {
+      const d = cubeDepth(w, h);
+      const right = x + w - d;
+      const top = y + d;
+      const body = `M ${x} ${top} L ${x + d} ${y} H ${x + w} V ${y + h - d} L ${right} ${y + h} H ${x} Z`;
+      return { body, detail: `M ${x} ${top} H ${right} V ${y + h} M ${right} ${top} L ${x + w} ${y}`, ...room };
+    }
+    case "octagon": {
+      const c = octagonCut(w, h);
+      const body =
+        `M ${x + c} ${y} H ${x + w - c} L ${x + w} ${y + c} V ${y + h - c} L ${x + w - c} ${y + h} ` +
+        `H ${x + c} L ${x} ${y + h - c} V ${y + c} Z`;
+      return { body, ...room };
+    }
+    case "note": {
+      const c = noteFold(w, h);
+      const body = `M ${x} ${y} H ${x + w - c} L ${x + w} ${y + c} V ${y + h} H ${x} Z`;
+      return { body, detail: `M ${x + w - c} ${y} V ${y + c} H ${x + w}`, ...room };
+    }
+    case "gate-and": {
+      // Flat where its inputs come in, a dome where its output leaves.
+      const mid = y + h / 2;
+      return { body: `M ${x} ${y + h} V ${mid} A ${w / 2} ${h / 2} 0 0 1 ${x + w} ${mid} V ${y + h} Z`, ...room };
+    }
+    case "gate-or": {
+      // Hollow where its inputs come in, a point where its output leaves.
+      const mid = y + h / 2;
+      const foot = y + h;
+      const cx = x + w / 2;
+      // A quadratic's middle is half way to its control point.
+      const body =
+        `M ${x} ${foot} V ${mid} C ${x} ${y + h * 0.26}, ${x + w * 0.26} ${y + h * 0.08}, ${cx} ${y} ` +
+        `C ${x + w * 0.74} ${y + h * 0.08}, ${x + w} ${y + h * 0.26}, ${x + w} ${mid} V ${foot} ` +
+        `Q ${cx} ${foot - gateHollow(h) * 2} ${x} ${foot} Z`;
+      return { body, ...room };
+    }
     case "parallelogram": {
       const skew = parallelogramSkew(w);
       const body = `M ${x + skew} ${y} H ${x + w} L ${x + w - skew} ${y + h} H ${x} Z`;
@@ -255,7 +313,7 @@ export interface EdgeLabelLayout {
   x: number;
   /** Baseline of each of `lines`, top to bottom. */
   baselines: number[];
-  anchor: "middle" | "start";
+  anchor: "middle" | "start" | "end";
   /** Beside an up-and-down line rather than above an across one. */
   beside: boolean;
   /** x and baseline of `[tech]`, then of the date, under the label. */
@@ -280,16 +338,24 @@ export interface EdgeLabelLayout {
  * ends (never narrower than EDGE_LABEL_MIN_WRAP); where it runs up and down,
  * the label moves beside it, the step badge sitting on the line itself.
  * A one-line label on an across line is exactly where it always was.
+ *
+ * A line that keeps its words at one end (`aligned`) has them there instead,
+ * past what that end draws: see `alignedWords` in contract/line-ends.ts.
  */
 export function edgeLabelLayout(
   geo: EdgeGeometry,
   labelT: number,
-  text: { label?: string; tech?: boolean; date?: boolean; seq?: boolean },
+  text: { label?: string; tech?: boolean | string; date?: boolean | string; seq?: boolean },
   size: number,
   font: TextFont,
+  aligned?: { which: LabelAlign; marks: EndMarks },
 ): EdgeLabelLayout {
   const pitch = Math.round(size * 1.25);
   if (geo.loop) return loopLabelLayout(geo.loop, text, size, font, pitch);
+  if (aligned) {
+    const { rect: _rect, ...at } = alignedWords(geo, aligned.which, aligned.marks, text, size, font);
+    return { ...at, subX: at.x, rise: 0 };
+  }
   const { x, y } = geo.label;
   const beside = runsVerticallyAt(geo, labelT);
   const origin = geo.at(0);
@@ -351,7 +417,7 @@ const LOOP_LABEL_GAP = 6;
  */
 function loopLabelLayout(
   loop: NonNullable<EdgeGeometry["loop"]>,
-  text: { label?: string; tech?: boolean; date?: boolean; seq?: boolean },
+  text: { label?: string; tech?: boolean | string; date?: boolean | string; seq?: boolean },
   size: number,
   font: TextFont,
   pitch: number,

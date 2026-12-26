@@ -17,6 +17,9 @@ import { dataFields, fieldKey, keyFields, type FieldDocument, type FieldRef } fr
 
 type CoverageNode = FieldDocument["nodes"][number];
 
+/** The kinds of a diagramming method (methods.ts) that are made of rows which are no table's columns. */
+const METHOD_RECORD_KINDS: ReadonlySet<string> = new Set(["uml-class", "uml-interface", "uml-object", "sysml-requirement", "sysml-block", "sysml-constraint"]);
+
 /**
  * What counts as a TABLE by default: a node that stores field data — rows it
  * draws, or fields in its `data` bag. That is the whole of the question a
@@ -27,10 +30,11 @@ type CoverageNode = FieldDocument["nodes"][number];
  * its rows are allowed values, not fields, and a key that points at one
  * reaches a picklist, not a table. An object with no foreign key at all
  * still counts — an island table is exactly what the score should report
- * as unreached.
+ * as unreached. What a diagramming method draws with rows (a UML class's
+ * members, a SysML block's values) stores nothing.
  */
 export const storesFields = (node: CoverageNode): boolean =>
-  node.kind !== "enum" && (!!node.fields?.length || dataFields(node).length > 0);
+  node.kind !== "enum" && !METHOD_RECORD_KINDS.has(node.kind as string) && (!!node.fields?.length || dataFields(node).length > 0);
 
 export type CoverageScope = { kind: "all" } | { kind: "from"; nodeId: string };
 

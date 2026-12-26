@@ -1,0 +1,302 @@
+{
+  "version": 1,
+  "nodes": [
+    {
+      "id": "range",
+      "label": "Delivery range",
+      "kind": "sysml-requirement",
+      "icon": "none",
+      "description": "Reach any address within 10 km and return.",
+      "fields": [
+        {
+          "id": "id",
+          "name": "id",
+          "type": "R1"
+        }
+      ],
+      "parentId": null,
+      "zoneId": null,
+      "wrap": true,
+      "x": 980,
+      "y": 147,
+      "w": 230,
+      "h": 96,
+      "fontSize": 13
+    },
+    {
+      "id": "energy",
+      "label": "Energy reserve",
+      "kind": "sysml-requirement",
+      "icon": "none",
+      "description": "Land with at least 15% charge left.",
+      "fields": [
+        {
+          "id": "id",
+          "name": "id",
+          "type": "R1.1"
+        }
+      ],
+      "parentId": null,
+      "zoneId": null,
+      "wrap": true,
+      "x": 647,
+      "y": 0,
+      "w": 230,
+      "h": 96,
+      "fontSize": 13
+    },
+    {
+      "id": "weight",
+      "label": "Payload",
+      "kind": "sysml-requirement",
+      "icon": "none",
+      "description": "Carry 2 kg.",
+      "fields": [
+        {
+          "id": "id",
+          "name": "id",
+          "type": "R1.2"
+        }
+      ],
+      "parentId": null,
+      "zoneId": null,
+      "wrap": true,
+      "x": 647,
+      "y": 252,
+      "w": 230,
+      "h": 96,
+      "fontSize": 13
+    },
+    {
+      "id": "drone",
+      "label": "Drone",
+      "kind": "sysml-block",
+      "icon": "none",
+      "description": "",
+      "fields": [
+        {
+          "id": "mass",
+          "name": "mass",
+          "type": "7 kg"
+        },
+        {
+          "id": "payload",
+          "name": "payload",
+          "type": "2 kg"
+        }
+      ],
+      "parentId": null,
+      "zoneId": null,
+      "x": 0,
+      "y": 126,
+      "w": 220,
+      "h": 96,
+      "fontSize": 13
+    },
+    {
+      "id": "battery",
+      "label": "Battery",
+      "kind": "sysml-block",
+      "icon": "none",
+      "description": "",
+      "fields": [
+        {
+          "id": "capacity",
+          "name": "capacity",
+          "type": "600 Wh"
+        }
+      ],
+      "parentId": null,
+      "zoneId": null,
+      "x": 323,
+      "y": 0,
+      "w": 220,
+      "h": 96,
+      "fontSize": 13
+    },
+    {
+      "id": "motor",
+      "label": "Motor",
+      "kind": "sysml-block",
+      "icon": "none",
+      "description": "",
+      "fields": [
+        {
+          "id": "thrust",
+          "name": "thrust",
+          "type": "40 N"
+        }
+      ],
+      "parentId": null,
+      "zoneId": null,
+      "x": 323,
+      "y": 252,
+      "w": 220,
+      "h": 96,
+      "fontSize": 13
+    },
+    {
+      "id": "flight",
+      "label": "Endurance flight",
+      "kind": "sysml-test-case",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": 343,
+      "y": 136,
+      "w": 180,
+      "h": 76,
+      "fontSize": 13
+    },
+    {
+      "id": "bench",
+      "label": "Thrust bench test",
+      "kind": "sysml-test-case",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": 343,
+      "y": 388,
+      "w": 180,
+      "h": 76,
+      "fontSize": 13
+    }
+  ],
+  "edges": [
+    {
+      "id": "e0",
+      "source": "energy",
+      "target": "range",
+      "label": "«deriveReqt»",
+      "labelT": 0.5,
+      "style": "dashed",
+      "color": "slate",
+      "relation": "sysml-derive",
+      "endHead": "open",
+      "end": {
+        "side": "left",
+        "t": 0.396,
+        "auto": true
+      }
+    },
+    {
+      "id": "e1",
+      "source": "weight",
+      "target": "range",
+      "label": "«deriveReqt»",
+      "labelT": 0.45,
+      "style": "dashed",
+      "color": "slate",
+      "relation": "sysml-derive",
+      "endHead": "open",
+      "end": {
+        "side": "left",
+        "t": 0.604,
+        "auto": true
+      }
+    },
+    {
+      "id": "e2",
+      "source": "battery",
+      "target": "energy",
+      "label": "«satisfy»",
+      "labelT": 0.5,
+      "style": "dashed",
+      "color": "emerald",
+      "relation": "sysml-satisfy",
+      "endHead": "open",
+      "end": {
+        "side": "left",
+        "auto": true
+      }
+    },
+    {
+      "id": "e3",
+      "source": "motor",
+      "target": "weight",
+      "label": "«satisfy»",
+      "labelT": 0.5,
+      "style": "dashed",
+      "color": "emerald",
+      "relation": "sysml-satisfy",
+      "endHead": "open",
+      "end": {
+        "side": "left",
+        "auto": true
+      }
+    },
+    {
+      "id": "e4",
+      "source": "flight",
+      "target": "energy",
+      "label": "«verify»",
+      "labelT": 0.5,
+      "style": "dashed",
+      "color": "sky",
+      "relation": "sysml-verify",
+      "endHead": "open",
+      "end": {
+        "side": "left",
+        "t": 0.708,
+        "auto": true
+      }
+    },
+    {
+      "id": "e5",
+      "source": "bench",
+      "target": "weight",
+      "label": "«verify»",
+      "labelT": 0.5,
+      "style": "dashed",
+      "color": "sky",
+      "relation": "sysml-verify",
+      "endHead": "open",
+      "end": {
+        "side": "left",
+        "t": 0.708,
+        "auto": true
+      }
+    },
+    {
+      "id": "e6",
+      "source": "drone",
+      "target": "battery",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "relation": "sysml-composition",
+      "direction": "none",
+      "startHead": "diamond-filled",
+      "start": {
+        "side": "right",
+        "t": 0.396,
+        "auto": true
+      },
+      "endLabel": "1"
+    },
+    {
+      "id": "e7",
+      "source": "drone",
+      "target": "motor",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "relation": "sysml-composition",
+      "direction": "none",
+      "startHead": "diamond-filled",
+      "start": {
+        "side": "right",
+        "t": 0.604,
+        "auto": true
+      },
+      "endLabel": "4"
+    }
+  ],
+  "meta": {
+    "title": "Delivery drone: requirements"
+  }
+}

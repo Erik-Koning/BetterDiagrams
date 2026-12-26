@@ -26,6 +26,8 @@
  * Only ever grows, and only what is too small: a document that already fits
  * comes back unchanged, so validation stays idempotent and a drag (which
  * never changes a size) never moves anything. A locked box keeps its size.
+ * A box without a position grows too, but nothing makes room for it: it only
+ * stands at the origin until it is placed, so what it covers there is chance.
  *
  * Cycle-free: schema.ts calls this, so what it needs from schema.ts arrives
  * in a `FitContext` rather than an import.
@@ -309,6 +311,7 @@ export function fitNodeLabels(
   doc: { nodes: readonly DiagramNode[]; edges: readonly DiagramEdge[]; zones?: readonly DiagramZone[] },
   ctx: FitContext,
   given?: ReadonlyMap<string, Box>,
+  unplaced?: ReadonlySet<string>,
 ): { nodes: DiagramNode[]; edges: DiagramEdge[]; zones?: DiagramZone[] } | null {
   const fitted = new Map<string, Box & { wrap?: true }>();
   for (const n of doc.nodes) {
@@ -322,8 +325,13 @@ export function fitNodeLabels(
   // Boxes stacked on one spot are one box drawn several ways — a provider's
   // alternates, swapped in place by the zone's toggle. They grow together,
   // to the biggest any of them needs, so a switch never changes the size.
+  // One without a position is only at the origin by default, not another
+  // drawing of the box that is really there.
+  // Nor has one standing outside its parent: its level places it when it is drawn.
+  const adrift = (n: DiagramNode) => !!n.outside || !!unplaced?.has(n.id);
   const spots = new Map<string, DiagramNode[]>();
   for (const n of doc.nodes) {
+    if (adrift(n)) continue;
     const key = `${n.parentId ?? ""}|${n.x}|${n.y}|${n.w}|${n.h}`;
     const list = spots.get(key);
     if (list) list.push(n);
@@ -344,8 +352,11 @@ export function fitNodeLabels(
   }
 
   const byId = new Map(doc.nodes.map((n) => [n.id, n]));
+  // Without a position it is beside nothing and inside nothing yet: neither
+  // its neighbours nor its frame are opened out for it.
   const childrenOf = new Map<string | null, string[]>();
   for (const n of doc.nodes) {
+    if (adrift(n)) continue;
     const parent = n.parentId && byId.has(n.parentId) ? n.parentId : null;
     const list = childrenOf.get(parent);
     if (list) list.push(n.id);
@@ -397,6 +408,8 @@ export function fitNodeLabels(
   const nodes = doc.nodes.map((n): DiagramNode => {
     const b = now.get(n.id)!;
     const wrap = fitted.get(n.id)?.wrap;
+    if (n.outside && b.w === n.w && b.h === n.h && !wrap) return n;
+    if (n.outside) return { ...n, w: Math.round(b.w), h: Math.round(b.h), ...(wrap ? { wrap } : {}) };
     if (sameBox(b, boxOf(n)) && !wrap) return n;
     return { ...n, x: Math.round(b.x), y: Math.round(b.y), w: Math.round(b.w), h: Math.round(b.h), ...(wrap ? { wrap } : {}) };
   });

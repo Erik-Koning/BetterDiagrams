@@ -129,6 +129,8 @@ export interface StudioContextValue {
    * the name stands clear of it.
    */
   captionSides?: ReadonlyMap<string, CaptionSide>;
+  /** What a method numbers each box, by its id on the canvas (`methodNumbers`): an IDEF0 function's A1, a process's 1.1. */
+  numbers?: ReadonlyMap<string, string>;
   /**
    * Make icons a size — nodes that are their icon alone (a person, a
    * device), by document id — as one edit, each kept on its centre. What the
@@ -146,6 +148,11 @@ export interface StudioContextValue {
    */
   renamingId: string | null;
   setRenamingId: (id: string | null) => void;
+  /**
+   * Name what stands beside a level's frame and add more like it: one for each
+   * of `names`, or one still to be named when there are none.
+   */
+  addMoreLike?: ((id: string, name: string, names: string[]) => void) | undefined;
   /**
    * Say something in the editor's status strip.
    *

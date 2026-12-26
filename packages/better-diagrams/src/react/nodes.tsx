@@ -14,10 +14,11 @@ import {
   NodeResizer,
   Position,
   useReactFlow,
+  useStore,
   type Node,
   type NodeProps,
 } from "@xyflow/react";
-import type { CSSProperties, KeyboardEvent, SyntheticEvent } from "react";
+import type { CSSProperties, KeyboardEvent, MouseEvent as ReactMouseEvent, SyntheticEvent } from "react";
 import { fieldKey } from "../contract/fields";
 import { SvgIcon } from "./icons";
 import { useStudio, type NodeDecoration } from "./context";
@@ -28,6 +29,7 @@ import type { NodeGate } from "../contract/gates";
 import { dataFieldLabel } from "../contract/style-rules";
 import { GatePanel } from "./gate-panel";
 import { metricText } from "../contract/metric";
+import { pointIsMarked } from "../contract/line-ends";
 import { DateChip } from "./chrome";
 import { isOverdue } from "../contract/timeline";
 import { kindDef, iconArt } from "./registry-types";
@@ -65,6 +67,7 @@ import {
   isBoundaryNodeId,
   isGhostNodeId,
   isProcessKind,
+  type DiagramEdgeData,
   type DiagramNodeData,
   type NodeField,
 } from "../contract/schema";
@@ -145,7 +148,7 @@ function nodeMarked(marks: ReadonlySet<string>, nodeId: string): boolean {
 }
 
 /** Whether a tag list meets the View menu's filter. */
-const meetsFilter = (tags: readonly string[] | undefined, filter: readonly string[]): boolean =>
+export const meetsFilter = (tags: readonly string[] | undefined, filter: readonly string[]): boolean =>
   !!tags?.some((tag) => filter.includes(tag));
 
 function FieldList({
@@ -274,6 +277,8 @@ function FieldList({
  * annotation editor and the edge label, so the behaviour is learned once.
  * `onKey` hears Enter, Tab and ⇧Tab once the name is in: the hierarchy makes
  * the next box with them, as an outline is typed. Given, Tab stays here.
+ * `onMore` hears the name and the ones to follow it: ⇧Enter asks for one more
+ * with no name yet, and a list pasted in is a name a line.
  */
 export function InlineName({
   id,
@@ -282,6 +287,7 @@ export function InlineName({
   onCommit,
   title,
   onKey,
+  onMore,
 }: {
   id: string;
   value: string;
@@ -289,6 +295,7 @@ export function InlineName({
   onCommit: (next: string) => void;
   title?: string;
   onKey?: ((key: "enter" | "tab" | "shift-tab") => void) | undefined;
+  onMore?: ((name: string, names: string[]) => void) | undefined;
 }) {
   const { renamingId, setRenamingId } = useStudio();
   const editing = renamingId === id;
@@ -329,8 +336,18 @@ export function InlineName({
       onBlur={commit}
       onPointerDown={(event) => event.stopPropagation()}
       onDoubleClick={(event) => event.stopPropagation()}
+      title={onMore ? "Enter to finish · ⇧Enter to add another · paste a list to add one for each line" : undefined}
+      onPaste={(event) => {
+        const names = event.clipboardData.getData("text/plain").split(/\r?\n/).map((name) => name.replace(/^\s*(?:[-*•]\s+|\d+[.)]\s+)?/, "").trim()).filter(Boolean);
+        if (!onMore || names.length < 2) return;
+        event.preventDefault();
+        onMore(names[0]!, names.slice(1));
+      }}
       onKeyDown={(event) => {
-        if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+        if (event.key === "Enter" && event.shiftKey && onMore && !event.nativeEvent.isComposing) {
+          event.preventDefault();
+          onMore(draft.trim() || value, []);
+        } else if (event.key === "Enter" && !event.nativeEvent.isComposing) {
           commit();
           onKey?.("enter");
         } else if (event.key === "Tab" && onKey) {
@@ -355,7 +372,7 @@ export function InlineName({
  * every kind: the registry hues were picked for the dark canvas and sit around
  * 2:1 on a white card. Same shape `SequenceNodes` already uses for `--as-seq-*`.
  */
-function nodeAccent(data: { color?: string; kind: string }, fallback: string): string {
+export function nodeAccent(data: { color?: string; kind: string }, fallback: string): string {
   return data.color || `var(--as-node-${data.kind}, ${fallback})`;
 }
 
@@ -381,12 +398,13 @@ export const ShapeNode = memo(function ShapeNode({
   width,
   height,
 }: NodeProps<ShapeNodeType>) {
-  const { registry, readOnly, mode, tagFilter, showTeams, showAssignees, fitNames, showLinks, requestCommit, navigateFile, drillInto, navigateToNode, setRenamingId, childCounts, captionSides, dimmedIds, pinnedFields, highlightFields, domainTint, blockedIds, taskStates, taskLabelOf, personPreview, personFocus, overdueIds, reachedIds, taskFilterIds, today, nodeDecorations, ruleStyles, gated, openLinks, currentUser, fieldLabelOf } = useStudio();
+  const { registry, readOnly, mode, tagFilter, showTeams, showAssignees, fitNames, showLinks, requestCommit, navigateFile, drillInto, navigateToNode, setRenamingId, childCounts, captionSides, numbers, dimmedIds, pinnedFields, highlightFields, domainTint, blockedIds, taskStates, taskLabelOf, personPreview, personFocus, overdueIds, reachedIds, taskFilterIds, today, nodeDecorations, ruleStyles, gated, openLinks, currentUser, fieldLabelOf, addMoreLike } = useStudio();
   const { updateNodeData, updateNode } = useReactFlow();
   const def = kindDef(registry, data.kind);
-  // What the document's style rules say about this node — never about a
-  // stand-in, which shows something that lives elsewhere.
-  const rule = isGhostNodeId(id) || data.ghost ? undefined : ruleStyles?.get(id);
+  // What the document's style rules say about this node: on a level, about the
+  // node a stand-in is of, which looks here as it does where it lives. One the
+  // provider selection leaves out has no look of its own.
+  const rule = data.ghost ? undefined : ruleStyles?.get(isGhostNodeId(id) ? ghostSourceId(id) : id);
   const shape = def.shape ?? "card";
   // A rule's icon, when the registry knows it; else the node's own. A node
   // that IS its icon (a person, a device) can't go without one, so with none
@@ -414,17 +432,17 @@ export const ShapeNode = memo(function ShapeNode({
   // A scoped view's ghost stands in for an element on another level: it
   // renders dimmed-and-dashed, and its double-click visits the real thing.
   //
-  // Otherwise double-click opens a box that has something inside (its ⊞
-  // badge says so) and names one that doesn't, as in any editor. It used to
-  // open every box: an empty one became an empty level ringed with ghosts of
-  // its neighbours, which read as a zoomed-in copy of the diagram rather
-  // than the start of a breakdown. That level is now "Open its level" on
-  // the context menu.
+  // Otherwise double-click opens the box: what is in it, what feeds it, what
+  // it offers and what it runs on. An empty one opens too, as the place where
+  // its breakdown starts. A glyph (an event, a gateway) is a mark with a name
+  // and has no inside, so there it is the name that opens; everywhere else
+  // that is F2 or Enter. A viewer only opens what has something to see, which
+  // `drillInto` looks at when it is asked.
   const scopeGhost = isGhostNodeId(id);
   const childCount = scopeGhost ? 0 : (childCounts.get(id) ?? 0);
   const onDoubleClick = scopeGhost
     ? () => navigateToNode(ghostSourceId(id))
-    : childCount > 0
+    : childCount > 0 || !glyph
       ? () => drillInto(id)
       : !readOnly
         ? () => setRenamingId(id)
@@ -501,6 +519,8 @@ export const ShapeNode = memo(function ShapeNode({
   // View → Tasks filter: the tasks it doesn't keep recede, like a tag filter.
   const filteredOut = isTask && !!taskFilterIds && !taskFilterIds.has(docId);
   const dimmed = (tagFilter.length > 0 && !tableTagged && !rowTagged) || outsideKeep || personMuted || filteredOut;
+  // A stand-in is as faint as what a filter dims, so one the filter keeps is drawn in full.
+  const found = scopeGhost && !dimmed && (tagFilter.length > 0 || dimmedIds !== null);
   const done = isTask && !!data.done;
   const statePill = isTask ? taskStatePill({ id, ...data }, taskStates) : null;
   const blockers = isTask && !done ? blockedIds?.get(docId) : undefined;
@@ -553,7 +573,7 @@ export const ShapeNode = memo(function ShapeNode({
     glyph ? "as-node--glyph" : "",
     data.fields?.length ? "as-node--record" : "",
     selected ? "as-node--selected" : "",
-    data.ghost || scopeGhost ? "as-ghost" : "",
+    data.ghost || (scopeGhost && !found) ? "as-ghost" : "",
     scopeGhost ? "as-node--scope-ghost" : "",
     dimmed ? "as-node--dimmed" : "",
     deco?.ring ? "as-node--ringed" : "",
@@ -680,6 +700,7 @@ export const ShapeNode = memo(function ShapeNode({
                 className="as-node__captiontext"
                 value={data.label}
                 title={data.label}
+                onMore={data.outside && addMoreLike ? (name, names) => addMoreLike(id, name, names) : undefined}
                 onCommit={(label) => {
                   updateNodeData(id, { label });
                   requestCommit();
@@ -699,6 +720,7 @@ export const ShapeNode = memo(function ShapeNode({
             {/* The kind's name in its own span so marketing mode can tuck it
                 away (the icon already says it) while the status and the
                 drill badge beside it stay. */}
+            {numbers?.get(id) ? <span className="as-node__number">{numbers.get(id)}{" "}</span> : null}
             <span className="as-node__kindname">{def.label}</span>
             {data.status ? (
               <span className="as-node__status">
@@ -765,6 +787,7 @@ export const ShapeNode = memo(function ShapeNode({
             className="as-node__title"
             value={data.label}
             title={data.label}
+            onMore={data.outside && addMoreLike ? (name, names) => addMoreLike(id, name, names) : undefined}
             onCommit={(label) => {
               updateNodeData(id, { label });
               // A wrapped card fits its text, as the inspector's edits keep it
@@ -1177,9 +1200,11 @@ function AssigneeStrip({ assignees, team, width }: { assignees: readonly string[
 
 // ─── Group ───────────────────────────────────────────────────────────────────
 
+const FRAME_EDGES = ["top", "right", "bottom", "left"] as const;
+
 export const GroupNode = memo(function GroupNode({ id, data, selected, draggable, width, height }: NodeProps<GroupNodeType>) {
-  const { registry, readOnly, showTeams, requestCommit, focus, drillInto, navigateToNode, childCounts, dimmedIds, rollups, today, nodeDecorations, ruleStyles } = useStudio();
-  const { updateNodeData, getNodes, setNodes } = useReactFlow();
+  const { registry, readOnly, showTeams, requestCommit, focus, drillInto, navigateToNode, setRenamingId, childCounts, dimmedIds, rollups, today, nodeDecorations, ruleStyles } = useStudio();
+  const { updateNodeData, getNodes, setNodes, setEdges } = useReactFlow();
   // A phase's or sprint's progress, when it holds tasks: "8/21 pts" and a
   // bar, warn-coloured past the capacity set on it.
   const rollup = rollups?.get(isGhostNodeId(id) ? ghostSourceId(id) : id);
@@ -1232,8 +1257,17 @@ export const GroupNode = memo(function GroupNode({ id, data, selected, draggable
   // snaps back on the next derive. Selecting one to find that out was
   // already a dead end; hovering must not offer it on the way past.
   const handles = useResizeHandles(!readOnly && !data.locked && !scopeGhost, selected);
+  // The frame of a box's own level IS the box: picked by its name or its edge,
+  // so that the space inside stays for what it holds, and named in place.
+  const pickFrame = (event: ReactMouseEvent) => {
+    const more = event.shiftKey || event.metaKey || event.ctrlKey;
+    setNodes((current) => current.map((n) => (n.id === id ? { ...n, selected: more ? !n.selected : true } : n.selected && !more ? { ...n, selected: false } : n)));
+    if (!more) setEdges((current) => current.map((e) => (e.selected ? { ...e, selected: false } : e)));
+  };
   const onDoubleClick = isBoundary
-    ? undefined
+    ? !readOnly
+      ? () => setRenamingId(id)
+      : undefined
     : scopeGhost
       ? () => navigateToNode(ghostSourceId(id))
       : () => drillInto(id);
@@ -1274,7 +1308,7 @@ export const GroupNode = memo(function GroupNode({ id, data, selected, draggable
           ? `color-mix(in srgb, ${ink} ${Math.round((data.opacity ?? DEFAULT_CONTAINER_OPACITY) * 100)}%, transparent)`
           : "color-mix(in srgb, var(--as-surface-2) 28%, transparent)";
   // What the document's style rules say about this frame — never a stand-in's.
-  const rule = scopeGhost ? undefined : ruleStyles?.get(id);
+  const rule = ruleStyles?.get(scopeGhost ? ghostSourceId(id) : id);
   const style = {
     "--as-node-accent": nodeAccent(data, def.accent),
     "--as-group-ink": ink,
@@ -1340,7 +1374,7 @@ export const GroupNode = memo(function GroupNode({ id, data, selected, draggable
         <ConnectHandles hidden={readOnly} />
         <div
           ref={handles.hostRef}
-          className={`as-group-chip${selected ? " as-group-chip--selected" : ""}${scopeGhost ? " as-ghost as-node--scope-ghost" : ""}${dimmed ? " as-node--dimmed" : ""}${decoClass}`}
+          className={`as-group-chip${selected ? " as-group-chip--selected" : ""}${scopeGhost ? `${dimmedIds !== null && !dimmed ? "" : " as-ghost"} as-node--scope-ghost` : ""}${dimmed ? " as-node--dimmed" : ""}${decoClass}`}
           style={decoStyle}
           onDoubleClick={onDoubleClick}
           title={
@@ -1436,9 +1470,12 @@ export const GroupNode = memo(function GroupNode({ id, data, selected, draggable
       <ConnectHandles hidden={readOnly} />
       <div
         ref={handles.hostRef}
-        className={`as-group${selected ? " as-group--selected" : ""}${data.status ? ` as-node--status-${data.status}` : ""}${decoClass}`}
+        className={`as-group${isBoundary ? " as-group--boundary" : ""}${selected ? " as-group--selected" : ""}${data.status ? ` as-node--status-${data.status}` : ""}${decoClass}`}
         style={decoStyle}
       >
+        {isBoundary
+          ? FRAME_EDGES.map((side) => <div key={side} className={`as-group__edge as-group__edge--${side}`} onClick={pickFrame} />)
+          : null}
         <RuleBadges badges={rule?.badges} />
         <DecorationBadge deco={deco} />
         {/* An open frame moves by this bar alone — the space inside it is for
@@ -1446,7 +1483,14 @@ export const GroupNode = memo(function GroupNode({ id, data, selected, draggable
             (styles.css) and this. */}
         <div
           className="as-group__label"
-          title={draggable && !readOnly ? `${data.label} — drag here to move the group` : data.label}
+          title={
+            isBoundary && !readOnly
+              ? `${data.label} — click to select, double-click to rename`
+              : draggable && !readOnly
+                ? `${data.label} — drag here to move the group`
+                : data.label
+          }
+          onClick={isBoundary ? pickFrame : undefined}
           onDoubleClick={onDoubleClick}
         >
           {!readOnly && !inScopedView ? toggle : null}
@@ -1661,8 +1705,15 @@ export type PointNodeType = Node<DiagramNodeData, "point">;
  * Incoming connections are unaffected: drops snap to handles by distance,
  * not through these pointer targets.
  */
-export const PointNode = memo(function PointNode({ selected }: NodeProps<PointNodeType>) {
+export const PointNode = memo(function PointNode({ id, selected }: NodeProps<PointNodeType>) {
   const { readOnly } = useStudio();
+  // A line that ends here in a badge marks the spot itself.
+  const marked = useStore((state) => {
+    for (const { hidden, source, target, data } of state.edges) {
+      if (!hidden && pointIsMarked(id, [{ source, target, ...(data as Partial<DiagramEdgeData> | undefined) }])) return true;
+    }
+    return false;
+  });
   const [armed, setArmed] = useState(false);
   return (
     <div
@@ -1672,7 +1723,7 @@ export const PointNode = memo(function PointNode({ selected }: NodeProps<PointNo
       onMouseLeave={() => setArmed(false)}
     >
       <ConnectHandles hidden={readOnly} />
-      <div className="as-point__dot" />
+      <div className={`as-point__dot${marked ? " as-point__dot--marked" : ""}`} />
       {!readOnly ? (
         <div
           className="as-point__arm nodrag"

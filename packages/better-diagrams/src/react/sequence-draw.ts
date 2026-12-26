@@ -40,11 +40,10 @@ import {
   SELF_LOOP_W,
   barCoversRow,
   barReach,
-  diagramHeight,
   lifelineX,
-  rowY,
   slotX,
 } from "../contract/sequence-layout";
+import { sequenceRows } from "../contract/sequence-rows";
 import { endGlyphInset } from "../contract/geometry";
 import { dateToDay, formatDiagramDate, isOverdue, laterDate } from "../contract/timeline";
 
@@ -86,22 +85,18 @@ export function emitSequence(
   const order = participantOrder(t);
   const msgIndex = new Map(t.messages.map((m, i) => [m.id, i]));
   const columns = Math.max(1, t.participants.length);
-  const lifeEnd = diagramHeight(t.messages.length);
+  const rows = sequenceRows(t);
+  const lifeEnd = rows.end;
 
   // Note geometry is computed up front because it decides the image bounds —
   // a note LEFT of the first column extends past the margin, and a fixed
   // frame would clip its text off the edge.
   const noteBoxes = (t.notes ?? []).map((note) => {
-    const o = order.get(note.participant) ?? 0;
-    const atIdx = note.at !== undefined ? (msgIndex.get(note.at) ?? 0) : undefined;
-    const w = 150;
-    const ny = (atIdx !== undefined ? rowY(atIdx) : HEADER_H + 20) - 14;
-    const nx =
-      note.side === "left"
-        ? lifelineX(o) - w - 20
-        : note.side === "over"
-          ? lifelineX(o) - w / 2
-          : lifelineX(o) + 20;
+    // Within the card the canvas draws: this one is only as large as its words.
+    const box = rows.notes.get(note.id)!;
+    const w = note.across ? box.w - 18 : 150;
+    const ny = box.y + 2;
+    const nx = note.across || note.side === "over" ? box.x + 9 : note.side === "left" ? box.x + box.w - w : box.x;
     const lines = wrapText(note.text, 10, "sans", w - 18, 3);
     return { note, nx, ny, w, lines, h: 14 + lines.length * 13 };
   });
@@ -167,7 +162,7 @@ export function emitSequence(
   const bars: Array<{ participant: string; top: number; height: number }> = [];
   for (const act of t.activations ?? []) {
     const actStart = cmds.length;
-    const box = activationBox(t, act);
+    const box = activationBox(t, act, rows);
     bars.push({ participant: act.participant, top: box.y, height: box.h });
     const accent = accents[t.participants.find((p) => p.id === act.participant)?.kind ?? "service"];
     cmds.push({
@@ -301,7 +296,7 @@ export function emitSequence(
   // left corner, and the shipped example's "[retry ×3]" read "[retry  3]".
   for (const frag of t.fragments ?? []) {
     const fragStart = cmds.length;
-    const box = fragmentBox(t, frag);
+    const box = fragmentBox(t, frag, rows);
     cmds.push({
       op: "path",
       d: roundedRectPath(box.x, box.y, box.w, box.h, 6),
@@ -329,7 +324,7 @@ export function emitSequence(
     for (const branch of frag.elses ?? []) {
       const idx = msgIndex.get(branch.at);
       if (idx === undefined) continue;
-      const y = rowY(idx) - 20;
+      const y = rows.y[idx]! - 20;
       cmds.push({ op: "path", d: `M ${box.x} ${y} h ${box.w}`, stroke: palette.border, strokeWidth: 1, dash: [5, 4] });
       guard(box.x + 8, y + 13, branch.label || "else");
     }
@@ -362,7 +357,7 @@ export function emitSequence(
   const autonumber = t.meta?.autonumber === true;
   t.messages.forEach((m, i) => {
     const msgStart = cmds.length;
-    const y = rowY(i);
+    const y = rows.y[i]!;
     const dash = m.style === "sync" ? undefined : m.style === "async" ? [7, 5] : [4, 4];
     const onBar = (participant: string | null) =>
       participant !== null && bars.some((bar) => bar.participant === participant && barCoversRow(bar.top, bar.height, y));

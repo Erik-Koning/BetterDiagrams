@@ -26,8 +26,10 @@
  * can drag it. A line someone routed by hand (waypoints, with no side an
  * arrangement chose) is left exactly as it is.
  */
-import { buildScene, titleRect, zoneTitleRect, type Rect, type Scene, type SceneBox, type SceneLine } from "./layout-lint";
-import { fieldRowT, KIND_SHAPES, resolveRouting, type DiagramEdge, type DiagramTemplate, type EdgeAnchor, type EdgeAnchorSide } from "./schema";
+import { buildScene, roomOfEnd, titleRect, zoneTitleRect, type Rect, type Scene, type SceneBox, type SceneLine } from "./layout-lint";
+import { fieldRowT, KIND_SHAPES, resolveRouting, runsThrough, type DiagramEdge, type DiagramTemplate, type EdgeAnchor, type EdgeAnchorSide } from "./schema";
+import { alignedReach, endOffsets, endReach } from "./line-ends";
+import { heldSide } from "./relations";
 import { isPointedShape } from "./shapes";
 
 type Pt = { x: number; y: number };
@@ -84,6 +86,30 @@ interface Route {
 
 const horizontalSide = (side: EdgeAnchorSide) => side === "left" || side === "right";
 const inside = (p: Pt, r: Rect, pad = 0) => p.x > r.x - pad && p.x < r.x + r.w + pad && p.y > r.y - pad && p.y < r.y + r.h + pad;
+
+/** How far a line runs straight out of a box: out of its left or right, and out of its top or bottom. */
+interface Stub {
+  x: number;
+  y: number;
+}
+const NO_STUB: Stub = { x: 0, y: 0 };
+const within = (p: Pt, r: Rect, { x, y }: Stub, more = 0) => inside(p, { x: r.x - x, y: r.y - y, w: r.w + x * 2, h: r.h + y * 2 }, more);
+
+/**
+ * The straight run an end wants before its line may turn: the arrowhead and
+ * whatever marks it, its badge, and, with `words`, a label that stands there.
+ */
+function stubOf({ edge, marks }: SceneLine, which: "start" | "end", words = true): Stub {
+  const start = which === "start";
+  const marked = !!(start ? edge.startField || edge.startLabel : edge.endField || edge.endLabel) || !!edge.relation;
+  const least = marked ? STUB_MARKED : STUB;
+  const mine = marks[which];
+  const aligned = words && edge.labelAlign === which;
+  if (!mine.badge && !aligned) return { x: least, y: least };
+  const reach = (side: EdgeAnchorSide) =>
+    Math.max(least, mine.badge ? endReach(mine, side) + NEAR : 0, aligned ? alignedReach(mine, side, edge) : 0);
+  return { x: reach("right"), y: reach("bottom") };
+}
 const overlaps = (a: Rect, b: Rect) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
 
 /** Whether this router draws a line: an orthogonal one, between two boxes, that nobody routed by hand. */
@@ -91,6 +117,8 @@ function routable(line: SceneLine, routing: string): boolean {
   const { edge, source, target } = line;
   if ((edge.routing ?? routing) !== "orthogonal") return false;
   if (source.id === target.id || overlaps(source, target)) return false;
+  // Straight out of its group is a route too, and one the line draws for itself.
+  if (runsThrough(edge)) return false;
   const placed = (a: EdgeAnchor | undefined) => !a || a.auto === true;
   // Waypoints with a side somebody pinned are a route somebody drew.
   if (edge.points?.length && !(placed(edge.start) && placed(edge.end))) return false;
@@ -199,6 +227,14 @@ export function routeOrthogonal(
   for (const frameBox of [...scene.boxes.filter((b) => b.frame), ...scene.zones]) {
     xsRaw.push(frameBox.x - NEAR, frameBox.x + NEAR, frameBox.x + frameBox.w - NEAR, frameBox.x + frameBox.w + NEAR);
     ysRaw.push(frameBox.y - NEAR, frameBox.y + frameBox.h - NEAR, frameBox.y + frameBox.h + NEAR);
+  }
+  // Past a badge, or words kept by the box, before a line may turn: its own track out there.
+  for (const line of lines) {
+    for (const [box, which] of [[line.source, "start"], [line.target, "end"]] as const) {
+      const { x, y } = stubOf(line, which);
+      if (x > STUB_MARKED) xsRaw.push(box.x - x - 2, box.x + box.w + x + 2);
+      if (y > STUB_MARKED) ysRaw.push(box.y - y - 2, box.y + box.h + y + 2);
+    }
   }
   for (const box of ends.values()) {
     xsRaw.push(box.x + box.w / 2);
@@ -316,14 +352,13 @@ export function routeOrthogonal(
     const endRow = rowY(target, edge.endField, edge.end);
     const pinned = (a: EdgeAnchor | undefined) => (a && !a.auto ? a : undefined);
     // A table row leaves sideways, by the side asked for if one was.
-    const startDirs = startRow !== undefined
-      ? pinned(edge.start) ? [DIR_OF_SIDE[pinned(edge.start)!.side]] : [0, 2]
-      : pinned(edge.start) ? [DIR_OF_SIDE[pinned(edge.start)!.side]] : [0, 1, 2, 3];
+    // What some kinds of line mean is the side they meet a box by (`heldSide`):
+    // that side is not this router's to choose, though the place along it is.
+    const sideOf = (which: "start" | "end") => pinned(edge[which])?.side ?? heldSide(edge, which, (which === "start" ? source : target).node.kind as string);
+    const [leaveBy, arriveBy] = [sideOf("start"), sideOf("end")];
+    const startDirs = leaveBy ? [DIR_OF_SIDE[leaveBy]] : startRow !== undefined ? [0, 2] : [0, 1, 2, 3];
     // Arriving by a side is travelling the other way.
-    const endDirs = (endRow !== undefined
-      ? pinned(edge.end) ? [DIR_OF_SIDE[pinned(edge.end)!.side]] : [0, 2]
-      : pinned(edge.end) ? [DIR_OF_SIDE[pinned(edge.end)!.side]] : [0, 1, 2, 3]
-    ).map((d) => (d + 2) % 4);
+    const endDirs = (arriveBy ? [DIR_OF_SIDE[arriveBy]] : endRow !== undefined ? [0, 2] : [0, 1, 2, 3]).map((d) => (d + 2) % 4);
     // A pinned place along a side is a place to leave from, not the middle.
     const placeOf = (box: SceneBox, anchor: EdgeAnchor | undefined, row: number | undefined): Pt => {
       const mid = centre(box);
@@ -344,8 +379,9 @@ export function routeOrthogonal(
     // An arrangement whose sides are its picture (`keepSides`) may have given
     // one end a side and left the other to be found.
     const wished = (a: EdgeAnchor | undefined) => hinted || (!!opts.keepSides && !!a?.auto);
-    const marked = (field: string | undefined, label: string | undefined) => !!field || !!label || !!edge.relation;
-    const stubs = { start: marked(edge.startField, edge.startLabel) ? STUB_MARKED : STUB, end: marked(edge.endField, edge.endLabel) ? STUB_MARKED : STUB };
+    const stubs = { start: stubOf(line, "start"), end: stubOf(line, "end") };
+    // A label at an end has a straight run to stand on where there is room for one.
+    const shorter = edge.labelAlign ? { start: stubOf(line, "start", false), end: stubOf(line, "end", false) } : undefined;
 
     // A* over (grid point, direction arrived by). Direction 4 is "just started".
     const keyOf = (i: number, j: number, d: number) => (j * nx + i) * 5 + d;
@@ -356,7 +392,7 @@ export function routeOrthogonal(
      * a big canvas most lines are short, and looking for the way from one box
      * to its neighbour across every track of sixty others is where the time went.
      */
-    const search = (leave: number[], arrive: number[], stubStart: number, stubEnd: number, reach: number) => {
+    const search = (leave: number[], arrive: number[], stubStart: Stub, stubEnd: Stub, reach: number) => {
       const loX = Math.min(source.x, target.x) - reach;
       const hiX = Math.max(source.x + source.w, target.x + target.w) + reach;
       const loY = Math.min(source.y, target.y) - reach;
@@ -392,7 +428,7 @@ export function routeOrthogonal(
         // In its own box, and for a stub's length outside it, a line runs
         // straight: it leaves square to a side and arrives square to one, with
         // room for its arrowhead and whatever marks its end.
-        const noTurn = inside(here, source, stubStart) || inside(here, target, stubEnd);
+        const noTurn = within(here, source, stubStart) || within(here, target, stubEnd);
         for (let nd = 0; nd < 4; nd += 1) {
           if (d !== 4 && nd === (d + 2) % 4) continue;
           if (d === 4 && !leave.includes(nd)) continue;
@@ -414,7 +450,7 @@ export function routeOrthogonal(
           // that it hasn't been given yet: every line into a box arrives up the
           // middle here, and is moved off it after. Charging for the company
           // sent a line round three corners to avoid a neighbour it never meets.
-          const atHome = (inside(here, source, stubStart + 1) && inside(next, source, stubStart + 1)) || (inside(here, target, stubEnd + 1) && inside(next, target, stubEnd + 1));
+          const atHome = (within(here, source, stubStart, 1) && within(next, source, stubStart, 1)) || (within(here, target, stubEnd, 1) && within(next, target, stubEnd, 1));
           const shared = !atHome && (along ? hUsed[step]! : vUsed[step]!) > 0 && !kin(along ? hCommon[step] : vCommon[step]);
           const hugging = !free(along ? hHug[step] : vHug[step]);
           // Passing straight over a line that runs the other way is a crossing.
@@ -435,21 +471,22 @@ export function routeOrthogonal(
     };
     const hintStart = wished(edge.start) ? [DIR_OF_SIDE[edge.start!.side]].filter((d) => startDirs.includes(d)) : [];
     const hintEnd = wished(edge.end) ? [(DIR_OF_SIDE[edge.end!.side] + 2) % 4].filter((d) => endDirs.includes(d)) : [];
-    const wishes: Array<[number[], number[], number, number]> = opts.keepSides
+    type Try = [number[], number[], Stub, Stub];
+    const asked = (leave: number[], arrive: number[]): Try[] => [
+      [leave, arrive, stubs.start, stubs.end],
+      ...(shorter ? [[leave, arrive, shorter.start, shorter.end] satisfies Try] : []),
+    ];
+    const wishes: Try[] = opts.keepSides
       ? hintStart.length || hintEnd.length
-        ? [[hintStart.length ? hintStart : startDirs, hintEnd.length ? hintEnd : endDirs, stubs.start, stubs.end]]
+        ? asked(hintStart.length ? hintStart : startDirs, hintEnd.length ? hintEnd : endDirs)
         : []
       : hintStart.length && hintEnd.length
-        ? [[hintStart, hintEnd, stubs.start, stubs.end]]
+        ? asked(hintStart, hintEnd)
         : [];
     // With everything asked for; then without the arrangement's sides; then
     // without the stubs, for boxes too close together to have room for one.
     // … and each first nearby, then anywhere.
-    const tries: Array<[number[], number[], number, number]> = [
-      ...wishes,
-      [startDirs, endDirs, stubs.start, stubs.end],
-      [startDirs, endDirs, 0, 0],
-    ];
+    const tries: Try[] = [...wishes, ...asked(startDirs, endDirs), [startDirs, endDirs, NO_STUB, NO_STUB]];
     // Every way of asking nearby before any of them everywhere: a search that
     // fails has looked at every track it was allowed, and "everywhere" on a big
     // canvas is half a million of them. The arrangement's sides are a wish, and
@@ -629,22 +666,23 @@ function spreadPorts(routes: Route[]): void {
     const round = !across && KIND_SHAPES[box.node.kind as string] === "pipe" ? box.h / 2 : 0;
     const inset = Math.max(PORT_INSET, round);
     const usable = Math.max(0, length - inset * 2);
-    const pitch = Math.min(PORT_PITCH, usable / (group.length - 1));
     const ordered = group
       .map((end) => ({ end, ...outward(end) }))
       .sort((a, b) => a.turn - b.turn || (a.turn < 0 ? a.reach - b.reach : a.turn > 0 ? b.reach - a.reach : a.far - b.far) || (a.end.route.line.edge.id < b.end.route.line.edge.id ? -1 : 1));
-    const total = pitch * (group.length - 1);
+    // Further apart where an end has a badge, or words standing by the box.
+    const offsets = endOffsets(ordered.map(({ end }) => roomOfEnd(end.route.line, end.which, side)), PORT_PITCH, usable);
+    const total = offsets[offsets.length - 1]!;
     let first = origin + length / 2 - total / 2;
     // A line running straight across to a box level with this one stays in the
     // middle, and the rest sit round it: moved, it would need a jog to arrive.
     const straight = ordered.findIndex((o) => o.end.route.pts.length === 2);
     if (straight >= 0) {
-      const wanted = origin + length / 2 - pitch * straight;
+      const wanted = origin + length / 2 - offsets[straight]!;
       first = Math.min(origin + length - inset - total, Math.max(origin + inset, wanted));
       if (total > usable) first = origin + length / 2 - total / 2;
     }
     ordered.forEach(({ end }, i) => {
-      const at = Math.round(first + pitch * i);
+      const at = Math.round(first + offsets[i]!);
       const pts = end.route.pts;
       // The run out of the box moves with its port: both its points share the place along the side.
       const [port, corner] = end.which === "start" ? [pts[0]!, pts[1]!] : [pts[pts.length - 1]!, pts[pts.length - 2]!];

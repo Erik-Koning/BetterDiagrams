@@ -1,0 +1,198 @@
+{
+  "version": 1,
+  "nodes": [
+    {
+      "id": "search",
+      "label": "Search",
+      "kind": "tt-stream-aligned",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": 346,
+      "y": 112,
+      "w": 240,
+      "h": 72,
+      "fontSize": 13
+    },
+    {
+      "id": "checkout",
+      "label": "Checkout",
+      "kind": "tt-stream-aligned",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": 346,
+      "y": 224,
+      "w": 240,
+      "h": 72,
+      "fontSize": 13
+    },
+    {
+      "id": "mobile",
+      "label": "Mobile app",
+      "kind": "tt-stream-aligned",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": 346,
+      "y": 0,
+      "w": 240,
+      "h": 72,
+      "fontSize": 13
+    },
+    {
+      "id": "platform",
+      "label": "Developer platform",
+      "kind": "tt-platform",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": 0,
+      "y": 57,
+      "w": 240,
+      "h": 72,
+      "fontSize": 13
+    },
+    {
+      "id": "ranking",
+      "label": "Ranking models",
+      "kind": "tt-complicated-subsystem",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": 25,
+      "y": 169,
+      "w": 190,
+      "h": 90,
+      "fontSize": 13
+    },
+    {
+      "id": "sre",
+      "label": "Reliability coaches",
+      "kind": "tt-enabling",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": 19,
+      "y": 299,
+      "w": 202,
+      "h": 120,
+      "fontSize": 13
+    }
+  ],
+  "edges": [
+    {
+      "id": "e0",
+      "source": "platform",
+      "target": "search",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "relation": "tt-x-as-a-service",
+      "direction": "none",
+      "endBadge": {
+        "shape": "triangle",
+        "fill": "solid"
+      },
+      "start": {
+        "side": "right",
+        "auto": true
+      },
+      "end": {
+        "side": "left",
+        "t": 0.361,
+        "auto": true
+      }
+    },
+    {
+      "id": "e1",
+      "source": "platform",
+      "target": "checkout",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "relation": "tt-x-as-a-service",
+      "direction": "none",
+      "endBadge": {
+        "shape": "triangle",
+        "fill": "solid"
+      },
+      "start": {
+        "side": "right",
+        "t": 0.778,
+        "auto": true
+      },
+      "end": {
+        "side": "left",
+        "t": 0.361,
+        "auto": true
+      }
+    },
+    {
+      "id": "e2",
+      "source": "platform",
+      "target": "mobile",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "relation": "tt-x-as-a-service",
+      "direction": "none",
+      "endBadge": {
+        "shape": "triangle",
+        "fill": "solid"
+      },
+      "start": {
+        "side": "right",
+        "t": 0.222,
+        "auto": true
+      }
+    },
+    {
+      "id": "e3",
+      "source": "ranking",
+      "target": "search",
+      "label": "until March",
+      "labelT": 0.3,
+      "style": "dashed",
+      "color": "violet",
+      "relation": "tt-collaboration",
+      "direction": "both",
+      "end": {
+        "side": "left",
+        "t": 0.639,
+        "auto": true
+      }
+    },
+    {
+      "id": "e4",
+      "source": "sre",
+      "target": "checkout",
+      "label": "six weeks",
+      "labelT": 0.5,
+      "style": "dashed",
+      "color": "emerald",
+      "relation": "tt-facilitating",
+      "direction": "none",
+      "endBadge": {
+        "shape": "circle"
+      },
+      "end": {
+        "side": "left",
+        "t": 0.639,
+        "auto": true
+      }
+    }
+  ],
+  "meta": {
+    "title": "Product group: team topologies"
+  }
+}

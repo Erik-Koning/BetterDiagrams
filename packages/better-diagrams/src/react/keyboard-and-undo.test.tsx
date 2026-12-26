@@ -417,7 +417,7 @@ describe("drawing with the AI chat on a blank canvas", () => {
       ],
     });
     const generate = vi.fn().mockResolvedValue(reply);
-    mount(<ArchitectureStudio defaultValue={{ version: 1, nodes: [], edges: [] }} onChange={onChange} generate={generate} welcome={false} />);
+    mount(<ArchitectureStudio defaultValue={{ version: 1, nodes: [], edges: [], settings: { inferBoundary: true, boundaryView: "focus" } }} onChange={onChange} generate={generate} welcome={false} />);
 
     await user.click(screen.getByRole("button", { name: /^Arrange/ }));
     await user.click(screen.getByRole("radio", { name: "Directed flow" }));
@@ -427,7 +427,8 @@ describe("drawing with the AI chat on a blank canvas", () => {
 
     await waitFor(() => expect((onChange.mock.calls.at(-1)![0] as DiagramTemplate).nodes).toHaveLength(3));
     const drawn = onChange.mock.calls.at(-1)![0] as DiagramTemplate;
-    expect(drawn.settings?.arrange).toBe("directed");
+    // And so is how the inside of a box is to look.
+    expect(drawn.settings).toMatchObject({ arrange: "directed", inferBoundary: true, boundaryView: "focus" });
     // Arranged by it, too: the model piled every box on one spot.
     const spots = new Set(drawn.nodes.map((n) => `${n.x},${n.y}`));
     expect(spots.size).toBe(3);

@@ -1,0 +1,285 @@
+{
+  "version": 1,
+  "nodes": [
+    {
+      "id": "g1",
+      "label": "Placing an order",
+      "kind": "group",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": 0,
+      "y": 68,
+      "w": 1210,
+      "h": 184,
+      "fontSize": 13
+    },
+    {
+      "id": "g2",
+      "label": "Getting paid",
+      "kind": "group",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": 1306,
+      "y": 0,
+      "w": 1366,
+      "h": 320,
+      "fontSize": 13
+    },
+    {
+      "id": "buyer",
+      "label": "Buyer",
+      "kind": "es-actor",
+      "icon": "none",
+      "description": "",
+      "parentId": "g1",
+      "zoneId": null,
+      "x": 286,
+      "y": 68,
+      "w": 130,
+      "h": 72,
+      "fontSize": 13
+    },
+    {
+      "id": "cart",
+      "label": "Cart summary",
+      "kind": "es-read-model",
+      "icon": "none",
+      "description": "",
+      "parentId": "g1",
+      "zoneId": null,
+      "x": 32,
+      "y": 56,
+      "w": 158,
+      "h": 96,
+      "fontSize": 13
+    },
+    {
+      "id": "place",
+      "label": "Place order",
+      "kind": "es-command",
+      "icon": "none",
+      "description": "",
+      "parentId": "g1",
+      "zoneId": null,
+      "x": 512,
+      "y": 56,
+      "w": 158,
+      "h": 96,
+      "fontSize": 13
+    },
+    {
+      "id": "order",
+      "label": "Order",
+      "kind": "es-aggregate",
+      "icon": "none",
+      "description": "",
+      "parentId": "g1",
+      "zoneId": null,
+      "x": 766,
+      "y": 56,
+      "w": 158,
+      "h": 96,
+      "fontSize": 13
+    },
+    {
+      "id": "placed",
+      "label": "Order placed",
+      "kind": "es-event",
+      "icon": "none",
+      "description": "",
+      "parentId": "g1",
+      "zoneId": null,
+      "x": 1020,
+      "y": 56,
+      "w": 158,
+      "h": 96,
+      "fontSize": 13
+    },
+    {
+      "id": "whenplaced",
+      "label": "Whenever an order is placed, charge the buyer",
+      "kind": "es-policy",
+      "icon": "none",
+      "description": "",
+      "parentId": "g2",
+      "zoneId": null,
+      "wrap": true,
+      "x": 32,
+      "y": 114,
+      "w": 150,
+      "h": 116,
+      "fontSize": 13
+    },
+    {
+      "id": "charge",
+      "label": "Charge card",
+      "kind": "es-command",
+      "icon": "none",
+      "description": "",
+      "parentId": "g2",
+      "zoneId": null,
+      "x": 278,
+      "y": 124,
+      "w": 190,
+      "h": 96,
+      "fontSize": 13
+    },
+    {
+      "id": "psp",
+      "label": "Payment provider",
+      "kind": "es-external",
+      "icon": "none",
+      "description": "",
+      "parentId": "g2",
+      "zoneId": null,
+      "x": 564,
+      "y": 124,
+      "w": 190,
+      "h": 96,
+      "fontSize": 13
+    },
+    {
+      "id": "paid",
+      "label": "Payment received",
+      "kind": "es-event",
+      "icon": "none",
+      "description": "",
+      "parentId": "g2",
+      "zoneId": null,
+      "x": 850,
+      "y": 56,
+      "w": 190,
+      "h": 96,
+      "fontSize": 13
+    },
+    {
+      "id": "failed",
+      "label": "Payment failed",
+      "kind": "es-event",
+      "icon": "none",
+      "description": "",
+      "parentId": "g2",
+      "zoneId": null,
+      "x": 850,
+      "y": 192,
+      "w": 190,
+      "h": 96,
+      "fontSize": 13
+    },
+    {
+      "id": "hot",
+      "label": "How long do we hold stock for an unpaid order?",
+      "kind": "es-hotspot",
+      "icon": "none",
+      "description": "",
+      "parentId": "g2",
+      "zoneId": null,
+      "wrap": true,
+      "x": 1184,
+      "y": 56,
+      "w": 150,
+      "h": 116,
+      "fontSize": 13
+    }
+  ],
+  "edges": [
+    {
+      "id": "e0",
+      "source": "cart",
+      "target": "buyer",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate"
+    },
+    {
+      "id": "e1",
+      "source": "buyer",
+      "target": "place",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate"
+    },
+    {
+      "id": "e2",
+      "source": "place",
+      "target": "order",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate"
+    },
+    {
+      "id": "e3",
+      "source": "order",
+      "target": "placed",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate"
+    },
+    {
+      "id": "e4",
+      "source": "placed",
+      "target": "whenplaced",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate"
+    },
+    {
+      "id": "e5",
+      "source": "whenplaced",
+      "target": "charge",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate"
+    },
+    {
+      "id": "e6",
+      "source": "charge",
+      "target": "psp",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate"
+    },
+    {
+      "id": "e7",
+      "source": "psp",
+      "target": "paid",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "start": {
+        "side": "right",
+        "t": 0.396,
+        "auto": true
+      }
+    },
+    {
+      "id": "e8",
+      "source": "psp",
+      "target": "failed",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "start": {
+        "side": "right",
+        "t": 0.604,
+        "auto": true
+      }
+    }
+  ],
+  "meta": {
+    "title": "Ordering: event storm"
+  }
+}

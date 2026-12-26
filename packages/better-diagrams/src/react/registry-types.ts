@@ -8,7 +8,7 @@
 import type { IconPaths } from "./icons";
 import type { LegendSection } from "./legend-sections";
 import type { DiagramTemplate, IconName, NodeKind, ValidateOptions } from "../contract/schema";
-import type { NodeShape } from "../contract/shapes";
+import { isGlyphShape, type NodeShape } from "../contract/shapes";
 import type { StyleRule } from "../contract/style-rules";
 import { DEFAULT_ZONE_OPACITY } from "../contract/schema";
 import type { DiagramZone } from "../contract/zones";
@@ -77,6 +77,12 @@ export interface NodeKindDef {
    * document doesn't reference that provider. Documents never store it.
    */
   provider?: string;
+  /**
+   * The diagramming method (contract/methods.ts) the kind belongs to
+   * ("idef0", "archimate" …). Registry-level like `provider`: the picker
+   * groups the kind under its method, and a prompt teaches it with it.
+   */
+  method?: string;
 }
 
 /** Used for kinds that are referenced but not registered. */
@@ -278,6 +284,11 @@ export function kindDef(registry: ResolvedRegistry, kind: NodeKind): NodeKindDef
   return registry.nodeKinds[kind as string] ?? FALLBACK_KIND;
 }
 
+/** The kinds that are a mark with a name, and never open on a level of their own. */
+export function closedKindsOf(registry: ResolvedRegistry): string[] {
+  return Object.entries(registry.nodeKinds).flatMap(([kind, def]) => (def.annotation || def.point || isGlyphShape(def.shape) ? [kind] : []));
+}
+
 /** Look up icon path data; returns undefined for "none", unknown names, and an icon that is a picture. */
 export function iconPaths(registry: ResolvedRegistry, icon: IconName): IconPaths | undefined {
   if (!icon || icon === "none") return undefined;
@@ -321,6 +332,15 @@ export function providerDef(registry: ResolvedRegistry, provider: string): Provi
   if (known) return known;
   if (!provider) return FALLBACK_PROVIDER;
   return { ...FALLBACK_PROVIDER, label: titleCase(provider), color: stableColor(provider) };
+}
+
+/**
+ * Every line kind in reading order: those listed, then the diagramming
+ * methods' (methods.ts), which are only for the lines of their own diagrams.
+ */
+export function everyRelation(registry: Pick<ResolvedRegistry, "relationKinds" | "relationOrder">): string[] {
+  const listed = new Set(registry.relationOrder);
+  return [...registry.relationOrder, ...Object.keys(registry.relationKinds).filter((id) => !listed.has(id) && registry.relationKinds[id]!.method)];
 }
 
 /**

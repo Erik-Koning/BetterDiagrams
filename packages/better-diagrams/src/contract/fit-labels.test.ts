@@ -306,3 +306,42 @@ describe("validation stays settled", () => {
     expect(at(dragged, "b").x).toBe(at(d, "b").x);
   });
 });
+
+describe("a box without a position", () => {
+  const placed = [card("a", "A", 0, 100), card("b", "B", 300, 0)];
+  const where = (d: DiagramTemplate) => ["a", "b"].map((id) => [at(d, id).x, at(d, id).y]);
+  const { x: _x, y: _y, ...long } = card("new", "A name a good deal longer than the card it was given could ever show", 0, 0);
+  const rows = { id: "new", label: "New", kind: "table", fields: Array.from({ length: 12 }, (_, i) => ({ id: `c${i}`, name: `col${i}` })) };
+
+  it("grows to show its name or its rows, and moves nothing to do it", () => {
+    for (const added of [long, rows]) {
+      const d = doc([...placed, added]);
+      expect(where(d)).toEqual([[0, 100], [300, 0]]);
+      expect(at(d, "new").w * at(d, "new").h).toBeGreaterThan(170 * 76);
+      // Read again, now with the position it was stood at, it still moves nothing.
+      expect(validateTemplate(d)).toEqual(d);
+    }
+  });
+
+  it("isn't taken for another drawing of the box that is at the origin", () => {
+    const d = doc([card("a", "A", 0, 0), card("b", "B", 300, 0), long]);
+    expect([at(d, "a").w, at(d, "b").x]).toEqual([170, 300]);
+    expect(at(d, "new").w).toBeGreaterThan(170);
+  });
+
+  it("doesn't stretch the frame it is in when something else there grows", () => {
+    const { x: _fx, y: _fy, ...decision } = { ...card("new", "Is there anything left in stock?", 0, 0), kind: "decision", parentId: "g" };
+    const frame = { ...card("g", "Group", 600, 0), kind: "group", w: 400, h: 300 };
+    const grower = { ...card("in", "A name a good deal longer than the card it was given could ever show", 200, 200), kind: "decision", parentId: "g" };
+    const box = (d: DiagramTemplate, id: string) => [at(d, id).x, at(d, id).y, at(d, id).w, at(d, id).h];
+    const without = doc([frame, grower]);
+    const d = doc([frame, grower, decision]);
+    expect(box(d, "g")).toEqual(box(without, "g"));
+    expect(box(d, "in")).toEqual(box(without, "in"));
+  });
+
+  it("is made room for once it has a position", () => {
+    const d = doc([...placed, { ...long, x: 0, y: 0 }]);
+    expect(where(d)).not.toEqual([[0, 100], [300, 0]]);
+  });
+});

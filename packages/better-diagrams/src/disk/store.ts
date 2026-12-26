@@ -43,7 +43,9 @@
  * the file on disk wins. The store's own writes are announced too, marked
  * `saved: true`, so another page with the file open catches up; the page
  * that made the write holds that copy (or a newer one) already, and leaves
- * it be rather than bouncing into a reload of itself.
+ * it be rather than bouncing into a reload of itself. News can be late, so a
+ * save also says which text of the file it was made from, and is refused when
+ * another program has changed the file since.
  *
  * Every write is atomic (files.ts) and formatted the way the repo it lands in
  * formats JSON (format.ts). Nothing is written over a file that isn't a
@@ -285,6 +287,9 @@ function readBody(req: IncomingMessage): Promise<string> {
     req.on("error", fail);
   });
 }
+
+/** Names one exact text of a file: a read answers with it (`ETag`), and a save says which one it was made from (`If-Match`). */
+const revisionOf = (text: string): string => `"${createHash("sha1").update(text).digest("hex")}"`;
 
 const json = (res: ServerResponse, status: number, payload: unknown) => {
   res.statusCode = status;
@@ -1100,7 +1105,9 @@ export function createDiskStore(options: DiskStoreOptions): DiskStore {
         if (!path) return json(res, 400, { error: "No file given" });
         const saved = await saveAs(path, body.doc, overwrite);
         if ("error" in saved) return json(res, saved.status, { error: saved.error, ...(saved.exists ? { exists: true } : {}) });
-        return json(res, 200, { entry: saved.entry, ...listing() });
+        const at = safePath(saved.entry.folder, saved.entry.file);
+        const text = at ? lastWritten.get(at) : undefined;
+        return json(res, 200, { entry: saved.entry, ...(text !== undefined ? { revision: revisionOf(text) } : {}), ...listing() });
       }
 
       // Unlinking one: removes the link and never the file it points at —
@@ -1135,7 +1142,10 @@ export function createDiskStore(options: DiskStoreOptions): DiskStore {
       if (req.method === "GET") {
         if (!isFile(full)) return json(res, 404, { error: `${name} isn't there`, missing: true });
         if (link) served.add(full);
-        return json(res, 200, JSON.parse(readFileSync(full, "utf8")));
+        const text = readFileSync(full, "utf8");
+        res.setHeader("etag", revisionOf(text));
+        res.setHeader("cache-control", "no-store");
+        return json(res, 200, JSON.parse(text));
       }
       // Writes go to scratch, or back to an example, linked or symlinked file
       // the app opened (the client only sends one there for a file bound to
@@ -1189,9 +1199,20 @@ export function createDiskStore(options: DiskStoreOptions): DiskStore {
         const doc = JSON.parse(await readBody(req));
         if (!isDiagram(doc)) return json(res, 400, { error: "That isn't a diagram — not writing it" });
         const text = await formatDiagram(realOrResolved(full), doc, { warn });
+        // The file on disk wins, also over a page that hasn't heard of the
+        // change yet: a save made from an older text is refused, and the page
+        // reads the file again. Looked at last, with nothing awaited before
+        // the write. A save through this store since (another window's) is not
+        // such a change: a copy with edits of its own is newer (see `announce`).
+        const madeFrom = req.headers["if-match"];
+        const now = madeFrom && isFile(full) ? readFileSync(full, "utf8") : undefined;
+        if (now !== undefined && revisionOf(now) !== madeFrom && now !== lastWritten.get(full)) {
+          return json(res, 412, { error: `${name} was changed on disk since it was read`, changed: true });
+        }
         lastWritten.set(full, text);
         writeFileAtomic(full, text);
         if (link) served.add(full);
+        res.setHeader("etag", revisionOf(text));
         return json(res, 200, { ok: true, folder, file: name });
       }
       if (folder !== WRITABLE) {

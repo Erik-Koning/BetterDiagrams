@@ -28,7 +28,7 @@ import {
 } from "@mosphere/better-diagrams";
 import { kindOf, validateDoc } from "@app/documents.js";
 import { schemaPrompt } from "./agent";
-import { registerAgentTools } from "./agent-tools";
+import { offerFreshInstructions, registerAgentTools } from "./agent-tools";
 import { FileRecords } from "./history";
 import { DiagramEditorProvider, EditorProbe, VIEW_TYPE, readView, writeView } from "./editor";
 import { createDiagramFile, diagramText, fileName, folderNear } from "./files";
@@ -295,6 +295,7 @@ export function activate(context: vscode.ExtensionContext): void {
     );
   }
   const records = new FileRecords(context.workspaceState);
+  const version = String(context.extension.packageJSON.version);
   const provider = new DiagramEditorProvider(context.extensionUri, log, probe, records);
   context.subscriptions.push(
     log,
@@ -324,7 +325,7 @@ export function activate(context: vscode.ExtensionContext): void {
     // already did with them. See package.json's keybindings; ⌘A in a text
     // field is the field's (leaveHistoryToVsCode in src/webview/shims.ts).
     vscode.commands.registerCommand("betterDiagrams.canvasKey", () => undefined),
-    registerAgentTools(records),
+    registerAgentTools(records, version),
     // A diagram renamed or moved keeps what's known of who arranged it.
     vscode.workspace.onDidRenameFiles((event) => {
       for (const { oldUri, newUri } of event.files) {
@@ -336,6 +337,21 @@ export function activate(context: vscode.ExtensionContext): void {
     }),
     trackActiveDiagram(),
   );
+  // test/vscode asks the question itself: a notification can't be answered from there.
+  if (probe) {
+    context.subscriptions.push(
+      vscode.commands.registerCommand("betterDiagrams.test.instructions", async (answer: boolean) => {
+        const asked: string[] = [];
+        await offerFreshInstructions(context.workspaceState, version, async (question) => {
+          asked.push(question);
+          return answer;
+        });
+        return asked;
+      }),
+    );
+  } else {
+    offerFreshInstructions(context.workspaceState, version).catch((error) => log.error(`Couldn't look at the agent instructions: ${error}`));
+  }
 }
 
 export function deactivate(): void {}

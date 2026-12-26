@@ -8,7 +8,10 @@
  *                                           diagram's history (see state-patch.ts).
  *   bd-state heartbeat <file> <id>…         Stamp running elements as alive.
  *   bd-state fix <file>                     Heal damaged JSON and repair what the
- *                                           editor would, and write it back.
+ *                                           editor would, and write it back. A box
+ *                                           without a position is left without one,
+ *                                           and a kind or an icon this package
+ *                                           doesn't know is kept, and listed.
  *   bd-state history <file> [id]            Print the run history, newest first.
  *
  *   --by agent:<name>   Who is reporting (set, heartbeat). Default: agent:cli.
@@ -29,7 +32,7 @@ const contract = await import(new URL("../dist/contract.js", import.meta.url).hr
   );
   process.exit(2);
 });
-const { applyStatePatchToText, parseLlmTemplate, validateTemplate, validateTemplateReport } = contract;
+const { applyStatePatchToText, keepUnplaced, ownVocabulary, parseLlmJsonReport, validateTemplate, validateTemplateReport } = contract;
 
 const USAGE = `Usage:
   bd-state set <file> <patch.json | ->  [--by agent:<name>] [--json]
@@ -115,23 +118,34 @@ if (command === "set" || command === "heartbeat") {
 } else if (command === "fix") {
   let raw;
   let healed = false;
+  let cutOff = false;
   try {
     raw = JSON.parse(text);
   } catch {
     try {
-      raw = parseLlmTemplate(text);
+      ({ value: raw, truncated: cutOff } = parseLlmJsonReport(text));
       healed = true;
     } catch (error) {
       console.error(`bd-state fix: ${file} isn't valid JSON and couldn't be repaired: ${error.message}`);
       process.exit(2);
     }
   }
-  const report = healed ? { issues: [] } : validateTemplateReport(raw);
-  const fixed = `${JSON.stringify(validateTemplate(raw), null, 2)}\n`;
+  let report;
+  let own;
+  try {
+    own = ownVocabulary(raw);
+    report = validateTemplateReport(raw, own.options);
+  } catch (error) {
+    console.error(`bd-state fix: ${file} isn't an architecture diagram or a task flow: ${error.message}`);
+    process.exit(2);
+  }
+  const fixed = `${JSON.stringify(keepUnplaced(report.template, raw), null, 2)}\n`;
   if (fixed !== text) await writeAtomically(file, fixed);
   const lines = [fixed === text ? `${file} needed no repair.` : `Repaired ${file}${healed ? " (its JSON was damaged and was healed first)" : ""}.`];
+  if (cutOff) lines.push("- The file ended before the diagram did: whatever came after that is missing, so check nothing is lost.");
   for (const issue of report.issues) lines.push(`- ${issue.path || "/"}: ${issue.message}`);
-  say({ changed: fixed !== text, healed, issues: report.issues }, lines.join("\n"));
+  for (const note of own.notes) lines.push(`- ${note}`);
+  say({ changed: fixed !== text, healed, truncated: cutOff, issues: report.issues, kept: { kinds: own.kinds, icons: own.icons } }, lines.join("\n"));
 } else if (command === "history") {
   let events = [];
   try {

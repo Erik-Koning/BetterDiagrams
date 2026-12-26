@@ -151,7 +151,47 @@ export function updateNode(
     }
   }
   if (next.zoneId && next.zoneId !== current.zoneId) requireZone(doc, next.zoneId);
-  return { ...doc, nodes: doc.nodes.map((n) => (n.id === next.id ? { ...next, parentId: next.parentId ?? null } : n)) };
+  // Standing outside its parent is a thing only a child can do, and of the
+  // parent it was said of: in another box it is inside, unless told otherwise.
+  const moved = (next.parentId ?? null) !== (current.parentId ?? null);
+  if (!next.parentId || (moved && next.outside === current.outside && (typeof update === "function" || !("outside" in update)))) delete next.outside;
+  const placed = { ...doc, nodes: doc.nodes.map((n) => (n.id === next.id ? { ...next, parentId: next.parentId ?? null } : n)) };
+  const out = moved ? withoutStrayParts(placed) : placed;
+  // Where the old box's level had it goes with it.
+  const left = moved && current.parentId ? doc.meta?.views?.[current.parentId] : undefined;
+  if (!left?.nodes?.[next.id]) return out;
+  const { [next.id]: _place, ...nodes } = left.nodes;
+  return { ...out, meta: { ...doc.meta, ...viewsWith(doc.meta?.views, current.parentId!, { ...left, nodes }) } };
+}
+
+/** A line goes on to a part of the box it is drawn to: one that has left the box is no part of it. */
+function withoutStrayParts(t: DiagramTemplate): DiagramTemplate {
+  if (!t.edges.some((e) => e.sourcePart || e.targetPart)) return t;
+  const parents = new Map(t.nodes.map((n) => [n.id, n.parentId ?? null]));
+  const inside = (part: string, box: string) => {
+    let at = parents.get(part);
+    while (at && at !== box) at = parents.get(at);
+    return at === box;
+  };
+  const stray = (part: string | undefined, box: string) => part !== undefined && !inside(part, box);
+  return {
+    ...t,
+    edges: t.edges.map((e) => {
+      const [from, to] = [stray(e.sourcePart, e.source), stray(e.targetPart, e.target)];
+      if (!from && !to) return e;
+      const { sourcePart, targetPart, ...line } = e;
+      return { ...line, ...(sourcePart && !from ? { sourcePart } : {}), ...(targetPart && !to ? { targetPart } : {}) };
+    }),
+  };
+}
+
+/** The per-level records with one of them changed, and none that says nothing. */
+function viewsWith(views: Record<string, ViewRecord> | undefined, focus: string, view: ViewRecord): { views: Record<string, ViewRecord> | undefined } {
+  const said = Object.entries({ ...views, [focus]: view }).flatMap(([id, record]) => {
+    const parts = Object.fromEntries(Object.entries(record).filter(([, part]) => part && Object.keys(part).length));
+    return Object.keys(parts).length ? [[id, parts as ViewRecord] as const] : [];
+  });
+  return { views: said.length ? Object.fromEntries(said) : undefined };
 }
 
 /**
@@ -173,7 +213,15 @@ export function renameNode(template: DiagramTemplate, from: string, to: string):
       parentId: n.parentId ? swap(n.parentId) : n.parentId,
     })),
     edges: template.edges.map((e) =>
-      e.source === from || e.target === from ? { ...e, source: swap(e.source), target: swap(e.target) } : e,
+      [e.source, e.target, e.sourcePart, e.targetPart].includes(from)
+        ? {
+            ...e,
+            source: swap(e.source),
+            target: swap(e.target),
+            ...(e.sourcePart ? { sourcePart: swap(e.sourcePart) } : {}),
+            ...(e.targetPart ? { targetPart: swap(e.targetPart) } : {}),
+          }
+        : e,
     ),
   };
   if (template.paths) out.paths = template.paths.map((p) => ({ ...p, steps: p.steps.map(swap) }));
@@ -185,12 +233,13 @@ export function renameNode(template: DiagramTemplate, from: string, to: string):
       to: { ...l.to, nodeId: swap(l.to.nodeId) },
     }));
   }
+  if (template.settings?.contextMap?.hub === from) out.settings = { ...template.settings, contextMap: { ...template.settings.contextMap, hub: to } };
   const views = template.meta?.views;
   if (views) {
     out.meta = {
       ...template.meta,
       views: Object.fromEntries(
-        Object.entries(views).map(([focus, view]) => [swap(focus), renameKeys(view, "nodes", swap)]),
+        Object.entries(views).map(([focus, view]) => [swap(focus), renameKeys(renameKeys(renameKeys(view, "nodes", swap), "sides", swap), "shown", swap)]),
       ),
     };
   }
@@ -240,6 +289,9 @@ export function updateEdge(
   // A field anchor names a row of the end it sits on; moving the end loses it.
   if (next.source !== current.source && next.startField === current.startField) delete next.startField;
   if (next.target !== current.target && next.endField === current.endField) delete next.endField;
+  // So does the part inside that end's box.
+  if (next.source !== current.source && next.sourcePart === current.sourcePart) delete next.sourcePart;
+  if (next.target !== current.target && next.targetPart === current.targetPart) delete next.targetPart;
   const out: DiagramTemplate = { ...template, edges: template.edges.map((e) => (e.id === id ? next : e)) };
   if (next.id === id) return out;
   if (!next.id.trim()) throw new Error("An edge id cannot be empty");
@@ -339,7 +391,13 @@ export function removeElements(
   const points = new Set(template.nodes.filter((n) => pointKinds.has(n.kind)).map((n) => n.id));
   for (const id of strandedPoints(points, template.edges, removedEdge)) doomed.add(id);
 
-  const edges = template.edges.filter((e) => !removedEdge(e) && !doomed.has(e.source) && !doomed.has(e.target));
+  // A line to a box that went on to a part of it, gone, ends on the box again.
+  const edges = template.edges.flatMap((e) => {
+    if (removedEdge(e) || doomed.has(e.source) || doomed.has(e.target)) return [];
+    if (!(e.sourcePart && doomed.has(e.sourcePart)) && !(e.targetPart && doomed.has(e.targetPart))) return [e];
+    const { sourcePart, targetPart, ...rest } = e;
+    return [{ ...rest, ...(sourcePart && !doomed.has(sourcePart) ? { sourcePart } : {}), ...(targetPart && !doomed.has(targetPart) ? { targetPart } : {}) }];
+  });
   if (!doomed.size && edges.length === template.edges.length && !(template.zones ?? []).some((z) => goneZones.has(z.id))) {
     return template;
   }
@@ -375,7 +433,7 @@ export function removeElements(
     const kept = Object.entries(views)
       .filter(([focus]) => nodeIds.has(focus))
       .map(([focus, view]) => [focus, pruneView(view, nodeIds, edgeIds)] as const)
-      .filter(([, view]) => view.nodes || view.edges);
+      .filter(([, view]) => Object.keys(view).length);
     const meta = { ...template.meta };
     if (kept.length) meta.views = Object.fromEntries(kept);
     else delete meta.views;
@@ -460,7 +518,7 @@ function viewKey(key: string): { prefix: string; id: string } {
   return { prefix: "", id: key };
 }
 
-function renameKeys(view: ViewRecord, part: "nodes" | "edges", swap: (id: string) => string): ViewRecord {
+function renameKeys(view: ViewRecord, part: "nodes" | "sides" | "shown" | "edges", swap: (id: string) => string): ViewRecord {
   const records = view[part];
   if (!records) return view;
   const renamed = Object.entries(records).map(([key, rec]) => {
@@ -474,6 +532,10 @@ function pruneView(view: ViewRecord, nodeIds: ReadonlySet<string>, edgeIds: Read
   const out: ViewRecord = {};
   const nodes = view.nodes && Object.entries(view.nodes).filter(([key]) => nodeIds.has(viewKey(key).id));
   if (nodes?.length) out.nodes = Object.fromEntries(nodes);
+  const sides = view.sides && Object.entries(view.sides).filter(([key]) => nodeIds.has(viewKey(key).id));
+  if (sides?.length) out.sides = Object.fromEntries(sides);
+  const shown = view.shown && Object.entries(view.shown).filter(([key]) => nodeIds.has(viewKey(key).id));
+  if (shown?.length) out.shown = Object.fromEntries(shown);
   const edges = view.edges && Object.entries(view.edges).filter(([key]) => edgeIds.has(viewKey(key).id));
   if (edges?.length) out.edges = Object.fromEntries(edges);
   return out;

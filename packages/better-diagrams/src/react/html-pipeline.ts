@@ -16,10 +16,11 @@ import {
   type DiagramTemplate,
 } from "../contract/schema";
 import { templateTimeline } from "../contract/timeline";
-import { drillableIds, focusPath, scopedView } from "../contract/scope";
+import { boundaryMapIds, drillableIds, focusPath, scopedView } from "../contract/scope";
+import { levelCardSide } from "../contract/boundary-views";
 // Imports `./registry-types`, not `./registry` — registry.ts imports
 // BUILTIN_EXPORTERS from here, so depending on it directly would be a cycle.
-import type { ExportContext, ExportResult, ResolvedRegistry } from "./registry-types";
+import { closedKindsOf, type ExportContext, type ExportResult, type ResolvedRegistry } from "./registry-types";
 import { renderTemplateToSvg } from "./exporters";
 import { emittedToSvg } from "./export-helpers";
 import { hasHierarchy, hierarchyView, type HierarchyOptions } from "../contract/hierarchy";
@@ -32,6 +33,7 @@ import {
   isLightHex,
   type HtmlPathEntry,
   type ViewEntry,
+  levelHash,
 } from "./html-export";
 import { explorerDocument, explorerLevel, FINDINGS_CAP, type ExplorerLevel, type HtmlExplorerData } from "./html-explorer";
 import { hasTasks, htmlTaskData } from "./html-tasks";
@@ -71,23 +73,31 @@ function htmlPathEntries(
   });
 }
 
+/** The boxes with nothing inside that still have a level of their own: a boundary map, inferred or made. */
+function mapOnlyIds(template: DiagramTemplate, registry: ResolvedRegistry): string[] {
+  const inside = new Set(drillableIds(template));
+  return boundaryMapIds(template, { containerKinds: registry.containerKinds, closedKinds: closedKindsOf(registry) }).filter((id) => !inside.has(id));
+}
+
 // ─── Interactive HTML: search and relationship analysis ──────────────────────
 
 /**
  * What the interactive HTML page's search and relationship analysis read
  * (see html-explorer.ts): the document's structural slice, what each level's
- * SVG draws — the root, and one level per drillable node, exactly the levels
+ * SVG draws — the root, and one level per node that opens, exactly the levels
  * the page pre-renders — the drill stack that shows each nested node, and
- * the route colours in the export palette's hues.
+ * the route colours in the export palette's hues. `maps` are the boxes that
+ * open on a boundary map alone, when the caller has worked them out.
  */
 export function htmlExplorerData(
   template: DiagramTemplate,
   registry: ResolvedRegistry,
   palette: Partial<ExportPalette> = {},
+  maps: readonly string[] = mapOnlyIds(template, registry),
 ): HtmlExplorerData {
   const { containerKinds } = registry;
   const levels: Record<string, ExplorerLevel> = { "": explorerLevel(drawnElements(template, containerKinds)) };
-  for (const focusId of drillableIds(template)) {
+  for (const focusId of [...drillableIds(template), ...maps]) {
     levels[focusId] = explorerLevel(drawnElements(scopedView(template, focusId, { containerKinds }), containerKinds));
   }
   const homes: Record<string, string[]> = {};
@@ -190,10 +200,12 @@ const withHierarchy = (svg: string, hierarchy: LevelHierarchy | undefined) =>
   hierarchy ? `${svg.replace(/^<svg /, '<svg data-face="diagram" ')}\n${hierarchy.svg}` : svg;
 
 /**
- * One `ViewEntry` per drill level: the root plus every node with children,
- * each pre-rendered through the SAME pipeline as the canvas. Click targets:
- * a drillable node opens its level, a ghost visits its home level, and the
- * boundary frame steps out one level.
+ * One `ViewEntry` per drill level: the root, every node with children, and
+ * every other with a boundary map (`maps`), each pre-rendered through the SAME
+ * pipeline as the canvas. Click targets: a node with children opens its level,
+ * a ghost visits its home level, and the boundary frame steps out one level. A
+ * node with only a map keeps its click, which says what it is: its `⊞` opens
+ * it, and a double-click, as on the canvas.
  */
 function buildDrillViews(
   template: DiagramTemplate,
@@ -201,6 +213,7 @@ function buildDrillViews(
   palette: Partial<ExportPalette> = {},
   dress: PictureOptions = {},
   hierarchies: ReadonlyMap<string, LevelHierarchy> = new Map(),
+  maps: readonly string[] = [],
 ): ViewEntry[] {
   const parents = drillableIds(template);
   const parentSet = new Set(parents);
@@ -216,6 +229,10 @@ function buildDrillViews(
     ...[...focusPath(template, id), id].map((step) => ({ key: step, label: labelOf(step) })),
   ];
 
+  const mapSet = new Set(maps);
+  const mapLinks = Object.fromEntries(maps.map((id) => [id, levelHash([...focusPath(template, id), id])]));
+  const opensOn = (nodes: DiagramTemplate["nodes"]) => Object.fromEntries(nodes.flatMap((n) => (mapSet.has(n.id) ? [[`node:${n.id}`, n.id]] : [])));
+
   const rootDrills: Record<string, string> = {};
   for (const p of parents) {
     // Drill-hidden parents have no box on the root canvas; everything else
@@ -229,15 +246,17 @@ function buildDrillViews(
       crumb: [{ key: "", label: rootLabel }],
       levelLabel: levelLabelAt(template, 0, registry),
       parent: null,
-      svg: withHierarchy(renderTemplateToSvg(template, registry, palette, { ...dress, gridId: "as-grid-v0" }), hierarchies.get("")),
+      svg: withHierarchy(renderTemplateToSvg(template, registry, palette, { ...dress, mapLinks, gridId: "as-grid-v0" }), hierarchies.get("")),
       drills: { ...hierarchies.get("")?.drills, ...rootDrills },
+      opens: opensOn(template.nodes),
     },
   ];
 
-  parents.forEach((focusId, i) => {
+  [...parents, ...maps].forEach((focusId, i) => {
     const view = scopedView(template, focusId, { containerKinds: registry.containerKinds });
     const drills: Record<string, string> = {};
     for (const n of view.nodes) {
+      if (levelCardSide(n.id)) continue;
       if (isBoundaryNodeId(n.id)) {
         drills[`node:${n.id}`] = homeViewOf(focusId);
       } else if (isGhostNodeId(n.id)) {
@@ -249,11 +268,12 @@ function buildDrillViews(
     views.push({
       key: focusId,
       crumb: crumbFor(focusId),
-      levelLabel: levelLabelAt(template, drillDepth(template, focusId, registry), registry),
+      levelLabel: levelLabelAt(template, drillDepth(template, focusId, registry), registry, focusId),
       parent: homeViewOf(focusId),
       svg: withHierarchy(
         renderTemplateToSvg(view, registry, palette, {
           ...dress,
+          mapLinks,
           // A level's view has lost its settings, its children's parent and
           // its lines out: style rules are judged on the whole document, as
           // the canvas judges them.
@@ -263,6 +283,7 @@ function buildDrillViews(
         hierarchies.get(focusId),
       ),
       drills: { ...hierarchies.get(focusId)?.drills, ...drills },
+      opens: opensOn(view.nodes),
     });
   });
   return views;
@@ -273,7 +294,8 @@ export function exportHtmlPage({ template, registry, filename, palette, mode, gr
   const title = String(template.meta?.title ?? filename);
   const stops = templateTimeline(template).stops;
   const paths = htmlPathEntries(template, palette);
-  const explorer = htmlExplorerData(template, registry, palette);
+  const maps = mapOnlyIds(template, registry);
+  const explorer = htmlExplorerData(template, registry, palette, maps);
   // A task graph comes alive in the page: checks toggle, the People legend
   // previews and focuses, and checks can be saved back into the file.
   const tasks = hasTasks(template)
@@ -327,12 +349,12 @@ export function exportHtmlPage({ template, registry, filename, palette, mode, gr
   const leftOut: Record<string, string> = {};
   for (const [key, h] of hierarchies) if (h.leftOut) leftOut[key] = h.leftOut;
   const hierarchyOpening = hierarchies.size ? { hierarchy: { open: view === "hierarchy", leftOut } } : {};
-  // Any nesting makes the page multi-view: one pre-rendered SVG per
-  // drillable level, clickable in place. A flat document keeps the
-  // single-view page.
-  const page = drillableIds(template).length
+  // Any nesting makes the page multi-view: one pre-rendered SVG per level,
+  // clickable in place, and so does a boundary map. A flat document without
+  // one keeps the single-view page.
+  const page = drillableIds(template).length || maps.length
     ? buildMultiViewHtml({
-        views: buildDrillViews(template, registry, palette, dress, hierarchies),
+        views: buildDrillViews(template, registry, palette, dress, hierarchies, maps),
         title,
         stops,
         palette,

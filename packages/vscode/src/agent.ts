@@ -18,31 +18,38 @@ import {
   arrangeBest,
   autoLayout,
   buildSequencePrompt,
+  keepUnplaced,
   lintLayout,
   lintTemplate,
+  methodOptionsFor,
   modeLayoutOptions,
+  ownVocabulary,
   placeAdded,
   polishLayout,
   resolveRegistry,
   templatePromptContext,
   applyStatePatchToText,
-  parseLlmTemplate,
+  parseLlmJsonReport,
   type ArrangeMode,
   type DiagramTemplate,
   type LayoutDirection,
   type LayoutReport,
   type LayoutRuleId,
+  type OwnVocabulary,
   type SequenceTemplate,
   type StudioMode,
 } from "@mosphere/better-diagrams";
 import { isDiagram, plainJson } from "@mosphere/better-diagrams/disk";
-import { kindOf, lossOf, registry, validateDoc } from "@app/documents.js";
+import { VALIDATE, kindOf, lossOf, registry, validateDoc } from "@app/documents.js";
 
 export const DIAGRAM_KINDS = ["architecture", "tasks", "sequence"] as const;
 export type DiagramKind = (typeof DIAGRAM_KINDS)[number];
 
 /** The clouds whose component packs a prompt can carry. */
 export const CLOUDS = ["aws", "azure", "gcp"] as const;
+
+/** The diagramming methods whose packs a prompt can carry, as a list to choose from. */
+export const METHODS = methodOptionsFor(resolveRegistry(registry)).map(({ id, label }) => ({ id, label }));
 
 /** Prefaces the prompt: it was written for the editor's own model, which answers with JSON. */
 const WRITING_A_FILE =
@@ -57,6 +64,8 @@ export interface SchemaRequest {
   kind?: DiagramKind;
   /** Default: the clouds the existing diagram already uses, else none. */
   clouds?: readonly string[];
+  /** Diagramming methods to teach (idef0, archimate…). Default: the ones the existing diagram already uses, else none. */
+  methods?: readonly string[];
   /** `false` asks for the content form: elements only, no positions or sizes, the editor lays them out. */
   geometry?: boolean;
   /** An existing diagram (parsed JSON) to tailor the prompt to. */
@@ -70,7 +79,7 @@ const existingKindOf = (existing: unknown): DiagramKind | undefined =>
 export const promptKindOf = ({ kind, existing }: SchemaRequest = {}): DiagramKind => kind ?? existingKindOf(existing) ?? "architecture";
 
 /** The system prompt for writing a diagram, exactly as the web app's copy button gives it. */
-export function schemaPrompt({ kind, clouds, geometry = true, existing }: SchemaRequest = {}): string {
+export function schemaPrompt({ kind, clouds, methods, geometry = true, existing }: SchemaRequest = {}): string {
   const existingKind = existingKindOf(existing);
   const wanted = promptKindOf({ kind, existing });
   if (wanted === "sequence") return buildSequencePrompt();
@@ -79,6 +88,7 @@ export function schemaPrompt({ kind, clouds, geometry = true, existing }: Schema
   const scope = clouds ? clouds.filter((cloud) => (CLOUDS as readonly string[]).includes(cloud)) : context.referencedClouds;
   return context.promptForClouds(scope, {
     ...(geometry ? {} : { geometry: false }),
+    ...(methods ? { methods } : {}),
     ...(wanted === "tasks" ? { focus: "tasks" as const } : {}),
   });
 }
@@ -122,24 +132,34 @@ export function standingOf(history: DiagramHistory = {}): DiagramStanding {
  */
 export const MESSY_SCORE = 80;
 
-const containerKinds = () => resolveRegistry(registry).containerKinds;
-const measure = (doc: DiagramTemplate): LayoutReport => lintLayout(doc, { frames: "all", containerKinds: containerKinds() });
+/** The registry's frames, and any the document has of its own. */
+export const containerKinds = (own?: OwnVocabulary) => [...new Set([...resolveRegistry(registry).containerKinds, ...(own?.options.containerKinds ?? [])])];
+const measure = (doc: DiagramTemplate, own?: OwnVocabulary): LayoutReport => lintLayout(doc, { frames: "all", containerKinds: containerKinds(own) });
 const errorsIn = (report: LayoutReport) => report.findings.filter((finding) => finding.severity === "error");
 const isMessy = (report: LayoutReport) => report.score < MESSY_SCORE || errorsIn(report).length > 0;
 
-/** The boxes the file gives no position: no x, or no y. */
-export function unplacedIds(raw: unknown): string[] {
-  const nodes = (raw as { nodes?: unknown } | null)?.nodes;
-  if (!Array.isArray(nodes)) return [];
-  return nodes
-    .filter((n): n is { id: string; x?: unknown; y?: unknown } => !!n && typeof n === "object" && typeof (n as { id?: unknown }).id === "string")
-    .filter((n) => typeof n.x !== "number" || typeof n.y !== "number")
+/**
+ * The boxes `raw`, the file `doc` was read from, gives no position: no x or no
+ * y that reads as a number. One standing outside its parent isn't among them:
+ * its parent's level works out where it goes, so it never has a position.
+ */
+export function unplacedIds(doc: DiagramTemplate, raw: unknown): string[] {
+  return keepUnplaced(doc, raw)
+    .nodes.filter((n) => !n.outside && (n.x === undefined || n.y === undefined))
     .map((n) => n.id);
 }
 
-/** Nothing in it is placed: written without positions, or every box on the one spot. The editor lays such a diagram out as it opens it. */
-const nothingPlaced = (doc: DiagramTemplate, unplaced: readonly string[]) =>
-  doc.nodes.length > 0 && (unplaced.length >= doc.nodes.length || (doc.nodes.length > 1 && doc.nodes.every((n) => n.x === 0 && n.y === 0)));
+/**
+ * The boxes still to be placed, and whether nothing is placed at all: written
+ * without positions, or every box on the one spot. The editor lays such a
+ * diagram out as it opens it.
+ */
+function placementOf(doc: DiagramTemplate, raw: unknown): { unplaced: string[]; none: boolean } {
+  const boxes = doc.nodes.filter((n) => !n.outside);
+  const unplaced = unplacedIds(doc, raw);
+  const none = boxes.length > 0 && (unplaced.length >= boxes.length || (boxes.length > 1 && boxes.every((n) => n.x === 0 && n.y === 0)));
+  return { unplaced, none };
+}
 
 const listed = (ids: readonly string[], most = 8) =>
   ids.length > most ? `${ids.slice(0, most).join(", ")} and ${ids.length - most} more` : ids.join(", ");
@@ -196,10 +216,9 @@ function arrangeAdvice(standing: DiagramStanding, { messy, unplaced, none }: { m
 }
 
 /** The layout part of a check: how the picture measures, what has no position, how new it is, and what to arrange. */
-function layoutLines(doc: DiagramTemplate, raw: unknown, history: DiagramHistory | undefined): string[] {
-  const unplaced = unplacedIds(raw);
-  const none = nothingPlaced(doc, unplaced);
-  const report = measure(doc);
+function layoutLines(doc: DiagramTemplate, raw: unknown, history: DiagramHistory | undefined, own?: OwnVocabulary): string[] {
+  const { unplaced, none } = placementOf(doc, raw);
+  const report = measure(doc, own);
   const lines = [""];
   if (none) {
     lines.push("Layout: nothing in it has a position yet. The editor lays it out as it opens it; the arrange tool lays it out in the file.");
@@ -242,8 +261,10 @@ export function checkDiagram(name: string, text: string, history?: DiagramHistor
   }
   const kind = kindOf(raw);
   let doc: DiagramTemplate | SequenceTemplate;
+  let own: OwnVocabulary | undefined;
   try {
-    doc = validateDoc(kind, raw);
+    own = kind === "sequence" ? undefined : ownVocabulary(raw, VALIDATE);
+    doc = validateDoc(kind, raw, own?.options);
   } catch (error) {
     return `${name} couldn't be read as a ${kind} diagram: ${(error as Error).message}`;
   }
@@ -256,13 +277,19 @@ export function checkDiagram(name: string, text: string, history?: DiagramHistor
     const zones = arch.zones?.length ? `, ${count(arch.zones.length, "zone")}` : "";
     lines.push(`${name}: an architecture diagram, ${count(arch.nodes.length, "node")}, ${count(arch.edges.length, "edge")}${zones}.`);
   }
-  const loss = lossOf(kind, raw, doc);
+  const loss = lossOf(kind, raw, own?.options);
+  // Not among the losses: the tools that write the file keep them, so there may be nothing to fix.
+  const unknown = [
+    own?.kinds.length ? `The editor doesn't know the ${own.kinds.length === 1 ? "kind" : "kinds"} ${listed(own.kinds)}: it draws a plain service, and saves one if the diagram is edited there.` : "",
+    own?.icons.length ? `The editor doesn't know the ${own.icons.length === 1 ? "icon" : "icons"} ${listed(own.icons)}: it draws none, and drops it if the diagram is edited there.` : "",
+  ].filter(Boolean);
   if (loss.length) {
     lines.push("", `The editor would repair or drop ${count(loss.length, "thing")} as it opens it. Fix them in the file:`);
     for (const line of loss) lines.push(`- ${line}`);
-  } else {
+  } else if (!unknown.length) {
     lines.push("", "The editor reads it exactly as written: nothing is repaired or dropped.");
   }
+  if (unknown.length) lines.push("", ...unknown, "Correct it if it's a typo; leave it if another app of the person's adds it.");
   if (kind === "architecture") {
     const findings = lintTemplate(doc as DiagramTemplate, resolveRegistry(registry).lintRules);
     if (findings.length) {
@@ -274,7 +301,7 @@ export function checkDiagram(name: string, text: string, history?: DiagramHistor
     } else {
       lines.push("", "Checks: none.");
     }
-    lines.push(...layoutLines(doc as DiagramTemplate, raw, history));
+    lines.push(...layoutLines(doc as DiagramTemplate, raw, history, own));
   }
   return lines.join("\n");
 }
@@ -309,7 +336,9 @@ export function updateDiagramState(name: string, text: string, patch: unknown, n
 /**
  * A diagram file repaired as the editor reads it — damaged JSON healed, what
  * validation repairs repaired — and written in the repo's formatting
- * (`format`). Answers what changed, and the new text when anything did.
+ * (`format`). A box without a position is left without one, for the arrange
+ * tool to place, and a kind or an icon the app doesn't know stays as written.
+ * Answers what changed, and the new text when anything did.
  */
 export async function fixDiagram(
   name: string,
@@ -318,11 +347,12 @@ export async function fixDiagram(
 ): Promise<{ text?: string; report: string }> {
   let raw: unknown;
   let healed = false;
+  let cutOff = false;
   try {
     raw = JSON.parse(text);
   } catch {
     try {
-      raw = parseLlmTemplate(text);
+      ({ value: raw, truncated: cutOff } = parseLlmJsonReport(text));
       healed = true;
     } catch (error) {
       return { report: `${name} isn't valid JSON and couldn't be repaired: ${(error as Error).message}` };
@@ -331,19 +361,26 @@ export async function fixDiagram(
   if (!isDiagram(raw)) return { report: checkDiagram(name, text) };
   const kind = kindOf(raw);
   let doc: DiagramTemplate | SequenceTemplate;
+  let own: OwnVocabulary | undefined;
   try {
-    doc = validateDoc(kind, raw);
+    own = kind === "sequence" ? undefined : ownVocabulary(raw, VALIDATE);
+    doc = validateDoc(kind, raw, own?.options);
   } catch (error) {
     return { report: `${name} couldn't be read as a ${kind} diagram: ${(error as Error).message}` };
   }
-  const fixed = await format(doc);
-  if (fixed === text) return { report: `${name} needed no repair: the editor reads it exactly as written.` };
-  const loss = healed ? [] : lossOf(kind, raw, doc);
+  const fixed = await format(kind === "sequence" ? doc : keepUnplaced(doc as DiagramTemplate, raw));
+  const kept = own?.notes ?? [];
+  if (fixed === text) {
+    return { report: kept.length ? [`${name} needed no repair.`, ...kept].join("\n") : `${name} needed no repair: the editor reads it exactly as written.` };
+  }
+  const loss = lossOf(kind, raw, own?.options);
+  if (cutOff) loss.unshift("The file ended before the diagram did: whatever came after that is missing, so check nothing is lost.");
   const lines = [`Repaired ${name}${healed ? " — its JSON was damaged and was healed first" : ""}, and wrote it as the editor saves it.`];
   if (loss.length) {
     lines.push("What was repaired or dropped:");
     for (const line of loss) lines.push(`- ${line}`);
   }
+  lines.push(...kept);
   return { text: fixed, report: lines.join("\n") };
 }
 
@@ -378,11 +415,13 @@ const MODE_NOTES: Record<ArrangeMode, string> = {
   untangle: "placed to untangle its lines (Untangle)",
   directed: "placed as a directed flow (Directed)",
   roadmap: "placed by date (Roadmap)",
+  "context-map": "placed round one box, sources left and interfaces right (Context map)",
 };
 
 /** A diagram read for arranging: the document, the boxes the file gives no position, and whether nothing at all is placed. */
 interface Read {
   doc: DiagramTemplate;
+  own: OwnVocabulary;
   unplaced: string[];
   none: boolean;
 }
@@ -429,12 +468,15 @@ function readForArranging(name: string, text: string): Read | { report: string }
     return { report: `${name} is a sequence diagram: its participants and messages set out its layout, so there's nothing to arrange.` };
   }
   let doc: DiagramTemplate;
+  let own: OwnVocabulary;
   try {
-    doc = validateDoc("architecture", raw);
+    // Written back afterwards, so a kind of the document's own is kept, as the repair keeps it.
+    own = ownVocabulary(raw, VALIDATE);
+    doc = validateDoc("architecture", raw, own.options);
   } catch (error) {
     return { report: `${name} couldn't be read as a diagram: ${(error as Error).message}` };
   }
-  const loss = lossOf(kind, raw, doc);
+  const loss = lossOf(kind, raw, own.options);
   if (loss.length) {
     // Arranging writes the document as it was read: what reading dropped would go from the file with it.
     const lines = [
@@ -444,8 +486,7 @@ function readForArranging(name: string, text: string): Read | { report: string }
     ];
     return { report: lines.join("\n") };
   }
-  const unplaced = unplacedIds(raw);
-  return { doc, unplaced, none: nothingPlaced(doc, unplaced) };
+  return { doc, own, ...placementOf(doc, raw) };
 }
 
 /**
@@ -510,7 +551,7 @@ export async function arrangeDiagram(
     return { report: `mode and direction lay out the whole diagram: they go with scope "all", not "${scope}".` };
   }
   const gaps = modeLayoutOptions(request.presentation);
-  const options = { containerKinds: containerKinds(), frames: "all" as const, ...gaps };
+  const options = { containerKinds: containerKinds(read.own), frames: "all" as const, ...gaps };
 
   let result: DiagramTemplate;
   let done: string;
@@ -553,8 +594,10 @@ export async function arrangeDiagram(
     }
     const placed = placeAdded(doc, wanted, { containerKinds: options.containerKinds, rankGap: gaps.rankGap, nodeGap: gaps.nodeGap });
     result = placed.template;
-    const locked = wanted.filter((id) => !placed.beside.includes(id) && !placed.stacked.includes(id));
     const was = new Map(doc.nodes.map((n) => [n.id, n]));
+    const stayed = wanted.filter((id) => !placed.beside.includes(id) && !placed.stacked.includes(id));
+    const outside = stayed.filter((id) => was.get(id)?.outside);
+    const locked = stayed.filter((id) => !outside.includes(id));
     const along = result.nodes.filter((n) => {
       const before = was.get(n.id);
       return before && !wanted.includes(n.id) && (before.x !== n.x || before.y !== n.y);
@@ -573,13 +616,14 @@ export async function arrangeDiagram(
           ? `. ${count(along, "other box", "other boxes")} moved along to make room where a frame grew`
           : ". Nothing else moved"
         : "",
+      outside.length ? `. Left ${listed(outside)} as ${them(outside, "it is", "they are")}: a box standing outside its parent is placed by its parent's own level` : "",
       locked.length ? `. Left the locked ${listed(locked)} where ${them(locked, "it is", "they are")}` : "",
       nowhere ? `. ${nowhere.replace(/\.$/, "")}` : "",
     ].join("");
   }
 
-  const before = measure(doc);
-  const after = measure(result);
+  const before = measure(doc, read.own);
+  const after = measure(result, read.own);
   // An arrangement that moved nothing leaves the file as its author wrote it.
   const fixed = sameDoc(result, doc) ? text : await format(result);
   const changes = errorChanges(before, after);
@@ -612,17 +656,65 @@ function inserted(base: string, longer: string): string {
 export const INSTRUCTIONS_MARK = "<!-- Written by Better Diagrams for VS Code";
 
 /**
+ * A short fingerprint of `text` (32-bit FNV-1a). The file records the one it
+ * was written with, so whether it is out of date is asked of what was written,
+ * not of what a formatter or a checkout's line endings have made of it since.
+ */
+function fingerprint(text: string): string {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) hash = Math.imul(hash ^ text.charCodeAt(i), 0x01000193);
+  return (hash >>> 0).toString(16).padStart(8, "0");
+}
+
+const STAMP = /^<!--[^>]*? Version (\d+)\.(\d+)\.(\d+)\S*, contents ([0-9a-f]{8})\. -->/;
+
+/** The fingerprint an instructions file was written with; undefined for one from before they were recorded. */
+export const instructionsPrint = (text: string): string | undefined => STAMP.exec(text)?.[4];
+
+/** The clouds and methods an instructions file says it carries, by the names it gives them. */
+function carried(text: string): { clouds: string[]; methods: string[] } {
+  const said = /It\s+carries\s+(?:the\s+([\w,\s]+?)\s+component\s+packs)?(?:\s+and\s+)?(?:the\s+elements\s+and\s+lines\s+of\s+([^.]+))?\./.exec(text);
+  const names = (list = "") => list.split(",").map((name) => name.trim().replace(/\s+/g, " ")).filter(Boolean);
+  return { clouds: names(said?.[1]), methods: names(said?.[2]) };
+}
+
+/**
+ * What an instructions file written earlier would say if `version` wrote it
+ * now, for the same clouds and methods; undefined when it is up to date, or
+ * isn't ours, or carries something this version can't give it. A file a newer
+ * version wrote is up to date: two people on different versions would
+ * otherwise each be asked to undo the other's.
+ */
+export function refreshedInstructions(text: string, version: string): string | undefined {
+  if (!text.startsWith(INSTRUCTIONS_MARK)) return undefined;
+  const { clouds, methods } = carried(text);
+  const known = METHODS.filter((method) => methods.includes(method.label));
+  if (known.length < methods.length || clouds.some((cloud) => !(CLOUDS as readonly string[]).includes(cloud))) return undefined;
+  const fresh = instructionsMarkdown(version, clouds, known.map((method) => method.id));
+  const written = STAMP.exec(text);
+  if (!written) return fresh;
+  const mine = version.split(/[.-]/).map(Number);
+  const ahead = [0, 1, 2].map((i) => Number(written[i + 1]) - (mine[i] || 0)).find((difference) => difference !== 0) ?? 0;
+  return ahead > 0 || written[4] === instructionsPrint(fresh) ? undefined : fresh;
+}
+
+/**
  * The repo's instructions for agents that read files rather than call
  * tools: what a diagram is here, how to keep one intact, and the format
- * itself (architecture, the task-flow addition, sequence).
+ * itself (architecture, the task-flow addition, sequence). `version` is the
+ * extension's own, recorded with the text's fingerprint in the first line.
  */
-export function instructionsMarkdown(requested: readonly string[] = []): string {
+export function instructionsMarkdown(version: string, requested: readonly string[] = [], asked: readonly string[] = []): string {
   const clouds = requested.filter((cloud) => (CLOUDS as readonly string[]).includes(cloud));
-  const architecture = schemaPrompt({ kind: "architecture", clouds });
+  const methods = METHODS.filter((method) => asked.includes(method.id));
+  const architecture = schemaPrompt({ kind: "architecture", clouds, methods: methods.map((method) => method.id) });
   const taskBrief = inserted(architecture, schemaPrompt({ kind: "tasks", clouds }));
-  const scope = clouds.length ? ` It carries the ${clouds.join(", ")} component packs.` : "";
-  return `${INSTRUCTIONS_MARK} (Better Diagrams: Add Agent Instructions). Run it again to refresh; edits here are replaced. -->
-# Better Diagrams
+  const packs = [
+    ...(clouds.length ? [`the ${clouds.join(", ")} component packs`] : []),
+    ...(methods.length ? [`the elements and lines of ${methods.map((method) => method.label).join(", ")}`] : []),
+  ];
+  const scope = packs.length ? ` It carries ${packs.join(" and ")}.` : "";
+  const body = `# Better Diagrams
 
 Diagrams in this repo are Better Diagrams documents: JSON files with a \`"nodes"\` array (an
 architecture diagram or a task flow) or a \`"participants"\` array (a sequence diagram). People
@@ -637,6 +729,7 @@ When you write or edit one:
   someone edits the file in the editor.
 - In VS Code, the \`#betterDiagramsValidate\` tool says what the editor would repair or drop in a
   file, and lists the diagram's checks. Run it on each file you write and fix what it reports.
+  Elsewhere, \`npx @mosphere/better-diagrams check <file>\` says what it would repair or drop.
 - Arrange a diagram only as far as its arrangement is yours. One you created for this request
   may be laid out whole. In one that was there before, above all one a person has edited or
   committed, place only the boxes you added and leave the rest where it is: people find their
@@ -667,6 +760,8 @@ ${taskBrief}
 
 ${buildSequencePrompt()}
 `;
+  return `${INSTRUCTIONS_MARK} (Better Diagrams: Add Agent Instructions). Run it again to refresh; edits here are replaced. Version ${version}, contents ${fingerprint(body)}. -->
+${body}`;
 }
 
 /** Where a pointer to the instructions starts and ends in AGENTS.md, CLAUDE.md and the like. */
@@ -688,4 +783,12 @@ ${POINTER_END}`;
   if (start !== -1 && end !== -1) return existing.slice(0, start) + pointer + existing.slice(end + POINTER_END.length);
   if (!existing.trim()) return `${pointer}\n`;
   return `${existing.replace(/\s*$/, "")}\n\n${pointer}\n`;
+}
+
+/** The path a pointer in `existing` leads to, relative to that file; undefined when it has none. */
+export function pointedAt(existing: string): string | undefined {
+  const start = existing.indexOf(POINTER_START);
+  const end = existing.indexOf(POINTER_END, start);
+  if (start === -1 || end === -1) return undefined;
+  return /\]\((.+?)\)\s+for\s+the\s+format/.exec(existing.slice(start, end))?.[1];
 }

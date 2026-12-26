@@ -412,6 +412,7 @@
     "title": "Release 4.0 train"
   },
   "settings": {
+    "inferBoundary": true,
     "taskStates": [
       "todo",
       "build",

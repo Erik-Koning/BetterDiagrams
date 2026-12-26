@@ -3693,6 +3693,24 @@ describe("content/presentation split", () => {
     expect(screen.queryByText("Redis")).not.toBeInTheDocument();
   });
 
+  it("Open file… hands a sequence diagram to the host as a new file, and says what it is without one", async () => {
+    const onFileCreate = vi.fn();
+    const login = { version: 1, meta: { title: "Login" }, participants: [{ id: "u", label: "User" }, { id: "s", label: "Site" }], messages: [{ id: "m", from: "u", to: "s", label: "Sign in" }] };
+    const pick = (container: HTMLElement) =>
+      fireEvent.change(container.querySelector('input[type="file"]') as HTMLInputElement, {
+        target: { files: [new File([JSON.stringify(login)], "login.json", { type: "application/json" })] },
+      });
+    const hosted = mount(<ArchitectureStudio defaultValue={EXAMPLE_TEMPLATE} onFileCreate={onFileCreate} />);
+    pick(hosted.container);
+    await waitFor(() => expect(onFileCreate).toHaveBeenCalledTimes(1));
+    expect(onFileCreate.mock.calls[0][0]).toMatchObject({ name: "Login", kind: "sequence", doc: { messages: [expect.objectContaining({ label: "Sign in" })] } });
+    hosted.unmount();
+    const alone = mount(<ArchitectureStudio defaultValue={EXAMPLE_TEMPLATE} />);
+    pick(alone.container);
+    fireEvent.click(within(await screen.findByRole("dialog", { name: /^Replace this diagram/ })).getByRole("button", { name: "Replace" }));
+    expect(await screen.findByText(/Could not load login\.json: it is a sequence diagram/)).toBeInTheDocument();
+  });
+
   it("opens an import as a new file once the diagram holds more than one top-level node; a lone frame takes it here", async () => {
     const user = userEvent.setup();
     const onFileCreate = vi.fn();
@@ -3890,6 +3908,58 @@ describe("content/presentation split", () => {
     // The chat asked for a sentence before the JSON.
     expect(generate.mock.calls[0][0].systemPrompt).toContain("This is a conversation with the user");
   });
+
+  it("says what a chat reply asked for that couldn't be drawn, and tells the model with the next message", async () => {
+    const user = userEvent.setup();
+    const content = splitTemplate(EXAMPLE_TEMPLATE).content;
+    const [first, second] = content.nodes;
+    const generate = vi
+      .fn()
+      .mockResolvedValueOnce(
+        `Connected them.\n${JSON.stringify({ ...content, edges: [...content.edges, { id: "new", source: first!.id, target: "paymnts" }] })}`,
+      )
+      .mockResolvedValue(`Fixed.\n${JSON.stringify({ ...content, edges: [...content.edges, { id: "new", source: first!.id, target: second!.id }] })}`);
+    const { container } = mount(<ArchitectureStudio defaultValue={EXAMPLE_TEMPLATE} generate={generate} />);
+
+    await user.click(screen.getByRole("button", { name: "AI" }));
+    const send = async (text: string) => {
+      await user.type(screen.getByRole("textbox", { name: "Message" }), text);
+      await user.click(screen.getByRole("button", { name: "Send" }));
+    };
+    await send("connect them");
+    expect(await screen.findByText('1 line left out: there\'s no box "paymnts" for it to join.')).toBeInTheDocument();
+    await send("fix that");
+    expect(await screen.findByText("Fixed.")).toBeInTheDocument();
+    expect(generate.mock.calls[1][0].history).toEqual([
+      { role: "user", content: "connect them" },
+      { role: "assistant", content: 'Connected them.\n(From the editor, on this reply: 1 line left out: there\'s no box "paymnts" for it to join.)' },
+    ]);
+    // The reply that lost nothing says nothing.
+    expect(container.querySelectorAll(".as-chat__lost")).toHaveLength(1);
+  });
+
+  it("keeps the panel open on a generated diagram that lost something, and closes it on one that didn't", async () => {
+    const user = userEvent.setup();
+    const reply = (target: string) =>
+      JSON.stringify({ version: 1, nodes: [{ id: "a", label: "Alpha", kind: "service" }, { id: "b", label: "Bravo", kind: "service" }], edges: [{ id: "e", source: "a", target }] });
+    const generate = vi.fn().mockResolvedValueOnce(reply("gone")).mockResolvedValue(reply("b"));
+    mount(<ArchitectureStudio defaultValue={{ version: 1, nodes: [], edges: [] }} generate={generate} welcome={false} />);
+
+    await user.click(screen.getByRole("button", { name: "AI" }));
+    const describe = screen.getByPlaceholderText(/Paste requirements/);
+    await user.click(describe);
+    await user.paste("Alpha calls Bravo. ".repeat(40));
+    await user.click(screen.getByRole("button", { name: "Generate diagram" }));
+    expect(await screen.findByText(/^1 line left out/)).toBeInTheDocument();
+    expect(await screen.findByText("Alpha")).toBeInTheDocument();
+    // What was asked stands in the chat, cut short, so the next message has a conversation to go on.
+    const asked = document.querySelector(".as-chat__msg--user")!.textContent!;
+    expect(asked).toMatch(/^Alpha calls Bravo\..*…$/);
+    expect(asked.length).toBeLessThan(300);
+
+    await user.click(screen.getByRole("button", { name: "Generate diagram" }));
+    await waitFor(() => expect(screen.queryByRole("heading", { name: "Adjust with AI" })).not.toBeInTheDocument());
+  });
 });
 
 describe("drill-down (C4 levels)", () => {
@@ -3970,7 +4040,7 @@ describe("drill-down (C4 levels)", () => {
     expect(JSON.stringify(emitted.edges)).toBe(JSON.stringify(DRILL_DOC.edges));
   });
 
-  it("ghosts cannot be deleted and report their real id to the host", async () => {
+  it("deleting a ghost takes away its lines, not the element, and it reports its real id to the host", async () => {
     const onChange = vi.fn();
     const onSelectionChange = vi.fn();
     mount(
@@ -3988,12 +4058,33 @@ describe("drill-down (C4 levels)", () => {
       expect(onSelectionChange).toHaveBeenLastCalledWith({ nodes: ["web"], edges: [], zones: [] }),
     );
 
-    fireEvent.keyDown(window, { key: "Delete" });
-    await screen.findByText("External elements are edited at their own level");
-    expect(onChange).not.toHaveBeenCalled();
     // The ghost inspector is a signpost, not an edit form.
     expect(screen.getByRole("button", { name: "Go to definition" })).toBeInTheDocument();
     expect(screen.queryByLabelText("Node label")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Disconnect" })).toBeInTheDocument();
+
+    fireEvent.keyDown(window, { key: "Delete" });
+    await waitFor(() => expect(onChange).toHaveBeenCalled());
+    const latest = onChange.mock.calls.at(-1)![0] as DiagramTemplate;
+    expect(latest.nodes.map((n) => n.id)).toEqual(DRILL_DOC.nodes.map((n) => n.id));
+    expect(latest.edges.map((e) => e.id)).toEqual(["wires"]);
+    await waitFor(() => expect(screen.queryByTitle("External to this view — double-click to visit")).not.toBeInTheDocument());
+  });
+
+  it("a ghost with several lines behind one is not disconnected from here", async () => {
+    const onChange = vi.fn();
+    const twice = validateTemplate({
+      ...DRILL_DOC,
+      // Both go to something inside Job Workers, which is shut here: one stroke for the two.
+      nodes: [...DRILL_DOC.nodes, { id: "sweep", label: "Sweeper", kind: "worker", icon: "gear", description: "", parentId: "jobs", x: 20, y: 160, w: 170, h: 76 }],
+      edges: [...DRILL_DOC.edges, { id: "again", source: "web", target: "retry", label: "", style: "solid", color: "slate" }, { id: "more", source: "web", target: "sweep", label: "", style: "solid", color: "slate" }],
+    });
+    mount(<ArchitectureStudio defaultValue={twice} onChange={onChange} />);
+    await drillIntoLabel("Payments Core");
+    fireEvent.click(await screen.findByTitle("External to this view — double-click to visit"));
+    fireEvent.keyDown(window, { key: "Delete" });
+    await screen.findByText("Storefront has several lines behind one here. Delete them where both ends show, or right-click it to hide it on this level");
+    expect(onChange).not.toHaveBeenCalled();
   });
 
   it("Escape clears chrome first, then drills out", async () => {
@@ -4043,10 +4134,12 @@ describe("drill-down (C4 levels)", () => {
     expect(screen.getByText("Storefront")).toBeInTheDocument();
   });
 
-  it("double-click names an empty box instead of opening an empty level", async () => {
+  it("F2 names a box, which a double-click opens", async () => {
     const onChange = vi.fn();
     const { container } = mount(<ArchitectureStudio defaultValue={DRILL_DOC} onChange={onChange} />);
-    fireEvent.doubleClick(await screen.findByText("Storefront"));
+    fireEvent.click(await screen.findByText("Storefront"));
+    await screen.findByLabelText("Node label");
+    fireEvent.keyDown(window, { key: "F2" });
     const field = await waitFor(() => {
       const input = container.querySelector<HTMLInputElement>('[data-id="web"] input[aria-label="Name"]');
       expect(input).toBeTruthy();
@@ -4061,24 +4154,33 @@ describe("drill-down (C4 levels)", () => {
     expect(screen.queryByRole("navigation", { name: "Diagram level" })).not.toBeInTheDocument();
   });
 
-  it("a leaf drill lands in the empty-boundary state", async () => {
-    const { container } = mount(<ArchitectureStudio defaultValue={DRILL_DOC} />);
-    // An empty box's level is on its context menu: double-click names it.
+  it("an empty box opens from its menu as it does on a double-click; a viewer's doesn't", async () => {
+    const { container, unmount } = mount(<ArchitectureStudio defaultValue={DRILL_DOC} />);
+    await screen.findByText("Storefront");
     fireEvent.contextMenu(container.querySelector('.react-flow__node[data-id="web"]')!);
     const menu = await screen.findByRole("menu", { name: "Actions" });
     fireEvent.click(within(menu).getByRole("menuitem", { name: /Open its level/ }));
-    await waitFor(
-      () => expect(screen.getByRole("navigation", { name: "Diagram level" })).toBeInTheDocument(),
-      { timeout: 2000 },
-    );
+    expect(await screen.findByRole("navigation", { name: "Diagram level" })).toBeInTheDocument();
+    unmount();
+    mount(<ArchitectureStudio defaultValue={DRILL_DOC} readOnly />);
+    fireEvent.doubleClick(await screen.findByText("Storefront"));
+    await new Promise((done) => window.setTimeout(done, 300));
+    expect(screen.queryByRole("navigation", { name: "Diagram level" })).not.toBeInTheDocument();
+  });
+
+  it("a leaf drill lands in the empty-boundary state", async () => {
+    mount(<ArchitectureStudio defaultValue={DRILL_DOC} />);
+    await drillIntoLabel("Storefront");
     expect(await screen.findByText(/has no internals yet/)).toBeInTheDocument();
     // It names the level it is, as the breadcrumb bar does — one drill deep.
     expect(screen.getByText(/sits inside it, at/)).toHaveTextContent(
       "Anything you add here sits inside it, at C2 · Containers.",
     );
     expect(screen.getByRole("button", { name: "Add node" })).toBeInTheDocument();
-    // Its external contracts still show: the card it talks to stands in.
-    expect(screen.getByTitle("External to this view — double-click to visit")).toBeInTheDocument();
+    // What it is joined to is said, and comes in when asked for: the document infers none of it.
+    expect(screen.queryByTitle("External to this view — double-click to visit")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Bring it in" }));
+    expect(await screen.findByTitle("External to this view — double-click to visit")).toBeInTheDocument();
   });
 
   it("saving while focused hands the host the FULL document", async () => {
@@ -4382,6 +4484,7 @@ describe("drill-down AI scope", () => {
         ...content.nodes,
         { id: "ledger", label: "Ledger", kind: "database", icon: "database", description: "", parentId: "pay" },
       ],
+      edges: [...content.edges, { id: "books", source: "api", target: "ledger", label: "books" }],
     };
     const generate = vi.fn().mockResolvedValue(reply);
     mount(<ArchitectureStudio defaultValue={DRILL_DOC} generate={generate} />);
@@ -4413,6 +4516,9 @@ describe("drill-down AI scope", () => {
     // The reply lands, the focus survives, and the new part joins the level.
     await waitFor(() => expect(screen.getByText("Ledger")).toBeInTheDocument(), { timeout: 2000 });
     expect(screen.getByRole("navigation", { name: "Diagram level" })).toBeInTheDocument();
+    // A new part and the line to it are both of this level, so nothing is said of anywhere else.
+    await screen.findByText(/1 added|2 added|added/);
+    expect(screen.queryByText(/outside this level/)).not.toBeInTheDocument();
   });
 });
 

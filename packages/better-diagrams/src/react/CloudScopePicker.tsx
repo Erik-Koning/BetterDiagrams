@@ -13,7 +13,7 @@
  * referenced clouds, which is the one derivation every caller wants.
  */
 import type { CSSProperties } from "react";
-import type { CloudOption, CloudResourceOption } from "./template-prompt";
+import type { CloudOption, CloudResourceOption, MethodOption } from "./template-prompt";
 
 /** The answer: which clouds, and which of their services. */
 export interface CloudScope {
@@ -24,6 +24,8 @@ export interface CloudScope {
    * never a default that silently drops vocabulary.
    */
   components: string[];
+  /** Diagramming methods (IDEF0, ArchiMate…) to teach, where the dialog offers them. */
+  methods?: string[];
 }
 
 export const EMPTY_SCOPE: CloudScope = { clouds: [], components: [] };
@@ -44,12 +46,14 @@ export function toggleCloud(
 ): CloudScope {
   if (scope.clouds.includes(cloud)) {
     return {
+      ...scope,
       clouds: scope.clouds.filter((c) => c !== cloud),
       components: scope.components.filter((id) => resources.find((r) => r.id === id)?.cloud !== cloud),
     };
   }
   const added = resources.filter((r) => r.cloud === cloud).map((r) => r.id);
   return {
+    ...scope,
     clouds: [...scope.clouds, cloud],
     components: [...scope.components, ...added.filter((id) => !scope.components.includes(id))],
   };
@@ -177,6 +181,43 @@ export function CloudScopePicker({
               );
             })
         : null}
+    </div>
+  );
+}
+
+export interface MethodPickerProps {
+  /** The methods to offer, in pack order. */
+  methods: MethodOption[];
+  /** The ones ticked. */
+  value: readonly string[];
+  onChange: (next: string[]) => void;
+}
+
+/**
+ * Which diagramming methods the copied schema should teach: the elements and
+ * lines of IDEF0, ArchiMate, event storming… None is the ordinary answer, and
+ * leaves the schema as it is for any other architecture diagram.
+ */
+export function MethodPicker({ methods, value, onChange }: MethodPickerProps) {
+  return (
+    <div className="as-scope">
+      <div className="as-scope__clouds" role="group" aria-label="Diagram methods">
+        <span className="as-scope__label">Methods</span>
+        {methods.map((method) => (
+          <button
+            key={method.id}
+            type="button"
+            className="as-cloud-chip"
+            style={{ "--chip-color": method.color } as CSSProperties}
+            aria-pressed={value.includes(method.id)}
+            onClick={() => onChange(value.includes(method.id) ? value.filter((id) => id !== method.id) : [...value, method.id])}
+            title={`Teach the ${method.label} elements and lines in the copied schema & prompt`}
+          >
+            <span className="as-cloud-chip__dot" aria-hidden="true" />
+            {method.label}
+          </button>
+        ))}
+      </div>
     </div>
   );
 }

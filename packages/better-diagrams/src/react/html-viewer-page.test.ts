@@ -134,8 +134,8 @@ describe("the docked legend", () => {
 
   it("shows the legend of the level on show, and the menu's Legend check hides it", async () => {
     const p = await openPage(validateTemplate(bakeryJson));
-    // One legend per level — the root's and Customers' — the root's on show.
-    expect([...p.doc.querySelectorAll("#bd-dock .bd-key")].map((k) => k.getAttribute("data-view"))).toEqual(["", "customers"]);
+    // One legend per level — the root's, Customers', then each boundary map's — the root's on show.
+    expect([...p.doc.querySelectorAll("#bd-dock .bd-key")].map((k) => k.getAttribute("data-view")).slice(0, 3)).toEqual(["", "customers", "bread"]);
     const shown = () => p.shownKeys().map((k) => k.getAttribute("data-view"));
     expect(shown()).toEqual([""]);
     p.doc.dispatchEvent(new p.win.CustomEvent("bd:show", { detail: "customers" }));

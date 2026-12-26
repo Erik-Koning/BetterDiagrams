@@ -10,8 +10,10 @@
  * than re-deriving order from the canvas.
  *
  * The label is also the only obvious thing to click, so a press that never
- * becomes a drag selects the message — it is a portal child, outside the
- * edge's own `<g>`, so React Flow's own selection can never reach it. A
+ * becomes a drag selects the message: ⇧ adds it to what is picked, ⌘/Ctrl adds
+ * it or takes it out. It is a portal child, outside the edge's own `<g>` on the
+ * page but not in React, where its click still reaches React Flow's edge — which
+ * would take a message just added straight out again, so that click stops here. A
  * double-click on it types a new label in place, and a right-click opens the
  * editor's menu for the message (both portal children too, so both are wired
  * here rather than through React Flow's edge callbacks).
@@ -35,6 +37,7 @@ import {
 import type { PointerEvent as ReactPointerEvent } from "react";
 import { useSequence } from "./context";
 import { InlineEdit } from "./InlineEdit";
+import { isMac } from "../keys";
 import type { SeqMessage } from "../../contract/sequence";
 import { formatDiagramDate } from "../../contract/timeline";
 import { BAR_W, HEADER_W, LOST_DOT_R, SELF_LOOP_W, barCoversRow, barReach } from "../../contract/sequence-layout";
@@ -89,6 +92,8 @@ export const MessageEdge = memo(function MessageEdge({
       const strip = event.currentTarget;
       const origin = { x: event.clientX, y: event.clientY };
       const additive = event.shiftKey || event.metaKey || event.ctrlKey;
+      // Ctrl+click is a right-click on a Mac: it opens the menu, and takes nothing out.
+      const toggles = isMac() ? event.metaKey : event.ctrlKey;
       // The label floats above its arrow, so following the raw pointer y made
       // the row jump under the cursor on the very first pixel. Hold the grab
       // offset and the arrow stays exactly where it was picked up.
@@ -124,7 +129,7 @@ export const MessageEdge = memo(function MessageEdge({
         setEdges((edges) =>
           edges.map((edge) =>
             edge.id === id
-              ? { ...edge, selected: true }
+              ? { ...edge, selected: !(toggles && edge.selected) }
               : additive
                 ? edge
                 : edge.selected
@@ -224,13 +229,15 @@ export const MessageEdge = memo(function MessageEdge({
 
   return (
     <>
-      <BaseEdge
-        id={id}
-        path={path}
-        className={`as-seq-msg__line${selected ? " as-edge__stroke--selected" : ""}`}
-        style={{ strokeDasharray: dashArray }}
-        interactionWidth={14}
-      />
+      <g className="nokey">
+        <BaseEdge
+          id={id}
+          path={path}
+          className={`as-seq-msg__line${selected ? " as-edge__stroke--selected" : ""}`}
+          style={{ strokeDasharray: dashArray }}
+          interactionWidth={14}
+        />
+      </g>
       {open ? (
         <path
           className="as-seq-msg__arrow-open"
@@ -253,7 +260,7 @@ export const MessageEdge = memo(function MessageEdge({
 
       <EdgeLabelRenderer>
         <div
-          className={`as-seq-msg__label${selected ? " as-seq-msg__label--selected" : ""}${readOnly ? "" : " nodrag"}${data.future ? " as-future" : ""}`}
+          className={`as-seq-msg__label nokey${selected ? " as-seq-msg__label--selected" : ""}${readOnly ? "" : " nodrag"}${data.future ? " as-future" : ""}`}
           style={{
             transform: isSelf
               ? `translate(0, -100%) translate(${labelX}px, ${y - 12}px)`
@@ -263,6 +270,9 @@ export const MessageEdge = memo(function MessageEdge({
           }}
           data-message-id={id}
           onPointerDown={renaming ? undefined : startDrag}
+          onClick={(event) => {
+            if (!readOnly && (event.shiftKey || event.metaKey || event.ctrlKey)) event.stopPropagation();
+          }}
           onDoubleClick={readOnly ? undefined : () => setRenamingId(id)}
           onContextMenu={(event) => openContextMenu(event, "message", id)}
           title={
@@ -300,7 +310,7 @@ export const MessageEdge = memo(function MessageEdge({
             ).map(([end, gx, gy]) => (
               <div
                 key={end}
-                className={`as-seq-msg__grip nodrag nopan${endDrag?.end === end ? " as-seq-msg__grip--dragging" : ""}`}
+                className={`as-seq-msg__grip nodrag nopan nokey${endDrag?.end === end ? " as-seq-msg__grip--dragging" : ""}`}
                 style={{ transform: `translate(-50%, -50%) translate(${gx}px, ${gy}px)` }}
                 onPointerDown={startEndDrag(end)}
                 title={

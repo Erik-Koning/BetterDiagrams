@@ -12,16 +12,35 @@ import {
   type FragmentKind,
   type SeqFragment,
   type SeqMessage,
+  type SeqNote,
   type SequenceTemplate,
 } from "./sequence";
-import { FIRST_MSG_Y, ROW_HEIGHT } from "./sequence-layout";
+import { COLUMN_SPACING, lifelineX } from "./sequence-layout";
+import { NOTE_ACROSS_PAD, participantOrder } from "./sequence-rows";
 
 /**
- * Where in time a message drawn at flow `y` goes: after every row above it.
- * Above the first row it is the first message, below the last it is the last.
+ * Where in time a message drawn at flow `y` goes, with the rows standing at
+ * `rows`: after every row above it. Above the first row it is the first
+ * message, below the last it is the last.
  */
-export function messageSlotAt(y: number, count: number): number {
-  return Math.max(0, Math.min(count, Math.floor((y - FIRST_MSG_Y) / ROW_HEIGHT) + 1));
+export function messageSlotAt(y: number, rows: readonly number[]): number {
+  return rows.filter((at) => at <= y).length;
+}
+
+/**
+ * The two participants a note stretched over several stands over once its left
+ * edge is let go at flow `x`: as many columns apart as before, and all of them
+ * still on the diagram.
+ */
+export function noteAcrossAt(t: SequenceTemplate, note: SeqNote, x: number): Pick<SeqNote, "participant" | "across"> {
+  const order = participantOrder(t);
+  const a = order.get(note.participant) ?? 0;
+  const b = order.get(note.across ?? note.participant) ?? a;
+  const wide = Math.abs(b - a);
+  const wanted = Math.round((x + NOTE_ACROSS_PAD - lifelineX(0)) / COLUMN_SPACING);
+  const first = Math.max(0, Math.min(t.participants.length - 1 - wide, wanted));
+  const [from, to] = a <= b ? [first, first + wide] : [first + wide, first];
+  return { participant: t.participants[from]!.id, across: t.participants[to]!.id };
 }
 
 /**

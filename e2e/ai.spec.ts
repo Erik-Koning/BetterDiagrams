@@ -150,6 +150,38 @@ test.describe("AI generation through the host's proxy route", () => {
     await expect(studio.nodeTitled("Gateway 2")).toBeVisible();
   });
 
+  test("a generated diagram that lost a line keeps the panel open, says so in view, and can be asked to fix it", async ({ page, studio }) => {
+    const requests: GenerateRequest[] = [];
+    await page.route("**/api/diagram", (route) => {
+      const request: GenerateRequest = route.request().postDataJSON();
+      requests.push(request);
+      const doc = request.current ?? SMALL_TEMPLATE;
+      const [from, to] = doc.nodes;
+      const target = requests.length === 1 ? "paymnts" : to.id;
+      return json(route, 200, { text: chatReply("Joined them up.", { ...doc, edges: [...doc.edges, { id: "new", source: from.id, target }] }) });
+    });
+    await studio.root.getByRole("button", { name: "AI" }).click();
+    const panel = studio.root.locator(".as-panel");
+    await panel.getByText("New diagram from a description").click();
+    await panel.getByPlaceholder(/Paste requirements/).fill("An auth service that charges cards");
+    await panel.getByRole("button", { name: "Generate diagram" }).click();
+
+    const lost = panel.locator(".as-chat__lost");
+    await expect(lost).toHaveText('1 line left out: there\'s no box "paymnts" for it to join.');
+    await expect(lost).toBeInViewport({ ratio: 1 });
+    // The picture stands beside the panel, not under it.
+    const card = studio.nodeTitled("Auth Service");
+    await expect(card).toBeVisible();
+    await expect.poll(async () => (await card.boundingBox())!.x).toBeGreaterThan((await panel.boundingBox())!.x + (await panel.boundingBox())!.width);
+
+    const message = panel.getByRole("textbox", { name: "Message" });
+    await message.fill("fix that");
+    await message.press("Enter");
+    await expect(panel.locator(".as-chat__msg--assistant")).toHaveCount(2);
+    await expect(lost).toHaveCount(1);
+    expect(requests[1].history?.at(-1)?.content).toContain('no box "paymnts"');
+  });
+
   test("a failed turn says so in the chat, leaves the diagram alone, and is not remembered", async ({ page, studio }) => {
     const requests: GenerateRequest[] = [];
     let fail = true;

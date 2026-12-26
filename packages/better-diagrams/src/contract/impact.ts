@@ -21,6 +21,7 @@
  * Zero dependencies, like every contract module.
  */
 import type { GraphWalk } from "./graph";
+import { lineEnds } from "./paths";
 import { edgeFieldIds, referencedKey, type FieldDocument, type Pin } from "./fields";
 
 export interface ImpactOptions {
@@ -86,10 +87,13 @@ export function impactOf(doc: FieldDocument, subject: Pin, opts: ImpactOptions =
   for (const e of doc.edges) {
     if (!nodeById.has(e.source) || !nodeById.has(e.target) || e.source === e.target) continue;
     if (keysOnly && edgeFieldIds(e).start === undefined) continue;
-    const [from, to] = direction === "dependents" ? [e.target, e.source] : [e.source, e.target];
-    const list = arcs.get(from);
-    if (list) list.push({ edge: e, to });
-    else arcs.set(from, [{ edge: e, to }]);
+    const ends = lineEnds(e);
+    const [near, far] = direction === "dependents" ? [ends.to, ends.from] : [ends.from, ends.to];
+    for (const from of near) for (const to of far) {
+      const list = arcs.get(from);
+      if (list) list.push({ edge: e, to });
+      else arcs.set(from, [{ edge: e, to }]);
+    }
   }
   /** Whether a first-hop edge touches the subject's field. */
   const holdsField = (e: FieldDocument["edges"][number]) => {
@@ -108,7 +112,7 @@ export function impactOf(doc: FieldDocument, subject: Pin, opts: ImpactOptions =
     for (const { edge, to } of arcs.get(at.id) ?? []) {
       if (at.depth === 0 && !holdsField(edge)) continue;
       if (to === subject.nodeId) continue;
-      edges.push(edge.id);
+      if (!edges.includes(edge.id)) edges.push(edge.id);
       if (direction === "dependents" && at.depth === 0 && blocks(edge)) {
         const field = edgeFieldIds(edge).start;
         blockers.push({ edgeId: edge.id, from: edge.source, ...(field !== undefined ? { field } : {}) });

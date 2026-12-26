@@ -204,7 +204,7 @@ function read(text: string, state: TextRead): { shown: Shown } | { problem: stri
     const raw: unknown = JSON.parse(text);
     const kind: DocumentKind = kindOf(raw);
     const doc = validateDoc(kind, raw);
-    send({ type: "loss", lines: lossOf(kind, raw, doc) });
+    send({ type: "loss", lines: lossOf(kind, raw) });
     return { shown: { kind, doc } as Shown };
   } catch (error) {
     send({ type: "loss", lines: [] });
@@ -479,7 +479,9 @@ function Editor() {
             resources={promptCtx.cloudResources}
             initialClouds={promptCtx.referencedClouds}
             usedResources={promptCtx.usedResources}
-            buildPrompt={(scope, { geometry }) => promptCtx.promptForClouds(scope.clouds, { components: scope.components, geometry })}
+            methods={promptCtx.methodOptions}
+            initialMethods={promptCtx.referencedMethods}
+            buildPrompt={(scope, { geometry }) => promptCtx.promptForClouds(scope.clouds, { components: scope.components, methods: scope.methods, geometry })}
             buildTaskPrompt={({ geometry }) => promptCtx.promptForClouds([], { geometry, focus: "tasks" })}
             initialFocus={isPlan ? "tasks" : "architecture"}
             copy={(text) => {
@@ -507,6 +509,8 @@ function Editor() {
             promptForClouds={promptCtx?.promptForClouds}
             cloudResources={promptCtx?.cloudResources}
             usedResources={promptCtx?.usedResources}
+            methods={promptCtx?.methodOptions}
+            initialMethods={promptCtx?.referencedMethods}
             initialClouds={promptCtx?.referencedClouds}
             initialText={JSON.stringify(shown.doc, null, 2)}
             parse={(text) => (shown.kind === "sequence" ? parseLlmSequence(text) : parseLlmTemplate(text))}

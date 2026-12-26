@@ -32,6 +32,8 @@ export interface NestingModalProps {
   registry: ResolvedRegistry;
   /** Providers the document references — the kind picker demotes the rest. */
   relevantProviders: ReadonlySet<string>;
+  /** The diagramming methods the document is drawn with, listed first. */
+  relevantMethods?: ReadonlySet<string>;
   onCancel: () => void;
   /** The chosen kind is meaningful for `nest` only. */
   onConfirm: (kind: string) => void;
@@ -42,6 +44,7 @@ export function NestingModal({
   mode,
   registry,
   relevantProviders,
+  relevantMethods,
   onCancel,
   onConfirm,
 }: NestingModalProps) {
@@ -91,6 +94,7 @@ export function NestingModal({
             value={kind}
             onChange={setKind}
             relevantProviders={relevantProviders}
+            relevantMethods={relevantMethods}
             // A container would keep the contents inline — the one answer
             // that would make this dialog a no-op. Annotations and bare dots
             // cannot hold anything at all.

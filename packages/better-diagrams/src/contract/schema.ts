@@ -29,10 +29,12 @@ import {
   type ZoneShape,
 } from "./zones";
 import { ALL_CLOUD_KIND_IDS, CLOUD_KIND_SHAPES } from "./cloud";
+import { ALL_METHOD_KIND_IDS, METHOD_CENTRED_KINDS, METHOD_KIND_SHAPES, METHOD_KIND_SIZES, mainMethod, methodOfRelation } from "./methods";
 import { CAPTION_GAP, CAPTION_SIDE_GAP, captionSize, isGlyphShape, shapeInsets, type NodeShape, type ShapeInsets } from "./shapes";
 import { normalizeDate, type DiagramDate } from "./timeline";
-import { parseLlmJsonReport } from "./json-repair";
+import { parseLlmJson } from "./json-repair";
 import { approxTextWidth, wrappedLineCount } from "./text";
+import type { NodeBrief } from "./brief";
 import { fitNodeLabels } from "./fit-labels";
 import { validateGates, type NodeGate } from "./gates";
 import { validateEvents, type StateEvent } from "./events";
@@ -56,15 +58,27 @@ import { validateLineage, type LineageLink } from "./lineage-links";
 import {
   bundleSideEnds,
   endGlyphSpan,
-  endNotation,
   endSides,
   uncrossSideSlots,
   type Box,
   type BundleEnd,
   type EndSlots,
+  type EdgePathSpec,
   type SideSlotEdge,
 } from "./geometry";
-import { RELATION_KIND_ORDER } from "./relations";
+import { comesOutAt, framesRound, laneSlots, wayOut, type LaneEnd, type LaneNeighbour, type SurroundingFrame } from "./through";
+import {
+  END_BADGE_SHAPES,
+  LABEL_ALIGNS,
+  MAX_END_BADGE_TEXT,
+  endRoom,
+  lineEndMarks,
+  validateEndBadge,
+  type EndBadge,
+  type EndMarks,
+  type LabelAlign,
+} from "./line-ends";
+import { RELATION_KIND_ORDER, heldSide, knownRelation, relationDressing } from "./relations";
 export type { EndSlots } from "./geometry";
 
 // ─── Vocabulary ──────────────────────────────────────────────────────────────
@@ -158,7 +172,7 @@ export const POINT_KINDS: readonly string[] = ["point"];
  * validation runs without a registry, so the shapes it assumes are listed
  * here; a registry's own arrive as `ValidateOptions.kindShapes`.
  */
-export const KIND_SHAPES: Readonly<Record<string, NodeShape>> = {
+export const KIND_SHAPES: Readonly<Record<string, NodeShape>> = /* @__PURE__ */ (() => ({
   actor: "icon",
   icon: "icon",
   database: "cylinder",
@@ -177,7 +191,8 @@ export const KIND_SHAPES: Readonly<Record<string, NodeShape>> = {
   parallel: "diamond-plus",
   inclusive: "diamond-ring",
   ...CLOUD_KIND_SHAPES,
-};
+  ...METHOD_KIND_SHAPES,
+}))();
 
 /**
  * The kinds a process is drawn with — a flow chart's, a process model's and a
@@ -206,9 +221,12 @@ export const PROCESS_KINDS: readonly string[] = [
  * one: most of what it holds is drawn with a process's kinds. A flow chart
  * reads down the page; a process model, with its events and gateways, reads
  * across it, and so does a state machine that marks where it starts; any
- * other set of states takes the shape its transitions give it ("auto").
+ * other set of states takes the shape its transitions give it ("auto"). A
+ * document drawn with a pack (methods.ts) reads the way that method does.
  */
 export function processReads(template: { nodes: ReadonlyArray<{ kind: string }> }): LayoutDirection | undefined {
+  const method = mainMethod(template)?.reads;
+  if (method) return method;
   const drawn = template.nodes.filter((n) => !CONTAINER_KINDS.includes(n.kind) && n.kind !== "text" && n.kind !== "point");
   const steps = drawn.filter((n) => PROCESS_KINDS.includes(n.kind));
   if (steps.length < 2 || steps.length * 2 < drawn.length) return undefined;
@@ -447,7 +465,7 @@ export type EdgeDirection = (typeof EDGE_DIRECTIONS)[number];
  * `forward` edge, which is how a diamond-at-source aggregation coexists with
  * its arrow-at-target. A recognisable cardinality still wins its end.
  */
-export const EDGE_HEADS = ["arrow", "open", "diamond", "diamond-filled", "triangle", "circle", "bar"] as const;
+export const EDGE_HEADS = ["arrow", "open", "diamond", "diamond-filled", "triangle", "circle", "circle-filled", "bar"] as const;
 export type EdgeHead = (typeof EDGE_HEADS)[number];
 
 /** How an edge is routed. Unset on an edge means "inherit `meta.routing`". */
@@ -486,6 +504,13 @@ export interface EdgeAnchor {
    * the last layout's opinion, and the next Tidy forms its own.
    */
   auto?: boolean;
+  /**
+   * From here the line runs straight on, behind whatever is in the way, until
+   * it is out of the group its box is in, and only there turns toward its other
+   * end. The way out is `side`: down for `bottom`. It says nothing where there
+   * is no group to leave: the box is in none, or in the other end's too.
+   */
+  through?: boolean;
 }
 
 /** Key role of a field: primary key, foreign key, or both. */
@@ -943,9 +968,11 @@ export type GroupContents = (typeof GROUP_CONTENTS)[number];
  * the dates stay the only record of when. "directed" is for a flow: lines kept
  * from crossing first and running one way second, each traded against the
  * other at a rate the document sets (see `directed/`, and `DirectedPreferences`).
- * See `DiagramSettings`.
+ * "context-map" is one box and what is round it (see `context-map.ts`): what
+ * feeds it on its left, the interfaces it offers on its right, and the
+ * technology it stands on below. See `DiagramSettings`.
  */
-export const ARRANGE_MODES = ["auto", "flow", "untangle", "directed", "roadmap"] as const;
+export const ARRANGE_MODES = ["auto", "flow", "untangle", "directed", "roadmap", "context-map"] as const;
 export type ArrangeMode = (typeof ARRANGE_MODES)[number];
 
 /**
@@ -1128,6 +1155,20 @@ export const NODE_LABEL_MODES = ["fit", "truncate"] as const;
 export type NodeLabelMode = (typeof NODE_LABEL_MODES)[number];
 
 /**
+ * How the inside of a box is shown. Opened, a box is a **boundary map**: its
+ * frame in the middle, what feeds it on the left, the interfaces it offers on
+ * the right and the technology it runs on below. "map" is the default and
+ * never stored: each of those a box, each line saying what it is. "focus"
+ * draws them as an icon and a name close to the frame, with what a line says
+ * under the name, and gives the room to what is inside. "summary" lists them
+ * on one card a side, joined to the frame by one arrow, each one's own line
+ * shown while it is pointed at. See boundary-views.ts.
+ */
+export const BOUNDARY_VIEWS = ["map", "focus", "summary"] as const;
+/** One of `BOUNDARY_VIEWS`: how the inside of a box is shown. */
+export type BoundaryView = (typeof BOUNDARY_VIEWS)[number];
+
+/**
  * Whether a task's cards wear the names of the people assigned to it, as
  * tabs hanging from the bottom edge. "show" is the default and never stored;
  * "hide" leaves them off the canvas and every export (the People legend
@@ -1145,6 +1186,13 @@ export type AssigneeDisplay = (typeof ASSIGNEE_DISPLAYS)[number];
  */
 export const CAPTION_SIDES = ["bottom", "top", "right", "left"] as const;
 export type CaptionSide = (typeof CAPTION_SIDES)[number];
+
+/**
+ * The sides of a node's own level: what feeds it on the left, the interfaces
+ * it offers on the right, the technology it stands on along the bottom.
+ */
+export const LEVEL_SIDES = ["left", "right", "bottom", "top"] as const;
+export type LevelSide = (typeof LEVEL_SIDES)[number];
 
 /** Horizontal placement of a node's text. The default (`defaultTextAlign`) is never stored. */
 export const NODE_TEXT_ALIGNS = ["left", "center", "right"] as const;
@@ -1164,14 +1212,15 @@ export function defaultTextAlign(kind: string): NodeTextAlign {
  * The steps of a flow chart, a process model and a state machine: their one
  * line of text sits in the middle of the shape, as every such chart draws it.
  */
-const CENTRED_KINDS: ReadonlySet<string> = new Set([
+const CENTRED_KINDS: ReadonlySet<string> = /* @__PURE__ */ (() => new Set([
   "terminator",
   "io",
   "process",
   "subprocess",
   "document",
   "state",
-]);
+  ...METHOD_CENTRED_KINDS,
+]))();
 
 /**
  * The plain steps: a box holding a line or three of words and nothing else.
@@ -1227,7 +1276,7 @@ export const EDGE_DASH: Record<EdgeStyle, number[]> = {
 };
 
 /** Default geometry per kind, used to fill in anything the LLM omits. */
-export const KIND_DEFAULT_SIZE: Record<string, { w: number; h: number }> = {
+export const KIND_DEFAULT_SIZE: Record<string, { w: number; h: number }> = /* @__PURE__ */ (() => ({
   group: { w: 320, h: 240 },
   text: { w: 300, h: 60 },
   // A dot, not a box: just big enough that the arrowhead stops visibly short
@@ -1269,8 +1318,9 @@ export const KIND_DEFAULT_SIZE: Record<string, { w: number; h: number }> = {
   inclusive: { w: 52, h: 52 },
   // A lane runs the length of its process.
   lane: { w: 900, h: 170 },
+  ...METHOD_KIND_SIZES,
   default: { w: 170, h: 76 },
-};
+}))();
 
 // ─── Template shape (what the LLM generates) ─────────────────────────────────
 
@@ -1292,6 +1342,16 @@ export interface DiagramNode {
   fields?: NodeField[];
   /** id of the enclosing container, or null for canvas root */
   parentId: string | null;
+  /**
+   * Set on a child that stands OUTSIDE its parent on the parent's own level:
+   * a source on its left, an interface on its right, a technology under it.
+   * It is drawn there and nowhere else, joined to something or not, and no
+   * diagram above shows it. Its place is worked out each time (`scopedView`),
+   * so `x` and `y` say nothing and are 0; one put somewhere by hand is kept
+   * there by the level's own record (`meta.views`). Means nothing without a
+   * parent.
+   */
+  outside?: LevelSide;
   /** Position — RELATIVE to the parent container's top-left when parentId is set */
   x: number;
   y: number;
@@ -1476,10 +1536,26 @@ export interface DiagramEdge {
   id: string;
   source: string;
   target: string;
+  /**
+   * The part inside that end's box the line really goes to: what an arrow
+   * drawn to a box is pointed at once the box is opened. Where the box shows as
+   * a box the line ends on it, as if this were not said; on the levels inside
+   * it, the line goes on to the part. Dropped on validation unless it is in
+   * the box.
+   */
+  sourcePart?: string;
+  targetPart?: string;
   /** Short verb phrase or "" */
   label: string;
   /** Label position along the arrow, 0.15–0.85 (default 0.5 = midpoint) */
   labelT?: number;
+  /**
+   * Keep the words at one end of the line instead: against what that end
+   * draws, reading away from the box, with the technology and the date above
+   * the line with them. Lines that share a side are spaced to fit. While it is
+   * set `labelT` places nothing. Absent = the words ride the line at `labelT`.
+   */
+  labelAlign?: LabelAlign;
   style: EdgeStyle;
   color: EdgeColor;
   /**
@@ -1525,6 +1601,15 @@ export interface DiagramEdge {
    */
   startHead?: EdgeHead;
   endHead?: EdgeHead;
+  /**
+   * A shape with a word in it where the line meets each box: "S" in a circle
+   * at the supplier, "ACL" in a box at whoever translates (see `EndBadge`).
+   * An end with one draws no arrowhead unless its head is named, when the
+   * head points into the badge. The legend can say what each word stands for
+   * (`settings.legend.badges`).
+   */
+  startBadge?: EndBadge;
+  endBadge?: EndBadge;
   /** Step number for a C4 dynamic diagram — renders as a circled badge. */
   seq?: number;
   /** Routing override for this edge. Unset inherits `meta.routing`. */
@@ -1590,6 +1675,14 @@ export interface LegendSettings {
   lineStyles?: Partial<Record<EdgeStyle, string>>;
   /** What a line colour means in this diagram — `{ "amber": "Data" }`. A colour with no meaning isn't in the key. */
   lineColors?: Partial<Record<EdgeColor, string>>;
+  /** What the word in a badge at a line's end stands for — `{ "ACL": "Anti-corruption layer" }`. */
+  badges?: Record<string, string>;
+}
+
+/** The parts of `settings.contextMap`, read only while `arrange` is "context-map". */
+export interface ContextMapPreferences {
+  /** The id of the box the map is of. Absent, or on a level it isn't on, the best-connected one. */
+  hub?: string;
 }
 
 /**
@@ -1625,6 +1718,8 @@ export interface DiagramSettings {
    * from `layout`.
    */
   directed?: DirectedPreferences;
+  /** Which box "context-map" puts in the middle — see `ContextMapPreferences`. */
+  contextMap?: ContextMapPreferences;
   /**
    * The time axis a roadmap is laid out on — see `RoadmapAxis`. Fitted to
    * the plan's dates when it is first laid out by date, or tidied, and kept
@@ -1658,6 +1753,15 @@ export interface DiagramSettings {
   nodeLabels?: NodeLabelMode;
   /** Whether task cards show their assignees' names — see `ASSIGNEE_DISPLAYS`. Absent means "show". */
   assignees?: AssigneeDisplay;
+  /** How the inside of a box shows what is round it — see `BOUNDARY_VIEWS`. Absent means "map". */
+  boundaryView?: BoundaryView;
+  /**
+   * Whether the inside of a box starts from the level above: everything joined
+   * to the box there stands round it here, with nothing added by hand. Absent,
+   * a box's level shows only what was put on it: what is inside, what was added
+   * or chosen beside it, and whatever has a line to something inside.
+   */
+  inferBoundary?: boolean;
   /**
    * Story points each person can take on, by name — what the People legend
    * and the plan checks weigh their open work against. A person without an
@@ -1797,6 +1901,7 @@ const SETTINGS_KEY_MAP: Record<keyof DiagramSettings, true> = {
   arrange: true,
   layout: true,
   directed: true,
+  contextMap: true,
   roadmap: true,
   notation: true,
   htmlLines: true,
@@ -1807,6 +1912,8 @@ const SETTINGS_KEY_MAP: Record<keyof DiagramSettings, true> = {
   legend: true,
   nodeLabels: true,
   assignees: true,
+  boundaryView: true,
+  inferBoundary: true,
   capacity: true,
   taskStates: true,
   styleRules: true,
@@ -1823,6 +1930,7 @@ const NODE_KEY_MAP: Record<keyof DiagramNode, true> = {
   description: true,
   fields: true,
   parentId: true,
+  outside: true,
   x: true,
   y: true,
   w: true,
@@ -1865,8 +1973,11 @@ const EDGE_KEY_MAP: Record<keyof DiagramEdge, true> = {
   id: true,
   source: true,
   target: true,
+  sourcePart: true,
+  targetPart: true,
   label: true,
   labelT: true,
+  labelAlign: true,
   style: true,
   color: true,
   providers: true,
@@ -1876,6 +1987,8 @@ const EDGE_KEY_MAP: Record<keyof DiagramEdge, true> = {
   direction: true,
   startHead: true,
   endHead: true,
+  startBadge: true,
+  endBadge: true,
   seq: true,
   routing: true,
   start: true,
@@ -2026,9 +2139,10 @@ const C4_RULE =
 
 /**
  * Build the system prompt from the live vocabulary. Because the enumerations
- * are interpolated rather than hand-written, a kind added to a registry is
- * automatically offered to the model, and the prompt can never advertise a
- * value that `validateTemplate` would reject.
+ * are interpolated rather than hand-written, the prompt can't offer a built-in
+ * value that `validateTemplate` doesn't know. Kinds, icons and providers of your
+ * own passed here have to be passed to validation too (`knownKinds`…), or what
+ * the model writes with them is read back as something else.
  */
 export function buildSystemPrompt(opts: PromptOptions = {}): string {
   const kinds = [...new Set([...NODE_KINDS, ...(opts.kinds ?? [])])].join("|");
@@ -2051,7 +2165,7 @@ export function buildSystemPrompt(opts: PromptOptions = {}): string {
       : `Use it to show provider-specific services: one node per provider's equivalent service, each carrying only its own provider id.`;
 
   return `You convert software requirements, source code, or natural-language descriptions into an architecture diagram template. Respond with ONLY compact valid JSON (no markdown fences, no commentary) matching:
-{"version":1,"meta":{"title":"Name","routing":"${routings}","versionTag":"v1.0","level":"${C4_LEVELS.join("|")}"},"zones":[{"id":"slug","label":"Name","shape":"${shapes}","x":0,"y":0,"w":900,"h":600,"providers":["${zoneProvider}"],"provider":"${zoneProvider}","z":0,"date":"YYYY-MM-DD","color":"#38bdf8","outline":"solid|dashed|dotted|none"}],"nodes":[{"id":"slug","label":"Name","kind":"${kinds}","icon":"${icons}","description":"one short line or empty","fields":[{"id":"col","name":"user_id","type":"uuid","key":"${FIELD_KEYS.join("|")}","required":true}],"parentId":null,"zoneId":null,"providers":[],"tags":[],"url":"","team":"","status":"${NODE_STATUSES.join("|")}","date":"YYYY-MM-DD","plain":false${geo ? ',"x":0,"y":0,"w":170,"h":76' : ""},"fontSize":13}],"edges":[{"id":"e1","source":"id","target":"id","label":"","tech":""${geo ? ',"labelT":0.5' : ""},"style":"${styles}","color":"${colors}","providers":[],"direction":"forward|both|none","seq":0,"startLabel":"","endLabel":"","startField":"","endField":"","relation":"${relations}"${geo ? `,"routing":"${routings}"` : ""},"date":"YYYY-MM-DD"}],"paths":[{"id":"slug","title":"Name","steps":["nodeId","edgeId","nodeId"],"color":"${colors}","description":""}],"settings":{"groupContents":"${GROUP_CONTENTS.join("|")}","legend":{"symbols":"show","lineStyles":{"dashed":"what it means"},"lineColors":{"amber":"what it means"}}}}
+{"version":1,"meta":{"title":"Name","routing":"${routings}","versionTag":"v1.0","level":"${C4_LEVELS.join("|")}"},"zones":[{"id":"slug","label":"Name","shape":"${shapes}","x":0,"y":0,"w":900,"h":600,"providers":["${zoneProvider}"],"provider":"${zoneProvider}","z":0,"date":"YYYY-MM-DD","color":"#38bdf8","outline":"solid|dashed|dotted|none"}],"nodes":[{"id":"slug","label":"Name","kind":"${kinds}","icon":"${icons}","description":"one short line or empty","fields":[{"id":"col","name":"user_id","type":"uuid","key":"${FIELD_KEYS.join("|")}","required":true}],"parentId":null,"zoneId":null,"providers":[],"tags":[],"url":"","team":"","status":"${NODE_STATUSES.join("|")}","date":"YYYY-MM-DD","plain":false${geo ? ',"x":0,"y":0,"w":170,"h":76' : ""},"fontSize":13}],"edges":[{"id":"e1","source":"id","target":"id","label":"","tech":""${geo ? ',"labelT":0.5' : ""},"style":"${styles}","color":"${colors}","providers":[],"direction":"forward|both|none","seq":0,"startLabel":"","endLabel":"","startBadge":{"text":"S","shape":"${END_BADGE_SHAPES.join("|")}","fill":"outline|solid"},"endBadge":{"text":"ACL"},"startField":"","endField":"","relation":"${relations}"${geo ? `,"routing":"${routings}"` : ""},"date":"YYYY-MM-DD"}],"paths":[{"id":"slug","title":"Name","steps":["nodeId","edgeId","nodeId"],"color":"${colors}","description":""}],"settings":{"groupContents":"${GROUP_CONTENTS.join("|")}","legend":{"symbols":"show","lineStyles":{"dashed":"what it means"},"lineColors":{"amber":"what it means"}}}}
 Rules:
 - "group" = boundary (VPC, cluster, tier, bounded context). Children set parentId${geo ? "; child x/y are RELATIVE to the group's top-left. Size groups to contain all children (+24px sides, +48px top). Children of a NON-group parent use small local coordinates starting near 0,0 (their own drilled canvas); never size the parent to contain them." : "."}
 - "text" = free annotation; put the sentence in label, fontSize 12-16${geo ? ", w~300 h~60" : ""}, no edges.
@@ -2063,12 +2177,15 @@ Rules:
 - LANGUAGE MODELS: "lm-small" (on-device or a few B params), "lm-medium" (self-hosted mid-size), "llm" (frontier, typically hosted) — pick by the weight class the design depends on, and name the actual model in the description ("Phi-3 mini", "Llama 3 8B", "Claude Opus 5"). When the box is the cloud SERVICE hosting a model rather than the model itself, prefer that provider's own model kind where one is listed below.
 - TASKS: "task" = a unit of work, like a ticket. label = the summary; description = the detail (may span lines); "storyPoints" = the estimate as a number; "assignees" = the people's names as written ("Ana","Ravi"); "done":true only for finished work; "stage":"in-progress"|"in-review" for open work that has started; "priority":"p0"…"p3" when the user ranks urgency; ONLY when the user names their own workflow states, list them in order in settings.taskStates (["todo","doing","review","shipped"]: the first is where a task starts, the last counts as done), then a task in a state between says "stage":"review" and a task in the last says "done":true; "date" is a task's due date. "milestone" = a checkpoint (a release, a sign-off) that is reached when everything feeding it is done; give it a "date" and no assignees. A "group" of tasks is a phase or sprint; "capacity" on it caps its story points, and settings.capacity {"Name": points} caps each person's open points. An ordinary edge A→B means A is a PREREQUISITE of B (the arrow points at the next task); "relation":"dependency" marks a dependency on a task elsewhere in the plan, drawn only when either end is hovered. Use "task" only for work planning, and omit storyPoints/assignees/done when the user gives none.
 - Edge "startHead"/"endHead" (${EDGE_HEADS.join("|")}) override the glyph at each end when the user asks for UML-style notation (hollow "diamond" at the source = aggregation, "diamond-filled" at the source = composition, hollow "triangle" at the target = generalization/inheritance, "open" arrow = dependency); omit for normal arrows.
+- Edge "startBadge"/"endBadge" put a small shape with a short word in it where the line meets its source/target box, in place of the arrowhead: "text" (1-4 characters is best), "shape" (${END_BADGE_SHAPES.join("|")}; default squircle) and "fill" (default outline). Use them when the user wants marks, roles or codes at the ends of lines; omit them otherwise. Say what each word stands for in settings.legend.badges ({"S":"Supplier"}) with "symbols":"show".
+- CONTEXT MAPS (one bounded context or system and everything round it, in the domain-driven design sense): one node or "group" for the subject, an edge from each SOURCE into it, an edge from it to each interface, API or consumer it serves, and an edge from it to each supporting technology ("database", "queue"…). Set settings.arrange "context-map" with settings.contextMap {"hub":"<the subject's id>"}: sources are then laid out on its left, interfaces on its right and technologies below${geo ? ", so leave x/y/w/h off" : ""}. Mark the relationship patterns the user names with badges: {"text":"S","shape":"circle","fill":"solid"} at the supplier's end, {"text":"CF"} (conformist) or {"text":"ACL"} (anti-corruption layer) at the consumer's end, with their meanings in settings.legend.badges.
 - ${geo ? "Regular nodes: w 160-200, h 64-84. Pick" : "Pick"} a fitting icon. description is an optional one-line tech detail (C4 style, e.g. "Node.js / Express").
-- Edge style semantics: dashed = async/event-driven, dotted = cache/optional/telemetry, solid = synchronous. Vary color by concern (e.g. amber = data, violet = messaging).${geo ? " labelT (0.15-0.85) slides the label along the arrow to avoid collisions." : ""}
+- Edge style semantics: dashed = async/event-driven, dotted = cache/optional/telemetry, solid = synchronous. Vary color by concern (e.g. amber = data, violet = messaging).${geo ? " labelT (0.15-0.85) slides the label along the arrow to avoid collisions; \"labelAlign\":\"start|end\" keeps it at that end of the line instead." : ""}
 - Edge "tech" = protocol/format, C4 style ("JSON/HTTPS", "gRPC", "SQL"); omit when obvious. "direction":"both" for genuinely bidirectional links, "none" for plain association; omit for normal flow. When the user asks for a request flow or sequence, number the participating edges with "seq":1,2,3… in traversal order; omit seq otherwise.
+- Edge "sourcePart"/"targetPart": an edge to a box with contents of its own can also name the part inside it that the edge really comes from or goes to; "source"/"target" stay the outer box. Keep them as given; set one when the user says which part inside a line reaches, rather than drawing a second edge.
 - PATHS: "paths" names end-to-end flows the reader can light up on the canvas. "steps" is the ORDERED list of node ids the flow visits, start to end; put an edge id between two nodes only when several edges join them (otherwise the connecting edge is inferred). Emit 1-4 paths of 3-8 steps when the user describes a request flow, a user journey, or asks to trace/highlight a sequence; omit the key otherwise. "color" is optional — unset paths each take their own colour.
 - meta.routing "orthogonal" gives right-angle connectors (formal/dense diagrams), "straight" direct point-to-point lines (classic flow charts); omit for curved. meta.title names the diagram. meta.versionTag labels the revision ("v2.1", "2026-Q3 draft") when the user gives one; omit otherwise.
-- "settings" holds document-wide rendering preferences. settings.groupContents "hide" folds every group with contents into a chip (a high-level overview the reader expands from the toolbar); set it ONLY when the user asks for collapsed/folded groups or a summary view. Leave the "settings" key out when nothing in it is set. Boxes grow to show their whole name by themselves, so size a box for its content and never shorten a name to fit one; settings.nodeLabels "truncate" keeps every box the size you give it instead (only when the user asks for fixed sizes). settings.assignees "hide" leaves people's names off task cards (only when the user asks).
+- "settings" holds document-wide rendering preferences. settings.groupContents "hide" folds every group with contents into a chip (a high-level overview the reader expands from the toolbar); set it ONLY when the user asks for collapsed/folded groups or a summary view. Leave the "settings" key out when nothing in it is set. Boxes grow to show their whole name by themselves, so size a box for its content and never shorten a name to fit one; settings.nodeLabels "truncate" keeps every box the size you give it instead (only when the user asks for fixed sizes). settings.assignees "hide" leaves people's names off task cards (only when the user asks). settings.boundaryView says how the inside of a box shows what is round it (its sources, APIs and technology): "focus" draws them small and close, "summary" lists them on one card a side; only when the user asks for one of these. settings.inferBoundary true starts the inside of every box from the diagram above it: everything the box is joined to there stands round it, with its lines, and nothing needs repeating in the document; only when the user asks for boundary maps or inner levels to be filled in or inferred from the level above, since every connected box then gets a level, a page and a slide of its own.
 - settings.legend is the key to the diagram's notation. "symbols":"show" adds it to the legend (each kind of element with its shape and colour, and what the lines mean): set it when the user asks for a legend or a key, or when the diagram is for readers who don't draw these. Whenever a line colour stands for something — you vary colour by concern — say what in settings.legend.lineColors, one short phrase per colour you used ({"amber":"Data","violet":"Messaging"}); set lineStyles only when a style means something other than solid = synchronous, dashed = asynchronous, dotted = optional. Omit "legend" otherwise.
 - ${STYLE_RULES_RULE}
 - ${FACTORY_RULE}
@@ -2077,7 +2194,7 @@ Rules:
 - A "group" may also be styled as a purely visual grouping frame: "fill":false drops its background, "outline":"none" drops its border, "outline":"dotted"/"solid" changes it (default dashed), and "color" is an "#rrggbb" ink the background tint derives from. Use "fill":false with "outline":"none" only when the user explicitly wants an invisible/abstract grouping box.
 - A background colour works the same on every node, a box or a group: "fillColor" is an "#rrggbb" hex, drawn solid unless "opacity" (0-1) or the hex's own alpha ("#fde68a/40") makes it fainter; on a group without one, "opacity" is the strength of the tint its "color" gives. Set "fillColor" only when the user asks for a background or fill colour.
 - Node/edge/zone "date" = when that piece lands or landed, as "YYYY-MM-DD". Set it ONLY when the user gives a roadmap, phases, quarters, or a migration order; omit it everywhere else. Undated elements are treated as always present, so a phased plan dates the new pieces and leaves today's system undated. A node inside a group is never shown before the group, so date the group with its earliest phase.
-- parentId may reference ANY existing node. A child of a "group" or a "lane" renders inside its frame. A child of any other node is that component's INTERNAL decomposition (the next C4 level) — shown only when the user drills into that component, never on the parent's own diagram. Do NOT decompose a component into children unless the user explicitly asks for its internal detail. Never create a parent cycle.
+- parentId may reference ANY existing node. A child of a "group" or a "lane" renders inside its frame. A child of any other node is that component's INTERNAL decomposition (the next C4 level) — shown only when the user drills into that component, never on the parent's own diagram. There the parent is drawn as an open frame with those children in it and whatever it is connected to round it: what leads into it on the left, what it leads to on the right, databases and queues below. A child with "outside":"left"|"right"|"bottom" stands beside that frame instead of in it, on that level only: use it for a source, an API or a technology that matters only to that component's inside and is on no other diagram (it needs no edge). Do NOT decompose a component into children unless the user explicitly asks for its internal detail. Never create a parent cycle.
 - ${iconRule(geo)}
 - ${C4_RULE}
 - DATA MODELS: an entity/table is a node of kind "table" whose columns are "fields" — {id, name, type, key:"pk"/"fk"/"pfk", required, unique, derived, description, tags}; "unique" marks a unique column, "derived" a computed/formula one; omit both when false. "description" is one short sentence saying what the column means (not drawn on the row); omit it when there is nothing to add to the name. "tags" is an optional list of short labels on the row ("ro" = read-only, "hidden" = not readable by the reader, or anything the user asks for such as "pii"); omit when none. An enumeration or picklist is a node of kind "enum" whose "fields" are its values (name only). Field ids are unique within their node.${geo ? " Give a table w 200-260; the editor grows its height to fit the rows, so h is only a hint." : ""} A relationship is an ordinary edge between the two tables: name the columns it joins with "startField"/"endField" (field ids on the source and target), and put cardinality in "startLabel"/"endLabel" ("1", "0..1", "0..*", "1..*") — these render as crow's-foot symbols, so write real cardinalities there rather than prose. Say what KIND of relationship it is with "relation": "composition" when the child cannot exist without the parent (owned, cascade delete), "reference" for an ordinary foreign key, "hierarchy" when a table points at itself, "polymorphic" when the target varies per row — "aggregation" for shared ownership (the part outlives the whole), "generalization" from a subtype to the type it extends (record types, table inheritance) — and dress the line to match (composition: solid rose with "startHead":"diamond-filled", "*" → "1"; aggregation: solid sky with "startHead":"diamond", "*" → "0..1"; reference: dashed slate, "*" → "0..1", or "*" → "1" when the foreign key is required; hierarchy: dashed violet; polymorphic: dotted amber; generalization: solid emerald with "endHead":"triangle" and no cardinality). Omit "relation" on an architecture edge. Use "fields" ONLY for data modelling — an ordinary architecture node omits the key entirely. Subject areas are "group" parents, exactly as elsewhere.
@@ -2091,7 +2208,7 @@ Rules:
 - ${
     geo
       ? "Placement is yours to give or leave out: position the nodes when where they sit carries meaning, in whatever arrangement suits the subject, and omit x/y/w/h otherwise. An auto-placer lays out anything unplaced and a layout linter clears overlaps and lines through boxes, so a rough placement is fine. A diagram may be any shape and any size: use as many nodes as the subject needs. settings.layout says how the auto-placer should read it when the subject has a natural form: \"algorithm\":\"" + LAYOUT_ALGORITHMS.join("|") + "\", \"direction\":\"" + LAYOUT_DIRECTIONS.join("|") + "\"; omit it to let the structure decide. Mark an edge \"secondary\":true when it is real but shouldn't shape the picture: a return path, a monitoring tap."
-      : 'NEVER emit x/y/w/h on nodes, or labelT/routing/start/end/points on edges — placement and line routing are managed outside this document and are preserved across your edits. KEEP EVERY EXISTING ID EXACTLY as given (ids are how elements keep their places); give new elements new ids. Array order = rough reading order. A diagram may be any shape and any size: use as many nodes as the subject needs.'
+      : 'NEVER emit x/y/w/h on nodes, or labelT/labelAlign/routing/start/end/points on edges — placement and line routing are managed outside this document and are preserved across your edits. KEEP EVERY EXISTING ID EXACTLY as given (ids are how elements keep their places); give new elements new ids. Array order = rough reading order. A diagram may be any shape and any size: use as many nodes as the subject needs.'
   } Keep JSON compact.${opts.focus === "tasks" ? `\n${TASK_FOCUS_RULES}` : ""}${
     opts.extraRules ? `\n${opts.extraRules}` : ""
   }`;
@@ -2104,7 +2221,7 @@ Rules:
  */
 const FACTORY_RULE = `AGENT WORK, ITS GATES, LINKS AND METRICS — only when the diagram tracks work agents do: a task's "gates" are what it waits on that isn't another task (an approval, access, a decision): [{"id":"signoff","label":"Security sign-off"}], met by a tick ("met":true) or by itself when "until" (a CONDITION on the node's data) holds; anything that is real work is a task with a line, never a gate. "links" holds a node's artifacts beyond its url: [{"url":"https://…","label":"PR #412","kind":"pr|ci|log|doc|other"}]. Metrics — cost, tokens, duration, coverage — are "metric" nodes INSIDE the step they measure (parentId = the step, label = the metric's name, "data":{"value":12.4,"unit":"$","target":20}), never badges or text on the step's card, so the level above stays quiet. A counter such as retries is data.attempts, shown by a badge template. A running step's reports stamp data.updatedAt (an ISO date-time); settings.heartbeat {"after":"15m"} says when silence means stalled, which $stale and $sinceUpdate style. data.agentValidated (true once an agent's own checks pass) is the default check mark. Add a person's sign-off — settings.dataFields [{"key":"humanValidated","label":"Approved","type":"approval"}] — ONLY when the user asks for human review or approval, with a rule that badges "Awaiting review" each task whose agent checked it (data.agentValidated) that no person has approved yet, and never write its value: only a person in the editor sets it. Never write "events" (the run history): agents' updates and the editor append it.`;
 
-const STYLE_RULES_RULE = `CUSTOM FIELDS AND STYLE RULES — for STATE THAT CHANGES, and only then: use them when the diagram tracks live or in-between states that people or agents update as work moves (an agent's run: queued, running, passed, failed; whether its output is validated; awaiting review; a confidence or risk score that moves; what a proposed change adds or removes) and that state should SHOW on the diagram. Never to decorate a diagram whose look doesn't change: a fixed look is a node's own color, status, tags and kind, and a task's progress already has built-in fields (done, stage, priority, assignees, settings.taskStates) — use those first, and add a custom field only for state they can't hold. Set the fields and rules up ONCE; to report progress afterwards an agent changes only the values in "data" (or the built-in fields) and leaves the rules alone, so the look follows the state. Keep it small: a field or two, and one rule per state worth seeing. To set them up: put the values in each element's "data" object ("data":{"agentValidated":false,"agent":"coder"}); declare each field once in settings.dataFields so people can edit it — [{"key":"agentValidated","label":"Checked by agent","type":"${DATA_FIELD_TYPES.join("|")}","options":["…"] (select only),"kinds":["task"]}]; and say how values look in settings.styleRules, an ordered list of {"id":"slug","label":"legend name","target":"node|edge","kinds":["task"],"when":CONDITION,"style":STYLE}. A CONDITION is {"field":"data.agentValidated","equals":true} with one or more of equals|notEquals|in|notIn|exists|gt|gte|lt|lte|contains|startsWith, or {"all":[…]}, {"any":[…]}, {"not":CONDITION}; "field" is data.<key>, a built-in field (kind, status, tags, priority, done, team, assignees, date…), a computed one (${COMPUTED_NODE_FIELDS.join(" ")}), parent.<field> on a node, source.<field> or target.<field> on an edge; "$today" is today's date for gt/lt. A node STYLE takes accent, fill, fillOpacity (0.05-1), border, borderStyle (${STYLE_BORDER_STYLES.join("|")}), borderWidth (1-6), ring, text, opacity (0.15-1), strike, icon, badge (a word or two; "{data.attempts}" or "{$sinceUpdate}" fills in a value, as in "Attempt {data.attempts}"), badgeColor, pulse (for work in flight); an edge STYLE takes color, style (${STYLE_LINE_STYLES.join("|")}), width (1-6), opacity, animated. Colours are hex or one of ${Object.keys(STYLE_COLOR_NAMES).join(" ")}. Later rules win; give each rule worth a key a "label" and it shows in the legend. These are the only style properties: never write CSS. A flag nobody has confirmed is left out of "data" (absent counts as false). Omit data, dataFields and styleRules entirely when the user asks for none of this.`;
+const STYLE_RULES_RULE = `CUSTOM FIELDS AND STYLE RULES — for STATE THAT CHANGES, and only then: use them when the diagram tracks live or in-between states that people or agents update as work moves (an agent's run: queued, running, passed, failed; whether its output is validated; awaiting review; a confidence or risk score that moves; what a proposed change adds or removes) and that state should SHOW on the diagram. Never to decorate a diagram whose look doesn't change: a fixed look is a node's own color, status, tags and kind, and a task's progress already has built-in fields (done, stage, priority, assignees, settings.taskStates) — use those first, and add a custom field only for state they can't hold. Set the fields and rules up ONCE; to report progress afterwards an agent changes only the values in "data" (or the built-in fields) and leaves the rules alone, so the look follows the state. Keep it small: a field or two, and one rule per state worth seeing. To set them up: put the values in each element's "data" object ("data":{"agentValidated":false,"agent":"coder"}); declare each field once in settings.dataFields so people can edit it — [{"key":"agentValidated","label":"Checked by agent","type":"${DATA_FIELD_TYPES.join("|")}","options":["…"] (select only),"kinds":["task"]}]; and say how values look in settings.styleRules, an ordered list of {"id":"slug","label":"legend name","target":"node|edge","kinds":["task"],"when":CONDITION,"style":STYLE}. A CONDITION is {"field":"data.agentValidated","equals":true} with one or more of equals|notEquals|in|notIn|exists|gt|gte|lt|lte|contains|startsWith, or {"all":[…]}, {"any":[…]}, {"not":CONDITION}; "field" is data.<key>, a built-in field (kind, status, tags, priority, done, team, assignees, date…), a computed one (${COMPUTED_NODE_FIELDS.join(" ")}), parent.<field> on a node, source.<field> or target.<field> on an edge; "$today" is today's date for gt/lt. A node STYLE takes accent, fill, fillOpacity (0.05-1), border, borderStyle (${STYLE_BORDER_STYLES.join("|")}), borderWidth (1-6), ring, text, opacity (0.15-1), strike, icon, badge (a word or two; "{data.attempts}" or "{$sinceUpdate}" fills in a value, as in "Attempt {data.attempts}"), badgeColor, pulse (for work in flight); an edge STYLE takes color, style (${STYLE_LINE_STYLES.join("|")}), width (1-6), opacity, animated. Colours are hex or one of ${Object.keys(STYLE_COLOR_NAMES).join(" ")}. Later rules win; give each rule worth a key a "label" and it shows in the legend. These are the only style properties: never write CSS. A flag nobody has confirmed is left out of "data" (absent counts as false). One more use, with no rule needed: a NUMBER the user gives the elements to compare them by (incidents, complexity, cost) goes in each one's "data" as a number, its field declared with "type":"number"; leave it out where you were not told it, never guess one. Omit data, dataFields and styleRules entirely when the user asks for none of this.`;
 
 /** What `focus: "tasks"` appends: the brief for a task graph. */
 const TASK_FOCUS_RULES = `TASK FLOW: this diagram is a work plan, not an architecture. Make every work item a "task" node (no zones, no services) and connect prerequisites with ordinary edges pointing at the task they unblock, so chains read left to right. Use "relation":"dependency" only for a link to a task far away in the plan that would clutter the picture as a line. Group tasks with a "group" node for a phase, sprint or epic when the user describes one (give a sprint a "capacity"), and mark checkpoints — a release, a sign-off — with a "milestone" node fed by the tasks it needs. When the user gives dates, a task's "date" is its due date and "startDate" when work begins (both YYYY-MM-DD); for a roadmap or timeline, set settings {"arrange":"roadmap"} and the plan is laid out by date. Example node: {"id":"login","label":"Build login page","kind":"task","description":"OAuth + magic link","storyPoints":3,"assignees":["Ana"]}.`;
@@ -2140,6 +2257,76 @@ export interface ValidateOptions {
 /** Fill opacity for a zone when it doesn't specify one — a tint, not a slab. */
 export const DEFAULT_ZONE_OPACITY = 0.14;
 
+/** The kinds validation leaves as they are: every built-in one, and those a registry adds. */
+const kindsKept = (opts: ValidateOptions) =>
+  new Set<string>([...NODE_KINDS, ...ALL_CLOUD_KIND_IDS, ...ALL_METHOD_KIND_IDS, ...(opts.knownKinds ?? [])]);
+
+/** Likewise the icons. */
+const iconsKept = (opts: ValidateOptions) => new Set<string>([...ICON_NAMES, ...(opts.knownIcons ?? [])]);
+
+/** What a document says that this package has no word for, and how to read it without losing that. */
+export interface OwnVocabulary {
+  /** Kinds it uses that validation doesn't know, in the order they first appear. */
+  kinds: string[];
+  /** Icons likewise. */
+  icons: string[];
+  /** A sentence on each, for a tool to say it was kept. */
+  notes: string[];
+  /** The options given, with those added: `validateTemplate(raw, options)` keeps them. */
+  options: ValidateOptions;
+}
+
+/**
+ * The kinds and icons a document has of its own.
+ *
+ * Validation reads a kind it doesn't know as a "service", which is right for
+ * drawing and wrong for a tool that writes the document back: a file made with
+ * a host's own registry is sound, and saving that reading would turn its boxes
+ * into services for good. Such a tool reads with `options` instead, and says
+ * which words it kept, since one may be a typo.
+ *
+ * A kind of its own is taken for a frame, or a note, when a box of that kind
+ * says something only one of those can (`collapsed`, `plain`), so that is kept
+ * too. Otherwise it is a card. The same goes for a kind given in `knownKinds`
+ * by a caller that doesn't say which kinds are frames (`containerKinds`) or
+ * notes (`annotationKinds`). Throws where `validateTemplate` does for a document
+ * from a newer release.
+ */
+export function ownVocabulary(raw: unknown, opts: ValidateOptions = {}): OwnVocabulary {
+  const { nodes } = migrateTemplate(raw ?? {}) as { nodes?: unknown };
+  const builtIn = kindsKept({});
+  const known = kindsKept(opts);
+  const knownIcons = iconsKept(opts);
+  const kinds = new Set<string>();
+  const icons = new Set<string>();
+  const frames = new Set<string>();
+  const notes = new Set<string>();
+  for (const n of (Array.isArray(nodes) ? nodes : []) as Array<Record<string, unknown> | null>) {
+    if (!n || typeof n !== "object" || idOf(n.id) === null) continue;
+    if (typeof n.icon === "string" && n.icon && !knownIcons.has(n.icon)) icons.add(n.icon);
+    if (typeof n.kind !== "string" || !n.kind || builtIn.has(n.kind)) continue;
+    const own = !known.has(n.kind);
+    if (own) kinds.add(n.kind);
+    if ((own || !opts.annotationKinds) && n.plain === true) notes.add(n.kind);
+    if ((own || !opts.containerKinds) && (n.collapsed === true || n.fill === false || n.outline || n.capacity || (n.opacity !== undefined && !n.fillColor))) frames.add(n.kind);
+  }
+  return {
+    kinds: [...kinds],
+    icons: [...icons],
+    notes: [
+      ...[...kinds].map((kind) => `Kept the kind "${kind}", which isn't known here: check it isn't a typo. An editor without it draws a plain service.`),
+      ...[...icons].map((icon) => `Kept the icon "${icon}", which isn't known here: check it isn't a typo. An editor without it draws none.`),
+    ],
+    options: {
+      ...opts,
+      ...(kinds.size ? { knownKinds: [...(opts.knownKinds ?? []), ...kinds] } : {}),
+      ...(icons.size ? { knownIcons: [...(opts.knownIcons ?? []), ...icons] } : {}),
+      ...(frames.size ? { containerKinds: [...(opts.containerKinds ?? CONTAINER_KINDS), ...frames] } : {}),
+      ...(notes.size ? { annotationKinds: [...(opts.annotationKinds ?? ANNOTATION_KINDS), ...notes] } : {}),
+    },
+  };
+}
+
 /**
  * Coerce arbitrary parsed JSON into a valid DiagramTemplate.
  *
@@ -2163,12 +2350,8 @@ export function validateTemplate(raw: unknown, opts: ValidateOptions = {}): Diag
   // Cloud pack kinds (aws-lambda, azure-functions, …) are base vocabulary:
   // a backend or host validating without the react registry must not coerce
   // them away.
-  const kindSet = new Set<string>([
-    ...NODE_KINDS,
-    ...ALL_CLOUD_KIND_IDS,
-    ...(opts.knownKinds ?? []),
-  ]);
-  const iconSet = new Set<string>([...ICON_NAMES, ...(opts.knownIcons ?? [])]);
+  const kindSet = kindsKept(opts);
+  const iconSet = iconsKept(opts);
   const containerSet = new Set<string>(opts.containerKinds ?? CONTAINER_KINDS);
   const annotationSet = new Set<string>(opts.annotationKinds ?? ANNOTATION_KINDS);
   const providerSet = new Set<string>([...PROVIDER_IDS, ...(opts.knownProviders ?? [])]);
@@ -2195,6 +2378,8 @@ export function validateTemplate(raw: unknown, opts: ValidateOptions = {}): Diag
   const seen = new Set<string>();
   /** Each box as the document gave it, before rows or wrapped lines grew it: what the fit makes room from. */
   const givenBoxes = new Map<string, { x: number; y: number; w: number; h: number }>();
+  /** Boxes the document gives no position: they stand at the origin until something places them. */
+  const unplaced = new Set<string>();
   const nodes: DiagramNode[] = rawNodes
     .map((n) => {
       const rawId = idOf(n.id) as string;
@@ -2284,6 +2469,7 @@ export function validateTemplate(raw: unknown, opts: ValidateOptions = {}): Diag
       const hasIcon = iconSet.has(n.icon as string) && n.icon !== "none";
       const given = { x: num(n.x, 0), y: num(n.y, 0), w: positive(n.w, size.w), h: positive(n.h, size.h) };
       givenBoxes.set(id, given);
+      if (!givesNumber(n.x) || !givesNumber(n.y)) unplaced.add(id);
       const box = fields
         ? { ...given, h: Math.max(given.h, fieldsBoxHeight(fields.length, !!description)) }
         : !wrap || isGlyphKind(kind, kindShapes)
@@ -2308,6 +2494,7 @@ export function validateTemplate(raw: unknown, opts: ValidateOptions = {}): Diag
         description,
         ...(fields ? { fields } : {}),
         parentId: idOf(n.parentId),
+        ...(LEVEL_SIDES.includes(n.outside as LevelSide) ? { outside: n.outside as LevelSide } : {}),
         zoneId: idOf(n.zoneId) && zoneIds.has(idOf(n.zoneId) as string) ? idOf(n.zoneId) : null,
         ...(providers && providers.length ? { providers } : {}),
         ...(tags && tags.length ? { tags } : {}),
@@ -2387,13 +2574,22 @@ export function validateTemplate(raw: unknown, opts: ValidateOptions = {}): Diag
     }
   }
   breakParentCycles(nodes, byId);
+  // Outside of what? And one that is has no place of its own to keep.
+  for (const n of nodes) {
+    if (!n.outside) continue;
+    if (n.parentId) {
+      n.x = 0;
+      n.y = 0;
+    } else delete n.outside;
+  }
 
   // Self-loops (source === target) are legal: a retry / iterate-until-done
   // arrow is core flow-chart vocabulary, drawn as a loop out one face and
   // back into an adjacent one.
   const edges: DiagramEdge[] = (Array.isArray(r.edges) ? r.edges : [])
     .filter((e): e is DiagramEdge => !!e && byId.has(String(e.source)) && byId.has(String(e.target)))
-    .map((e, i) => {
+    .map((raw, i) => {
+      const e = dressed(raw, byId);
       const providers = Array.isArray(e.providers)
         ? [...new Set(e.providers.filter((p): p is string => typeof p === "string" && !!p))]
         : undefined;
@@ -2401,8 +2597,13 @@ export function validateTemplate(raw: unknown, opts: ValidateOptions = {}): Diag
       const relation = typeof e.relation === "string" ? e.relation.trim() : "";
       const seq = Math.floor(num(e.seq, 0));
       const date = normalizeDate(e.date);
-      const start = validateAnchor(e.start);
-      const end = validateAnchor(e.end);
+      // An end that says nothing is where the line's kind says, if it says: an IDEF0 control comes in at the top.
+      const held = (which: "start" | "end", id: string): EdgeAnchor | undefined => {
+        const side = relation ? heldSide({ relation }, which, byId.get(id)?.kind as string | undefined) : undefined;
+        return side && { side, auto: true };
+      };
+      const start = validateAnchor(e.start) ?? held("start", String(e.source));
+      const end = validateAnchor(e.end) ?? held("end", String(e.target));
       const points = validateEdgePoints(e.points);
       const startLabel = typeof e.startLabel === "string" ? e.startLabel.trim() : "";
       const endLabel = typeof e.endLabel === "string" ? e.endLabel.trim() : "";
@@ -2413,12 +2614,19 @@ export function validateTemplate(raw: unknown, opts: ValidateOptions = {}): Diag
       const startField = fieldIdOn(byId.get(String(e.source)), e.startField);
       const endField = fieldIdOn(byId.get(String(e.target)), e.endField);
       const data = validateDataBag(e.data);
+      const startBadge = validateEndBadge(e.startBadge);
+      const endBadge = validateEndBadge(e.endBadge);
+      const from = settleEnd(String(e.source), e.sourcePart, byId, containerSet);
+      const to = settleEnd(String(e.target), e.targetPart, byId, containerSet);
       return {
         id: e.id ? String(e.id) : `e${i}`,
-        source: String(e.source),
-        target: String(e.target),
+        source: from.id,
+        target: to.id,
+        ...(from.part ? { sourcePart: from.part } : {}),
+        ...(to.part ? { targetPart: to.part } : {}),
         label: e.label ? String(e.label) : "",
         labelT: clamp(num(e.labelT, 0.5), 0.15, 0.85),
+        ...((LABEL_ALIGNS as readonly unknown[]).includes(e.labelAlign) ? { labelAlign: e.labelAlign } : {}),
         style: (EDGE_STYLES as readonly string[]).includes(e.style) ? e.style : "solid",
         color: (EDGE_COLORS as readonly string[]).includes(e.color) ? e.color : "slate",
         // An empty list would hide the edge everywhere, which is never meant.
@@ -2435,6 +2643,8 @@ export function validateTemplate(raw: unknown, opts: ValidateOptions = {}): Diag
         ...((EDGE_HEADS as readonly string[]).includes(e.endHead as string)
           ? { endHead: e.endHead }
           : {}),
+        ...(startBadge ? { startBadge } : {}),
+        ...(endBadge ? { endBadge } : {}),
         ...(seq > 0 ? { seq } : {}),
         ...((EDGE_ROUTINGS as readonly string[]).includes(e.routing as string)
           ? { routing: e.routing }
@@ -2496,7 +2706,7 @@ export function validateTemplate(raw: unknown, opts: ValidateOptions = {}): Diag
     if (views) meta.views = views;
     out.meta = meta;
   }
-  const settings = validateSettings(r.settings);
+  const settings = validateSettings(r.settings, byId);
   if (settings) out.settings = settings;
   // Judged against the final node ids, like paths: a node that left takes
   // its references with it, and an analysis about nothing goes too.
@@ -2541,7 +2751,8 @@ export function validateTemplate(raw: unknown, opts: ValidateOptions = {}): Diag
         return box.w - 2 * CARD_PAD_X - 2 * wrappedTextBox(text, box.w, box.h, hasIcon, "diamond").inline;
       },
       foldAll: settings?.groupContents === "hide",
-    }, givenBoxes);
+      // With nothing placed there is no arrangement to keep: it is all laid out next.
+    }, givenBoxes, unplaced.size < nodes.length ? unplaced : undefined);
     // Once more over what grew: a box set to wrap takes its key's own place
     // and its wrapped size, as it will on every load from now on — and the
     // fit, finding everything fits, leaves it as it is.
@@ -2606,7 +2817,7 @@ function taskStateFields(
  * and an object left empty by that is omitted entirely — so `settings` is
  * present exactly when it says something.
  */
-function validateSettings(raw: unknown): DiagramSettings | undefined {
+function validateSettings(raw: unknown, nodeIds: { has(id: string): boolean }): DiagramSettings | undefined {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
   const r = raw as Record<string, unknown>;
   const out: DiagramSettings = {};
@@ -2640,6 +2851,10 @@ function validateSettings(raw: unknown): DiagramSettings | undefined {
     if (DIRECTED_METHODS.includes(d.method as DirectedMethod)) directed.method = d.method as DirectedMethod;
     if (Object.keys(directed).length) out.directed = directed;
   }
+  if (r.contextMap && typeof r.contextMap === "object" && !Array.isArray(r.contextMap)) {
+    const hub = (r.contextMap as Record<string, unknown>).hub;
+    if (typeof hub === "string" && nodeIds.has(hub)) out.contextMap = { hub };
+  }
   if (r.roadmap && typeof r.roadmap === "object" && !Array.isArray(r.roadmap)) {
     const { from, dayWidth } = r.roadmap as Record<string, unknown>;
     const day = normalizeDate(from);
@@ -2672,6 +2887,8 @@ function validateSettings(raw: unknown): DiagramSettings | undefined {
   // round-trips without the key.
   if (r.nodeLabels === "truncate") out.nodeLabels = "truncate";
   if (r.assignees === "hide") out.assignees = "hide";
+  if (r.boundaryView === "focus" || r.boundaryView === "summary") out.boundaryView = r.boundaryView;
+  if (r.inferBoundary === true) out.inferBoundary = true;
   if (r.capacity && typeof r.capacity === "object" && !Array.isArray(r.capacity)) {
     const capacity: Record<string, number> = {};
     for (const [name, value] of Object.entries(r.capacity as Record<string, unknown>)) {
@@ -2693,15 +2910,17 @@ function validateSettings(raw: unknown): DiagramSettings | undefined {
 
 /**
  * Coerce `settings.legend`: the key only when it is asked for, and a meaning
- * only for a line style or colour there is, as a few plain words.
+ * only for a line style or colour there is, as a few plain words. A badge's
+ * word is the author's own, so any that fits in a badge can have one.
  */
 function validateLegendSettings(raw: unknown): LegendSettings | undefined {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
   const r = raw as Record<string, unknown>;
-  const meanings = (value: unknown, known: readonly string[]): Record<string, string> | undefined => {
+  const meanings = (value: unknown, known?: readonly string[]): Record<string, string> | undefined => {
     if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
     const out: Record<string, string> = {};
-    for (const key of known) {
+    for (const key of known ?? Object.keys(value)) {
+      if (!known && (!key.trim() || [...key].length > MAX_END_BADGE_TEXT || key === "__proto__")) continue;
       const text = (value as Record<string, unknown>)[key];
       // Cut by characters, never in half of one (an emoji is two code units).
       const words = typeof text === "string" ? [...text.replace(/\s+/g, " ").trim()].slice(0, 60).join("") : "";
@@ -2711,10 +2930,12 @@ function validateLegendSettings(raw: unknown): LegendSettings | undefined {
   };
   const lineStyles = meanings(r.lineStyles, EDGE_STYLES);
   const lineColors = meanings(r.lineColors, EDGE_COLORS);
+  const badges = meanings(r.badges);
   const out: LegendSettings = {
     ...(r.symbols === "show" ? { symbols: "show" } : {}),
     ...(lineStyles ? { lineStyles } : {}),
     ...(lineColors ? { lineColors } : {}),
+    ...(badges ? { badges } : {}),
   };
   return Object.keys(out).length ? out : undefined;
 }
@@ -2954,7 +3175,7 @@ function rowAnchor(
   const t = fieldRowT({ fields: self.fields, description: self.description, h: self.h }, fieldId);
   if (t === undefined) return { anchor, onRow: false };
   const side: EdgeAnchorSide = anchor?.side ?? (other.centerX >= self.centerX ? "right" : "left");
-  return { anchor: { side, t }, onRow: true };
+  return { anchor: { side, t, ...(anchor?.through ? { through: true } : {}) }, onRow: true };
 }
 
 /** A node as the un-crossing pass needs to see it: its rows and its absolute box. */
@@ -3024,20 +3245,52 @@ export function uncrossFieldAnchors(
  * Bundled are the ends nothing else places: no row, no fraction the user
  * dragged in. A side pinned without a fraction joins its side's bundle.
  * Each end is as wide as the glyph it draws — the same head and crow's foot
- * resolution the renderers use, so `notation` matters.
+ * resolution the renderers use, so `notation` matters — or, with a badge or
+ * a label standing there, as those need (`endRoom`).
  *
  * Both the canvas and the exporters lay this over `fieldAnchors` with
  * `withEndSlots`, so a PNG's lines meet their boxes where the screen's do.
+ *
+ * A line its view keeps back (`hush`) takes no place from those that are
+ * drawn: its ends are placed as if it were the only one.
  */
 export function lineEndSlots(
   edges: ReadonlyArray<
     Pick<DiagramEdge, "id" | "source" | "target" | "start" | "end" | "startField" | "endField" | "points"> &
-      Partial<Pick<DiagramEdge, "direction" | "startHead" | "endHead" | "startLabel" | "endLabel">>
+      Partial<
+        Pick<
+          DiagramEdge,
+          | "direction"
+          | "startHead"
+          | "endHead"
+          | "startLabel"
+          | "endLabel"
+          | "startBadge"
+          | "endBadge"
+          | "label"
+          | "labelAlign"
+          | "tech"
+          | "date"
+          | "seq"
+        > &
+          Pick<ViewEdge, "hush">
+      >
   >,
   nodeOf: (id: string) => UncrossNode | undefined,
   notation?: Notation,
+  /** The frames drawn round a node, innermost first (`framesRound`): what an end that goes `through` comes out of. */
+  framesOf?: (id: string) => readonly SurroundingFrame[],
 ): Map<string, EndSlots> {
+  if (edges.some((e) => e.hush === "line")) {
+    const slots = lineEndSlots(edges.filter((e) => e.hush !== "line"), nodeOf, notation, framesOf);
+    for (const e of edges) {
+      if (e.hush !== "line") continue;
+      for (const [id, entry] of lineEndSlots([{ ...e, hush: undefined }], nodeOf, notation, framesOf)) slots.set(id, entry);
+    }
+    return slots;
+  }
   const slots = uncrossFieldAnchors(edges, nodeOf);
+  const lanes: LaneEnd[] = [];
   const anchorNode = (n: UncrossNode): FieldAnchorNode => ({
     fields: n.fields,
     description: n.description,
@@ -3051,17 +3304,28 @@ export function lineEndSlots(
     if (!s || !t || e.source === e.target) continue;
     const start = rowAnchor(e.start, e.startField, anchorNode(s), anchorNode(t));
     const end = rowAnchor(e.end, e.endField, anchorNode(t), anchorNode(s));
-    const sides = endSides(s.box, t.box, { start: start.anchor, end: end.anchor, points: e.points });
+    const out = {
+      start: framesOf && start.anchor?.through ? wayOut(start.anchor.side, e.source, e.target, framesOf) : undefined,
+      end: framesOf && end.anchor?.through ? wayOut(end.anchor.side, e.target, e.source, framesOf) : undefined,
+    };
+    // One that goes straight out of its group sets off from where it comes out.
+    const from = out.start ? comesOutAt(s.box, start.anchor!, out.start.at) : s.box;
+    const to = out.end ? comesOutAt(t.box, end.anchor!, out.end.at) : t.box;
+    const sides = endSides(from, to, { start: start.anchor, end: end.anchor, points: e.points });
     const points = e.points ?? [];
-    const direction = e.direction ?? "forward";
+    const marks = lineEndMarks(e, notation);
+    // How far the line runs sideways between its boxes: what a label at an end wraps to.
+    const reachX = ({ x, width }: Box, side: EdgeAnchorSide) => (side === "left" ? x : side === "right" ? x + width : x + width / 2);
+    const run = Math.abs(reachX(t.box, sides.end) - reachX(s.box, sides.start));
     const add = (
       which: "start" | "end",
       placed: { anchor: EdgeAnchor | undefined; onRow: boolean },
       node: string,
       other: Box,
-      head: EdgeHead | undefined,
-      label: string | undefined,
+      drawn: EndMarks,
     ) => {
+      const way = out[which];
+      if (way) slots.set(e.id, { ...slots.get(e.id), [which === "start" ? "startThrough" : "endThrough"]: way.at });
       if (placed.onRow || placed.anchor?.t !== undefined) return;
       const side = sides[which];
       // The first thing the line travels to from this end: its nearest waypoint, else the other box.
@@ -3070,24 +3334,79 @@ export function lineEndSlots(
           ? points[0]
           : points[points.length - 1]
         : [other.x + other.width / 2, other.y + other.height / 2];
+      const { before, after, gap, roomy } = endRoom(drawn, side, e.labelAlign === which ? { ...e, run } : undefined);
+      if (way) {
+        const run = side === "bottom" ? other.y - way.at : side === "top" ? way.at - other.y - other.height : side === "right" ? other.x - way.at : way.at - other.x - other.width;
+        lanes.push({ id: e.id, which, frame: way.frame, side, box: which === "start" ? s.box : t.box, room: { before, after, gap }, far: side === "left" || side === "right" ? y : x, run });
+        return;
+      }
       ends.push({
         id: e.id,
         which,
         node,
         side,
-        span: endGlyphSpan(head, endNotation(label, notation).marker),
+        span: endGlyphSpan(drawn.head, drawn.marker),
+        ...(roomy ? { room: { before, after, gap } } : {}),
         far: side === "left" || side === "right" ? y : x,
       });
     };
-    add("start", start, e.source, t.box, e.startHead ?? (direction === "both" ? "arrow" : undefined), e.startLabel);
-    add("end", end, e.target, s.box, e.endHead ?? (direction !== "none" ? "arrow" : undefined), e.endLabel);
+    add("start", start, e.source, to, marks.start);
+    add("end", end, e.target, from, marks.end);
   }
+  if (lanes.length) for (const [id, entry] of laneSlots(lanes, besideLanes(edges, nodeOf, framesOf!))) slots.set(id, { ...slots.get(id), ...entry });
   for (const [id, entry] of bundleSideEnds(ends, (id) => nodeOf(id)?.box)) {
     slots.set(id, { ...slots.get(id), ...entry });
   }
   spreadSharedRows(edges, nodeOf, slots);
   return slots;
 }
+
+/** Where the lines that stay in their groups meet their boxes: what a line running out of one keeps clear of. */
+function besideLanes(
+  edges: ReadonlyArray<Pick<DiagramEdge, "source" | "target" | "start" | "end" | "points">>,
+  nodeOf: (id: string) => UncrossNode | undefined,
+  framesOf: (id: string) => readonly SurroundingFrame[],
+): LaneNeighbour[] {
+  return edges.flatMap((e) => {
+    const s = nodeOf(e.source)?.box;
+    const t = nodeOf(e.target)?.box;
+    if (!s || !t || e.source === e.target) return [];
+    const sides = endSides(s, t, { start: e.start, end: e.end, points: e.points });
+    return (["start", "end"] as const).flatMap((which) => {
+      if (e[which]?.through) return [];
+      const [id, box, side] = which === "start" ? [e.source, s, sides.start] : [e.target, t, sides.end];
+      const at = e[which]?.t ?? 0.5;
+      const upright = side === "top" || side === "bottom";
+      const x = upright ? box.x + box.width * at : side === "left" ? box.x : box.x + box.width;
+      const y = upright ? (side === "top" ? box.y : box.y + box.height) : box.y + box.height * at;
+      return framesOf(id).map((frame) => ({ frame: frame.id, x, y, upright }));
+    });
+  });
+}
+
+/** On a box's own level, whether a box is in the frame that is that box, rather than beside it. */
+export const inLevelFrame = (node: Pick<DiagramNode, "id" | "outside">): boolean => !node.outside && !isGhostNodeId(node.id) && !isBoundaryNodeId(node.id);
+
+/**
+ * The frames drawn round each node of a canvas, for `lineEndSlots`: the groups
+ * it is in, and on a box's own level the frame that is the box. `boxOf` is
+ * where a node is drawn, or nothing for one that isn't.
+ */
+export function drawnFrames(
+  nodes: Iterable<Pick<DiagramNode, "id" | "outside"> & { parentId?: string | null }>,
+  boxOf: (id: string) => Box | undefined,
+): (id: string) => readonly SurroundingFrame[] {
+  const byId = new Map([...nodes].map((n) => [n.id, n]));
+  const level = [...byId.keys()].find(isBoundaryNodeId);
+  return framesRound((id) => {
+    const node = byId.get(id);
+    if (!node || node.parentId) return node?.parentId;
+    return level && inLevelFrame(node) ? level : null;
+  }, boxOf);
+}
+
+/** Whether either end of a line runs straight out of its group: that is its route, and no router's to change. */
+export const runsThrough = (edge: Pick<DiagramEdge, "start" | "end">): boolean => !!edge.start?.through || !!edge.end?.through;
 
 /**
  * Lines that land on one row land side by side inside it. A table's primary key is
@@ -3157,13 +3476,19 @@ function spreadSharedRows(
 export function withEndSlots(
   anchors: { start?: EdgeAnchor; end?: EdgeAnchor },
   slots: EndSlots | undefined,
-): { start?: EdgeAnchor; end?: EdgeAnchor } {
+): { start?: EdgeAnchor; end?: EdgeAnchor } & Pick<EdgePathSpec, "startThrough" | "endThrough" | "bend"> {
   if (!slots) return anchors;
   const placed = (anchor: EdgeAnchor | undefined, t: number | undefined, side: EdgeAnchorSide | undefined) =>
     t === undefined ? anchor : anchor ? { ...anchor, t } : side ? { side, t } : undefined;
   const start = placed(anchors.start, slots.start, slots.startSide);
   const end = placed(anchors.end, slots.end, slots.endSide);
-  return { ...(start ? { start } : {}), ...(end ? { end } : {}) };
+  return {
+    ...(start ? { start } : {}),
+    ...(end ? { end } : {}),
+    ...(slots.startThrough !== undefined ? { startThrough: slots.startThrough } : {}),
+    ...(slots.endThrough !== undefined ? { endThrough: slots.endThrough } : {}),
+    ...(slots.bend !== undefined ? { bend: slots.bend } : {}),
+  };
 }
 
 /**
@@ -3177,7 +3502,23 @@ function validateAnchor(raw: unknown): EdgeAnchor | undefined {
   if (!(EDGE_ANCHOR_SIDES as readonly string[]).includes(side as string)) return undefined;
   const t = clamp(num((raw as { t?: unknown }).t, 0.5), 0, 1);
   const auto = (raw as { auto?: unknown }).auto === true ? { auto: true } : {};
-  return t === 0.5 ? { side: side as EdgeAnchorSide, ...auto } : { side: side as EdgeAnchorSide, t, ...auto };
+  const through = (raw as { through?: unknown }).through === true ? { through: true } : {};
+  return { side: side as EdgeAnchorSide, ...(t === 0.5 ? {} : { t }), ...auto, ...through };
+}
+
+/**
+ * A line that says which kind of a pack's it is (methods.ts) and nothing about
+ * how it looks, drawn as that kind is: what a model or a person writing the
+ * JSON leaves out. Only a line with neither a style nor a colour, which a
+ * validated one always has, so what somebody changed by hand is never undone.
+ */
+function dressed(edge: DiagramEdge, byId: ReadonlyMap<string, DiagramNode>): DiagramEdge {
+  const relation = typeof edge.relation === "string" ? edge.relation.trim() : "";
+  if (edge.style !== undefined || edge.color !== undefined || !methodOfRelation(relation)) return edge;
+  const def = knownRelation(relation)!;
+  const ends = { source: byId.get(String(edge.source))!.kind as string, target: byId.get(String(edge.target))!.kind as string };
+  const said = Object.fromEntries(Object.entries(edge).filter(([, value]) => value !== undefined && value !== null));
+  return { ...relationDressing(def, ends), ...said, label: edge.label || def.keyword || "" } as DiagramEdge;
 }
 
 /**
@@ -3227,8 +3568,18 @@ function validateEdgePoints(raw: unknown): Array<[number, number]> | undefined {
  * their placement in the focused view (coordinate identity).
  */
 export interface ViewRecord {
-  /** Placement overrides for `ghost:` nodes in this view. */
+  /**
+   * Placement overrides in this view: for a `ghost:` node, and for a child
+   * standing outside the frame (`DiagramNode.outside`), which keeps its own size.
+   */
   nodes?: Record<string, { x: number; y: number; w: number; h: number }>;
+  /** Which side of the frame a `ghost:` node stands on, when its lines would say another. */
+  sides?: Record<string, LevelSide>;
+  /**
+   * Whether a `ghost:` node is on this level at all, where somebody has said:
+   * chosen for it, or hidden from it. Its lines are the document's either way.
+   */
+  shown?: Record<string, boolean>;
   /** Route overrides for `ghost:` edges in this view. */
   edges?: Record<
     string,
@@ -3263,14 +3614,27 @@ export function validateViewRecords(raw: unknown): Record<string, ViewRecord> | 
       if (Object.keys(nodes).length) view.nodes = nodes;
     }
 
+    const rawSides = (entry as { sides?: unknown }).sides;
+    if (rawSides && typeof rawSides === "object" && !Array.isArray(rawSides)) {
+      const sides = Object.entries(rawSides as Record<string, unknown>).filter((e): e is [string, LevelSide] => !!e[0] && LEVEL_SIDES.includes(e[1] as LevelSide));
+      if (sides.length) view.sides = Object.fromEntries(sides);
+    }
+
+    const rawShown = (entry as { shown?: unknown }).shown;
+    if (rawShown && typeof rawShown === "object" && !Array.isArray(rawShown)) {
+      const shown = Object.entries(rawShown as Record<string, unknown>).filter((e): e is [string, boolean] => !!e[0] && typeof e[1] === "boolean");
+      if (shown.length) view.shown = Object.fromEntries(shown);
+    }
+
     const rawEdges = (entry as { edges?: unknown }).edges;
     if (rawEdges && typeof rawEdges === "object" && !Array.isArray(rawEdges)) {
       const edges: NonNullable<ViewRecord["edges"]> = {};
       for (const [id, rec] of Object.entries(rawEdges as Record<string, unknown>)) {
         if (!id || !rec || typeof rec !== "object") continue;
         const route: NonNullable<ViewRecord["edges"]>[string] = {};
-        const labelT = clamp(num((rec as { labelT?: unknown }).labelT, 0.5), 0.15, 0.85);
-        if (labelT !== 0.5) route.labelT = labelT;
+        // The middle is said too: a level keeps a line's words at one end unless told where they go.
+        const labelT = num((rec as { labelT?: unknown }).labelT, NaN);
+        if (!Number.isNaN(labelT)) route.labelT = clamp(labelT, 0.15, 0.85);
         const start = validateAnchor((rec as { start?: unknown }).start);
         if (start) route.start = start;
         const end = validateAnchor((rec as { end?: unknown }).end);
@@ -3282,7 +3646,7 @@ export function validateViewRecords(raw: unknown): Record<string, ViewRecord> | 
       if (Object.keys(edges).length) view.edges = edges;
     }
 
-    if (view.nodes || view.edges) out[focusId] = view;
+    if (view.nodes || view.sides || view.shown || view.edges) out[focusId] = view;
   }
   return Object.keys(out).length ? out : undefined;
 }
@@ -3293,10 +3657,12 @@ export function validateViewRecords(raw: unknown): Record<string, ViewRecord> | 
 export const COLLAPSED_SIZE = { w: 180, h: 44 } as const;
 
 /** Ids of nodes whose descendants are hidden below them (they render closed). */
-function hiddenBelow(t: DiagramTemplate, closed: ReadonlySet<string>): Set<string> {
-  if (!closed.size) return new Set();
+function hiddenBelow(t: DiagramTemplate, closed: ReadonlySet<string>, open?: ReadonlySet<string>): Set<string> {
+  // What stands outside its parent is on the parent's own level only, even
+  // when the parent is a group whose other children are drawn right here.
+  const hidden = new Set<string>(t.nodes.filter((n) => n.outside && n.parentId && !open?.has(n.parentId)).map((n) => n.id));
+  if (!closed.size && !hidden.size) return hidden;
 
-  const hidden = new Set<string>();
   let grew = true;
   while (grew) {
     grew = false;
@@ -3336,7 +3702,7 @@ export function foldedContainers(
 ): Set<string> {
   if (t.settings?.groupContents !== "hide") return new Set();
   const containerSet = new Set(opts.containerKinds ?? CONTAINER_KINDS);
-  const parentIds = new Set(t.nodes.map((n) => n.parentId).filter((p): p is string => !!p));
+  const parentIds = new Set(t.nodes.filter((n) => !n.outside).map((n) => n.parentId).filter((p): p is string => !!p));
   return new Set(
     t.nodes
       .filter((n) => containerSet.has(n.kind as string) && parentIds.has(n.id))
@@ -3384,34 +3750,82 @@ export function hiddenByCollapse(
  * Only the nodes hidden inline by non-container parents — transient collapse
  * flags deliberately ignored. This is the set view derivation keys on: which
  * level a node belongs to must not change when the user collapses a group.
+ *
+ * Seen from `within`, a node of the document, what that node is in is open:
+ * the others in there with it stand beside it, however deep it is.
  */
 export function hiddenInline(
   t: DiagramTemplate,
   containerKinds?: readonly string[],
+  within?: string,
 ): Set<string> {
-  return hiddenBelow(t, cardParentIds(t, containerKinds));
+  const open = new Set<string>();
+  if (within !== undefined) {
+    const parentOf = new Map(t.nodes.map((n) => [n.id, n.parentId]));
+    for (let at = parentOf.get(within); at && !open.has(at); at = parentOf.get(at)) open.add(at);
+  }
+  return hiddenBelow(t, new Set([...cardParentIds(t, containerKinds)].filter((id) => !open.has(id))), open);
+}
+
+/** A line as a canvas draws it: between the boxes that show there, which may be round what it is really to. */
+export interface RolledLine {
+  edge: DiagramEdge;
+  source: string;
+  target: string;
+  /** Moved off its own ends, on to boxes that hold them. */
+  rerouted: boolean;
+  /** Drawn for several lines, so that what one of them says is not said. */
+  summarising: boolean;
+  /** The words to draw on it. */
+  label: string;
 }
 
 /**
- * "Is this the only edge running between those two boxes?" — asked of an edge
- * list under some anchoring, so the caller decides what counts as an endpoint.
- *
- * A re-routed edge usually summarises several originals, which is why the
- * derivations blank its label: "read/write" is a claim about one of the six
- * lines converging on a chip, not about the bundle. But when exactly ONE edge
- * lands on a pair there is nothing to summarise, and dropping its words loses
- * information for no reason. `scopedView` has always drawn that distinction
- * (`keepPayload = single && crossing`); this is the same rule, shared so the
- * canvas and the image exporters cannot answer it differently.
+ * The lines a canvas draws for these, `anchor` saying which box shows for a
+ * node. One whose ends both show is itself. The rest are drawn once a pair,
+ * and not at all where a line of the canvas's own already runs the same way
+ * between those boxes: that says what this canvas has to say of the two, and
+ * the others are the detail of it, for the levels inside. One that stands for
+ * several says only what they all say. Wiring inside one box is not drawn;
+ * a loop the document states is.
  */
-export function onlyEdgeBetween(
-  edges: readonly DiagramEdge[],
-  anchor: (nodeId: string) => string,
-): (edge: DiagramEdge) => boolean {
-  const key = (edge: DiagramEdge) => `${anchor(edge.source)}\u0000${anchor(edge.target)}`;
-  const counts = new Map<string, number>();
-  for (const edge of edges) counts.set(key(edge), (counts.get(key(edge)) ?? 0) + 1);
-  return (edge) => counts.get(key(edge)) === 1;
+export function rollUpLines(edges: readonly DiagramEdge[], anchor: (nodeId: string) => string): RolledLine[] {
+  const key = (source: string, target: string) => `${source}\u0000${target}`;
+  const own = new Set<string>();
+  const alike = new Map<string, DiagramEdge[]>();
+  const placed = edges.map((edge) => {
+    const source = anchor(edge.source);
+    const target = anchor(edge.target);
+    const rerouted = source !== edge.source || target !== edge.target;
+    const pair = key(source, target);
+    if (!rerouted) own.add(pair);
+    else (alike.get(pair) ?? alike.set(pair, []).get(pair)!).push(edge);
+    return { edge, source, target, rerouted, pair };
+  });
+  return placed.flatMap(({ edge, source, target, rerouted, pair }): RolledLine[] => {
+    if (!rerouted) return [{ edge, source, target, rerouted, summarising: false, label: edge.label }];
+    const all = alike.get(pair)!;
+    if (source === target || own.has(pair) || all[0] !== edge) return [];
+    const said = all.every((e) => e.label === edge.label);
+    return [{ edge, source, target, rerouted, summarising: all.length > 1, label: said ? edge.label : "" }];
+  });
+}
+
+/**
+ * Where a line's end is, settled: the box it is drawn to, and the part inside
+ * that it goes on to, if there is one and it is in there. An open frame draws
+ * what it holds, so there the line goes as far as what shows.
+ */
+function settleEnd(id: string, part: unknown, byId: ReadonlyMap<string, DiagramNode>, containers: ReadonlySet<string>): { id: string; part?: string } {
+  if (typeof part !== "string" || part === id || !byId.has(part)) return { id };
+  /** From just inside the box down to the part. */
+  const way: DiagramNode[] = [];
+  let at = byId.get(part);
+  for (; at && at.id !== id && !way.includes(at); at = at.parentId ? byId.get(at.parentId) : undefined) way.unshift(at);
+  if (at?.id !== id) return { id };
+  let end = id;
+  while (way.length && containers.has(byId.get(end)!.kind as string) && !way[0]!.outside) end = way.shift()!.id;
+  return way.length ? { id: end, part } : { id: end };
 }
 
 /**
@@ -3434,6 +3848,31 @@ export function visibleAnchor(
   return id;
 }
 
+/**
+ * Lines that only a box's own level shows: from something standing outside its
+ * frame (`DiagramNode.outside`) to the box, or to what is in it. Anywhere else
+ * both ends are inside the box, and for an open group, drawn with its contents
+ * showing, that leaves a line from one of them to the group round it.
+ */
+export function levelOnlyEdges(t: DiagramTemplate): Set<string> {
+  const only = new Set<string>();
+  if (!t.nodes.some((n) => n.outside && n.parentId)) return only;
+  const byId = new Map(t.nodes.map((n) => [n.id, n]));
+  /** The node and all round it, innermost first. */
+  const pathOf = (id: string): string[] => {
+    const path: string[] = [];
+    for (let at = byId.get(id); at && !path.includes(at.id); at = at.parentId ? byId.get(at.parentId) : undefined) path.push(at.id);
+    return path;
+  };
+  for (const e of t.edges) {
+    if (e.source === e.target) continue;
+    const ends = [pathOf(e.source), pathOf(e.target)] as const;
+    // The outermost box one end stands outside of, and whether the other is that box or in it.
+    if (ends.some((path, i) => path.some((id) => byId.get(id)!.outside && ends[1 - i]!.includes(byId.get(id)!.parentId!)))) only.add(e.id);
+  }
+  return only;
+}
+
 /** Synthetic id marker for edges re-routed to a collapsed chip. */
 export const COLLAPSED_EDGE_PREFIX = "collapsed:";
 export const isCollapsedEdgeId = (id: string) => id.startsWith(COLLAPSED_EDGE_PREFIX);
@@ -3453,6 +3892,28 @@ export const GHOST_EDGE_PREFIX = "ghost:";
 export const isBoundaryNodeId = (id: string) => id.startsWith(BOUNDARY_NODE_PREFIX);
 export const isGhostNodeId = (id: string) => id.startsWith(GHOST_NODE_PREFIX);
 export const isGhostEdgeId = (id: string) => id.startsWith(GHOST_EDGE_PREFIX);
+
+/**
+ * What a level's view says of how to draw a node, beyond the node itself: as an
+ * icon and a name (`brief`), or as the card a side's neighbours are listed on
+ * (`card`). Worked out with the view and never part of a document: validation
+ * drops it.
+ */
+export type ViewNode = DiagramNode & { brief?: NodeBrief; card?: LevelCard; /** What a method numbers it: see `methodNumbers`. */ number?: string };
+/** A card listing what stands on one side of a level's frame. */
+export interface LevelCard {
+  /** How many it lists. */
+  count: number;
+}
+/**
+ * What a level's view keeps quiet about a line: "words", which its neighbour
+ * says instead, or the whole "line", drawn only while one of its ends is
+ * pointed at or selected.
+ */
+export type EdgeHush = "words" | "line";
+/** A line as a level's view has it. Like `ViewNode`, never part of a document. */
+export type ViewEdge = DiagramEdge & { hush?: EdgeHush };
+
 /** The document id a ghost stands in for — the target of click-to-navigate. */
 export const ghostSourceId = (id: string) => id.slice(GHOST_NODE_PREFIX.length);
 
@@ -4012,9 +4473,12 @@ function validateHeartbeat(raw: unknown): HeartbeatSettings | undefined {
  * have to be rejected explicitly or a missing width becomes a zero width.
  */
 function num(v: unknown, fallback: number): number {
-  if (v === null || v === undefined || v === "") return fallback;
-  const n = Number(v);
-  return Number.isFinite(n) ? n : fallback;
+  return givesNumber(v) ? Number(v) : fallback;
+}
+
+/** Whether a value says a number, as `num` reads it: blank and unreadable ones don't. */
+export function givesNumber(v: unknown): boolean {
+  return v !== null && v !== undefined && v !== "" && Number.isFinite(Number(v));
 }
 
 /** Like `num`, but for values where zero and negatives are meaningless. */
@@ -4062,29 +4526,12 @@ function normalizeHexColor(raw: unknown): { hex: string; alpha?: number } | null
  * reply or a pasted document. Lightly damaged JSON (smart quotes, trailing
  * commas, a truncated reply) is healed by json-repair rather than rejected;
  * what can't be healed throws a user-facing message pointing at the damage.
+ *
+ * It says nothing about what was lost on the way: `parseLlmTemplateReport`
+ * (validation-report.ts) does.
  */
 export function parseLlmTemplate(llmText: string, opts?: ValidateOptions): DiagramTemplate {
-  return parseLlmTemplateReport(llmText, opts).template;
-}
-
-/**
- * `parseLlmTemplate`, plus what the healer had to do to get there.
- *
- * `truncated` is the one a caller must not swallow: a reply cut off by
- * max_tokens closes cleanly and validates cleanly, so the nodes and edges
- * that never arrived are indistinguishable from ones the model chose to
- * delete — and a refine merges that as a deletion.
- */
-export function parseLlmTemplateReport(
-  llmText: string,
-  opts?: ValidateOptions,
-): { template: DiagramTemplate; repairs: string[]; truncated: boolean } {
-  const parsed = parseLlmJsonReport(llmText);
-  return {
-    template: validateTemplate(parsed.value, opts),
-    repairs: parsed.repairs,
-    truncated: parsed.truncated,
-  };
+  return validateTemplate(parseLlmJson(llmText), opts);
 }
 
 // ─── Geometry helpers ────────────────────────────────────────────────────────
@@ -4219,6 +4666,11 @@ export type DiagramNodeData = {
   fields?: NodeField[];
   fontSize?: number;
   zoneId?: string | null;
+  /** Which side of its parent's frame it stands on, on the parent's level: see `DiagramNode.outside`. */
+  outside?: LevelSide;
+  /** Drawn as an icon and a name, or as a side's card, by a level's view: see `ViewNode`. */
+  brief?: NodeBrief;
+  card?: LevelCard;
   providers?: string[];
   tags?: string[];
   url?: string;
@@ -4280,11 +4732,15 @@ export type DiagramEdgeData = {
   style: EdgeStyle;
   color: EdgeColor;
   labelT: number;
+  /** Which end the words stand at, when they don't ride the line at `labelT`. */
+  labelAlign?: LabelAlign;
   label: string;
   providers?: string[];
   tech?: string;
   /** The relationship kind; see the schema field of the same name. */
   relation?: string;
+  /** What a level's view keeps quiet about it: see `EdgeHush`. */
+  hush?: EdgeHush;
   /** A view artifact: this line stands in for several that end inside a folded group, and is none of them. */
   bundle?: boolean;
   /** Doesn't shape the layout; see the schema field of the same name. */
@@ -4293,6 +4749,12 @@ export type DiagramEdgeData = {
   /** End glyph overrides; see the schema field of the same name. */
   startHead?: EdgeHead;
   endHead?: EdgeHead;
+  /** The badge at each end; see the schema field of the same name. */
+  startBadge?: EndBadge;
+  endBadge?: EndBadge;
+  /** The part inside the box at each end; see the schema field of the same name. */
+  sourcePart?: string;
+  targetPart?: string;
   seq?: number;
   date?: DiagramDate;
   /**
@@ -4656,14 +5118,20 @@ export function toReactFlow(
     .map((n) => {
       const depth = depthOf(n, byId);
       const ghost = !!visible && !visible.nodes.has(n.id);
-      const isContainer = containers.has(n.kind as string);
+      const { brief, card } = n as ViewNode;
+      // An icon and a name is drawn the same whatever it is of.
+      const isContainer = !brief && containers.has(n.kind as string);
       const type = isContainer
-        ? "group"
-        : annotations.has(n.kind as string)
-          ? "annotation"
-          : points.has(n.kind as string)
-            ? "point"
-            : "shape";
+        ? card
+          ? "levelcard"
+          : "group"
+        : brief
+          ? "brief"
+          : annotations.has(n.kind as string)
+            ? "annotation"
+            : points.has(n.kind as string)
+              ? "point"
+              : "shape";
       // A closed container renders as a compact chip; its stored w/h are
       // the expanded size and come back untouched on expand.
       const chip = chipped(n);
@@ -4680,6 +5148,9 @@ export function toReactFlow(
           ...(n.fields?.length ? { fields: n.fields } : {}),
           fontSize: n.fontSize,
           zoneId: n.zoneId ?? null,
+          ...(n.outside ? { outside: n.outside } : {}),
+          ...(brief ? { brief } : {}),
+          ...(card ? { card } : {}),
           ...(n.providers?.length ? { providers: n.providers } : {}),
           ...(n.tags?.length ? { tags: n.tags } : {}),
           ...(n.url ? { url: n.url } : {}),
@@ -4742,44 +5213,27 @@ export function toReactFlow(
   const renderedNodeIds = new Set(diagramNodes.map((n) => n.id));
   const defaultRouting = resolveRouting(t.meta?.routing);
 
-  const rerouteSeen = new Set<string>();
   // Provider hiding drops an edge; collapse RE-ROUTES it (below). In ghost
   // mode an edge renders whenever both ends are on the canvas, so a ghosted
   // node still shows what it connects to.
+  const levelOnly = levelOnlyEdges(t);
   const shown = t.edges.filter((e) =>
-    !visible
+    levelOnly.has(e.id)
+      ? false
+      : !visible
       ? true
       : showHidden
         ? renderedNodeIds.has(visibleAnchor(e.source, byId, collapseHidden)) &&
           renderedNodeIds.has(visibleAnchor(e.target, byId, collapseHidden))
         : visible.edges.has(e.id),
   );
-  // Asked of the edges that actually render: a hidden sibling must not talk
-  // this one out of its own label.
-  const alone = onlyEdgeBetween(shown, (id) => visibleAnchor(id, byId, collapseHidden));
-  const edges: RFEdge[] = shown
-    .flatMap((e) => {
-      // Edges into a collapsed group attach to its chip instead of vanishing —
-      // the chip must still show what the hidden contents talk to.
-      const source = visibleAnchor(e.source, byId, collapseHidden);
-      const target = visibleAnchor(e.target, byId, collapseHidden);
+  // Edges into a collapsed group attach to its chip instead of vanishing —
+  // the chip must still show what the hidden contents talk to. Asked of the
+  // edges that actually render: a hidden sibling must not talk one out of its
+  // own label.
+  const edges: RFEdge[] = rollUpLines(shown, (id) => visibleAnchor(id, byId, collapseHidden))
+    .flatMap(({ edge: e, source, target, rerouted, summarising, label }) => {
       if (!renderedNodeIds.has(source) || !renderedNodeIds.has(target)) return [];
-      // Both ends REMAPPED into the same collapsed group: internal wiring,
-      // not shown. A genuine self-loop (source === target in the document)
-      // is different — that's a retry arrow, and it renders as a loop.
-      if (source === target && (source !== e.source || target !== e.target)) return [];
-
-      const rerouted = source !== e.source || target !== e.target;
-      // A re-route that summarises nothing keeps its words — the same rule
-      // scopedView applies (`keepPayload = single && crossing`).
-      const summarising = rerouted && !alone(e);
-      if (rerouted) {
-        // Many hidden edges can converge on one chip pair; draw it once.
-        const key = `${source}→${target}`;
-        if (rerouteSeen.has(key)) return [];
-        rerouteSeen.add(key);
-      }
-
       return [
         {
           // Synthetic id so fromReactFlow can strip re-routed edges — they are
@@ -4795,42 +5249,7 @@ export function toReactFlow(
           zIndex:
             EDGE_Z_INDEX +
             Math.max(levels.get(source) ?? 0, levels.get(target) ?? 0) * STACK_BAND,
-          data: {
-            style: e.style,
-            color: e.color,
-            labelT: e.labelT ?? 0.5,
-            // A re-route that summarises SEVERAL originals cannot wear one of
-            // their labels; a lone one has nothing to summarise and keeps its
-            // own words.
-            label: summarising ? "" : e.label,
-            ...(e.providers?.length ? { providers: e.providers } : {}),
-            ...(!summarising && e.tech ? { tech: e.tech } : {}),
-            ...(!summarising && e.relation ? { relation: e.relation } : {}),
-            ...(summarising ? { bundle: true } : {}),
-            ...(e.secondary ? { secondary: true } : {}),
-            ...(!summarising && e.date ? { date: e.date } : {}),
-            ...(e.direction ? { direction: e.direction } : {}),
-            ...(e.startHead ? { startHead: e.startHead } : {}),
-            ...(e.endHead ? { endHead: e.endHead } : {}),
-            ...(!summarising && e.seq ? { seq: e.seq } : {}),
-            ...(e.routing ? { routing: e.routing } : {}),
-            // Anchors/waypoints describe the ORIGINAL endpoints' boxes; a
-            // re-routed edge connects different boxes, so they don't apply.
-            ...(!rerouted && e.start ? { start: e.start } : {}),
-            ...(!rerouted && e.end ? { end: e.end } : {}),
-            // Cardinality and row anchors name the ORIGINAL endpoints: "0..*"
-            // against a chip standing in for six hidden tables is a claim
-            // about none of them.
-            ...(!rerouted && e.startLabel ? { startLabel: e.startLabel } : {}),
-            ...(!rerouted && e.endLabel ? { endLabel: e.endLabel } : {}),
-            ...(!rerouted && e.startField ? { startField: e.startField } : {}),
-            ...(!rerouted && e.endField ? { endField: e.endField } : {}),
-            ...(!rerouted && e.points ? { points: e.points } : {}),
-            // A stand-in for several originals is none of them; a lone
-            // re-route is still the original edge and keeps its bag.
-            ...(!summarising && e.data ? { data: e.data } : {}),
-            routingResolved: e.routing ?? defaultRouting,
-          },
+          data: lineData(e, { rerouted, summarising, label, routing: defaultRouting }),
           style: {
             stroke: EDGE_COLOR_HEX[e.color],
             strokeDasharray: EDGE_DASH[e.style].join(" ") || undefined,
@@ -4841,6 +5260,106 @@ export function toReactFlow(
     });
 
   return { nodes: [...zoneNodes, ...diagramNodes], edges };
+}
+
+/**
+ * What a canvas line carries of the document's. One drawn between other boxes
+ * than its own (`rerouted`) keeps what is said of the line and drops what is
+ * said of its ends; one drawn for several (`summarising`) is none of them, and
+ * says only what they share.
+ */
+function lineData(
+  e: DiagramEdge,
+  { rerouted, summarising, label, routing }: { rerouted: boolean; summarising: boolean; label: string; routing: EdgeRouting },
+): DiagramEdgeData {
+  return {
+    style: e.style,
+    color: e.color,
+    labelT: e.labelT ?? 0.5,
+    ...(e.labelAlign ? { labelAlign: e.labelAlign } : {}),
+    ...(!rerouted && e.sourcePart ? { sourcePart: e.sourcePart } : {}),
+    ...(!rerouted && e.targetPart ? { targetPart: e.targetPart } : {}),
+    label,
+    ...(e.providers?.length ? { providers: e.providers } : {}),
+    ...(!summarising && e.tech ? { tech: e.tech } : {}),
+    ...(!summarising && e.relation ? { relation: e.relation } : {}),
+    ...(summarising ? { bundle: true } : {}),
+    ...(e.secondary ? { secondary: true } : {}),
+    ...((e as ViewEdge).hush ? { hush: (e as ViewEdge).hush } : {}),
+    ...(!summarising && e.date ? { date: e.date } : {}),
+    ...(e.direction ? { direction: e.direction } : {}),
+    ...(e.startHead ? { startHead: e.startHead } : {}),
+    ...(e.endHead ? { endHead: e.endHead } : {}),
+    // What a badge says is said of the one line it is on.
+    ...(!summarising && e.startBadge ? { startBadge: e.startBadge } : {}),
+    ...(!summarising && e.endBadge ? { endBadge: e.endBadge } : {}),
+    ...(!summarising && e.seq ? { seq: e.seq } : {}),
+    ...(e.routing ? { routing: e.routing } : {}),
+    // Anchors/waypoints describe the ORIGINAL endpoints' boxes; a
+    // re-routed edge connects different boxes, so they don't apply.
+    ...(!rerouted && e.start ? { start: e.start } : {}),
+    ...(!rerouted && e.end ? { end: e.end } : {}),
+    // Cardinality and row anchors name the ORIGINAL endpoints: "0..*"
+    // against a chip standing in for six hidden tables is a claim
+    // about none of them.
+    ...(!rerouted && e.startLabel ? { startLabel: e.startLabel } : {}),
+    ...(!rerouted && e.endLabel ? { endLabel: e.endLabel } : {}),
+    ...(!rerouted && e.startField ? { startField: e.startField } : {}),
+    ...(!rerouted && e.endField ? { endField: e.endField } : {}),
+    ...(!rerouted && e.points ? { points: e.points } : {}),
+    // A stand-in for several originals is none of them; a lone
+    // re-route is still the original edge and keeps its bag.
+    ...(!summarising && e.data ? { data: e.data } : {}),
+    routingResolved: e.routing ?? routing,
+  };
+}
+
+/**
+ * An edit made to a line that was drawn between the boxes its ends are in, as
+ * the document's line: it is the line between those boxes from now on, and goes
+ * on to the same two inside them. Null when nothing about it was edited, or it
+ * stands for several and is none of them.
+ */
+function claimLine(e: RFEdgeLike, base: DiagramTemplate, containerKinds: readonly string[] = CONTAINER_KINDS): DiagramEdge | null {
+  if (!isCollapsedEdgeId(e.id) || e.data?.bundle) return null;
+  const line = base.edges.find((own) => own.id === e.id.slice(COLLAPSED_EDGE_PREFIX.length));
+  if (!line) return null;
+  const now = (e.data ?? {}) as unknown as Record<string, unknown>;
+  const was = lineData(line, { rerouted: true, summarising: false, label: line.label, routing: resolveRouting(base.meta?.routing) }) as unknown as Record<string, unknown>;
+  const byId = new Map(base.nodes.map((n) => [n.id, n]));
+  const holds = (box: string, id: string) => {
+    const guard = new Set<string>();
+    for (let at: string | null | undefined = id; at && !guard.has(at); at = byId.get(at)?.parentId) {
+      if (at === box) return true;
+      guard.add(at);
+    }
+    return false;
+  };
+  const changed = [...new Set([...Object.keys(now), ...Object.keys(was)])].filter(
+    (key) => key !== "routingResolved" && key !== "hush" && JSON.stringify(now[key]) !== JSON.stringify(was[key]),
+  );
+  if (!changed.length && holds(e.source, line.source) && holds(e.target, line.target)) return null;
+  const inner = { source: line.sourcePart ?? line.source, target: line.targetPart ?? line.target };
+  const part = (box: string) => [inner.source, inner.target].find((id) => id !== box && holds(box, id));
+  const containers = new Set(containerKinds);
+  const from = settleEnd(e.source, part(e.source), byId, containers);
+  const to = settleEnd(e.target, part(e.target), byId, containers);
+  // A shut frame gives the line back to what is in it, and an end that is where
+  // it was keeps what was said of it. Said of a part, it isn't true of its box.
+  const sameStart = from.id === line.source;
+  const sameEnd = to.id === line.target;
+  const { start, startLabel, startField, end, endLabel, endField, points, ...own } = line;
+  return {
+    ...own,
+    ...(sameStart ? { start, startLabel, startField } : {}),
+    ...(sameEnd ? { end, endLabel, endField } : {}),
+    ...(sameStart && sameEnd ? { points } : {}),
+    ...Object.fromEntries(changed.map((key) => [key, now[key]])),
+    source: from.id,
+    target: to.id,
+    sourcePart: from.part,
+    targetPart: to.part,
+  } as DiagramEdge;
 }
 
 /**
@@ -4940,6 +5459,7 @@ export function fromReactFlow(
       fields: n.data?.fields,
       parentId: n.parentId ?? null,
       zoneId: n.data?.zoneId ?? null,
+      outside: n.data?.outside,
       providers: n.data?.providers,
       tags: n.data?.tags,
       url: n.data?.url,
@@ -4981,19 +5501,29 @@ export function fromReactFlow(
     };
   });
 
+  // Re-routed collapse edges and scoped-view ghost edges are view
+  // artifacts; the originals they stand in for come back via the
+  // carry-through below. One that is a line of the document's drawn from
+  // further out, and was edited here, is that line with the edit.
+  const claimed = new Map(edges.flatMap((e) => {
+    const line = opts.base && claimLine(e, opts.base, opts.containerKinds);
+    return line ? [[line.id, line] as const] : [];
+  }));
+  /** On the canvas by another name: not gone, whatever the document says of it by now. */
+  const byStandIn = new Set(edges.filter((e) => isCollapsedEdgeId(e.id)).map((e) => e.id.slice(COLLAPSED_EDGE_PREFIX.length)));
   const builtEdges = edges
-    // Re-routed collapse edges and scoped-view ghost edges are view
-    // artifacts; the originals they stand in for come back via the
-    // carry-through below.
     .filter((e) => !isCollapsedEdgeId(e.id) && !isGhostEdgeId(e.id))
     .map((e) => ({
       id: e.id,
       source: e.source,
       target: e.target,
+      sourcePart: e.data?.sourcePart,
+      targetPart: e.data?.targetPart,
       label: e.data?.label ?? "",
       style: e.data?.style ?? "solid",
       color: e.data?.color ?? "slate",
       labelT: e.data?.labelT ?? 0.5,
+      labelAlign: e.data?.labelAlign,
       providers: e.data?.providers,
       tech: e.data?.tech,
       relation: e.data?.relation,
@@ -5001,6 +5531,8 @@ export function fromReactFlow(
       direction: e.data?.direction,
       startHead: e.data?.startHead,
       endHead: e.data?.endHead,
+      startBadge: e.data?.startBadge,
+      endBadge: e.data?.endBadge,
       seq: e.data?.seq,
       date: e.data?.date,
       // The edge's OWN routing — never routingResolved, which would bake the
@@ -5054,14 +5586,19 @@ export function fromReactFlow(
       }
     }
     for (const edge of opts.base.edges) {
-      if (!presentEdges.has(edge.id) && wasEdgeHidden(edge)) {
+      if (!presentEdges.has(edge.id) && (byStandIn.has(edge.id) || wasEdgeHidden(edge))) {
+        const own = claimed.get(edge.id) ?? edge;
         builtEdges.push({
-          ...edge,
-          labelT: edge.labelT ?? 0.5,
-          providers: edge.providers,
+          ...own,
+          labelT: own.labelT ?? 0.5,
+          providers: own.providers,
         } as (typeof builtEdges)[number]);
       }
     }
+    // In the order the document has them: one that wasn't on the canvas is not
+    // to come out from under the rest for that.
+    const rank = new Map(opts.base.edges.map((e, i) => [e.id, i]));
+    builtEdges.sort((a, b) => (rank.get(a.id) ?? Infinity) - (rank.get(b.id) ?? Infinity) || 0);
   }
 
   const carriedZones = zones.length

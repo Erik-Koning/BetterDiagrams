@@ -248,6 +248,8 @@ test.describe("editing from the hierarchy view", () => {
     const right = page.getByRole("button", { name: /Add a box beside Orders, on its right/ });
     await expect(right).toBeVisible();
     await expect(page.getByRole("button", { name: /Add a box (above|below) Orders/ })).toHaveCount(2);
+    // Grown in first: hover() tries again on one still growing, and scrolls the canvas from under its own pointer.
+    await right.evaluate((el) => Promise.all(el.getAnimations().map((animation) => animation.finished)));
     await right.hover();
     // Where it will go, and what it will hang from.
     await expect(canvas.locator(".as-hier__ghostbar, .as-hier__ghost")).toBeVisible();

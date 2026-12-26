@@ -269,7 +269,7 @@ describe("per-view records (meta.views)", () => {
               bad: { x: "NaN", y: 2, w: 100, h: 50 },
               flat: { x: 1, y: 2, w: 0, h: 50 },
             },
-            edges: { silent: { labelT: 0.5 }, routed: { start: { side: "left" }, points: [[1.4, 2.6]] } },
+            edges: { silent: { labelT: "half" }, routed: { start: { side: "left" }, points: [[1.4, 2.6]] } },
           },
           empty: {},
           junk: "nope",

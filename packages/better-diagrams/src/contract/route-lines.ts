@@ -10,6 +10,7 @@
  * A line with a clear run keeps no waypoints at all, so it goes on floating as
  * its boxes move. A route is added only where the drawn line would hit a box.
  */
+import { withHeldSides } from "./relations";
 import { edgeGeometryFor, endSides, type Box } from "./geometry";
 import {
   boundsOf,
@@ -21,14 +22,16 @@ import {
   rectsOverlap,
   sampleGeometry,
   type Rect,
+  roomOfEnd,
   titleRect,
   zoneTitleRect,
   type Scene,
   type SceneBox,
   type SceneLine,
 } from "./layout-lint";
-import { fieldAnchors, KIND_SHAPES, resolveRouting, type DiagramEdge, type DiagramTemplate, type EdgeAnchor, type EdgeRouting } from "./schema";
+import { fieldAnchors, KIND_SHAPES, resolveRouting, runsThrough, type DiagramEdge, type DiagramTemplate, type EdgeAnchor, type EdgeRouting } from "./schema";
 import { routeOrthogonal } from "./route-orthogonal";
+import { endOffsets, stepBetween } from "./line-ends";
 import { isDiamondShape, isPointedShape } from "./shapes";
 import { cardParentIdsOf } from "./layout-frames";
 
@@ -121,13 +124,14 @@ export function restyleLines(template: DiagramTemplate, routing: EdgeRouting, op
   const was = resolveRouting(template.meta?.routing);
   const doc: DiagramTemplate = { ...template, meta: { ...template.meta, routing } };
   if (was === routing || (was !== "orthogonal" && routing !== "orthogonal")) return doc;
-  const placed = (a: EdgeAnchor | undefined) => !!a && a.auto === true;
+  const placed = (a: EdgeAnchor | undefined) => !!a && a.auto === true && !a.through;
+  const kinds = new Map(doc.nodes.map((n) => [n.id, n.kind as string]));
   const freed: DiagramTemplate = {
     ...doc,
     edges: doc.edges.map((e) => {
       if (e.routing || !e.points?.length || !placed(e.start) || !placed(e.end)) return e;
       const { points: _points, start: _start, end: _end, ...rest } = e;
-      return rest;
+      return withHeldSides(rest, kinds);
     }),
   };
   return settleLines(freed, { ...opts, keepWords: true });
@@ -165,16 +169,17 @@ export function rerouteAfterMove(template: DiagramTemplate, moved: Iterable<stri
     }
     return false;
   };
-  const placed = (a: EdgeAnchor | undefined) => !a || a.auto === true;
+  const placed = (a: EdgeAnchor | undefined) => !a || (a.auto === true && !a.through);
   const stale = (e: DiagramEdge) =>
     (e.routing ?? routing) === "orthogonal" && placed(e.start) && placed(e.end) && !!(e.points?.length || e.start || e.end) && (carried(e.source) || carried(e.target));
   if (!template.edges.some(stale)) return template;
+  const kinds = new Map(template.nodes.map((n) => [n.id, n.kind as string]));
   const freed: DiagramTemplate = {
     ...template,
     edges: template.edges.map((e) => {
       if (!stale(e)) return e;
       const { points: _points, start: _start, end: _end, ...rest } = e;
-      return rest;
+      return withHeldSides(rest, kinds);
     }),
   };
   if (template.nodes.length + template.edges.length > REROUTE_PAST) return freed;
@@ -214,7 +219,7 @@ function routeCanvas(doc: DiagramTemplate, frame: string | null, opts: SettleOpt
     const reach = boundsOf(line.samples);
     return obstaclesFor(line, scene).filter((b) => rectsOverlap(reach, b) && polylineHitsRect(line.samples, b, 2));
   };
-  const offenders = scene.lines.filter((line) => line.source.id !== line.target.id && hitsOf(line).length > 0);
+  const offenders = scene.lines.filter((line) => line.source.id !== line.target.id && !runsThrough(line.edge) && hitsOf(line).length > 0);
   /** Whether a real box is in the way, rather than only a container's name. */
   const blockedByBox = (line: SceneLine) => hitsOf(line).some((b) => "id" in b);
   const effort = offenders.length * scene.boxes.length;
@@ -641,9 +646,10 @@ function spreadEnds(doc: DiagramTemplate, frame: string | null, opts: SettleOpti
   }
   const scene = buildScene(doc, { containerKinds: opts.containerKinds, frame });
   type End = { line: SceneLine; which: "start" | "end"; box: SceneBox; side: "top" | "right" | "bottom" | "left"; far: number };
+  const roomOf = (end: End) => roomOfEnd(end.line, end.which, end.side);
   const groups = new Map<string, End[]>();
   // A side someone chose stays theirs, and bundles with its neighbours as ever.
-  const freeToMove = (a: EdgeAnchor | undefined) => !a || a.auto === true;
+  const freeToMove = (a: EdgeAnchor | undefined) => !a || (a.auto === true && !a.through);
   for (const line of scene.lines) {
     const { edge, source, target } = line;
     if (source.id === target.id || squared.has(edge.id)) continue;
@@ -687,7 +693,11 @@ function spreadEnds(doc: DiagramTemplate, frame: string | null, opts: SettleOpti
     const length = vertical ? box.h : box.w;
     const across = vertical ? box.w : box.h;
     const usable = Math.max(0, length - END_INSET * 2);
-    const crowded = () => group.length > 1 && usable / (group.length - 1) < END_CLEAR;
+    const crowded = () => {
+      if (group.length < 2) return false;
+      const rooms = [...group].sort((a, b) => a.far - b.far).map(roomOf);
+      return usable < rooms.slice(1).reduce((sum, room, i) => sum + Math.max(END_CLEAR, stepBetween(rooms[i]!, room)), 0);
+    };
     if (!crowded()) continue;
     const low = vertical ? box.y : box.x;
     const before = (vertical ? "top" : "left") as End["side"];
@@ -710,8 +720,10 @@ function spreadEnds(doc: DiagramTemplate, frame: string | null, opts: SettleOpti
       const ends = moved[to]!;
       if (!ends.length) continue;
       // Furthest first was how they were taken; nearest the corner goes the nearest target.
-      ends.reverse().forEach((end, i) => {
-        const fromCorner = END_INSET + i * END_SPACING;
+      ends.reverse();
+      const offsets = endOffsets(ends.map((end) => roomOf({ ...end, side: to })), END_SPACING, Math.max(0, across - END_INSET * 2));
+      ends.forEach((end, i) => {
+        const fromCorner = END_INSET + offsets[i]!;
         const at = side === "right" || side === "bottom" ? across - fromCorner : fromCorner;
         set(end, { side: to, t: Math.round((at / across) * 1000) / 1000, auto: true });
       });
@@ -724,7 +736,6 @@ function spreadEnds(doc: DiagramTemplate, frame: string | null, opts: SettleOpti
     const { box, side } = group[0]!;
     const length = side === "left" || side === "right" ? box.h : box.w;
     const usable = Math.max(0, length - END_INSET * 2);
-    const spacing = Math.max(Math.min(END_SPACING, usable / Math.max(1, group.length - 1)), Math.min(END_MIN_SPACING, usable / Math.max(1, group.length - 1)));
     const alongCentre = side === "left" || side === "right" ? box.y + box.h / 2 : box.x + box.w / 2;
     const reachOf = (end: End) => {
       const other = end.which === "start" ? end.line.target : end.line.source;
@@ -738,7 +749,9 @@ function spreadEnds(doc: DiagramTemplate, frame: string | null, opts: SettleOpti
       if (Math.abs(a.far - b.far) > 1) return a.far - b.far;
       return a.far < alongCentre ? reachOf(a) - reachOf(b) : reachOf(b) - reachOf(a);
     });
-    const total = spacing * (group.length - 1);
+    // A badge, or words that stand by the box, take more of the side than an arrowhead.
+    const offsets = endOffsets(order.map(roomOf), END_SPACING, usable);
+    const total = offsets[offsets.length - 1]!;
     let first = length / 2 - total / 2;
     // A line going straight across to a box level with this one is the main line:
     // it stays dead centre, and the rest sit around it. Spreading them evenly would
@@ -750,14 +763,14 @@ function spreadEnds(doc: DiagramTemplate, frame: string | null, opts: SettleOpti
       return !end.line.edge.points?.length && Math.abs(centreOf(other) - centreOf(box)) <= 1;
     });
     if (straight >= 0) {
-      const wanted = length / 2 - spacing * straight;
+      const wanted = length / 2 - offsets[straight]!;
       const low = END_INSET;
       const high = length - END_INSET - total;
       first = Math.min(high, Math.max(low, wanted));
       if (high < low) first = length / 2 - total / 2;
     }
     order.forEach((end, i) => {
-      const at = first + spacing * i;
+      const at = first + offsets[i]!;
       set(end, { side, t: Math.round((at / length) * 1000) / 1000, auto: true });
     });
   }
@@ -765,15 +778,12 @@ function spreadEnds(doc: DiagramTemplate, frame: string | null, opts: SettleOpti
   // Dead level where nearly level: each line that faces straight across.
   const positionOf = (box: SceneBox, side: End["side"], t: number) =>
     side === "left" || side === "right" ? box.y + box.h * t : box.x + box.w * t;
-  const siblingsOn = new Map<string, number[]>();
+  const siblingsOn = new Map<string, Array<{ end: End; t: number }>>();
   for (const [key, group] of groups) {
     if (group.length < 2) continue;
     siblingsOn.set(
       key,
-      group.map((e) => {
-        const a = placed.get(e.line.edge.id)?.[e.which];
-        return a?.t ?? 0.5;
-      }),
+      group.map((end) => ({ end, t: placed.get(end.line.edge.id)?.[end.which]?.t ?? 0.5 })),
     );
   }
   for (const line of scene.lines) {
@@ -796,9 +806,15 @@ function spreadEnds(doc: DiagramTemplate, frame: string | null, opts: SettleOpti
     const length = b.side === "left" || b.side === "right" ? target.h : target.w;
     const moved = (b.t ?? 0.5) + delta / length;
     const key = `${target.id}|${b.side}`;
-    const others = (siblingsOn.get(key) ?? []).filter((t) => t !== (b.t ?? 0.5));
+    const others = (siblingsOn.get(key) ?? []).filter(({ t }) => t !== (b.t ?? 0.5));
+    const room = roomOfEnd(line, "end", b.side);
+    const tooNear = (other: { end: End; t: number }) => {
+      const theirs = roomOf(other.end);
+      const need = other.t < moved ? stepBetween(theirs, room) : stepBetween(room, theirs);
+      return Math.abs(other.t - moved) * length < Math.max(END_MIN_SPACING, need);
+    };
     if (moved * length < END_INSET || moved * length > length - END_INSET) continue;
-    if (others.some((t) => Math.abs(t - moved) * length < END_MIN_SPACING)) {
+    if (others.some(tooNear)) {
       // Blocked by a neighbour on the side: the whole group can slide instead,
       // keeping its spacing, if there's room for all of it.
       const group = groups.get(key) ?? [];
@@ -808,7 +824,7 @@ function spreadEnds(doc: DiagramTemplate, frame: string | null, opts: SettleOpti
       });
       if (slid.every(({ t }) => t * length >= END_INSET && t * length <= length - END_INSET)) {
         for (const { end, anchor, t } of slid) if (anchor) set(end, { ...anchor, t: Math.round(t * 1000) / 1000 });
-        siblingsOn.set(key, slid.map(({ t }) => t));
+        siblingsOn.set(key, slid.map(({ end, t }) => ({ end, t })));
       }
       continue;
     }
@@ -845,10 +861,11 @@ function placeWords(doc: DiagramTemplate, frame: string | null, opts: SettleOpti
   const solids = scene.boxes.filter((b) => !b.frame);
 
   const rects = new Map<string, Rect>(worded.map((l) => [l.edge.id, l.words!]));
+  const badges = scene.lines.flatMap((l) => l.badges ?? []);
   const chosen = new Map<string, number>();
   const rectAt = (line: SceneLine, t: number) => {
     const point = line.geo.at(t);
-    return edgeWordsRect({ ...line.geo, label: point }, t, line.edge)!;
+    return edgeWordsRect({ ...line.geo, label: point }, t, line.edge, scene.notation)!;
   };
   const titles = [
     ...scene.boxes.filter((b) => b.frame).map((b) => titleRect(b)),
@@ -863,6 +880,7 @@ function placeWords(doc: DiagramTemplate, frame: string | null, opts: SettleOpti
       else if (rectsOverlap(rect, b, 6)) cost += 12;
     }
     for (const t of titles) if (rectsOverlap(rect, t, 4)) cost += 100;
+    for (const b of badges) if (rectsOverlap(rect, b, 2)) cost += 100;
     const roomy = { x: rect.x - 6, y: rect.y - 6, w: rect.w + 12, h: rect.h + 12 };
     for (const f of frames) {
       if (straddles(rect, f)) cost += 40;
@@ -888,6 +906,8 @@ function placeWords(doc: DiagramTemplate, frame: string | null, opts: SettleOpti
   const homeOf = (line: SceneLine) => (isDiamondShape(KIND_SHAPES[line.source.node.kind as string]) ? 0.2 : 0.5);
   for (let pass = 0; pass < 2; pass += 1) {
     for (const line of worded) {
+      // Kept at an end of its line, it has nowhere to slide to.
+      if (line.edge.labelAlign) continue;
       const home = homeOf(line);
       const current = chosen.get(line.edge.id) ?? line.edge.labelT ?? home;
       if (home === 0.5 && costOf(line, rectAt(line, current)) === 0) continue;

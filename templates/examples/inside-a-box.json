@@ -1,0 +1,495 @@
+{
+  "version": 1,
+  "nodes": [
+    {
+      "id": "identity",
+      "label": "Identity & Access",
+      "kind": "service",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": 0,
+      "y": 242,
+      "w": 240,
+      "h": 76,
+      "fontSize": 13
+    },
+    {
+      "id": "tills",
+      "label": "Till System",
+      "kind": "external",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": 392,
+      "y": 190,
+      "w": 240,
+      "h": 76,
+      "fontSize": 13
+    },
+    {
+      "id": "crm",
+      "label": "CRM",
+      "kind": "external",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": 0,
+      "y": 66,
+      "w": 240,
+      "h": 76,
+      "fontSize": 13
+    },
+    {
+      "id": "warehouse",
+      "label": "Warehouse",
+      "kind": "external",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": 392,
+      "y": 314,
+      "w": 240,
+      "h": 76,
+      "fontSize": 13
+    },
+    {
+      "id": "orders",
+      "label": "Customer & Orders",
+      "kind": "service",
+      "icon": "cart",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": 868,
+      "y": 0,
+      "w": 240,
+      "h": 432,
+      "fontSize": 13
+    },
+    {
+      "id": "returns",
+      "label": "Returns",
+      "kind": "service",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": 1308,
+      "y": 178,
+      "w": 240,
+      "h": 76,
+      "fontSize": 13
+    },
+    {
+      "id": "desk",
+      "label": "Store Staff",
+      "kind": "service",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": 0,
+      "y": 366,
+      "w": 240,
+      "h": 76,
+      "fontSize": 13
+    },
+    {
+      "id": "search",
+      "label": "Order Search",
+      "kind": "service",
+      "icon": "none",
+      "description": "",
+      "parentId": "orders",
+      "zoneId": null,
+      "x": 24,
+      "y": 48,
+      "w": 172,
+      "h": 76,
+      "fontSize": 13
+    },
+    {
+      "id": "customer",
+      "label": "Customer Profile",
+      "kind": "service",
+      "icon": "none",
+      "description": "",
+      "parentId": "orders",
+      "zoneId": null,
+      "x": 24,
+      "y": 142,
+      "w": 172,
+      "h": 76,
+      "fontSize": 13
+    },
+    {
+      "id": "history",
+      "label": "Order History",
+      "kind": "service",
+      "icon": "none",
+      "description": "",
+      "parentId": "orders",
+      "zoneId": null,
+      "x": 24,
+      "y": 236,
+      "w": 172,
+      "h": 76,
+      "fontSize": 13
+    },
+    {
+      "id": "intake",
+      "label": "Sales Intake",
+      "kind": "service",
+      "icon": "none",
+      "description": "",
+      "parentId": "orders",
+      "zoneId": null,
+      "x": 24,
+      "y": 330,
+      "w": 172,
+      "h": 76,
+      "fontSize": 13
+    },
+    {
+      "id": "search-api",
+      "label": "Order Search API",
+      "kind": "service",
+      "icon": "plug",
+      "description": "",
+      "parentId": "orders",
+      "outside": "right",
+      "zoneId": null,
+      "x": 0,
+      "y": 0,
+      "w": 224,
+      "h": 76,
+      "fontSize": 13
+    },
+    {
+      "id": "customer-api",
+      "label": "Customer Profile API",
+      "kind": "service",
+      "icon": "plug",
+      "description": "",
+      "parentId": "orders",
+      "outside": "right",
+      "zoneId": null,
+      "x": 0,
+      "y": 0,
+      "w": 252,
+      "h": 76,
+      "fontSize": 13
+    },
+    {
+      "id": "history-api",
+      "label": "Order History API",
+      "kind": "service",
+      "icon": "plug",
+      "description": "",
+      "parentId": "orders",
+      "outside": "right",
+      "zoneId": null,
+      "x": 0,
+      "y": 0,
+      "w": 226,
+      "h": 76,
+      "fontSize": 13
+    },
+    {
+      "id": "records",
+      "label": "PostgreSQL",
+      "kind": "database",
+      "icon": "none",
+      "description": "",
+      "parentId": "orders",
+      "outside": "bottom",
+      "zoneId": null,
+      "x": 0,
+      "y": 0,
+      "w": 170,
+      "h": 76,
+      "fontSize": 13
+    },
+    {
+      "id": "index",
+      "label": "Search Index",
+      "kind": "database",
+      "icon": "none",
+      "description": "",
+      "parentId": "orders",
+      "outside": "bottom",
+      "zoneId": null,
+      "x": 0,
+      "y": 0,
+      "w": 170,
+      "h": 76,
+      "fontSize": 13
+    },
+    {
+      "id": "events",
+      "label": "Event Stream",
+      "kind": "queue",
+      "icon": "none",
+      "description": "",
+      "parentId": "orders",
+      "outside": "bottom",
+      "zoneId": null,
+      "x": 0,
+      "y": 0,
+      "w": 184,
+      "h": 76,
+      "fontSize": 13
+    }
+  ],
+  "edges": [
+    {
+      "id": "identity-orders",
+      "source": "identity",
+      "target": "orders",
+      "label": "Permissions",
+      "labelT": 0.5,
+      "labelAlign": "start",
+      "style": "solid",
+      "color": "slate",
+      "startBadge": {
+        "text": "S",
+        "shape": "circle",
+        "fill": "solid"
+      },
+      "endBadge": {
+        "text": "CF"
+      },
+      "start": {
+        "side": "right",
+        "auto": true
+      },
+      "end": {
+        "side": "left",
+        "t": 0.6481,
+        "auto": true
+      }
+    },
+    {
+      "id": "warehouse-orders",
+      "source": "warehouse",
+      "target": "orders",
+      "label": "Stock and dispatch",
+      "labelT": 0.5,
+      "labelAlign": "start",
+      "style": "solid",
+      "color": "slate",
+      "startBadge": {
+        "text": "S",
+        "shape": "circle",
+        "fill": "solid"
+      },
+      "endBadge": {
+        "text": "ACL"
+      },
+      "start": {
+        "side": "right",
+        "auto": true
+      },
+      "end": {
+        "side": "left",
+        "t": 0.8148,
+        "auto": true
+      }
+    },
+    {
+      "id": "orders-returns",
+      "source": "orders",
+      "target": "returns",
+      "label": "Order lookup",
+      "labelT": 0.5,
+      "labelAlign": "start",
+      "style": "solid",
+      "color": "slate",
+      "startBadge": {
+        "text": "OHS"
+      },
+      "endBadge": {
+        "text": "CF"
+      },
+      "start": {
+        "side": "right",
+        "auto": true
+      },
+      "end": {
+        "side": "left",
+        "auto": true
+      }
+    },
+    {
+      "id": "desk-orders",
+      "source": "desk",
+      "target": "orders",
+      "label": "Looks up orders",
+      "labelT": 0.5,
+      "labelAlign": "start",
+      "style": "solid",
+      "color": "slate",
+      "start": {
+        "side": "right",
+        "auto": true
+      },
+      "end": {
+        "side": "left",
+        "t": 0.9352,
+        "auto": true
+      }
+    },
+    {
+      "id": "tills-intake",
+      "source": "tills",
+      "target": "intake",
+      "label": "Sales",
+      "labelT": 0.5,
+      "labelAlign": "start",
+      "style": "solid",
+      "color": "slate",
+      "startBadge": {
+        "text": "S",
+        "shape": "circle",
+        "fill": "solid"
+      },
+      "endBadge": {
+        "text": "ACL"
+      },
+      "start": {
+        "side": "right",
+        "auto": true
+      },
+      "end": {
+        "side": "left",
+        "auto": true
+      }
+    },
+    {
+      "id": "crm-customer",
+      "source": "crm",
+      "target": "customer",
+      "label": "Customer records",
+      "labelT": 0.5,
+      "labelAlign": "start",
+      "style": "solid",
+      "color": "slate",
+      "startBadge": {
+        "text": "S",
+        "shape": "circle",
+        "fill": "solid"
+      },
+      "endBadge": {
+        "text": "ACL"
+      },
+      "start": {
+        "side": "right",
+        "auto": true
+      },
+      "end": {
+        "side": "left",
+        "auto": true
+      }
+    },
+    {
+      "id": "search-api-line",
+      "source": "search",
+      "target": "search-api",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "startBadge": {
+        "text": "OHS"
+      }
+    },
+    {
+      "id": "customer-api-line",
+      "source": "customer",
+      "target": "customer-api",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "startBadge": {
+        "text": "OHS"
+      }
+    },
+    {
+      "id": "history-api-line",
+      "source": "history",
+      "target": "history-api",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "startBadge": {
+        "text": "OHS"
+      }
+    },
+    {
+      "id": "intake-events",
+      "source": "intake",
+      "target": "events",
+      "label": "Order placed",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate"
+    },
+    {
+      "id": "history-records",
+      "source": "history",
+      "target": "records",
+      "label": "Orders",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate"
+    },
+    {
+      "id": "search-index",
+      "source": "search",
+      "target": "index",
+      "label": "Queries",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate"
+    }
+  ],
+  "meta": {
+    "title": "Customer & Orders, opened",
+    "level": "context",
+    "views": {
+      "orders": {
+        "nodes": {
+          "index": {
+            "x": -228,
+            "y": 660,
+            "w": 170,
+            "h": 76
+          }
+        }
+      }
+    }
+  },
+  "settings": {
+    "inferBoundary": true,
+    "arrange": "context-map",
+    "contextMap": {
+      "hub": "orders"
+    },
+    "legend": {
+      "symbols": "show",
+      "badges": {
+        "S": "Supplier",
+        "CF": "Conformist",
+        "ACL": "Anti-corruption layer",
+        "OHS": "Open host service"
+      }
+    }
+  }
+}

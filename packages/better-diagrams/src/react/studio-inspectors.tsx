@@ -45,6 +45,7 @@ import {
   type DiagramEdgeData,
   type DiagramNodeData,
   type EdgeColor,
+  type EdgeAnchor,
   type EdgeAnchorSide,
   type EdgeDirection,
   type EdgeHead,
@@ -83,12 +84,14 @@ import { assigneeSwatch, swatchColor } from "./shapes";
 import { KindSelect } from "./KindSelect";
 import { SearchSelect, type SearchOption } from "./SearchSelect";
 import type { ResolvedRegistry } from "./registry-types";
-import { iconArt, kindDef, providerDef, relationDef, zoneInk } from "./registry-types";
+import { everyRelation, iconArt, kindDef, providerDef, relationDef, zoneInk } from "./registry-types";
 import { isGlyphShape, isIconShape } from "../contract/shapes";
 import { SvgIcon } from "./icons";
+import { END_BADGE_SHAPES, MAX_END_BADGE_TEXT, type EndBadge, type EndBadgeShape, type LabelAlign } from "../contract/line-ends";
 import { ColorField } from "./color-field";
 import { iconKeywords, suggestIcons } from "./icon-suggest";
-import { relationDressing } from "../contract/relations";
+import { RELATION_KINDS, relationChange, relationDressing } from "../contract/relations";
+import { methodOfKind, methodOfRelation } from "../contract/methods";
 import { useStudio } from "./context";
 import { isNodeLocked, type AlignMode, type EdgePatch, type NodePatch, type PatchOptions, type StudioDataField } from "./studio-shared";
 import type { NodeLink } from "../contract/schema";
@@ -335,6 +338,7 @@ export function MultiInspector({
   zones,
   zoneIdOf,
   relevantProviders,
+  relevantMethods,
   fieldsOf,
   labelOf,
   onNavigate,
@@ -342,6 +346,7 @@ export function MultiInspector({
   onPatchEdges,
   onPatchZone,
   onSwapEnds,
+  leavesGroup,
   onClearRoutes,
   onAlign,
   onDistribute,
@@ -372,6 +377,7 @@ export function MultiInspector({
   zones: DiagramZone[];
   zoneIdOf: (id: string) => string | null;
   relevantProviders: ReadonlySet<string>;
+  relevantMethods?: ReadonlySet<string>;
   fieldsOf: (nodeId: string) => readonly NodeField[];
   labelOf: (nodeId: string) => string;
   /** One selected line still names its two ends, and each is a way there. */
@@ -380,6 +386,7 @@ export function MultiInspector({
   onPatchEdges: (ids: readonly string[], patch: EdgePatch) => void;
   onPatchZone: (id: string, patch: Partial<DiagramZone>, options?: PatchOptions) => void;
   onSwapEnds: (ids: readonly string[]) => void;
+  leavesGroup?: (edge: Edge, which: "start" | "end") => string | undefined;
   onClearRoutes: (ids: readonly string[]) => void;
   onAlign: (mode: AlignMode) => void;
   onDistribute: (axis: "x" | "y") => void;
@@ -452,6 +459,7 @@ export function MultiInspector({
           zones={zones}
           zoneIdOf={zoneIdOf}
           relevantProviders={relevantProviders}
+          relevantMethods={relevantMethods}
           lock={false}
           onPatch={onPatchNodes}
           assigneeOptions={assigneeOptions}
@@ -472,6 +480,7 @@ export function MultiInspector({
           registry={registry}
           onPatch={onPatchEdges}
           onSwapEnds={onSwapEnds}
+          leavesGroup={leavesGroup}
           onClearRoutes={onClearRoutes}
         />
       ) : null}
@@ -821,8 +830,66 @@ const EDGE_ROUTING_OPTIONS = [
   { value: "default", label: "routing: default" },
   ...EDGE_ROUTINGS.map((mode) => ({ value: mode, label: mode })),
 ];
-const EDGE_START_OPTIONS = ["auto", ...EDGE_ANCHOR_SIDES].map((side) => ({ value: side, label: `start: ${side}` }));
-const EDGE_END_OPTIONS = ["auto", ...EDGE_ANCHOR_SIDES].map((side) => ({ value: side, label: `end: ${side}` }));
+const WAYS_OUT = { bottom: "down", left: "left", right: "right", top: "up" } as const satisfies Record<EdgeAnchorSide, string>;
+/** An end's sides, and, for an end in a group the line leaves, the ways straight out of it. */
+const endOptions = (end: "start" | "end", leaves: boolean) => [
+  ...["auto", ...EDGE_ANCHOR_SIDES].map((side) => ({ value: side, label: `${end}: ${side}` })),
+  ...(leaves
+    ? (Object.keys(WAYS_OUT) as EdgeAnchorSide[]).map((side) => ({
+        value: `through-${side}`,
+        label: `${end}: straight ${WAYS_OUT[side]}, out of the group`,
+        keywords: "through behind refract pass group border",
+      }))
+    : []),
+];
+const endValue = (anchor: EdgeAnchor | undefined): string => (!anchor ? "auto" : anchor.through ? `through-${anchor.side}` : anchor.side);
+/**
+ * What choosing one of those does. It drops any stored fraction: the picker
+ * pins the centre of a side; drag the line itself for finer routing. Told to
+ * run straight out, a line has no more use for corners that took it round.
+ */
+export function endPatch(end: "start" | "end", value: string): Partial<DiagramEdgeData> {
+  const through = value.startsWith("through-");
+  const side = (through ? value.slice("through-".length) : value) as EdgeAnchorSide | "auto";
+  return { [end]: side === "auto" ? undefined : { side, ...(through ? { through } : {}) }, ...(through ? { points: undefined } : {}) };
+}
+
+/** The right-click menu's row of arrows: which way a line runs straight on, behind what is in the way, until it is out of its group. */
+export function WayOutRow({ group, value, onPick }: { group: string; value: EdgeAnchorSide | null; onPick: (side: EdgeAnchorSide | null) => void }) {
+  return (
+    <div className="as-context__ways" role="group" aria-label={`Straight out of ${group}`}>
+      <span title="The line runs on behind the boxes in its way and turns once it is out">Straight out of the group</span>
+      {(["left", "top", "bottom", "right"] as const).map((side) => (
+        <button
+          key={side}
+          type="button"
+          role="menuitemcheckbox"
+          aria-checked={value === side}
+          className={`as-context__way as-context__way--${side}${value === side ? " as-context__way--on" : ""}`}
+          aria-label={`Straight ${WAYS_OUT[side]}`}
+          title={value === side ? "Let it turn at the box again" : `Straight ${WAYS_OUT[side]}`}
+          onClick={() => onPick(value === side ? null : side)}
+        >
+          <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+            <path d="M3 8h9.5M8.5 4 12.5 8l-4 4" />
+          </svg>
+        </button>
+      ))}
+    </div>
+  );
+}
+const EDGE_WORDS_OPTIONS = [
+  { value: "middle", label: "words: middle" },
+  { value: "start", label: "words: at start", keywords: "left leftmost source" },
+  { value: "end", label: "words: at end", keywords: "right rightmost target" },
+];
+const NO_BADGE = "none";
+const badgeOptions = (end: string) => [
+  { value: NO_BADGE, label: `${end}: no badge` },
+  ...END_BADGE_SHAPES.map((shape) => ({ value: shape, label: shape, keywords: shape === "squircle" ? "rounded square" : undefined })),
+];
+const START_BADGE_OPTIONS = badgeOptions("start");
+const END_BADGE_OPTIONS = badgeOptions("end");
 const ZONE_SHAPE_OPTIONS = ZONE_SHAPES.map((shape) => ({ value: shape, label: shape }));
 const ZONE_OUTLINE_OPTIONS = ZONE_OUTLINES.map((o) => ({ value: o, label: `outline: ${o}` }));
 
@@ -878,6 +945,7 @@ export function NodeInspector({
   zones,
   zoneIdOf,
   relevantProviders,
+  relevantMethods,
   lock = true,
   onPatch,
   editFieldId,
@@ -932,6 +1000,8 @@ export function NodeInspector({
   zoneIdOf: (id: string) => string | null;
   /** Providers the document references — the kind picker demotes the rest. */
   relevantProviders: ReadonlySet<string>;
+  /** The diagramming methods the document is drawn with — the kind picker lists these first. */
+  relevantMethods?: ReadonlySet<string>;
   /** Render the lock button. A mixed selection's bar draws its own, covering zones too. */
   lock?: boolean;
   onPatch: (ids: readonly string[], patch: NodePatch, options?: PatchOptions) => void;
@@ -1116,6 +1186,7 @@ export function NodeInspector({
           value={kind.mixed ? "" : kind.value}
           placeholder="Mixed kinds"
           relevantProviders={relevantProviders}
+          relevantMethods={relevantMethods}
           onChange={(next) => {
             // Adopt the new kind's default icon so the node doesn't keep a glyph
             // that made sense only for the old kind.
@@ -2488,6 +2559,78 @@ function TaskLinkSwitch({
   );
 }
 
+/** One end's badge: what it says, the shape round it, and whether that is filled in. */
+function BadgeFields({
+  end,
+  badges,
+  onPatch,
+}: {
+  end: "start" | "end";
+  badges: ReadonlyArray<EndBadge | undefined>;
+  onPatch: (patch: EdgePatch) => void;
+}) {
+  const key = end === "start" ? "startBadge" : "endBadge";
+  const shared = <T,>(pick: (badge: EndBadge | undefined) => T) => ({
+    value: pick(badges[0]),
+    mixed: badges.some((badge) => pick(badge) !== pick(badges[0])),
+  });
+  const text = shared((badge) => badge?.text ?? "");
+  const shape = shared((badge) => (badge ? (badge.shape ?? "squircle") : NO_BADGE));
+  const solid = shared((badge) => badge?.fill === "solid");
+  const typed = (value: string) => {
+    const next = (badge: EndBadge | undefined): EndBadge | undefined => {
+      const { text: _text, ...look } = badge ?? {};
+      // Emptied, one that was only ever its words is gone; a ring somebody chose stays a ring.
+      return value ? { ...look, text: value } : Object.keys(look).length ? look : undefined;
+    };
+    // One badge typed into is a run of typing, and one undo step.
+    onPatch(badges.length === 1 ? { [key]: next(badges[0]) } : (d) => ({ [key]: next(d[key]) }));
+  };
+  const which = end === "start" ? "source" : "target";
+  return (
+    <span className="as-inspector__badge">
+      <input
+        className="as-input as-inspector__end"
+        value={text.mixed ? "" : text.value}
+        placeholder={text.mixed ? "Mixed" : end === "start" ? "S" : "ACL"}
+        maxLength={MAX_END_BADGE_TEXT}
+        onChange={(event) => typed(event.target.value)}
+        aria-label={`Badge text at the ${which} end`}
+        title={`A word or two in a shape where the line meets the ${which}: a role, like S for supplier`}
+      />
+      <SearchSelect
+        value={shape.value}
+        mixed={shape.mixed}
+        options={end === "start" ? START_BADGE_OPTIONS : END_BADGE_OPTIONS}
+        onChange={(value) =>
+          onPatch((d) => {
+            if (value === NO_BADGE) return { [key]: undefined };
+            const { shape: _shape, ...rest } = d[key] ?? {};
+            return { [key]: value === "squircle" ? rest : { ...rest, shape: value as EndBadgeShape } };
+          })
+        }
+        aria-label={`Badge shape at the ${which} end`}
+        title={`The shape at the ${which} end. With no text in it, a circle is a ring`}
+      />
+      {badges.some(Boolean) ? (
+        <SharedCheck
+          checked={solid.value}
+          mixed={solid.mixed}
+          label="Solid"
+          title="Fill the shape with the line's colour"
+          onChange={(checked) =>
+            onPatch((d) => {
+              if (!d[key]) return {};
+              const { fill: _fill, ...rest } = d[key]!;
+              return { [key]: checked ? { ...rest, fill: "solid" as const } : rest };
+            })
+          }
+        />
+      ) : null}
+    </span>
+  );
+}
+
 export function EdgeInspector({
   edges,
   fieldsOf,
@@ -2498,6 +2641,7 @@ export function EdgeInspector({
   onPatch,
   onSwapEnds,
   onClearRoutes,
+  leavesGroup,
   kindOf,
 }: {
   /** The selection — at least one. */
@@ -2514,6 +2658,8 @@ export function EdgeInspector({
   registry: ResolvedRegistry;
   onPatch: (ids: readonly string[], patch: EdgePatch) => void;
   onSwapEnds: (ids: readonly string[]) => void;
+  /** The group an end of a line is in and its other end is not, which it can run straight out of. */
+  leavesGroup?: (edge: Edge, which: "start" | "end") => string | undefined;
   /**
    * Drop these lines' waypoints. Goes through the studio's shared clear rather
    * than a `points: undefined` patch of its own, so the inspector, the
@@ -2539,6 +2685,23 @@ export function EdgeInspector({
   const anyRelation = datas.some((d) => d.relation);
   // Every line joins two tasks: it is a prerequisite or a dependency, and
   // that switch replaces the data-model cardinality controls.
+  /** The methods these lines' boxes are drawn with, or the lines themselves are of: their kinds of line are offered. */
+  const lineMethods = new Set(
+    edges.flatMap((e, i) => [kindOf?.(e.source), kindOf?.(e.target)].flatMap((kind) => methodOfKind(kind ?? "")?.id ?? []).concat(methodOfRelation(datas[i]!.relation)?.id ?? [])),
+  );
+  const methodLines = everyRelation(registry).some((id) => lineMethods.has(registry.relationKinds[id]?.method as never));
+  /**
+   * Whether a kind of line is offered here: a method's own on its lines, where
+   * a data model's have nothing to say; those everywhere else.
+   */
+  const offered = (id: string) => {
+    const method = registry.relationKinds[id]?.method;
+    if (relation.value === id) return true;
+    if (method) return lineMethods.has(method as never);
+    // A dependency is a task graph's line (see the switch above).
+    if (id === DEPENDENCY_RELATION) return false;
+    return !methodLines || anyEndRows || !(id in RELATION_KINDS);
+  };
   const allTaskLinks =
     !!kindOf && edges.every((e) => kindOf(e.source) === TASK_KIND && kindOf(e.target) === TASK_KIND);
   const routed = edges.filter((e) => (e.data as DiagramEdgeData | undefined)?.points?.length);
@@ -2554,9 +2717,11 @@ export function EdgeInspector({
   const date = read((d) => d.date);
   const style = read((d) => d.style ?? "solid");
   const routing = read((d) => d.routing ?? "default");
-  const startSide = read((d) => d.start?.side ?? "auto");
-  const endSide = read((d) => d.end?.side ?? "auto");
+  const startSide = read((d) => endValue(d.start));
+  const endSide = read((d) => endValue(d.end));
+  const leaves = (which: "start" | "end") => edges.some((e) => !!leavesGroup?.(e, which) || !!(e.data as DiagramEdgeData | undefined)?.[which]?.through);
   const color = read((d) => d.color);
+  const words = read((d) => d.labelAlign ?? "middle");
   // Providers, like node tags: every provider any line names is offered, a
   // chip is ON when every line names it.
   const providerUnion = [...new Set([...relevantProviders, ...datas.flatMap((d) => d.providers ?? [])])];
@@ -2652,6 +2817,14 @@ export function EdgeInspector({
           onChange={(event) => patch({ tech: event.target.value })}
           aria-label="Edge technology"
         />
+        <SearchSelect
+          value={words.value}
+          mixed={words.mixed}
+          options={EDGE_WORDS_OPTIONS}
+          onChange={(value) => patch({ labelAlign: value === "middle" ? undefined : (value as LabelAlign) })}
+          aria-label="Label position"
+          title="Where the words stand: in the middle of the line, or above it at one end. Dragging them puts them anywhere"
+        />
       </InspectorSection>
 
       <InspectorSection caption="Flow">
@@ -2703,6 +2876,11 @@ export function EdgeInspector({
         ) : null}
       </InspectorSection>
 
+      <InspectorSection caption="Badges">
+        <BadgeFields end="start" badges={datas.map((d) => d.startBadge)} onPatch={patch} />
+        <BadgeFields end="end" badges={datas.map((d) => d.endBadge)} onPatch={patch} />
+      </InspectorSection>
+
       {allTaskLinks ? (
         <TaskLinkSwitch
           value={relation.mixed ? null : relation.value === DEPENDENCY_RELATION ? "dependency" : "prerequisite"}
@@ -2731,7 +2909,7 @@ export function EdgeInspector({
       {/* Cardinality and the rows each end attaches to. Offered where it means
           something — either endpoint has rows, or this edge already carries
           end labels — rather than on every architecture connection. */}
-      {!allTaskLinks && (anyEndRows || anyEndLabels || anyRelation) ? (
+      {!allTaskLinks && (anyEndRows || anyEndLabels || anyRelation || methodLines) ? (
         <InspectorSection caption="Ends">
           {/* What kind of relationship the line is. Choosing one dresses the
               line the way the legend shows that kind — style, colour, end
@@ -2742,10 +2920,8 @@ export function EdgeInspector({
             mixed={relation.mixed}
             options={[
               { value: "", label: "relation: none", keywords: "none" },
-              // A dependency is a task graph's line (see the switch above), so a
-              // data model's picker offers it only to a line already wearing it.
-              ...registry.relationOrder
-                .filter((id) => id !== DEPENDENCY_RELATION || relation.value === id)
+              ...everyRelation(registry)
+                .filter(offered)
                 .map((id) => ({
                   value: id,
                   label: registry.relationKinds[id]?.label ?? id,
@@ -2756,9 +2932,16 @@ export function EdgeInspector({
                 ? [{ value: relation.value, label: relationDef(registry, relation.value).label }]
                 : []),
             ]}
-            onChange={(id) =>
-              patch(id ? { relation: id, ...relationDressing(relationDef(registry, id)) } : { relation: undefined })
-            }
+            onChange={(id) => {
+              if (!id) return patch({ relation: undefined });
+              // Line by line: what comes off is what that line wore of its last kind.
+              for (const e of edges) {
+                const was = (e.data ?? {}) as DiagramEdgeData;
+                const prev = was.relation ? registry.relationKinds[was.relation] : undefined;
+                const ends = kindOf ? { source: kindOf(e.source) ?? "", target: kindOf(e.target) ?? "" } : undefined;
+                onPatch([e.id], { relation: id, ...relationChange(was, relationDef(registry, id), prev, ends) });
+              }
+            }}
             aria-label="Relationship kind"
             title="What kind of relationship this is — picking one dresses the line to match"
           />
@@ -2836,20 +3019,18 @@ export function EdgeInspector({
         <SearchSelect
           value={startSide.value}
           mixed={startSide.mixed}
-          options={EDGE_START_OPTIONS}
-          // Choosing a side drops any stored fraction: the picker pins the
-          // centre of that side; drag the line itself for finer routing.
-          onChange={(value) => patch({ start: value === "auto" ? undefined : { side: value as EdgeAnchorSide } })}
+          options={endOptions("start", leaves("start"))}
+          onChange={(value) => patch(endPatch("start", value))}
           aria-label="Start anchor"
-          title="Which side of the source box the line leaves — auto faces wherever it's going"
+          title="Which side of the source box the line leaves. Auto faces wherever it's going. Straight out of the group: on behind the boxes in its way, turning once it is out"
         />
         <SearchSelect
           value={endSide.value}
           mixed={endSide.mixed}
-          options={EDGE_END_OPTIONS}
-          onChange={(value) => patch({ end: value === "auto" ? undefined : { side: value as EdgeAnchorSide } })}
+          options={endOptions("end", leaves("end"))}
+          onChange={(value) => patch(endPatch("end", value))}
           aria-label="End anchor"
-          title="Which side of the target box the line arrives at"
+          title="Which side of the target box the line arrives at. Straight out of the group: in at its border, then straight on behind the boxes in its way"
         />
         {routed.length ? (
           <button

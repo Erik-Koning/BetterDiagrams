@@ -669,6 +669,15 @@
   color: var(--as-text-dim);
 }
 
+/* After a row's name, on its line: which of a set it is, in a few words. */
+.as-menu__aside {
+  margin-left: auto;
+  padding-left: 12px;
+  font-size: 0.625rem;
+  color: var(--as-text-dim);
+  white-space: nowrap;
+}
+
 /* A single-line row that opens with an icon — "New file", and anything a
    registry adds beside it. */
 .as-menu__item--lead {
@@ -861,9 +870,11 @@
   cursor: default;
 }
 
-/* The shortcut, not the action: dim, monospaced so ⌘C and ⇧⌘L line up. */
+/* The shortcut, not the action: dim, monospaced so ⌘C and ⇧⌘L line up. Some
+   say what the row does, in more words than the menu is wide: those wrap. */
 .as-context__hint {
-  flex: none;
+  flex: 0 3 auto;
+  text-align: right;
   font-family: var(--as-mono);
   font-size: 0.625rem;
   color: var(--as-text-dim);
@@ -916,6 +927,56 @@
 
 /* A hairline, not a rule: `<hr>` arrives with a UA border and margins that
    would collapse the menu's padding into a gap. */
+.as-context__ways {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px 4px 3px 8px;
+  color: var(--as-text);
+  font-size: 0.75rem;
+}
+
+.as-context__ways > span {
+  flex: 1;
+  white-space: nowrap;
+  margin-right: 12px;
+}
+
+.as-context__way {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--as-radius-sm);
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+
+.as-context__way:hover {
+  background: var(--as-hover);
+}
+
+.as-context__way--on,
+.as-context__way--on:hover {
+  background: var(--as-accent-wash);
+  color: var(--as-accent);
+}
+
+.as-context__way path {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.as-context__way--left svg { transform: rotate(180deg); }
+.as-context__way--top svg { transform: rotate(-90deg); }
+.as-context__way--bottom svg { transform: rotate(90deg); }
+
 .as-context__rule {
   height: 1px;
   margin: 5px 3px;
@@ -1101,6 +1162,18 @@
   margin: 4px 0 0;
   font-size: 0.6875rem;
   color: var(--as-text-dim);
+}
+
+/* What a reply asked for that isn't in the picture: read, not scanned past, and not a failure. */
+.as-chat__lost,
+.as-panel__lost {
+  margin: 4px 0 0;
+  padding-left: 8px;
+  border-left: 2px solid var(--as-warn);
+  font-size: 0.75rem;
+  line-height: 1.4;
+  color: var(--as-text);
+  overflow-wrap: anywhere;
 }
 
 .as-chat__composer {
@@ -1606,7 +1679,8 @@
   -webkit-line-clamp: 3;
 }
 
-.as-node__captiontext:empty {
+/* Not the field it is typed in: an input is always `:empty`. */
+div.as-node__captiontext:empty {
   display: none;
 }
 
@@ -3574,6 +3648,11 @@ button.as-task__check--blocked[aria-disabled="true"] {
 /* A task's header holds the estimate and two pills on a narrow card: one
    line, never a second — what doesn't fit is clipped rather than pushing into
    the title. */
+/* What a method numbers a box, before its kind: A1, 2.1. */
+.as-node__number {
+  font-variant-numeric: tabular-nums;
+}
+
 .as-node--task .as-node__kind {
   overflow: hidden;
   white-space: nowrap;
@@ -3910,6 +3989,52 @@ input.as-lane__name {
   cursor: grabbing;
 }
 
+/* The frame of a box's own level is the box: its name and its edge are what a
+   pointer picks it by, and the space inside belongs to what is in it. */
+.as-group--boundary > .as-group__label {
+  max-width: calc(100% - 24px);
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.as-group__edge {
+  position: absolute;
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+/* The dots sit on the edge, over it. */
+.react-flow__node:has(> .as-group--boundary) .react-flow__handle {
+  z-index: 2;
+}
+
+.as-group__edge--top,
+.as-group__edge--bottom {
+  left: 0;
+  right: 0;
+  height: 12px;
+}
+
+.as-group__edge--left,
+.as-group__edge--right {
+  top: 0;
+  bottom: 0;
+  width: 12px;
+}
+
+.as-group__edge--top {
+  top: -6px;
+}
+.as-group__edge--right {
+  right: -6px;
+}
+.as-group__edge--bottom {
+  bottom: -6px;
+}
+.as-group__edge--left {
+  left: -6px;
+}
+
 .as-group__label {
   position: absolute;
   top: -1px;
@@ -4214,6 +4339,24 @@ input.as-lane__name {
   user-select: none;
 }
 
+/* The word in a badge at a line's end: "S", "ACL". Its shape wears the
+   arrowheads' own classes, so it is coloured wherever they are. */
+.as-edge__badgetext {
+  font-family: var(--as-font);
+  font-size: 0.625rem;
+  font-weight: 700;
+  fill: var(--as-text);
+  user-select: none;
+}
+
+.as-edge__crow.as-edge__badgeshape {
+  fill: var(--as-surface);
+}
+
+.as-edge__badgetext--solid {
+  fill: var(--as-accent-ink);
+}
+
 /* Waypoint handles on a selected edge: drag to bend, double-click to remove.
    Filled with the canvas colour so the dot reads as a hole in the line. */
 .as-edge__waypoint {
@@ -4275,6 +4418,16 @@ input.as-lane__name {
   border-radius: 50%;
   background: var(--as-text-dim);
   border: 1px solid var(--as-bg);
+}
+
+/* Its line ends in a badge, which is the mark: the dot shows only while it is what's being handled. */
+.as-point__dot--marked {
+  opacity: 0;
+}
+
+.as-point:hover .as-point__dot--marked,
+.as-point--selected .as-point__dot--marked {
+  opacity: 1;
 }
 
 .as-point--selected .as-point__dot {
@@ -4473,6 +4626,19 @@ input.as-lane__name {
 /* Collapsed, the bar is a pill: the selection's name and the button that
    brings the controls back. The name is capped so a long label doesn't turn
    the pill back into a bar. */
+/* It comes up on the first click of a double-click, sometimes over the box
+   that was clicked: the second is still the box's, which it opens. */
+@keyframes as-inspector-arrives {
+  0%,
+  99% {
+    pointer-events: none;
+  }
+}
+
+.as-inspector {
+  animation: as-inspector-arrives 300ms;
+}
+
 .as-inspector--collapsed {
   flex-wrap: nowrap;
   padding: 4px 6px 4px 12px;
@@ -4673,6 +4839,13 @@ input.as-lane__name {
 .as-inspector .as-inspector__end {
   width: 60px;
   flex: none;
+}
+
+/* One end's badge: its text, shape and fill stay together when the bar wraps. */
+.as-inspector__badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
 
 /* The row editor. Unlike every other section this one stacks: a table's
@@ -5212,21 +5385,18 @@ input.as-lane__name {
 
 .as-focus-empty {
   position: absolute;
-  inset: 0;
-  z-index: 20;
+  top: 0;
+  left: 0;
+  box-sizing: border-box;
+  /* Under the frame's name, and in from its edges. */
+  padding: 26px 12px 12px;
   display: grid;
   place-items: center;
   pointer-events: none;
 }
 
 .as-focus-empty__card {
-  max-width: 340px;
-  padding: 18px 22px;
-  border: 1px solid var(--as-border);
-  border-radius: 10px;
-  background: color-mix(in srgb, var(--as-surface) 97%, transparent);
-  box-shadow: 0 12px 32px var(--as-shadow-ink);
-  backdrop-filter: blur(8px);
+  max-width: 300px;
   text-align: center;
   pointer-events: auto;
 }
@@ -7400,6 +7570,271 @@ input.as-lane__name {
   color: color-mix(in srgb, var(--as-quick-add-tint) var(--as-node-ink-mix), var(--as-text));
 }
 
+/* ── Round a box's own level, seen another way than as a map (BoundaryNodes.tsx) ──
+   Sizes are contract/brief.ts's: the pictures are drawn from the same ones. */
+
+.as-brief {
+  --as-node-ink: color-mix(in srgb, var(--as-node-accent) var(--as-node-ink-mix), var(--as-text));
+  position: relative;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 100%;
+  padding: 3px;
+  border-radius: 8px;
+  color: var(--as-text);
+  cursor: pointer;
+}
+
+.as-brief--right {
+  flex-direction: row-reverse;
+  text-align: right;
+}
+
+.as-brief--top {
+  flex-direction: column;
+  justify-content: flex-start;
+  gap: 3px;
+  text-align: center;
+}
+
+.as-brief__icon {
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--as-node-accent) 14%, var(--as-surface));
+  transition: background 120ms;
+}
+
+.as-brief__icon svg {
+  stroke: var(--as-node-ink);
+}
+
+.as-brief__dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--as-node-ink);
+}
+
+/* Its size is its box's, and a rename's field takes what it needs over it. */
+.as-brief__text {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.as-brief__name {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 16px;
+}
+
+.as-brief__name > span {
+  display: block;
+}
+
+input.as-brief__name {
+  width: 170px;
+}
+
+.as-brief__note {
+  font-size: 11px;
+  line-height: 14px;
+  color: var(--as-text-dim);
+}
+
+.as-brief:hover {
+  background: color-mix(in srgb, var(--as-node-accent) 8%, transparent);
+}
+
+.as-brief:hover .as-brief__icon {
+  background: color-mix(in srgb, var(--as-node-accent) 24%, var(--as-surface));
+}
+
+.as-brief--selected {
+  box-shadow: 0 0 0 1.5px var(--as-accent);
+}
+
+.as-brief--dimmed {
+  opacity: 0.35;
+}
+
+.as-levelcard {
+  box-sizing: border-box;
+  display: flex;
+  justify-content: space-between;
+  width: 100%;
+  height: 100%;
+  padding: 10px 14px;
+  border: 1px solid var(--as-border);
+  border-radius: 12px;
+  background: var(--as-surface);
+  color: var(--as-text-dim);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 16px;
+}
+
+.as-levelcard__count {
+  color: var(--as-text-dim);
+  font-size: 11px;
+  font-weight: 400;
+}
+
+/* ── Filling the sides of a box's own level (LevelControls.tsx) ──────────── */
+
+.as-level-add__box {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* The + stays next to the frame; what it says stands off on the far side. */
+.as-level-add--left .as-level-add__box {
+  flex-direction: row-reverse;
+}
+
+/* Clear of the frame's own width below it, where the lines come down. */
+.as-level-add--bottom .as-level-add__box {
+  left: -34px;
+}
+
+.as-level-add__hint {
+  color: var(--as-text-dim);
+  font-size: 0.6875rem;
+  white-space: nowrap;
+}
+
+/* Against the button with no gap, so the pointer never leaves on its way. */
+.as-level-add__menu {
+  position: absolute;
+  z-index: 5;
+  top: 50%;
+  display: flex;
+  flex-direction: column;
+  min-width: 148px;
+  padding: 4px;
+  border: 1px solid var(--as-border);
+  border-radius: var(--as-radius-lg);
+  background: var(--as-surface);
+  box-shadow: var(--as-elev-2, var(--as-elev-1));
+  transform: translateY(-50%);
+}
+
+.as-level-add--left .as-level-add__menu {
+  right: 100%;
+}
+
+.as-level-add--right .as-level-add__menu,
+.as-level-add--bottom .as-level-add__menu,
+.as-level-add--top .as-level-add__menu {
+  left: 100%;
+}
+
+.as-level-add__item {
+  padding: 6px 8px;
+  border: 0;
+  border-radius: var(--as-radius-md);
+  background: none;
+  color: var(--as-text);
+  font: inherit;
+  font-size: 0.75rem;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.as-level-add__item:hover,
+.as-level-add__item:focus-visible {
+  background: var(--as-surface-2);
+}
+
+/* Who a level leaves out, said by its name in the breadcrumb bar. */
+.as-level-absent {
+  position: relative;
+  flex: none;
+}
+
+.as-level-absent__btn {
+  min-height: 24px;
+  padding: 2px 8px;
+  border: 1px dashed var(--as-border);
+  border-radius: 999px;
+  background: none;
+  color: var(--as-text-dim);
+  font: inherit;
+  font-size: 0.6875rem;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.as-level-absent__btn:hover,
+.as-level-absent__btn[aria-expanded="true"] {
+  border-color: var(--as-accent);
+  color: var(--as-text);
+}
+
+.as-level-absent__menu {
+  position: absolute;
+  z-index: 60;
+  top: calc(100% + 6px);
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 200px;
+  max-width: 320px;
+  max-height: 50vh;
+  overflow-y: auto;
+  padding: 6px;
+  border: 1px solid var(--as-border);
+  border-radius: var(--as-radius-lg);
+  background: var(--as-surface);
+  box-shadow: var(--as-elev-2, var(--as-elev-1));
+}
+
+.as-level-absent__menu--right {
+  right: 0;
+  left: auto;
+}
+
+.as-level-absent__menu .as-level-add__item {
+  display: block;
+  width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.as-level-pick {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 6px 6px 12px;
+  border: 1px solid var(--as-accent);
+  border-radius: var(--as-radius-lg);
+  background: var(--as-surface);
+  box-shadow: var(--as-elev-1);
+  color: var(--as-text);
+  font-size: 0.75rem;
+}
+
+.as-level-pick__hint {
+  color: var(--as-text-dim);
+}
+
+/* The box something is being chosen for. */
+.react-flow__node.as-node--pickfrom {
+  border-radius: 10px;
+  outline: 2px solid var(--as-accent);
+  outline-offset: 4px;
+}
+
 .as-quick-add__btn svg {
   fill: none;
   stroke: currentColor;
@@ -8251,7 +8686,7 @@ input.as-lane__name {
   display: none;
 }
 
-.as-root--marketing .as-node__kind:not(:has(.as-node__status, .as-node__drill, .as-node__points, .as-node__priority, .as-node__stage, .as-node__reached)) {
+.as-root--marketing .as-node__kind:not(:has(.as-node__status, .as-node__drill, .as-node__points, .as-node__priority, .as-node__stage, .as-node__reached, .as-node__number)) {
   display: none;
 }
 
@@ -8916,6 +9351,16 @@ details.as-paths__section > .as-paths__caption {
   opacity: 0;
   pointer-events: none;
   transition: opacity 150ms;
+}
+
+/* The words set their own, and would take a press meant for what shows there. */
+.as-edge__labellayer.as-edge--dormant * {
+  pointer-events: none !important;
+}
+
+/* The one arrow for all that stands on a side of a level picks what does. */
+.react-flow__edge.as-edge--side {
+  cursor: pointer;
 }
 
 /* ── Key coverage panel (right side) ─────────────────────────────────────── */
@@ -10623,4 +11068,235 @@ button.as-gatepanel__task:hover {
   color: var(--as-text-dim);
   font-size: 0.8125rem;
   text-align: center;
+}
+
+/* ── Hotspots: a number each element has, beside how much relies on it ────── */
+
+.as-hotspots {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 14px 18px 0;
+  background: var(--as-surface);
+  color: var(--as-text);
+  font-size: 0.8125rem;
+}
+.as-hotspots__bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+}
+.as-hotspots__field {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--as-text-dim);
+  white-space: nowrap;
+}
+.as-hotspots__field .as-select {
+  width: auto;
+  max-width: 240px;
+}
+.as-hotspots__field .as-input {
+  width: 210px;
+}
+.as-hotspots__headline {
+  margin: 10px 0 0;
+  max-width: 110ch;
+  font-size: 1rem;
+  font-weight: 600;
+  line-height: 1.45;
+}
+.as-hotspots__notes {
+  color: var(--as-text-dim);
+  font-size: 0.8125rem;
+  font-weight: 400;
+}
+/* Two lines kept whether or not they are filled: pointing at a row must not move the row. */
+.as-hotspots__why {
+  height: 2.9em;
+  max-width: 110ch;
+  overflow: hidden;
+  color: var(--as-text-dim);
+  line-height: 1.45;
+}
+.as-hotspots__why strong {
+  color: var(--as-text);
+}
+.as-hotspots__scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  /* Clear of the messages in the canvas's bottom corner. */
+  padding-bottom: 72px;
+}
+.as-hotspots__table {
+  width: 100%;
+  min-width: 620px;
+  max-width: 1180px;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+.as-hotspots__table th {
+  padding: 0 8px;
+  font-weight: 500;
+  text-align: left;
+}
+.as-hotspots__table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  height: 34px;
+  border-bottom: 1px solid var(--as-border);
+  background: var(--as-surface);
+}
+.as-hotspots__table .as-hotspots__reachhead {
+  text-align: right;
+}
+.as-hotspots__arcshead {
+  width: 88px;
+}
+.as-hotspots__table th.as-hotspots__arcshead,
+.as-hotspots__arcs {
+  padding: 0;
+}
+.as-hotspots__table thead .as-hotspots__acts {
+  width: 122px;
+}
+.as-hotspots__sort {
+  max-width: 100%;
+  padding: 4px 0;
+  overflow: hidden;
+  border: 0;
+  background: none;
+  color: var(--as-text-dim);
+  font: inherit;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.as-hotspots__sort:hover,
+.as-hotspots__sort--on {
+  color: var(--as-text);
+}
+.as-hotspots__arcs {
+  vertical-align: top;
+}
+.as-hotspots__arcs svg {
+  display: block;
+}
+.as-hotspots__arc {
+  color: color-mix(in srgb, var(--as-text-dim) 45%, transparent);
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.25;
+}
+.as-hotspots__arc--on {
+  color: var(--as-accent);
+  stroke-width: 2;
+}
+.as-hotspots__tip {
+  fill: currentColor;
+  stroke: none;
+}
+.as-hotspots__row > * {
+  height: 34px;
+  box-sizing: border-box;
+}
+.as-hotspots__row--on > :not(.as-hotspots__arcs) {
+  background: color-mix(in srgb, var(--as-accent) 12%, transparent);
+}
+.as-hotspots__row--dim > :not(.as-hotspots__arcs) {
+  opacity: 0.42;
+}
+.as-hotspots__name button {
+  display: flex;
+  align-items: baseline;
+  gap: 9px;
+  width: 100%;
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.as-hotspots__rank {
+  flex: 0 0 2ch;
+  color: var(--as-text-dim);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.as-hotspots__label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.as-hotspots__waits {
+  flex: none;
+  color: var(--as-text-dim);
+  font-size: 0.75rem;
+}
+.as-hotspots__reach,
+.as-hotspots__number {
+  padding: 0;
+}
+/* Both bars start from the one line between the columns. */
+.as-hotspots__reach > *,
+.as-hotspots__number > * {
+  display: inline-block;
+  vertical-align: middle;
+}
+.as-hotspots__reach {
+  border-right: 1px solid var(--as-border);
+  text-align: right;
+}
+.as-hotspots__track {
+  width: calc(100% - 86px);
+  height: 14px;
+}
+.as-hotspots__fill {
+  display: block;
+  height: 100%;
+}
+.as-hotspots__reach .as-hotspots__fill {
+  margin-left: auto;
+  border-radius: 3px 0 0 3px;
+  background: var(--as-edge-sky);
+}
+.as-hotspots__number .as-hotspots__fill {
+  border-radius: 0 3px 3px 0;
+  background: var(--as-edge-amber);
+}
+.as-hotspots__count,
+.as-hotspots__input {
+  box-sizing: border-box;
+  width: 66px;
+  margin: 0 8px;
+  padding: 0 8px;
+  color: var(--as-text);
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+}
+.as-hotspots__input {
+  height: 26px;
+  border: 1px solid var(--as-border);
+  border-radius: var(--as-radius-sm);
+  background: var(--as-surface-2);
+}
+.as-hotspots__input[aria-invalid] {
+  border-color: var(--as-danger);
+}
+.as-hotspots__acts {
+  white-space: nowrap;
+}
+.as-hotspots__row .as-hotspots__acts {
+  padding: 0 8px;
+}
+.as-hotspots__row .as-btn {
+  height: 26px;
 }

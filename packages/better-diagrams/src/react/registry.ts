@@ -25,6 +25,7 @@
  */
 import { BUILTIN_ICON_PATHS } from "./icons";
 import { CLOUD_KIND_ORDER, CLOUD_NODE_KINDS } from "./cloud-kinds";
+import { METHOD_KIND_ORDER, METHOD_NODE_KINDS } from "./method-kinds";
 import { BUILTIN_LINT_RULES, c4LevelRule } from "../contract/lint";
 import type { LintRuleDef } from "../contract/lint";
 import { resolveRelationKinds } from "../contract/relations";
@@ -210,10 +211,10 @@ export function resolveRegistry(
   builtinExporters: Record<string, ExporterDef> = {},
 ): ResolvedRegistry {
   // -- node kinds ------------------------------------------------------------
-  // Cloud packs are built-ins too: always-valid vocabulary, surfaced in the
+  // Cloud and method packs are built-ins too: always-valid vocabulary, surfaced in the
   // UI by relevance (the kind picker demotes clouds the document doesn't
   // reference). Extensions apply over them like over any builtin.
-  const nodeKinds: Record<string, NodeKindDef> = { ...BUILTIN_NODE_KINDS, ...CLOUD_NODE_KINDS };
+  const nodeKinds: Record<string, NodeKindDef> = { ...BUILTIN_NODE_KINDS, ...CLOUD_NODE_KINDS, ...METHOD_NODE_KINDS };
   const extraKindOrder: string[] = [];
 
   for (const [key, value] of Object.entries(extensions.nodeKinds ?? {})) {
@@ -234,6 +235,7 @@ export function resolveRegistry(
   const kindOrder = [
     ...BUILTIN_KIND_ORDER.filter((k) => k in nodeKinds),
     ...CLOUD_KIND_ORDER.filter((k) => k in nodeKinds),
+    ...METHOD_KIND_ORDER.filter((k) => k in nodeKinds),
     ...extraKindOrder,
   ];
 

@@ -1,0 +1,217 @@
+{
+  "version": 1,
+  "nodes": [
+    {
+      "id": "pressure",
+      "label": "Delivery pressure",
+      "kind": "cl-variable",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": 668,
+      "y": 328,
+      "w": 186,
+      "h": 76,
+      "fontSize": 13
+    },
+    {
+      "id": "short",
+      "label": "Shortcuts taken",
+      "kind": "cl-variable",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": 374,
+      "y": 416,
+      "w": 186,
+      "h": 76,
+      "fontSize": 13
+    },
+    {
+      "id": "debt",
+      "label": "Technical debt",
+      "kind": "cl-stock",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": 263,
+      "y": 129,
+      "w": 186,
+      "h": 76,
+      "fontSize": 13
+    },
+    {
+      "id": "speed",
+      "label": "Delivery speed",
+      "kind": "cl-variable",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": 558,
+      "y": 41,
+      "w": 186,
+      "h": 76,
+      "fontSize": 13
+    },
+    {
+      "id": "refactor",
+      "label": "Refactoring",
+      "kind": "cl-variable",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": 0,
+      "y": 0,
+      "w": 186,
+      "h": 76,
+      "fontSize": 13
+    },
+    {
+      "id": "r1",
+      "label": "R1 Debt spiral",
+      "kind": "cl-loop",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": 1028,
+      "y": 0,
+      "w": 48,
+      "h": 48,
+      "fontSize": 13
+    },
+    {
+      "id": "b1",
+      "label": "B1 Paying it back",
+      "kind": "cl-loop",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": 1028,
+      "y": 108,
+      "w": 48,
+      "h": 48,
+      "fontSize": 13
+    }
+  ],
+  "edges": [
+    {
+      "id": "e0",
+      "source": "pressure",
+      "target": "short",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "emerald",
+      "relation": "cl-same",
+      "endBadge": {
+        "text": "+",
+        "shape": "circle"
+      }
+    },
+    {
+      "id": "e1",
+      "source": "short",
+      "target": "debt",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "emerald",
+      "relation": "cl-same",
+      "endBadge": {
+        "text": "+",
+        "shape": "circle"
+      }
+    },
+    {
+      "id": "e2",
+      "source": "debt",
+      "target": "speed",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "rose",
+      "relation": "cl-opposite",
+      "endBadge": {
+        "text": "−",
+        "shape": "circle"
+      }
+    },
+    {
+      "id": "e3",
+      "source": "speed",
+      "target": "pressure",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "rose",
+      "relation": "cl-opposite",
+      "endBadge": {
+        "text": "−",
+        "shape": "circle"
+      }
+    },
+    {
+      "id": "e4",
+      "source": "debt",
+      "target": "refactor",
+      "label": "",
+      "labelT": 0.5,
+      "style": "dashed",
+      "color": "emerald",
+      "relation": "cl-delay",
+      "endBadge": {
+        "text": "+",
+        "shape": "circle"
+      },
+      "start": {
+        "side": "left",
+        "t": 0.368,
+        "auto": true
+      },
+      "end": {
+        "side": "right",
+        "t": 0.368,
+        "auto": true
+      }
+    },
+    {
+      "id": "e5",
+      "source": "refactor",
+      "target": "debt",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "rose",
+      "relation": "cl-opposite",
+      "endBadge": {
+        "text": "−",
+        "shape": "circle"
+      },
+      "start": {
+        "side": "right",
+        "t": 0.632,
+        "auto": true
+      },
+      "end": {
+        "side": "left",
+        "t": 0.632,
+        "auto": true
+      }
+    }
+  ],
+  "meta": {
+    "title": "Why delivery slows down"
+  },
+  "settings": {
+    "layout": {
+      "algorithm": "organic"
+    }
+  }
+}

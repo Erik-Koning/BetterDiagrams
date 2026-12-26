@@ -14,7 +14,20 @@
  * always was.
  */
 
-import { cylinderLidRadius, documentWave, isPointedShape, parallelogramSkew, pipeEndRadius, roundedRadius, type NodeShape } from "./shapes";
+import {
+  cubeDepth,
+  cylinderLidRadius,
+  documentWave,
+  folderTab,
+  gateHollow,
+  isPointedShape,
+  noteFold,
+  octagonCut,
+  parallelogramSkew,
+  pipeEndRadius,
+  roundedRadius,
+  type NodeShape,
+} from "./shapes";
 
 export interface Box {
   x: number;
@@ -42,6 +55,23 @@ export interface EdgePathSpec {
    */
   startShape?: NodeShape;
   endShape?: NodeShape;
+  /**
+   * Where an end that goes straight out of its group comes out of it: how far
+   * down the page for an end on the top or the bottom, across it for one on the
+   * left or the right (`wayOut` in through.ts). The line is straight to there,
+   * and its routing starts there.
+   */
+  startThrough?: number;
+  endThrough?: number;
+  /** How far along a right-angle line's way its one elbow is, 0–1: lines that leave a group together turn one after another. */
+  bend?: number;
+}
+
+/** Where a line comes out of the group one of its ends is in, and how far along the line (`EdgeGeometry.at`) that is. */
+export interface WayOut {
+  x: number;
+  y: number;
+  t: number;
 }
 
 export interface EdgeGeometry {
@@ -61,6 +91,19 @@ export interface EdgeGeometry {
    * outside it — on the stroke they would be on the box.
    */
   loop?: LoopWords;
+  /** The side of its box each end is on, where the router knows: a loop's are read off its angles. */
+  sides?: { start: EdgeAnchorSpec["side"]; end: EdgeAnchorSpec["side"] };
+  /**
+   * Set for an end that runs straight out of its group: where it comes out.
+   * What stands at that end of the line stands there, not against the box, where
+   * whatever the line passes behind would cover it.
+   */
+  out?: {
+    start?: WayOut;
+    end?: WayOut;
+    /** The line without those runs. */
+    path: string;
+  };
 }
 
 /** Where the words of a loop back to its own box go: see `EdgeGeometry.loop`. */
@@ -297,9 +340,27 @@ export function endSides(
   const free = points.length ? undefined : floatingSides(source, target);
   const toward = ([x, y]: readonly [number, number]): Pt => ({ x, y });
   return {
-    start: spec?.start?.side ?? free?.start ?? autoSide(source, toward(points[0])),
-    end: spec?.end?.side ?? free?.end ?? autoSide(target, toward(points[points.length - 1])),
+    start: spec?.start?.side ?? (free && metBy(target, spec?.end, source)) ?? free?.start ?? autoSide(source, toward(points[0])),
+    end: spec?.end?.side ?? (free && metBy(source, spec?.start, target)) ?? free?.end ?? autoSide(target, toward(points[points.length - 1])),
   };
+}
+
+/** Room enough to turn into a box the way a line came out of its group. */
+const TURN_ROOM = 40;
+
+/** The side of `box` that faces a line coming out of a group at `spot`: it is met head on, if it stands far enough on. */
+function metBy(spot: Box, from: EdgeAnchorSpec | undefined, box: Box): EdgeAnchorSpec["side"] | undefined {
+  if (!from || spot.width > 0 || spot.height > 0) return undefined;
+  switch (from.side) {
+    case "bottom":
+      return box.y - spot.y >= TURN_ROOM ? "top" : undefined;
+    case "top":
+      return spot.y - box.y - box.height >= TURN_ROOM ? "bottom" : undefined;
+    case "right":
+      return box.x - spot.x >= TURN_ROOM ? "left" : undefined;
+    case "left":
+      return spot.x - box.x - box.width >= TURN_ROOM ? "right" : undefined;
+  }
 }
 
 /** The point on a box's `side` at fraction `t` along it. */
@@ -339,8 +400,64 @@ export function onOutline(box: Box, side: EdgeAnchorSpec["side"], at: Pt, shape:
   const cy = box.y + box.height / 2;
   // A diamond's four points and a circle's four quarters are where the middle
   // of each side of its box touches it.
-  if (isPointedShape(shape)) return anchorPoint(box, side);
+  if (isPointedShape(shape)) {
+    const point = anchorPoint(box, side);
+    // An OR gate's foot is hollow: its input reaches up into it.
+    return shape === "gate-or" && side === "bottom" ? { x: point.x, y: point.y - gateHollow(box.height) } : point;
+  }
   switch (shape) {
+    case "ellipse": {
+      const rx = box.width / 2;
+      const ry = box.height / 2;
+      if (side === "left" || side === "right") {
+        const f = clamp((at.y - cy) / ry, -1, 1);
+        const reach = rx * Math.sqrt(1 - f * f);
+        return { x: side === "left" ? cx - reach : cx + reach, y: at.y };
+      }
+      const f = clamp((at.x - cx) / rx, -1, 1);
+      const reach = ry * Math.sqrt(1 - f * f);
+      return { x: at.x, y: side === "top" ? cy - reach : cy + reach };
+    }
+    case "folder": {
+      // Beside the tab the box starts lower; below it, the right side does.
+      const tab = folderTab(box.width, box.height);
+      if (side === "top" && at.x > box.x + tab.w) return { x: at.x, y: box.y + tab.h };
+      if (side === "right") return { x: at.x, y: Math.max(at.y, box.y + tab.h) };
+      return at;
+    }
+    case "cube": {
+      // The two corners the slant leaves out: top left and bottom right.
+      const d = cubeDepth(box.width, box.height);
+      const right = box.x + box.width;
+      const foot = box.y + box.height;
+      switch (side) {
+        case "top":
+          return { x: at.x, y: box.y + Math.max(0, d - (at.x - box.x)) };
+        case "left":
+          return { x: box.x + Math.max(0, d - (at.y - box.y)), y: at.y };
+        case "bottom":
+          return { x: at.x, y: foot - Math.max(0, d - (right - at.x)) };
+        case "right":
+          return { x: right - Math.max(0, d - (foot - at.y)), y: at.y };
+      }
+      return at;
+    }
+    case "octagon": {
+      const c = octagonCut(box.width, box.height);
+      if (side === "left" || side === "right") {
+        const inset = Math.max(0, c - Math.min(at.y - box.y, box.y + box.height - at.y));
+        return { x: side === "left" ? box.x + inset : box.x + box.width - inset, y: at.y };
+      }
+      const inset = Math.max(0, c - Math.min(at.x - box.x, box.x + box.width - at.x));
+      return { x: at.x, y: side === "top" ? box.y + inset : box.y + box.height - inset };
+    }
+    case "note": {
+      // One corner is folded over: the top right.
+      const c = noteFold(box.width, box.height);
+      if (side === "top") return { x: at.x, y: box.y + Math.max(0, c - (box.x + box.width - at.x)) };
+      if (side === "right") return { x: box.x + box.width - Math.max(0, c - (at.y - box.y)), y: at.y };
+      return at;
+    }
     case "rounded": {
       // Past where a side runs straight, the corner curves away from it.
       const r = roundedRadius(box.width, box.height);
@@ -391,7 +508,7 @@ export function onOutline(box: Box, side: EdgeAnchorSpec["side"], at: Pt, shape:
       return { x: at.x, y: side === "top" ? box.y + inset : box.y + box.height - inset };
     }
     default:
-      // A subroutine's outline is its box.
+      // A subroutine's outline is its box, and so is a store's.
       return at;
   }
 }
@@ -586,6 +703,7 @@ function orthogonalSpecGeometry(
   p2: Pt,
   endSide: EdgeAnchorSpec["side"],
   labelT: number,
+  bend = 0.5,
 ): EdgeGeometry {
   const pts: Pt[] = [p1];
   const push = (p: Pt) => {
@@ -605,11 +723,11 @@ function orthogonalSpecGeometry(
       if (first && last) {
         // Straight from box to box: both perpendicularity rules apply at once.
         if (isHorizontal(startSide) && isHorizontal(endSide)) {
-          const midX = (a.x + b.x) / 2;
+          const midX = a.x + (b.x - a.x) * bend;
           push({ x: midX, y: a.y });
           push({ x: midX, y: b.y });
         } else if (!isHorizontal(startSide) && !isHorizontal(endSide)) {
-          const midY = (a.y + b.y) / 2;
+          const midY = a.y + (b.y - a.y) * bend;
           push({ x: a.x, y: midY });
           push({ x: b.x, y: midY });
         } else if (isHorizontal(startSide)) {
@@ -999,16 +1117,21 @@ export function edgeGeometryFor(
     return selfLoopGeometry(source, routing, labelT, spec, waypoints);
   }
 
+  const out = throughGeometry(routing, source, target, labelT, spec);
+  if (out) return out;
+  const sides = endSides(source, target, spec);
   if (!spec?.start && !spec?.end && !waypoints.length) {
-    return routing === "orthogonal"
-      ? orthogonalEdgeGeometry(source, target, labelT, spec)
-      : routing === "straight"
-        ? straightEdgeGeometry(source, target, labelT, spec)
-        : floatingEdgeGeometry(source, target, labelT, spec);
+    const floating =
+      routing === "orthogonal"
+        ? orthogonalEdgeGeometry(source, target, labelT, spec)
+        : routing === "straight"
+          ? straightEdgeGeometry(source, target, labelT, spec)
+          : floatingEdgeGeometry(source, target, labelT, spec);
+    return { ...floating, sides };
   }
 
   const free = !waypoints.length;
-  const { start: startSide, end: endSide } = endSides(source, target, spec);
+  const { start: startSide, end: endSide } = sides;
   let p1 = anchorPoint(source, startSide, spec?.start?.t);
   let p2 = anchorPoint(target, endSide, spec?.end?.t);
   // An unpinned end facing a pinned one lines up with it where its side
@@ -1020,11 +1143,70 @@ export function edgeGeometryFor(
   p1 = onOutline(source, startSide, p1, spec?.startShape);
   p2 = onOutline(target, endSide, p2, spec?.endShape);
 
-  return routing === "orthogonal"
-    ? orthogonalSpecGeometry(p1, startSide, waypoints, p2, endSide, labelT)
-    : routing === "straight"
-      ? polylineGeometry([p1, ...waypoints, p2], labelT)
-      : curvedSpecGeometry(p1, startSide, waypoints, p2, endSide, labelT);
+  const routed =
+    routing === "orthogonal"
+      ? orthogonalSpecGeometry(p1, startSide, waypoints, p2, endSide, labelT, spec?.bend)
+      : routing === "straight"
+        ? polylineGeometry([p1, ...waypoints, p2], labelT)
+        : curvedSpecGeometry(p1, startSide, waypoints, p2, endSide, labelT);
+  return { ...routed, sides };
+}
+
+/** How much of a line's `t` its straight run out of a group takes: short of where a label can go, so none is ever put on it. */
+const THROUGH_T = 0.1;
+
+/** A line one or both of whose ends run straight out of a group: the runs, and the line proper between them. */
+function throughGeometry(
+  routing: "curved" | "orthogonal" | "straight" | undefined,
+  source: Box,
+  target: Box,
+  labelT: number,
+  spec: EdgePathSpec | undefined,
+): EdgeGeometry | undefined {
+  const run = (box: Box, anchor: EdgeAnchorSpec | undefined, shape: NodeShape | undefined, border: number | undefined): [Pt, Pt] | undefined => {
+    if (!anchor || border === undefined) return undefined;
+    const from = onOutline(box, anchor.side, anchorPoint(box, anchor.side, anchor.t), shape);
+    const to = isHorizontal(anchor.side) ? { x: border, y: from.y } : { x: from.x, y: border };
+    const ahead = anchor.side === "right" || anchor.side === "bottom" ? to.x - from.x + to.y - from.y : from.x - to.x + from.y - to.y;
+    return ahead > 0.5 ? [from, to] : undefined;
+  };
+  const first = run(source, spec?.start, spec?.startShape, spec?.startThrough);
+  const last = run(target, spec?.end, spec?.endShape, spec?.endThrough);
+  if (!spec || (!first && !last)) return undefined;
+  const spot = (p: Pt): Box => ({ x: p.x, y: p.y, width: 0, height: 0 });
+  const { startThrough: _startThrough, endThrough: _endThrough, start, end, startShape, endShape, ...rest } = spec;
+  // An end that only has a side is where the line comes straight at it, if the side reaches that far.
+  const facing = (box: Box, anchor: EdgeAnchorSpec | undefined, at: Pt | undefined): EdgeAnchorSpec | undefined => {
+    if (!anchor || anchor.t !== undefined || !at || spec.points?.length) return anchor;
+    const level = lineUp(box, anchor.side, at);
+    if (!level) return anchor;
+    return { side: anchor.side, t: isHorizontal(anchor.side) ? (level.y - box.y) / box.height : (level.x - box.x) / box.width };
+  };
+  const between = edgeGeometryFor(routing, first ? spot(first[1]) : source, last ? spot(last[1]) : target, labelT, {
+    ...rest,
+    start: first ? { side: start!.side } : facing(source, start, last?.[1]),
+    end: last ? { side: end!.side } : facing(target, end, first?.[1]),
+    ...(first ? {} : { startShape }),
+    ...(last ? {} : { endShape }),
+  });
+  const before = first ? THROUGH_T : 0;
+  const after = last ? THROUGH_T : 0;
+  const mix = ([a, b]: [Pt, Pt], f: number): Pt => ({ x: a.x + (b.x - a.x) * f, y: a.y + (b.y - a.y) * f });
+  const at = (t: number): Pt => {
+    if (first && t < before) return mix(first, Math.max(0, t / before));
+    if (last && t > 1 - after) return mix([last[1], last[0]], Math.min(1, (t - 1 + after) / after));
+    return between.at((t - before) / (1 - before - after));
+  };
+  const lead = first ? `M ${first[0].x} ${first[0].y} L ${first[1].x} ${first[1].y}${between.path.replace(/^M\s*\S+\s+\S+/, "")}` : between.path;
+  return {
+    path: last ? `${lead} L ${last[0].x} ${last[0].y}` : lead,
+    label: at(clampLabelT(labelT)),
+    tip: last ? last[0] : between.tip,
+    angle: last ? Math.atan2(last[0].y - last[1].y, last[0].x - last[1].x) : between.angle,
+    at,
+    sides: { start: start?.side ?? between.sides!.start, end: end?.side ?? between.sides!.end },
+    out: { path: between.path, ...(first ? { start: { ...first[1], t: before } } : {}), ...(last ? { end: { ...last[1], t: 1 - after } } : {}) },
+  };
 }
 
 // ─── Un-crossing endpoints that share a side ─────────────────────────────────
@@ -1039,6 +1221,11 @@ export interface EndSlots {
    */
   startSide?: EdgeAnchorSpec["side"];
   endSide?: EdgeAnchorSpec["side"];
+  /** Where an end that goes straight out of its group comes out of it: `EdgePathSpec`. */
+  startThrough?: number;
+  endThrough?: number;
+  /** Where its elbow is, among the lines it leaves the group with: `EdgePathSpec`. */
+  bend?: number;
 }
 
 /** One edge as the un-crossing pass sees it: its boxes, its resolved spec, and which ends it may move. */
@@ -1173,6 +1360,12 @@ export interface BundleEnd {
   side: EdgeAnchorSpec["side"];
   /** How wide the end is across its line: its glyph, or the bare stroke (`endGlyphSpan`). */
   span: number;
+  /**
+   * The room it takes either way along the side, when that isn't half its
+   * glyph: a badge, or words that stand on the line there (`endRoom` in
+   * line-ends.ts). `gap` is the clear space it wants past that.
+   */
+  room?: { before: number; after: number; gap: number };
   /** Where the line heads first, along the axis the side runs — the bundle's order. */
   far: number;
 }
@@ -1195,6 +1388,7 @@ const HEAD_SPAN: Record<EdgeHeadSpec, number> = {
   "diamond-filled": 8.4,
   triangle: 13.8,
   circle: 8.8,
+  "circle-filled": 8,
   bar: 11.8,
 };
 const MARKER_SPAN = 13.8;
@@ -1208,8 +1402,9 @@ export function endGlyphSpan(head: EdgeHeadSpec | undefined, marker: Cardinality
 /**
  * Lines that meet one side of a box enter it side by side, as if zip-tied:
  * per (box, side), every end placed there is laid out along the side with
- * a pixel between neighbouring glyphs — arrowhead beside arrowhead — the
- * whole bundle centred on the side, and ordered by where each line heads
+ * a pixel between neighbouring glyphs — arrowhead beside arrowhead, or
+ * further where an end carries a badge or words — the whole bundle
+ * centred on the side, and ordered by where each line heads
  * (`far`), so lines arriving from the left take the left of the bundle and
  * none cross on the way in. Ties keep document order.
  *
@@ -1242,9 +1437,12 @@ export function bundleSideEnds(
     if (!(size > 0)) continue;
     const order = [...group].sort((a, b) => a.end.far - b.end.far || a.index - b.index);
     // Centre to centre, each neighbour sits half of each glyph plus the gap apart.
+    const roomOf = ({ span, room }: BundleEnd) => room ?? { before: span / 2, after: span / 2, gap: BUNDLE_GAP };
     const offsets = [0];
     for (let i = 1; i < order.length; i++) {
-      offsets.push(offsets[i - 1] + (order[i - 1].end.span + order[i].end.span) / 2 + BUNDLE_GAP);
+      const a = roomOf(order[i - 1].end);
+      const b = roomOf(order[i].end);
+      offsets.push(offsets[i - 1] + a.after + b.before + Math.max(a.gap, b.gap));
     }
     const total = offsets[offsets.length - 1];
     const [lo, hi] = usableSpan(start, size);
@@ -1313,7 +1511,7 @@ export function endNotation(
 }
 
 /** Structural twin of the schema's `EdgeHead` — geometry stays import-free. */
-export type EdgeHeadSpec = "arrow" | "open" | "diamond" | "diamond-filled" | "triangle" | "circle" | "bar";
+export type EdgeHeadSpec = "arrow" | "open" | "diamond" | "diamond-filled" | "triangle" | "circle" | "circle-filled" | "bar";
 
 /**
  * One path for an end glyph at `point`, where `angleIntoBox` is the direction
@@ -1367,6 +1565,9 @@ export function edgeHeadPath(
           `A 3.5 3.5 0 1 0 ${at(0)}`,
         filled: false,
       };
+    case "circle-filled":
+      // A solid dot: ArchiMate's assignment, a node in a wiring diagram.
+      return { d: `M ${at(0)} A 4 4 0 1 0 ${at(8)} A 4 4 0 1 0 ${at(0)} Z`, filled: true };
     case "bar":
       // A tee: one perpendicular tick right at the attachment.
       return { d: `M ${at(1, 5)} L ${at(1, -5)}`, filled: false };
@@ -1393,6 +1594,7 @@ const HEAD_INSET: Record<EdgeHeadSpec, number> = {
   diamond: 12,
   triangle: 11.5,
   circle: 7.5,
+  "circle-filled": 4,
   open: 0,
   bar: 0,
 };
@@ -1643,6 +1845,13 @@ export function approxLength(geo: EdgeGeometry, samples = 24): number {
  */
 export function tAtDistance(geo: EdgeGeometry, distance: number, fromEnd = false): number {
   const length = approxLength(geo);
+  const out = fromEnd ? geo.out?.end : geo.out?.start;
+  if (out) {
+    // From where it comes out of its group: under what it passed behind, nobody would see it.
+    const seen = fromEnd ? out.t : 1 - out.t;
+    const fraction = Math.min(0.33, distance / Math.max(1, length - Math.hypot(out.x - geo.at(fromEnd ? 1 : 0).x, out.y - geo.at(fromEnd ? 1 : 0).y)));
+    return fromEnd ? out.t - fraction * seen : out.t + fraction * seen;
+  }
   const fraction = length > 0 ? Math.min(0.33, distance / length) : 0.15;
   return fromEnd ? 1 - fraction : fraction;
 }

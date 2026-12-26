@@ -17,6 +17,7 @@
  */
 import { acyclicOrder } from "./autoplace";
 import { roomForWords } from "./arrange";
+import { badgeDepth } from "./line-ends";
 import { settleLines } from "./route-lines";
 import {
   CONTAINER_KINDS,
@@ -498,10 +499,15 @@ function arrangePool(
     r.caption = Math.max(r.caption, m.caption);
   }
   for (const l of links) {
-    const label = l.edge.label;
-    if (!label || !forward(l)) continue;
+    const { label, startBadge, endBadge } = l.edge;
+    if (!(label || startBadge || endBadge) || !forward(l)) continue;
     const from = members.get(l.source)!.rank;
     if (members.get(l.target)!.rank !== from + 1) continue;
+    const badges = badgeDepth(startBadge, across ? "left" : "top") + badgeDepth(endBadge, across ? "left" : "top");
+    if (!label) {
+      rankOf[from]!.words = Math.max(rankOf[from]!.words, badges + WORDS_ROOM);
+      continue;
+    }
     const wide = approxTextWidth(label, WORDS_FONT, "sans");
     // A branch that turns off carries its words beside the turn, where they wrap.
     const turns = (sides.get(l.edge.id)?.start ?? out) !== out;
@@ -510,7 +516,7 @@ function arrangePool(
       : turns
         ? Math.min(WORDS_TURNED, wide) - 10
         : Math.min(WORDS_WRAP, wide) + WORDS_ROOM;
-    rankOf[from]!.words = Math.max(rankOf[from]!.words, words);
+    rankOf[from]!.words = Math.max(rankOf[from]!.words, words + badges);
   }
   const centre: number[] = [];
   for (let r = 0; r < ranks; r++) {

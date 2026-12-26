@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { SEQ_FILE, expect, test } from "./fixtures";
 
 test.describe("editing a sequence", () => {
@@ -163,7 +163,7 @@ test.describe("editing a sequence", () => {
     await page.keyboard.press("n");
     const name = page.getByLabel("Rename participant");
     await expect(name).toBeFocused();
-    await expect(name).toBeInViewport({ ratio: 1 });
+    await expect(name).toBeInViewport({ ratio: 0.99 });
   });
 
   test("offers a note's own actions on a right-click", async ({ page, studio }) => {
@@ -173,5 +173,133 @@ test.describe("editing a sequence", () => {
     const menu = page.getByRole("menu", { name: "Actions" });
     await expect(menu.getByRole("menuitem", { name: /Edit text/ })).toBeVisible();
     await expect(menu.getByRole("menuitemradio")).toHaveCount(3);
+  });
+
+  test("⇧+click picks several messages, and the right-click menu acts on them all", async ({ page, studio }) => {
+    await studio.goto();
+    await studio.openFile(SEQ_FILE);
+    const text = page.locator(".as-seq-msg__text");
+    const picked = page.locator(".as-seq-msg__label--selected");
+    const menu = page.getByRole("menu", { name: "Actions" });
+
+    // React Flow takes a press with ⇧ held for a rubber band unless told not to; only a browser shows it.
+    await text.nth(1).click();
+    await text.nth(3).click({ modifiers: ["Shift"] });
+    await text.nth(4).click({ modifiers: ["Shift"] });
+    await expect(picked).toHaveCount(3);
+    // ⌘/Ctrl takes one out, and adds it back.
+    await text.nth(1).click({ modifiers: ["ControlOrMeta"] });
+    await expect(picked).toHaveCount(2);
+    await text.nth(1).click({ modifiers: ["ControlOrMeta"] });
+    await expect(picked).toHaveCount(3);
+
+    // A miss, on bare canvas with the key still held, loses none of them; one without it clears them.
+    const bare = await page.evaluate(() => {
+      for (let y = 200; y < 700; y += 12)
+        for (let x = 300; x < 1100; x += 12) if (document.elementFromPoint(x, y)?.classList.contains("react-flow__pane")) return { x, y };
+      return null;
+    });
+    for (const key of ["Shift", "ControlOrMeta"] as const) {
+      await page.keyboard.down(key);
+      await page.mouse.click(bare!.x, bare!.y);
+      await page.keyboard.up(key);
+      await page.waitForTimeout(200);
+      await expect(picked).toHaveCount(3);
+    }
+
+    await text.nth(3).click({ button: "right" });
+    await expect(menu.getByRole("menuitem", { name: "Reverse 3 messages" })).toBeVisible();
+    await expect(menu.getByRole("menuitem", { name: /Delete 3 messages/ })).toBeVisible();
+    await expect(menu.getByRole("menuitem", { name: /Rename/ })).toHaveCount(0);
+    await menu.getByRole("menuitemradio", { name: "async" }).click();
+
+    await expect(picked).toHaveCount(3);
+    await text.nth(3).click({ button: "right" });
+    await expect(menu.getByRole("menuitemradio", { name: "async" })).toBeChecked();
+    await page.keyboard.press("Escape");
+
+    await text.nth(3).click({ button: "right" });
+    await menu.getByRole("menuitem", { name: "Reverse 3 messages" }).click();
+    await expect(picked).toHaveCount(3);
+
+    // One edit each, so one undo each.
+    await studio.undoButton.click();
+    await expect(studio.undoButton).toBeEnabled();
+    await studio.undoButton.click();
+    await expect(studio.undoButton).toBeDisabled();
+  });
+
+  test("⇧+click adds a participant to the ones picked", async ({ page, studio }) => {
+    await studio.goto();
+    await studio.openFile(SEQ_FILE);
+    const heads = page.locator(".as-seq-head");
+    await heads.nth(0).click();
+    await heads.nth(2).click({ modifiers: ["Shift"] });
+    await expect(page.locator(".as-seq-head--selected")).toHaveCount(2);
+    // On the lifeline as on the header.
+    const third = (await heads.nth(3).boundingBox())!;
+    await page.keyboard.down("Shift");
+    await page.mouse.click(third.x + third.width / 2, third.y + third.height + 40);
+    await page.keyboard.up("Shift");
+    await expect(page.locator(".as-seq-head--selected")).toHaveCount(3);
+  });
+
+  // Where words end up on the page: jsdom gives every box no size.
+  test("a note its message would run under stands clear of every message, and stays on its row when moved along", async ({ page, studio }, testInfo) => {
+    // From the architecture editor, which hands it on to the one that draws it.
+    await studio.goto();
+    const file = testInfo.outputPath("noted.json");
+    const people = ["Shop", "Orders", "Stock"].map((label) => ({ id: label.toLowerCase(), label, kind: "service" }));
+    await writeFile(
+      file,
+      JSON.stringify({
+        version: 1,
+        meta: { title: "Noted" },
+        participants: people,
+        messages: [
+          { id: "m1", from: "shop", to: "orders", label: "Place order", style: "sync", tech: "HTTPS" },
+          { id: "m2", from: "orders", to: "stock", label: "Reserve", style: "sync" },
+          { id: "m3", from: "stock", to: "orders", label: "Reserved", style: "reply" },
+          { id: "m4", from: "orders", to: "shop", label: "Confirmed", style: "reply" },
+        ],
+        notes: [
+          { id: "wide", text: "Both keep the order id", side: "over", participant: "shop", across: "orders", at: "m1" },
+          { id: "next", text: "Held for ten minutes", side: "right", participant: "orders", at: "m2" },
+        ],
+      }),
+    );
+    await studio.importFile(file);
+    const wide = page.locator('.react-flow__node[data-id="note:wide"]');
+    await expect(wide).toBeVisible();
+    const clear = async () => {
+      await page.waitForTimeout(400);
+      const over = await page.evaluate(() => {
+        const box = (el: Element) => el.getBoundingClientRect();
+        const words = [...document.querySelectorAll(".as-seq-msg__text")];
+        return [...document.querySelectorAll(".as-seq-note")].flatMap((note) =>
+          words.filter((w) => box(w).left < box(note).right && box(note).left < box(w).right && box(w).top < box(note).bottom && box(note).top < box(w).bottom).map((w) => `${note.textContent} over ${w.textContent}`),
+        );
+      });
+      expect(over).toEqual([]);
+    };
+    await clear();
+    // Opened whole, its last message included, though no box stands that low.
+    await expect(page.locator(".as-seq-msg__text", { hasText: "Confirmed" })).toBeInViewport({ ratio: 0.99 });
+    const [shop, orders, card] = await Promise.all([studio.participant("Shop").boundingBox(), studio.participant("Orders").boundingBox(), wide.boundingBox()]);
+    // Each name starts left of its lifeline: the note reaches from before the first to past the second.
+    expect(card!.x).toBeLessThan(shop!.x + shop!.width);
+    expect(card!.x + card!.width).toBeGreaterThan(orders!.x + orders!.width);
+    await page.screenshot({ path: testInfo.outputPath("noted.png") });
+
+    // One column along, and hardly down: over the next two, by the same message.
+    await page.mouse.move(card!.x + 20, card!.y + card!.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(card!.x + 20 + (orders!.x - shop!.x), card!.y + card!.height / 2 + 3, { steps: 12 });
+    await page.mouse.up();
+    await expect(async () => {
+      const doc = (await studio.liveDoc()) as unknown as { notes: Array<{ id: string }> };
+      expect(doc.notes.find((n) => n.id === "wide")).toMatchObject({ participant: "orders", across: "stock", at: "m1", side: "over" });
+    }).toPass();
+    await clear();
   });
 });

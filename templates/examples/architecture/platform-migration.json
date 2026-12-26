@@ -434,6 +434,7 @@
     "title": "Platform migration: monolith to services"
   },
   "settings": {
+    "inferBoundary": true,
     "styleRules": [
       {
         "id": "done",

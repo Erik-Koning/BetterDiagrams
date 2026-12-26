@@ -1,0 +1,279 @@
+{
+  "version": 1,
+  "nodes": [
+    {
+      "id": "order",
+      "label": "Order",
+      "kind": "uml-class",
+      "icon": "none",
+      "description": "",
+      "fields": [
+        {
+          "id": "_id",
+          "name": "- id",
+          "type": "OrderId"
+        },
+        {
+          "id": "_placedat",
+          "name": "- placedAt",
+          "type": "Instant"
+        },
+        {
+          "id": "_total_",
+          "name": "+ total()",
+          "type": "Money"
+        },
+        {
+          "id": "_pay_method_",
+          "name": "+ pay(method)",
+          "type": "Payment"
+        }
+      ],
+      "parentId": null,
+      "zoneId": null,
+      "x": 0,
+      "y": 122,
+      "w": 220,
+      "h": 124,
+      "fontSize": 13
+    },
+    {
+      "id": "line",
+      "label": "OrderLine",
+      "kind": "uml-class",
+      "icon": "none",
+      "description": "",
+      "fields": [
+        {
+          "id": "_quantity",
+          "name": "- quantity",
+          "type": "int"
+        },
+        {
+          "id": "_price",
+          "name": "- price",
+          "type": "Money"
+        }
+      ],
+      "parentId": null,
+      "zoneId": null,
+      "x": 316,
+      "y": 0,
+      "w": 220,
+      "h": 96,
+      "fontSize": 13
+    },
+    {
+      "id": "payment",
+      "label": "Payment",
+      "kind": "uml-class",
+      "icon": "none",
+      "description": "",
+      "fields": [
+        {
+          "id": "_amount",
+          "name": "- amount",
+          "type": "Money"
+        },
+        {
+          "id": "_status",
+          "name": "- status",
+          "type": "Status"
+        }
+      ],
+      "parentId": null,
+      "zoneId": null,
+      "x": 316,
+      "y": 136,
+      "w": 220,
+      "h": 96,
+      "fontSize": 13
+    },
+    {
+      "id": "method",
+      "label": "PaymentMethod",
+      "kind": "uml-interface",
+      "icon": "none",
+      "description": "",
+      "fields": [
+        {
+          "id": "_authorise",
+          "name": "+ authorise()",
+          "type": "Authorisation"
+        }
+      ],
+      "parentId": null,
+      "zoneId": null,
+      "x": 632,
+      "y": 295,
+      "w": 220,
+      "h": 96,
+      "fontSize": 13
+    },
+    {
+      "id": "card",
+      "label": "Card",
+      "kind": "uml-class",
+      "icon": "none",
+      "description": "",
+      "fields": [
+        {
+          "id": "_token",
+          "name": "- token",
+          "type": "string"
+        }
+      ],
+      "parentId": null,
+      "zoneId": null,
+      "x": 316,
+      "y": 295,
+      "w": 220,
+      "h": 96,
+      "fontSize": 13
+    },
+    {
+      "id": "transfer",
+      "label": "BankTransfer",
+      "kind": "uml-class",
+      "icon": "none",
+      "description": "",
+      "fields": [
+        {
+          "id": "_iban",
+          "name": "- iban",
+          "type": "string"
+        }
+      ],
+      "parentId": null,
+      "zoneId": null,
+      "x": 316,
+      "y": 431,
+      "w": 220,
+      "h": 96,
+      "fontSize": 13
+    },
+    {
+      "id": "wallet",
+      "label": "MobileWallet",
+      "kind": "uml-class",
+      "icon": "none",
+      "description": "",
+      "fields": [
+        {
+          "id": "_device",
+          "name": "- device",
+          "type": "DeviceId"
+        }
+      ],
+      "parentId": null,
+      "zoneId": null,
+      "x": 0,
+      "y": 295,
+      "w": 220,
+      "h": 96,
+      "fontSize": 13
+    }
+  ],
+  "edges": [
+    {
+      "id": "e0",
+      "source": "order",
+      "target": "line",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "relation": "uml-composition",
+      "direction": "none",
+      "startHead": "diamond-filled",
+      "start": {
+        "side": "right",
+        "t": 0.339,
+        "auto": true
+      },
+      "startLabel": "1",
+      "endLabel": "1..*"
+    },
+    {
+      "id": "e1",
+      "source": "order",
+      "target": "payment",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "relation": "uml-association",
+      "direction": "none",
+      "start": {
+        "side": "right",
+        "auto": true
+      },
+      "startLabel": "1",
+      "endLabel": "0..*"
+    },
+    {
+      "id": "e2",
+      "source": "payment",
+      "target": "method",
+      "label": "uses",
+      "labelT": 0.5,
+      "style": "dashed",
+      "color": "slate",
+      "relation": "uml-dependency",
+      "endHead": "open",
+      "end": {
+        "side": "left",
+        "t": 0.292,
+        "auto": true
+      }
+    },
+    {
+      "id": "e3",
+      "source": "card",
+      "target": "method",
+      "label": "",
+      "labelT": 0.5,
+      "style": "dashed",
+      "color": "slate",
+      "relation": "uml-realization",
+      "endHead": "triangle",
+      "end": {
+        "side": "left",
+        "auto": true
+      }
+    },
+    {
+      "id": "e4",
+      "source": "transfer",
+      "target": "method",
+      "label": "",
+      "labelT": 0.5,
+      "style": "dashed",
+      "color": "slate",
+      "relation": "uml-realization",
+      "endHead": "triangle",
+      "end": {
+        "side": "left",
+        "t": 0.708,
+        "auto": true
+      }
+    },
+    {
+      "id": "e5",
+      "source": "wallet",
+      "target": "card",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "relation": "uml-generalization",
+      "endHead": "triangle"
+    }
+  ],
+  "meta": {
+    "title": "Payments: class diagram"
+  },
+  "settings": {
+    "notation": "uml"
+  }
+}

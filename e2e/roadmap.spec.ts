@@ -68,8 +68,6 @@ test.describe("roadmap", () => {
   test("dragging a card a week to the right moves its dates a week, and undo moves them back", async ({ page, studio }) => {
     const doc = (await studio.liveDoc()) as unknown as Doc;
     const { dayWidth } = doc.settings!.roadmap!;
-    // Close the Settings menu the JSON panel was opened from, or the drag's press only closes it.
-    await page.keyboard.press("Escape");
     const box = (await studio.node("build").boundingBox())!;
     // Screen pixels per canvas pixel, from the card itself.
     const zoom = box.width / doc.nodes.find((n) => n.id === "build")!.w;

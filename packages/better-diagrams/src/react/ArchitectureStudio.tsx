@@ -55,14 +55,17 @@ import {
 
 import {
   COLLAPSED_EDGE_PREFIX,
+  GHOST_NODE_PREFIX,
   DEFAULT_ZONE_OPACITY,
   EDGE_Z_INDEX,
+  BOUNDARY_NODE_PREFIX,
   LEAF_Z_INDEX,
   EDGE_COLOR_HEX,
   EDGE_DASH,
   EMPTY_TEMPLATE,
   DEFAULT_FONT_SIZE,
   fieldsBoxHeight,
+  isGlyphKind,
   KIND_DEFAULT_SIZE,
   absolutePosition,
   activeScenario,
@@ -83,7 +86,6 @@ import {
   templateBounds,
   templateProviders,
   toReactFlow,
-  parseLlmTemplateReport,
   toZoneNodeId,
   validateTemplate,
   ZONE_DRAG_HANDLE,
@@ -98,8 +100,11 @@ import {
   type ArrangeMode,
   type DirectedPreferences,
   type LayoutPreferences,
+  type LevelSide,
   type Notation,
   type GroupContents,
+  BOUNDARY_VIEWS,
+  type BoundaryView,
   type DiagramSettings,
   type AssigneeDisplay,
   type NodeLabelMode,
@@ -112,7 +117,7 @@ import { captionSides, type CaptionSide } from "../contract/captions";
 import { isGlyphShape } from "../contract/shapes";
 import { pinnedSides, type Box as EdgeBox } from "../contract/geometry";
 import { pathColor, type DiagramPath } from "../contract/paths";
-import { applyOutsideView, applyPathView, buildPathGlowIndex, canvasStandIns, documentNodeId, keptOnCanvas, representatives, transientPathColors } from "./path-view";
+import { applyOutsideView, applyPathView, buildPathGlowIndex, canvasStandIns, documentEdgeId, documentNodeId, keptOnCanvas, representatives, transientPathColors } from "./path-view";
 import { FieldPathPanel } from "./FieldPathPanel";
 import { computeRouteView, litRoutes, ROUTE_CAP, structureSignature, type RouteView } from "./field-routes";
 import { ReferencePanel } from "./ReferencePanel";
@@ -122,6 +127,7 @@ import {
   type DiagramZone,
 } from "../contract/zones";
 import { lintTemplate, type LintFinding } from "../contract/lint";
+import { templateReplyLosses } from "../contract/reply-losses";
 import { diffTemplates, nodeMoves, type NodeMove, type TemplateDiff } from "../contract/diff";
 import { setTaskState, setTaskStates, taskState, taskStateChanges, taskStatesOf } from "../contract/task-states";
 import { gatedWork, type NodeGate } from "../contract/gates";
@@ -156,10 +162,13 @@ import {
   materializeCombo,
   templateStateAxes,
 } from "../contract/states";
-import { focusPath, liftScopedReactFlow, scopedView } from "../contract/scope";
+import { focusPath, levelAbsentees, levelOwnLines, levelSides, levelView, liftScopedReactFlow, scopedView } from "../contract/scope";
 import { C4_LEVEL_NAMES, ICON_KIND, ACTOR_KIND, drillDepth, levelLabelAt, setTopLevel, topLevel } from "../contract/c4";
+import { endBadgeSwatch } from "../contract/line-ends";
 import { setLegendMeaning, setLegendSymbols, symbolKey, symbolKeySize, symbolsShown } from "../contract/legend";
 import { DiffCanvas } from "./DiffCanvas";
+import { addHotspotNumber, hotspotCsv, hotspotView, setHotspotValue, type HotspotOptions } from "../contract/hotspots";
+import { HotspotsView } from "./HotspotsView";
 import { HierarchyCanvas, actorKindsOf, hierarchyRowSiblings, type HierarchyAddPlace, type HierarchyPane, type StudioView } from "./HierarchyCanvas";
 import { hierarchyView } from "../contract/hierarchy";
 import { useHierarchyBuilding } from "./use-hierarchy-building";
@@ -175,6 +184,7 @@ import {
   RelationSwatch,
   KindSwatch,
   LineSwatch,
+  BadgeSwatch,
   LegendMeaning,
   LegendTitle,
   RuleSwatch,
@@ -205,9 +215,9 @@ import {
 import { buildArchitectureLint } from "./schema-lint";
 import { fanOutResize, fittedWrappedBox } from "./resize";
 import { NestingModal } from "./NestingModal";
-import { inlineContents, nestContents } from "../contract/nesting";
+import { inlineContents, nestContents, ungroup } from "../contract/nesting";
 import { removeElements } from "../contract/edit";
-import { validateTemplateReport, type ValidationReport } from "../contract/validation-report";
+import { parseLlmTemplateReport, validateTemplateReport, type ValidationReport } from "../contract/validation-report";
 import { importFolder } from "../contract/folder";
 import { buildFieldIndex, fieldKey, fieldRecords, hasField, keyFields, keyReferences, referencedKey, referencesTo, sameFieldRef, searchFields, type FieldRef, type FieldTarget, type KeyLink, type Pin } from "../contract/fields";
 import { keyCoverage, marginalGains, minimalKeyCover, storesFields, type CoverageScope } from "../contract/coverage";
@@ -225,7 +235,7 @@ import { fieldUsage, searchFieldUsage, usageCoverage } from "../contract/key-usa
 import { KeyUsagePanel } from "./KeyUsagePanel";
 import { AiModelSelect, pickedAiModel } from "./ai-model-select";
 import { useAnalysisSidebar, type AnalysisMask, type AnalysisState } from "./analysis-sidebar";
-import { DirectedControls, type LayoutPatch } from "./LayoutPanel";
+import { ContextMapControls, DirectedControls, type LayoutPatch } from "./LayoutPanel";
 import { routeSql } from "../contract/route-sql";
 import {
   DEPENDENCY_RELATION,
@@ -259,12 +269,16 @@ import { CLOUD_PROVIDER_IDS } from "../contract/cloud";
 import {
   cloudOptionsFor,
   cloudResourceOptions,
+  methodOptionsFor,
   promptForCloudSelection,
   referencedProviders,
   usedCloudResources,
   type PromptScopeOptions,
 } from "./template-prompt";
 import { autoLayout, hasOverlaps, type LayoutOptions } from "../contract/layout";
+import { contextMapHub } from "../contract/context-map";
+import { isFunctionLevel } from "../contract/function-model";
+import { methodNumbers } from "../contract/method-numbers";
 import { rerouteAfterMove, restyleLines } from "../contract/route-lines";
 import { arrangeBest, arrangeSelection, autoPlace, polishLayout, straightenLines, type LayoutCandidate } from "../contract/arrange";
 import { lintLayout } from "../contract/layout-lint";
@@ -289,15 +303,22 @@ import { BUILTIN_EXPORTERS, renderTemplateToCanvas, renderTemplateToSvg } from "
 import { ExportStatesModal, type ExportStatesChoice } from "./ExportStatesModal";
 import { runStateExport, type StateExportFormat } from "./state-export";
 import type { ExportResult, RegistryExtensions, ResolvedRegistry } from "./registry-types";
-import { iconArt, kindDef, providerDef, registryValidateOptions, relationDef, zoneInk } from "./registry-types";
+import { everyRelation, iconArt, kindDef, providerDef, registryValidateOptions, relationDef, zoneInk } from "./registry-types";
 import { loadIconImages } from "./svg-icon";
-import { relationDressing } from "../contract/relations";
-import { NODE_TYPES } from "./nodes";
+import { relationDressing, relationTurned, sidesMeant } from "../contract/relations";
+import { methodRelationFor, methodsNamedIn, referencedMethods } from "../contract/methods";
+import { CANVAS_NODE_TYPES } from "./BoundaryNodes";
+import { levelCardSide } from "../contract/boundary-views";
 import { QuickAddHandles } from "./QuickAddHandles";
 import { RoadmapBackdrop, RoadmapRuler } from "./RoadmapChrome";
 import { addBeside, containerInk, type QuickAddSide } from "./quick-add";
 import { EDGE_TYPES } from "./edges";
 import { topDropTarget } from "./dangling";
+import { drawnFrames } from "../contract/schema";
+import { wayOut } from "../contract/through";
+import { BOUNDARY_VIEW_TEXT, LevelAbsent, LevelAddControls, LevelPickBar, LevelPlaceControl, levelSideText } from "./LevelControls";
+import { levelDrift, useLevelAdding, type LevelPick } from "./use-level-adding";
+import { addOutside, clearLevelPlaces, dropOnLevel, leaveLevel, levelSidesOf, linesBetween, setLevelSide, showOnLevel, showOnLevelAbove, sideOfFrame, unjoinedBy } from "../contract/level-edit";
 import { StudioContext, type NodeDecoration } from "./context";
 import { useToday } from "./today";
 import {
@@ -318,14 +339,13 @@ import { useHistory, type Snapshot } from "./history";
 import {
   buildRefineMessage,
   CHAT_REPLY_RULE,
-  coerceGeneratorResult,
   replyNote,
   type AiModelOption,
   type DiagramGenerator,
   type GenerateTurn,
 } from "../contract/llm";
 import { isNodeLocked, type AlignMode, type EdgePatch, type NodePatch, type PatchOptions, type StudioDataField } from "./studio-shared";
-import { ContextItem, EdgeInspector, MultiInspector, NodeInspector, ZoneInspector } from "./studio-inspectors";
+import { ContextItem, EdgeInspector, endPatch, MultiInspector, NodeInspector, WayOutRow, ZoneInspector } from "./studio-inspectors";
 import {
   documentSelection,
   withMetaTitle,
@@ -335,7 +355,11 @@ import {
   prunePins,
   clampMenu,
   pruneFocusStack,
-  decorateScopedNodes,
+  decorateLevel,
+  drawnForReader,
+  freeSpot,
+  isBundleEdge,
+  shownFrom,
   applyTimelineView,
   sortByDepth,
 } from "./studio-utils";
@@ -550,7 +574,7 @@ export interface StudioHandle {
   drillTo: (stack: readonly string[]) => void;
   /** Drill to the level that shows a node, then select and centre it. */
   navigateTo: (id: string) => void;
-  /** Which way the level is drawn: `"diagram"`, or `"hierarchy"`. */
+  /** Which way the level is drawn: `"diagram"`, `"hierarchy"` or `"hotspots"`. */
   getView: () => StudioView;
   /**
    * Draw the level as the diagram, or as its hierarchy — each element as
@@ -916,7 +940,9 @@ export interface ArchitectureStudioProps {
    * Which way the canvas draws the level it shows: `"diagram"`, as it is
    * laid out, or `"hierarchy"` — the same level as an org chart of what goes
    * through what, each element as wide as everything that is only reached
-   * through it (`hierarchyView` in the contract). Derived from the document
+   * through it (`hierarchyView` in the contract), or `"hotspots"` — what to
+   * work on first, by a number beside how much relies on each element
+   * (`hotspotView`). Derived from the document
    * as it is: nothing is authored for it and switching edits nothing.
    * Controlled; pair with `onViewChange`. Absent, the editor keeps its own,
    * starting from `defaultView`.
@@ -924,7 +950,7 @@ export interface ArchitectureStudioProps {
   view?: StudioView;
   /** The view to start in when `view` is not passed. Defaults to `"diagram"`. */
   defaultView?: StudioView;
-  /** The reader switched views — the toolbar's Hierarchy button, or the `ref`. */
+  /** The reader switched views — the toolbar's Hierarchy and Hotspots buttons, or the `ref`. */
   onViewChange?: (view: StudioView) => void;
   /**
    * In the hierarchy view, every element and line of the level — notes, what
@@ -1191,6 +1217,10 @@ function nextId(prefix: string): string {
   return `${prefix}_${Date.now().toString(36)}${idCounter.toString(36)}`;
 }
 
+/** A view by name, or undefined for anything else: a typo, a view from a later version. */
+const studioViewOf = (view: unknown): StudioView | undefined =>
+  view === "diagram" || view === "hierarchy" || view === "hotspots" ? view : undefined;
+
 function download(blob: Blob, filename: string): void {
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
@@ -1217,12 +1247,23 @@ interface ChatEntry {
   text: string;
   /** What the turn did to the diagram, counted from the documents — the model's note can be wrong. */
   detail?: string;
+  /** What the reply asked for that isn't in the picture, a sentence each: the model is told too, so "fix that" works. */
+  lost?: string[];
   /** A turn that failed or was stopped: shown, never sent back as history. */
   failed?: boolean;
 }
 
+/** What the model is told a turn said: the words, and what of the reply couldn't be drawn. */
+const saidIn = ({ text, lost }: ChatEntry) => (lost?.length ? `${text}\n(From the editor, on this reply: ${lost.join(" ")})` : text);
+
+/** How much of a pasted description stands in the chat as what was asked. */
+const ASKED_CHARS = 280;
+
 /** How many earlier turns a chat message carries as context. */
 const CHAT_HISTORY_TURNS = 16;
+
+/** How many of the boxes an arrow goes on to are named under "Further in". */
+const FURTHER_IN = 6;
 
 /** "2 added · 1 changed" — what a turn did. */
 function changeCount(summary: { added: number; removed: number; changed: number }): string {
@@ -1256,6 +1297,8 @@ const TYPED_FIELDS = new Set([
   "url",
   "startLabel",
   "endLabel",
+  "startBadge",
+  "endBadge",
   "fields",
   "storyPoints",
   "capacity",
@@ -1314,6 +1357,8 @@ function dropRank(
   return depth() * 2 + (inside ? 1 : 0);
 }
 
+/** A line drawn only while one of its own ends is pointed at or picked: a task's dependency, or one a level's view keeps back. */
+const drawnOnAsking = (data: DiagramEdgeData | undefined): boolean => data?.relation === DEPENDENCY_RELATION || data?.hush === "line";
 
 export const ArchitectureStudio = forwardRef<StudioHandle, ArchitectureStudioProps>(
   function ArchitectureStudio(props, ref) {
@@ -1577,7 +1622,8 @@ function StudioInner({
 
   /**
    * What a bulk edit applies to, with the derived view elements taken out —
-   * a ghost belongs to another level and a boundary frame is not an element.
+   * a ghost belongs to another level, and a level's frame is the box the level
+   * is of, which is not in it.
    */
   const selectedDocNodeIds = selectedNodeIds.filter(
     (id) => !isZoneNodeId(id) && !isGhostNodeId(id) && !isBoundaryNodeId(id),
@@ -1657,6 +1703,21 @@ function StudioInner({
    * never written, dropped once editing is allowed again.
    */
   const [assigneesOverride, setAssigneesOverride] = useState<AssigneeDisplay | null>(null);
+  /** A read-only viewer's own way of seeing the inside of a box, over `settings.boundaryView`. */
+  const [boundaryOverride, setBoundaryOverride] = useState<BoundaryView | null>(null);
+  /** Their own say on whether a level starts from the one above, over `settings.inferBoundary`. */
+  const [inferOverride, setInferOverride] = useState<boolean | null>(null);
+  /** The reader's own way of drawing a level, where they have one. */
+  const viewLevel = useMemo(
+    () =>
+      readOnly && (boundaryOverride || inferOverride !== null)
+        ? { ...(boundaryOverride ? { boundaryView: boundaryOverride } : {}), ...(inferOverride !== null ? { inferBoundary: inferOverride } : {}) }
+        : null,
+    [readOnly, boundaryOverride, inferOverride],
+  );
+  const viewLevelKey = viewLevel ? JSON.stringify(viewLevel) : null;
+  /** What decides what a level draws, besides the document: for everything that asks what is on it. */
+  const levelOptions = useMemo(() => ({ containerKinds: registry.containerKinds, includeHidden: showHidden, ...viewLevel }), [registry, showHidden, viewLevel]);
   useEffect(() => {
     if (!readOnly) setAssigneesOverride(null);
   }, [readOnly]);
@@ -1986,8 +2047,8 @@ function StudioInner({
   // ── The view: the diagram, or the same level as a hierarchy ───────────────
   // View state, like the drill stack: never in the document, so nothing is
   // authored for it and a reader switching views edits nothing.
-  const [ownView, setOwnView] = useState<StudioView>(defaultView === "hierarchy" ? "hierarchy" : "diagram");
-  const studioView: StudioView = viewProp === "hierarchy" || viewProp === "diagram" ? viewProp : ownView;
+  const [ownView, setOwnView] = useState<StudioView>(studioViewOf(defaultView) ?? "diagram");
+  const studioView: StudioView = studioViewOf(viewProp) ?? ownView;
   const studioViewRef = useRef(studioView);
   studioViewRef.current = studioView;
   const onViewChangeRef = useRef(onViewChange);
@@ -2113,18 +2174,25 @@ function StudioInner({
    * state directly would rebuild every insert callback on every day of a drag.
    */
   const timelineAtRef = useRef<DiagramDate | null>(null);
+  /** The element being chosen for a level, if one is (use-level-adding.ts). */
+  const levelPickRef = useRef<LevelPick | null>(null);
 
   const deriveTemplate = useCallback(
     (n: Node[], e: Edge[]): DiagramTemplate => {
       // A focused canvas is a scoped view: lift it back into the FULL
       // document (derived elements dropped, everything off-level carried from
       // the base). Branches on the FACT ref — what the RF state actually is.
+      // Read against the document THIS canvas was drawn from: what stands
+      // round the frame is where that document put it, and against any other
+      // everything the level moved by itself would read as moved by hand.
       const focus = rfFocusRef.current;
+      if (focus && drawnForReader(n)) return assignZonesByGeometry(shownFrom(n) ?? baseRef.current, { containerKinds: registry.containerKinds });
       const lifted = focus
         ? liftScopedReactFlow(n, e, focus, {
             ...registryValidateOptions(registry),
             meta: meta.current,
-            base: baseRef.current,
+            base: shownFrom(n) ?? baseRef.current,
+            includeHidden: rfIncludesHiddenRef.current,
           })
         : fromReactFlow(n, e, {
             ...registryValidateOptions(registry),
@@ -2177,6 +2245,20 @@ function StudioInner({
    * second write straight after a rebuild is exactly what wipes the handle
    * geometry (see the `measured` carry below).
    */
+  const canvasOf = useCallback(
+    (doc: DiagramTemplate, focus: string | null): { nodes: Node[]; edges: Edge[] } => {
+      const scoped = !focus ? doc : viewLevel ? scopedView(doc, focus, levelOptions) : levelView(doc, focus, registry.containerKinds, showHidden);
+      // A viewer's fold override is applied to the VIEW document only — the
+      // base the canvas is judged against stays the document as written.
+      const viewDoc = viewFold
+        ? { ...scoped, settings: { ...scoped.settings, groupContents: viewFold } }
+        : scoped;
+      const rf = toReactFlow(viewDoc, registryKinds(registry, showHidden)) as { nodes: Node[]; edges: Edge[] };
+      return focus ? decorateLevel(rf, doc, levelOwnLines(doc, focus, levelOptions), !!viewLevel) : rf;
+    },
+    [registry, showHidden, viewFold, viewLevel, levelOptions],
+  );
+
   const materializeTemplate = useCallback(
     (doc: DiagramTemplate, select?: { nodes: readonly string[]; edges?: readonly string[] }) => {
       const stack = pruneFocusStack(doc, focusStackRef.current);
@@ -2203,19 +2285,11 @@ function StudioInner({
       meta.current = doc.meta;
       baseRef.current = doc; // materialization point
       templateRef.current = doc;
-      zoneSignatureRef.current = viewSignatureOf(doc, showHidden, top, registry.containerKinds, viewFold);
+      zoneSignatureRef.current = viewSignatureOf(doc, showHidden, top, registry.containerKinds, viewFold, viewLevelKey);
       rfIncludesHiddenRef.current = showHidden;
       rfFocusRef.current = top;
-      const scoped = top
-        ? scopedView(doc, top, { containerKinds: registry.containerKinds })
-        : doc;
-      // A viewer's fold override is applied to the VIEW document only — the
-      // base the canvas is judged against stays the document as written.
-      const viewDoc = viewFold
-        ? { ...scoped, settings: { ...scoped.settings, groupContents: viewFold } }
-        : scoped;
-      const rf = toReactFlow(viewDoc, registryKinds(registry, showHidden));
-      const fresh = top ? decorateScopedNodes(rf.nodes as Node[]) : (rf.nodes as Node[]);
+      const rf = canvasOf(doc, top);
+      const fresh = rf.nodes;
 
       // Carry each surviving node's DOM measurement across the rebuild.
       //
@@ -2256,14 +2330,14 @@ function StudioInner({
         ? rfNodes.map((n) => (keepNodes.has(n.id) ? { ...n, selected: true } : n))
         : rfNodes;
       const outEdges = selected
-        ? (rf.edges as Edge[]).map((e) => (keepEdges.has(e.id) ? { ...e, selected: true } : e))
-        : (rf.edges as Edge[]);
+        ? rf.edges.map((e) => (keepEdges.has(e.id) ? { ...e, selected: true } : e))
+        : rf.edges;
 
       setNodes(outNodes);
       setEdges(outEdges);
       return { nodes: outNodes, edges: outEdges };
     },
-    [registry, showHidden, viewFold, flow, setNodes, setEdges, setSelection],
+    [registry, showHidden, viewFold, viewLevelKey, flow, setNodes, setEdges, setSelection, canvasOf],
   );
 
   // ── What the host hears beside onChange ───────────────────────────────────
@@ -2583,7 +2657,7 @@ function StudioInner({
     // and commit it into the new one.
     const live = templateRef.current;
     if (live !== template) return;
-    const signature = viewSignatureOf(template, showHidden, focusId, registry.containerKinds, viewFold);
+    const signature = viewSignatureOf(template, showHidden, focusId, registry.containerKinds, viewFold, viewLevelKey);
     if (signature === zoneSignatureRef.current) return;
     // The document part alone decides whether this rebuild is an EDIT
     // (provider switch, collapse — belongs in undo, host must hear) or a pure
@@ -2632,7 +2706,51 @@ function StudioInner({
       deferredCommit.current = null;
       commit(next.nodes, next.edges, doc, pending?.coalesce);
     }
-  }, [template, focusId, materializeTemplate, showHidden, viewFold, commit, flow, setNodes, registry]);
+  }, [template, focusId, materializeTemplate, showHidden, viewFold, viewLevelKey, commit, flow, setNodes, registry]);
+
+  /**
+   * Keep a level's own work up with its contents.
+   *
+   * The frame of a level, what stands round it and the lines to that are drawn
+   * from the document rather than held in it: the frame wraps what is inside,
+   * and everything beside it makes way. So each edit here, every frame of a
+   * drag included, is followed by putting those where the edited document has
+   * them. Where the edit changed what there IS to draw (a line just drawn to
+   * the frame becomes one of the level's own) the level is drawn again.
+   *
+   * None of it is an edit: the document read back is the one it was drawn
+   * from, so there is nothing to commit, and a commit still on its way finds
+   * the same document either side of this.
+   */
+  useEffect(() => {
+    const focus = rfFocusRef.current;
+    if (!focus || focus !== focusId || templateRef.current !== template || baseRef.current === template) return;
+    const drift = levelDrift({ nodes, edges }, canvasOf(template, focus), {
+      node: (n) => isBoundaryNodeId(n.id) || isGhostNodeId(n.id) || (n.data as DiagramNodeData).outside !== undefined,
+      edge: (e) => isGhostEdgeId(e.id),
+    });
+    if (!drift) return;
+    if (drift === "redraw") {
+      const lines = new Set(template.edges.map((e) => e.id));
+      const own = new Map([...levelOwnLines(template, focus, levelOptions)].map(([shown, id]) => [id, shown]));
+      const picked = selectionRef.current;
+      materializeTemplate(template, {
+        nodes: picked.nodes,
+        edges: picked.edges.map((id) => (lines.has(id) ? (own.get(id) ?? id) : id)),
+      });
+      return;
+    }
+    baseRef.current = template;
+    meta.current = template.meta;
+    setNodes((current) =>
+      current.map((n) => {
+        const put = drift.nodes.get(n.id);
+        const now = put && !n.dragging && !n.resizing ? { ...n, ...put } : n;
+        return isBoundaryNodeId(n.id) ? { ...now, data: { ...now.data, shownFrom: template } } : now;
+      }),
+    );
+    if (drift.edges.size) setEdges((current) => current.map((e) => (drift.edges.has(e.id) ? { ...e, ...drift.edges.get(e.id) } : e)));
+  }, [template, focusId, nodes, edges, canvasOf, materializeTemplate, levelOptions, setNodes, setEdges]);
 
   // ── Replace the whole document ────────────────────────────────────────────
 
@@ -2752,12 +2870,23 @@ function StudioInner({
       const center = rect
         ? flow.screenToFlowPosition({ x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 })
         : { x: 0, y: 0 };
-      node.position = { x: center.x - w / 2, y: center.y - h / 2 };
+      const wanted = { x: center.x - w / 2, y: center.y - h / 2, w, h };
+      const taken = flow.getNodes().flatMap((n) => {
+        if (n.hidden || isZoneNodeId(n.id) || isBoundaryNodeId(n.id) || kindDef(registry, (n.data as DiagramNodeData).kind).container) return [];
+        const at = flow.getInternalNode(n.id)?.internals.positionAbsolute ?? n.position;
+        return [{ x: at.x, y: at.y, w: n.measured?.width ?? n.width ?? 0, h: n.measured?.height ?? n.height ?? 0 }];
+      });
+      // Several added one after another would hide each other there. On the top level what it lands
+      // in may matter more than what it touches, so there it goes aside only for one it would cover.
+      const covers = taken.some((t) => Math.abs(t.x - wanted.x) < w / 4 && Math.abs(t.y - wanted.y) < h / 4);
+      node.position = focusId || covers ? freeSpot(wanted, taken) : { x: wanted.x, y: wanted.y };
 
       setNodes((current) => [...current.map((n) => ({ ...n, selected: false })), node]);
+      // Inside a box it opens ready to be named, as what is added beside the frame does. A note says what it says.
+      if (focusId && kind !== "text") setRenamingId(node.id);
       commitLater();
     },
-    [readOnly, freshNode, flow, setNodes, commitLater],
+    [readOnly, freshNode, flow, setNodes, commitLater, focusId, registry],
   );
 
   /**
@@ -2785,6 +2914,11 @@ function StudioInner({
     const zoneIds = selectedNodeIds.filter(isZoneNodeId).map(fromZoneNodeId);
     if (!ids.length && !zoneIds.length) return;
     const fragment = copyFragment(templateRef.current, ids, { zones: zoneIds });
+    if (!fragment.nodes.length && !fragment.zones?.length) {
+      // Only what stands for something else is picked: there is nothing of its own to copy.
+      showToast("That lives on another level. Go to its definition to copy it");
+      return;
+    }
     localClipboard.current = fragment;
     pasteStep.current = 0; // a fresh copy restarts the cascade
     try {
@@ -2851,31 +2985,24 @@ function StudioInner({
         lastPasted.current = signature;
       }
 
+      // Pasting while drilled in pastes INTO the level: fragment roots become
+      // children of the focus (their nested structure comes along untouched).
       const { template: next, newNodeIds, newZoneIds } = pasteFragment(templateRef.current, source, {
         ...registryValidateOptions(registry),
         offset: PASTE_OFFSET * ++pasteStep.current,
+        into: rfFocusRef.current,
       });
-      // Pasting while drilled in pastes INTO the level: fragment roots become
-      // children of the focus (their nested structure comes along untouched).
-      const focus = rfFocusRef.current;
-      const rooted =
-        focus && newNodeIds.length
-          ? {
-              ...next,
-              nodes: next.nodes.map((n) =>
-                newNodeIds.includes(n.id) && !n.parentId ? { ...n, parentId: focus } : n,
-              ),
-            }
-          : next;
       // Selected as it lands, so it can be dragged away immediately. Never
       // as a follow-up `setNodes` on a timer: that second write is what
       // stripped every line off the canvas (see materializeTemplate).
-      applyTemplate(rooted, { fit: false, select: { nodes: newNodeIds } });
+      const beside = next.nodes.filter((n) => n.outside && newNodeIds.includes(n.id));
+      // Beside a level's frame a copy goes to the end of its side, which may be off the screen.
+      applyTemplate(next, { fit: beside.length > 0, select: { nodes: newNodeIds } });
       const parts = [
         newNodeIds.length ? `${newNodeIds.length} node${newNodeIds.length === 1 ? "" : "s"}` : "",
         newZoneIds.length ? `${newZoneIds.length} zone${newZoneIds.length === 1 ? "" : "s"}` : "",
       ].filter(Boolean);
-      showToast(`Pasted ${parts.join(" + ")}`);
+      showToast(`Pasted ${parts.join(" + ")}${beside.length === 1 && newNodeIds.length === 1 ? " · F2 to name it" : ""}`);
     },
     [readOnly, registry, applyTemplate, showToast],
   );
@@ -2896,10 +3023,11 @@ function StudioInner({
       ...registryValidateOptions(registry),
       offset: PASTE_OFFSET,
       zones: zoneIds,
+      into: rfFocusRef.current,
     });
     // Selected as they land, so they can be dragged away immediately (and not
     // by a deferred `setNodes` — see materializeTemplate for why that broke).
-    applyTemplate(next, { fit: false, select: { nodes: newNodeIds } });
+    applyTemplate(next, { fit: next.nodes.some((n) => n.outside && newNodeIds.includes(n.id)), select: { nodes: newNodeIds } });
     const what = zoneIds.length
       ? `${zoneIds.length} zone${zoneIds.length === 1 ? "" : "s"} + ${newNodeIds.length} node${newNodeIds.length === 1 ? "" : "s"}`
       : `${newNodeIds.length} node${newNodeIds.length === 1 ? "" : "s"}`;
@@ -2964,7 +3092,7 @@ function StudioInner({
           window.setTimeout(() => setFieldGrid({ nodeId: match.id, fieldId: match.field.fieldId }), 80);
         }
       };
-      const internal = hierarchyOnRef.current ? undefined : flow.getInternalNode(match.id);
+      const internal = hierarchyOnRef.current || hotspotsOnRef.current ? undefined : flow.getInternalNode(match.id);
       if (!internal) {
         // The match lives on another level (or is hidden), or the hierarchy
         // is up — drill to it.
@@ -3840,7 +3968,7 @@ function StudioInner({
    */
   const levelFocus = focusStack[focusStack.length - 1];
   const levelName = useMemo(
-    () => levelLabelAt(template, drillDepth(template, levelFocus, registry), registry),
+    () => levelLabelAt(template, drillDepth(template, levelFocus, registry), registry, levelFocus),
     [template, levelFocus, registry],
   );
   /** Whether any box has a level inside it — when what the top level is called starts to show. */
@@ -3852,6 +3980,8 @@ function StudioInner({
       return !!parent && !frames.has(parent.kind as string);
     });
   }, [template, registry]);
+  /** Whether there is a level to open: any box, of any kind, with something in it or beside it. */
+  const anyInsides = useMemo(() => template.nodes.some((n) => !!n.parentId), [template]);
   /** Many-to-many spelled as tables — what *Collapse junction tables* folds into one line each. */
   const junctions = useMemo(() => junctionTables(template), [template]);
   // Key coverage scores tables; a document with none has nothing for it to
@@ -3925,6 +4055,12 @@ function StudioInner({
   const hierarchyOn = studioView === "hierarchy" && !activeDiffBase;
   const hierarchyOnRef = useRef(hierarchyOn);
   hierarchyOnRef.current = hierarchyOn;
+  // So does the ranking: which element to start with, by a number and by what relies on it.
+  const hotspotsOn = studioView === "hotspots" && !activeDiffBase;
+  const hotspotsOnRef = useRef(hotspotsOn);
+  hotspotsOnRef.current = hotspotsOn;
+  /** Another view of the level has the canvas's place, and what lights or arranges the canvas stands down. */
+  const canvasAway = hierarchyOn || hotspotsOn;
   /** The registry's vocabulary as the hierarchy reads it, and the host's fold threshold. */
   /**
    * Boxes made in the hierarchy that nothing connects yet — a first box, a
@@ -3952,6 +4088,23 @@ function StudioInner({
         ? hierarchyView(contentTemplate, { ...hierarchyKinds, focusId, below: hierarchyBelow, showAll: hierarchyAll })
         : null,
     [hierarchyOn, contentTemplate, focusId, hierarchyBelow, hierarchyAll, hierarchyKinds],
+  );
+  /** How the ranking is read. View state, like the view itself. */
+  const [hotspotChoice, setHotspotChoice] = useState<Pick<HotspotOptions, "number" | "lowIsWorse" | "arrows" | "order">>({});
+  const hotspots = useMemo(
+    () =>
+      hotspotsOn
+        ? hotspotView(contentTemplate, {
+            ...hotspotChoice,
+            focusId,
+            labelOf: fieldLabelOf,
+            containerKinds: registry.containerKinds,
+            annotationKinds: registry.annotationKinds,
+            pointKinds: registry.pointKinds,
+            actorKinds: actorKindsOf(registry),
+          })
+        : null,
+    [hotspotsOn, contentTemplate, hotspotChoice, focusId, fieldLabelOf, registry],
   );
   const hierarchyBelowRef = useRef<readonly string[]>([]);
   hierarchyBelowRef.current = hierarchy?.below ?? [];
@@ -4048,7 +4201,7 @@ function StudioInner({
   // ⇧+click takes in every line — or every box, frame, note or region — the
   // straight line from the last click to this one crosses (line-sweep.ts).
   // Not over Compare's canvas or the hierarchy: neither is this flow.
-  const sweepOn = !activeDiffBase && !hierarchyOn;
+  const sweepOn = !activeDiffBase && !canvasAway;
   const flowStore = useStoreApi();
   // React Flow's ⇧ band starts on the first pixel moved, so a ⇧+click whose
   // pointer drifted is a band to it — the sweep settles that as the click.
@@ -4212,17 +4365,19 @@ function StudioInner({
     () => template.edges.some((e) => e.relation === DEPENDENCY_RELATION),
     [template],
   );
-  /** Canvas ids a dependency touches — the only nodes whose hover matters for them. */
+  /** Whether a level's view keeps lines back for its boxes to show: a dependency's rule, for another reason. */
+  const anyKeptBack = useMemo(() => viewEdges.some((e) => (e.data as DiagramEdgeData | undefined)?.hush === "line"), [viewEdges]);
+  /** Canvas ids a dependency, or a line kept back, touches — the only nodes whose hover matters for them. */
   const dependencyEnds = useMemo(() => {
     const out = new Set<string>();
-    if (!anyDependency) return out;
+    if (!anyDependency && !anyKeptBack) return out;
     for (const e of viewEdges) {
-      if ((e.data as DiagramEdgeData | undefined)?.relation !== DEPENDENCY_RELATION) continue;
+      if (!drawnOnAsking(e.data as DiagramEdgeData | undefined)) continue;
       out.add(e.source);
       out.add(e.target);
     }
     return out;
-  }, [anyDependency, viewEdges]);
+  }, [anyDependency, anyKeptBack, viewEdges]);
 
   /**
    * The edges-on-hover pass, after every other display pass: a connection
@@ -4236,9 +4391,10 @@ function StudioInner({
    * it is the long-range line of a plan, drawn only for the task you are
    * looking at — and only for its OWN ends: hovering a group doesn't light
    * the dependencies of everything inside it. A lit path still draws one.
+   * The lines a level's summary keeps back (`hush`) follow the same rule.
    */
   const displayEdges = useMemo(() => {
-    if (!edgesOnHover && !anyDependency) return viewEdges;
+    if (!edgesOnHover && !anyDependency && !anyKeptBack) return viewEdges;
     const direct = new Set<string>();
     for (const n of viewNodes) if (n.selected) direct.add(n.id);
     if (hoveredNodeId) direct.add(hoveredNodeId);
@@ -4277,9 +4433,12 @@ function StudioInner({
     // hovers, so moving the pointer re-renders the edges that change and
     // not every hidden one on the canvas.
     const cache = dormantEdgeCache.current;
+    // While a box shows the lines a level keeps back, the arrows that stand for a whole side give way to them.
+    const asked = anyKeptBack && viewEdges.some((e) => (e.data as DiagramEdgeData).hush === "line" && (e.selected || direct.has(e.source) || direct.has(e.target)));
     return viewEdges.map((e) => {
       const data = e.data as DiagramEdgeData | undefined;
-      const dependency = data?.relation === DEPENDENCY_RELATION;
+      if (asked && (levelCardSide(e.source) || levelCardSide(e.target))) return { ...e, className: `${e.className ? `${e.className} ` : ""}as-edge--outside`, data: { ...data, dormant: true } };
+      const dependency = drawnOnAsking(data);
       if (!dependency && !edgesOnHover) return e;
       const lit = dependency ? direct : shown;
       if (e.selected || lit.has(e.source) || lit.has(e.target)) return e;
@@ -4296,7 +4455,7 @@ function StudioInner({
       }
       return dormant;
     });
-  }, [edgesOnHover, anyDependency, viewEdges, viewNodes, hoveredNodeId, registry]);
+  }, [edgesOnHover, anyDependency, anyKeptBack, viewEdges, viewNodes, hoveredNodeId, registry]);
 
   /**
    * The key to the notation (legend.ts): asked for by the document, by a
@@ -4346,7 +4505,7 @@ function StudioInner({
    * touches: in a plan every card is hovered constantly, and each hover is a
    * studio re-render (see the <ReactFlow> props).
    */
-  const trackHover = edgesOnHover || anyDependency;
+  const trackHover = edgesOnHover || anyDependency || anyKeptBack;
   useEffect(() => {
     if (!trackHover) setHoveredNodeId(null);
   }, [trackHover]);
@@ -4499,7 +4658,7 @@ function StudioInner({
 
   /** Write a document-wide setting, or take it back to its default, as one undoable edit. */
   const setDocumentSetting = useCallback(
-    <K extends "assignees" | "nodeLabels">(key: K, value: NonNullable<DiagramSettings[K]> | undefined) => {
+    <K extends "assignees" | "nodeLabels" | "boundaryView" | "inferBoundary">(key: K, value: NonNullable<DiagramSettings[K]> | undefined) => {
       const { [key]: _old, ...rest } = templateRef.current.settings ?? {};
       applyTemplate(
         { ...templateRef.current, settings: { ...rest, ...(value === undefined ? {} : { [key]: value }) } },
@@ -4507,6 +4666,31 @@ function StudioInner({
       );
     },
     [applyTemplate],
+  );
+
+  /** How the inside of a box is shown: the viewer's own say, else the document's. */
+  const boundaryView = viewLevel?.boundaryView ?? template.settings?.boundaryView ?? "map";
+  const chooseBoundaryView = useCallback(
+    (next: BoundaryView) => {
+      if (readOnly) setBoundaryOverride(next);
+      else setDocumentSetting("boundaryView", next === "map" ? undefined : next);
+      // Everything round the frame is somewhere else, and the frame can be another size.
+      if (focusStackRef.current.length) window.setTimeout(() => fitPicture(300), 50);
+      else showToast(`The inside of a box will show as ${BOUNDARY_VIEW_TEXT[next].name.toLowerCase()}`);
+    },
+    [readOnly, setDocumentSetting, fitPicture, showToast],
+  );
+
+  /** Whether a level starts from the one above it: the viewer's own say, else the document's. */
+  const inferBoundary = viewLevel?.inferBoundary ?? template.settings?.inferBoundary ?? false;
+  const chooseInferBoundary = useCallback(
+    (next: boolean) => {
+      if (readOnly) setInferOverride(next);
+      else setDocumentSetting("inferBoundary", next || undefined);
+      if (focusStackRef.current.length) window.setTimeout(() => fitPicture(300), 50);
+      else showToast(next ? "Open a box: what it is joined to here will stand round it" : "Open a box: it will show what is on its own level");
+    },
+    [readOnly, setDocumentSetting, fitPicture, showToast],
   );
 
   /** Show the key to the notation in the legend, or stop: the document's setting, or a viewer's own view. */
@@ -4520,9 +4704,9 @@ function StudioInner({
     },
     [readOnly, applyTemplate, showToast, setLegendShown],
   );
-  /** Say what a line style or colour means here — typed into its row of the key. */
+  /** Say what a line style, a colour or a badge means here — typed into its row of the key. */
   const setSymbolMeaning = useCallback(
-    (what: "style" | "color", key: string, meaning: string) => {
+    (what: "style" | "color" | "badge", key: string, meaning: string) => {
       const next = setLegendMeaning(templateRef.current, what, key, meaning);
       if (next !== templateRef.current) applyTemplate(next, { fit: false });
     },
@@ -4626,11 +4810,17 @@ function StudioInner({
     [readOnly, applyTemplate, showToast, levelLayoutOptions],
   );
 
+  /**
+   * Arranging a level starts with it forgetting what was put by hand round its
+   * frame, as arranging a canvas forgets where its boxes were.
+   */
+  const unplaced = useCallback((doc: DiagramTemplate) => (rfFocusRef.current && (doc.settings?.boundaryView ?? "map") === "map" ? clearLevelPlaces(doc, rfFocusRef.current, { containerKinds: registry.containerKinds }) : doc), []);
+
   const tidy = useCallback(() => {
     if (readOnly) return;
-    applyTemplate(autoLayout(templateRef.current, levelLayoutOptions()), { fit: true });
+    applyTemplate(autoLayout(unplaced(templateRef.current), levelLayoutOptions()), { fit: true });
     showToast(rfFocusRef.current ? "Tidied this level" : "Tidied");
-  }, [readOnly, applyTemplate, showToast, levelLayoutOptions]);
+  }, [readOnly, applyTemplate, showToast, levelLayoutOptions, unplaced]);
 
   /** What Tidy optimises for, read off the live document. Absent means "auto". */
   const arrangeMode: ArrangeMode = template.settings?.arrange ?? "auto";
@@ -4647,16 +4837,17 @@ function StudioInner({
    * keeps arranging the same way.
    */
   const setArrangeMode = useCallback(
-    (next: ArrangeMode) => {
+    (next: ArrangeMode, hub?: string | null) => {
       if (readOnly) return;
       const current = templateRef.current;
       // Leaving a roadmap, a task's width stops meaning how long it runs:
       // every task goes back to a standard card, and the axis is forgotten.
       const from = next === "roadmap" ? current : offRoadmap(current);
-      applyTemplate(
-        autoLayout({ ...from, settings: { ...from.settings, arrange: next } }, levelLayoutOptions()),
-        { fit: true },
-      );
+      const { contextMap: _contextMap, ...settings } = from.settings ?? {};
+      // `hub` names the box a context map goes round, and null forgets it.
+      const contextMap = hub === undefined ? from.settings?.contextMap : hub === null ? undefined : { hub };
+      const arranged: DiagramTemplate = { ...from, settings: { ...settings, arrange: next, ...(contextMap ? { contextMap } : {}) } };
+      applyTemplate(autoLayout(unplaced(arranged), levelLayoutOptions()), { fit: true });
       const mod = isMac() ? "⌘" : "Ctrl+";
       // Drilled in, only the level on screen was arranged (levelLayoutOptions),
       // though the choice is the document's: say so, as Tidy does, so the
@@ -4669,12 +4860,14 @@ function StudioInner({
             ? `Arranged${level} as a flow: fewest crossings, then one direction · ${mod}Z to undo`
             : next === "untangle"
             ? `Untangled the lines${level ? " on this level" : ""} · ${mod}Z to undo`
+            : next === "context-map"
+              ? `${contextMapNote(arranged, rfFocusRef.current, registry.containerKinds, level)} · ${mod}Z to undo`
             : next === "roadmap"
               ? `Laid out${level} by date · ${mod}Z to undo`
               : `Arranged${level} left to right · ${mod}Z to undo`,
       );
     },
-    [readOnly, applyTemplate, showToast, levelLayoutOptions],
+    [readOnly, applyTemplate, showToast, levelLayoutOptions, registry, unplaced],
   );
 
   /**
@@ -4702,13 +4895,20 @@ function StudioInner({
       // A directed flow takes its direction, spacing and gaps from here too, and
       // stays one. A family of layout is Best fit's to choose between, so picking
       // one goes back to it, as it does from every other arrangement.
-      const mode: ArrangeMode = current.settings?.arrange === "directed" && !("algorithm" in patch) ? "directed" : "auto";
+      // A context map takes its gaps from here and nothing else.
+      const spacingOnly = Object.keys(patch).every((key) => key === "spacing" || key === "rankGap" || key === "nodeGap");
+      const mode: ArrangeMode =
+        current.settings?.arrange === "directed" && !("algorithm" in patch)
+          ? "directed"
+          : current.settings?.arrange === "context-map" && spacingOnly
+            ? "context-map"
+            : "auto";
       applyTemplate(
         autoLayout(
-          {
+          unplaced({
             ...from,
             settings: { ...settings, arrange: mode, ...(Object.keys(merged).length ? { layout: merged } : {}) },
-          },
+          }),
           { ...levelLayoutOptions(), mode },
         ),
         { fit: true },
@@ -4850,6 +5050,11 @@ function StudioInner({
 
   const addZone = useCallback(() => {
     if (readOnly) return;
+    // Zones are regions of the top level: none is drawn in a box, and one made there would be in the wrong place.
+    if (rfFocusRef.current) {
+      showToast("Zones go on the top level. Go out to it to add one");
+      return;
+    }
     const rect = canvasRef.current?.getBoundingClientRect();
     const doc = templateRef.current;
 
@@ -4970,8 +5175,18 @@ function StudioInner({
     [flow],
   );
 
+  /** The kinds of the two boxes a line joins, which some kinds of line go by. */
+  const kindsAt = useCallback(
+    (sourceId: string, targetId: string) => {
+      const kindOf = (id: string) => (flow.getNode(id)?.data as DiagramNodeData | undefined)?.kind ?? "";
+      return { source: kindOf(sourceId), target: kindOf(targetId) };
+    },
+    [flow],
+  );
+
+  /** `targetBox` and `targetKind` stand in for a target that isn't on the canvas yet. */
   const onConnect = useCallback(
-    (connection: Connection, targetBox?: EdgeBox) => {
+    (connection: Connection, targetBox?: EdgeBox, targetKind?: string) => {
       if (readOnly) return;
       const allow = hostEvents.current.isValidConnection;
       if (
@@ -4993,6 +5208,14 @@ function StudioInner({
       // the same two boxes — "reads" and then "writes" — was silently dropped
       // with no edge and no explanation. Two connections between two systems
       // is an ordinary thing to draw, and the document has always allowed it.
+      // Between two of a method's elements the line may be of one kind only,
+      // or of the kind the side it was drawn to says: it is dressed as that.
+      const pins = pinnedEnds(connection, targetBox);
+      const there = kindsAt(connection.source, connection.target);
+      const kinds = { ...there, target: there.target || targetKind || "" };
+      const relation = methodRelationFor(kinds.source, kinds.target, pins.end?.side);
+      const known = relation ? registry.relationKinds[relation] : undefined;
+      const dress = known ? { relation, ...relationDressing(known, kinds) } : {};
       const edge: Edge = {
         ...connection,
         id: nextId("e"),
@@ -5005,9 +5228,10 @@ function StudioInner({
           ...(timelineAtRef.current ? { date: timelineAtRef.current } : {}),
           // New edges inherit the diagram default (no own `routing`).
           routingResolved: resolveRouting(meta.current?.routing),
-          ...pinnedEnds(connection, targetBox),
+          ...dress,
+          ...pins,
         } satisfies DiagramEdgeData,
-        style: { stroke: EDGE_COLOR_HEX.slate, strokeWidth: 1.8 },
+        style: { stroke: EDGE_COLOR_HEX[known?.color ?? "slate"], strokeWidth: 1.8 },
       };
       setEdges((current) => [...current, edge]);
       // A second line between the same pair lands exactly on the first, so it
@@ -5017,9 +5241,15 @@ function StudioInner({
         .getEdges()
         .some((e) => e.source === connection.source && e.target === connection.target);
       if (twin) showToast("Second connection added — drag it clear of the first");
+      // Both ends from other levels: the line is theirs, and goes from the
+      // screen as it is let go of.
+      else if (isGhostNodeId(connection.source) && isGhostNodeId(connection.target)) {
+        const nameOf = (id: string) => templateRef.current.nodes.find((n) => n.id === ghostSourceId(id))?.label.trim() || "it";
+        showToast(`${nameOf(connection.source)} is joined to ${nameOf(connection.target)}. That line shows on their own level, not in here`);
+      }
       commitLater();
     },
-    [readOnly, setEdges, commitLater, flow, showToast, pinnedEnds],
+    [readOnly, setEdges, commitLater, flow, showToast, pinnedEnds, kindsAt, registry],
   );
 
   /**
@@ -5073,7 +5303,7 @@ function StudioInner({
       if (connectionState.isValid) return;
       const from = connectionState.fromNode;
       if (!from) return;
-      if (isZoneNodeId(from.id) || isGhostNodeId(from.id) || isBoundaryNodeId(from.id)) return;
+      if (isZoneNodeId(from.id)) return;
       // From the EVENT, not connectionState.to — `to` is container-relative
       // screen coordinates unless a handle resolved it, and this branch is
       // exactly the no-handle case.
@@ -5083,15 +5313,33 @@ function StudioInner({
       if (!Number.isFinite(clientX) || !Number.isFinite(clientY)) return;
       const at = flow.screenToFlowPosition({ x: clientX, y: clientY });
 
-      const over = topDropTarget(flow, at);
+      const over = topDropTarget(flow, at, { ghosts: true });
       // The dot the drag left from: a body drop keeps that end's side too.
       const sourceHandle = connectionState.fromHandle?.id ?? null;
       // Released back on its own node included: that's a SELF-LOOP, the
       // flow-chart retry arrow.
       if (over) {
+        if (over === from.id && isGhostNodeId(from.id)) return;
         onConnect({ source: from.id, target: over, sourceHandle, targetHandle: null });
         return;
       }
+      // On a box's own level the drop is in the frame or beside it. In it, a
+      // line from something beside it is a line to the box; and one from the
+      // frame itself is going nowhere.
+      const frame = flow.getNodes().find((n) => isBoundaryNodeId(n.id));
+      const outside = frame
+        ? sideOfFrame({ ...frame.position, w: frame.width ?? 0, h: frame.height ?? 0 }, { ...at, w: 0, h: 0 }, undefined, levelSidesRef.current.includes("top"))
+        : null;
+      if (frame && outside === null) {
+        if (from.id === frame.id) return;
+        if (isGhostNodeId(from.id) || (from.data as DiagramNodeData).outside) {
+          onConnect({ source: from.id, target: frame.id, sourceHandle, targetHandle: null });
+          return;
+        }
+      }
+      // A loose end is the new line's alone: one from an element that lives on
+      // another level is drawn there.
+      if (isGhostNodeId(from.id)) return;
 
       const size = KIND_DEFAULT_SIZE.point;
       const pointNode: Node = {
@@ -5108,6 +5356,8 @@ function StudioInner({
           icon: "none",
           description: "",
           fontSize: 13,
+          // Beside the frame it stays beside it, with the line running out to it.
+          ...(frame && outside !== null ? { outside: outside ?? "right" } : {}),
           ...(timelineAtRef.current ? { date: timelineAtRef.current } : {}),
         } satisfies DiagramNodeData,
       };
@@ -5128,12 +5378,35 @@ function StudioInner({
    * same kind on that side, wired from the card, selected, and open for its
    * name — so a chain is typed out a click and a name at a time.
    */
+  /** The sides the level on screen has, and whether it is an IDEF0 function opened, for handlers made before those are known. */
+  const levelSidesRef = useRef<readonly LevelSide[]>([]);
+  const functionLevelRef = useRef(false);
+  const addMoreRef = useRef<ReturnType<typeof useLevelAdding>["addMore"]>(() => false);
   const quickAdd = useCallback(
     (sourceId: string, side: QuickAddSide) => {
       if (readOnly) return;
       const source = flow.getNode(sourceId);
       if (!source) return;
       const blank = freshNode((source.data as DiagramNodeData).kind);
+      // Beside a level's frame, the next one goes beside it too.
+      const besides = (source.data as DiagramNodeData).outside;
+      const level = rfFocusRef.current;
+      if (besides && level) {
+        // Away from the frame is what this one leads to; along the side it
+        // stands on, another like it.
+        if (side !== besides) {
+          addMoreRef.current(sourceId, [levelSideText(besides, functionLevelRef.current).fresh], { open: true });
+          return;
+        }
+        const data = blank.data as DiagramNodeData;
+        const added = addOutside(templateRef.current, level, besides, {
+          node: { id: blank.id, kind: data.kind, label: data.label, icon: data.icon, description: "", w: blank.width!, h: blank.height!, ...(data.fields ? { fields: data.fields } : {}), ...(data.date ? { date: data.date } : {}) },
+        });
+        if (!added) return;
+        const line = { id: nextId("e"), source: sourceId, target: added.nodeId, label: "", style: "solid" as const, color: "slate" as const };
+        if (applyTemplate({ ...added.template, edges: [...added.template.edges, line] }, { fit: false, select: { nodes: [added.nodeId] } })) setRenamingId(added.nodeId);
+        return;
+      }
       // On a roadmap, where a card goes says when: the next task follows this
       // one, the one above runs alongside it.
       const dates = isRoadmap(templateRef.current) ? besideDates(source.data as DiagramNodeData, side) : {};
@@ -5146,10 +5419,10 @@ function StudioInner({
           addBeside(current, sourceId, side, fresh, (x, y) => zoneAt(zones, x, y)?.id ?? null) ?? current,
       );
       // Through onConnect, like a drawn connection: styled, defaulted, committed.
-      onConnect({ source: sourceId, target: fresh.id, sourceHandle: null, targetHandle: null });
+      onConnect({ source: sourceId, target: fresh.id, sourceHandle: null, targetHandle: null }, undefined, (fresh.data as DiagramNodeData).kind);
       setRenamingId(fresh.id);
     },
-    [readOnly, flow, freshNode, setNodes, onConnect],
+    [readOnly, flow, freshNode, setNodes, onConnect, applyTemplate],
   );
 
   /**
@@ -5210,20 +5483,31 @@ function StudioInner({
   const deleteSelection = useCallback(() => {
     if (readOnly) return;
 
-    // Derived view elements are not deletable — a ghost is edited at its own
-    // level, and its stand-in edges are just projections of real ones.
-    // Zones live in the same canvas array but in a different document
+    // On a box's own level: an element from elsewhere is taken off the level
+    // by taking away the lines that bring it there, and stays where it lives;
+    // a line that is one line of the document is that line; the box the level
+    // is of is not in it. Zones live in the same canvas array but in a different document
     // collection, so they are separated here rather than left to a filter
     // that would silently match nothing.
     const nodeIds = selectedNodeIds.filter(
       (id) => !isGhostNodeId(id) && !isBoundaryNodeId(id) && !isZoneNodeId(id),
     );
     const zoneIds = selectedNodeIds.filter(isZoneNodeId).map(fromZoneNodeId);
-    const edgeIds = selectedEdgeIds.filter((id) => !isGhostEdgeId(id));
-    if (!nodeIds.length && !edgeIds.length && !zoneIds.length) {
-      if (selectedNodeIds.length || selectedEdgeIds.length) {
-        showToast("External elements are edited at their own level");
-      }
+    const focus = rfFocusRef.current;
+    const kinds = { containerKinds: registry.containerKinds, includeHidden: rfIncludesHiddenRef.current };
+    const own = focus ? levelOwnLines(templateRef.current, focus, kinds) : null;
+    const bundles = new Set(flow.getEdges().filter(isBundleEdge).map((e) => e.id));
+    // One drawn from further out than it goes is that line; one that stands for several is none of them.
+    const edgeIds = selectedEdgeIds.flatMap((id) => (isGhostEdgeId(id) ? (own?.get(id) ?? []) : bundles.has(id) ? [] : [documentEdgeId(id)]));
+    let left = templateRef.current;
+    for (const id of selectedNodeIds) if (focus && isGhostNodeId(id)) left = leaveLevel(left, focus, id, kinds) ?? left;
+    if (!nodeIds.length && !edgeIds.length && !zoneIds.length && left === templateRef.current) {
+      const nameOf = (id: string) => templateRef.current.nodes.find((n) => n.id === documentNodeOf(id))?.label.trim() || "It";
+      const ghost = selectedNodeIds.find(isGhostNodeId);
+      const frame = selectedNodeIds.find(isBoundaryNodeId);
+      if (ghost) showToast(`${nameOf(ghost)} has several lines behind one here. Delete them where both ends show, or right-click it to hide it on this level`);
+      else if (frame) showToast(`Go out a level to delete ${nameOf(frame)}`);
+      else if (selectedEdgeIds.length) showToast("This line stands for several inside. Open the box to delete them");
       return;
     }
 
@@ -5242,16 +5526,31 @@ function StudioInner({
       // `zoneId` cleared.
       const next = validateTemplate(
         removeElements(
-          templateRef.current,
+          left,
           { nodes: nodeIds, edges: edgeIds, zones: zoneIds },
           { pointKinds: registry.pointKinds },
         ),
         registryValidateOptions(registry),
       );
+      const was = templateRef.current;
       const rf = materializeTemplate(next);
       commit(rf.nodes, rf.edges, next);
+      // What a delete here did where it can't be seen from here.
+      const undo = `${isMac() ? "⌘" : "Ctrl+"}Z to undo`;
+      const nameOf = (id: string) => was.nodes.find((n) => n.id === id)?.label.trim() || "One element";
+      if (focus) {
+        const cut = unjoinedBy(was, next, focus, kinds);
+        const who = cut.length > 2 ? `${cut.length} elements` : cut.map(nameOf).join(" and ");
+        if (cut.length) showToast(`${who} ${cut.length === 1 ? "is" : "are"} no longer joined to ${nameOf(focus)}, on the level above too · ${undo}`);
+      } else {
+        const line = edgeIds.length === 1 && !nodeIds.length && !zoneIds.length ? was.edges.find((e) => e.id === edgeIds[0]) : undefined;
+        const box = selectedEdgeIds[0] === line?.id ? line : undefined;
+        const left = box ? linesBetween(next, box.source, box.target).length : 0;
+        if (box && left) showToast(`${nameOf(box.source)} and ${nameOf(box.target)} are still joined by ${left === 1 ? "a line" : `${left} lines`} further in`);
+        else if (line && !box) showToast(`That line was between ${nameOf(line.source)} and ${nameOf(line.target)}, and is gone there too · ${undo}`);
+      }
     }
-  }, [readOnly, selectedNodeIds, selectedEdgeIds, showToast, registry, materializeTemplate, commit]);
+  }, [readOnly, selectedNodeIds, selectedEdgeIds, showToast, registry, materializeTemplate, commit, flow]);
 
   /**
    * Patch several nodes in ONE state write and ONE commit — what the
@@ -5264,6 +5563,24 @@ function StudioInner({
     (ids: readonly string[], patch: NodePatch, options?: PatchOptions) => {
       if (readOnly || !ids.length) return;
       const targets = new Set(ids);
+      const typing = options?.typing
+        ? `node:${ids.join("+")}:${options.typing}`
+        : typeof patch === "function"
+          ? undefined
+          : typingRunKey("node", ids.join("+"), patch, options?.continuous);
+      // The box a level is of is the level's frame, not one of the canvas's
+      // nodes: what is set on it is set on the document.
+      const focus = rfFocusRef.current;
+      if (focus && targets.has(focus)) {
+        const doc = templateRef.current;
+        const nodes = doc.nodes.map((n) => {
+          if (!targets.has(n.id)) return n;
+          const { id: _id, parentId: _parent, x: _x, y: _y, w: _w, h: _h, ...data } = n;
+          return { ...n, ...(typeof patch === "function" ? patch(data as DiagramNodeData) : patch) } as DiagramNode;
+        });
+        applyTemplate({ ...doc, nodes }, { fit: false, coalesce: typing, select: { nodes: selectionRef.current.nodes, edges: selectionRef.current.edges } });
+        return;
+      }
       setNodes((current) =>
         current.map((n) => {
           if (!targets.has(n.id)) return n;
@@ -5382,15 +5699,9 @@ function StudioInner({
           };
         }),
       );
-      commitLater(
-        options?.typing
-          ? `node:${ids.join("+")}:${options.typing}`
-          : typeof patch === "function"
-            ? undefined
-            : typingRunKey("node", ids.join("+"), patch, options?.continuous),
-      );
+      commitLater(typing);
     },
-    [readOnly, setNodes, registry, commitLater],
+    [readOnly, setNodes, registry, commitLater, applyTemplate],
   );
 
   /** The edge twin of `patchNodes`. */
@@ -5400,14 +5711,17 @@ function StudioInner({
       const targets = new Set(ids);
       setEdges((current) =>
         current.map((e) => {
-          if (!targets.has(e.id)) return e;
+          if (!targets.has(e.id) || isBundleEdge(e)) return e;
           const own = typeof patch === "function" ? patch((e.data ?? {}) as DiagramEdgeData) : patch;
           const data = { ...(e.data as DiagramEdgeData), ...own };
+          // An end put on another side may make it another kind of line: IDEF0's.
+          const meant = !("relation" in own) && ("start" in own || "end" in own) ? sidesMeant(data, kindsAt(e.source, e.target), registry.relationKinds) : {};
+          Object.assign(data, meant);
           // A spread keeps keys explicitly set to undefined; delete them so
           // "routing: default" and a cleared seq, date, anchor, or route
           // genuinely unset the field.
-          for (const key of ["routing", "seq", "direction", "startHead", "endHead", "date", "start", "end", "points", "providers", "startLabel", "endLabel", "startField", "endField", "tech", "relation"] as const) {
-            if (key in own && own[key] === undefined) delete data[key];
+          for (const key of ["routing", "seq", "direction", "startHead", "endHead", "date", "start", "end", "points", "providers", "startLabel", "endLabel", "startField", "endField", "startBadge", "endBadge", "labelAlign", "tech", "relation"] as const) {
+            if ((key in own || key in meant) && data[key] === undefined) delete data[key];
           }
           // The edge's own routing changed (or was cleared) — recompute what
           // the renderer draws from the diagram default.
@@ -5427,7 +5741,7 @@ function StudioInner({
       );
       commitLater(typeof patch === "function" ? undefined : typingRunKey("edge", ids.join("+"), patch));
     },
-    [readOnly, setEdges, commitLater],
+    [readOnly, setEdges, commitLater, kindsAt, registry],
   );
 
 
@@ -5540,17 +5854,19 @@ function StudioInner({
     altDragOrigins.current = null;
     if (!origins?.size || readOnly) return false;
 
-    const ids = [...origins.keys()];
+    const ids = [...origins.keys()].filter((id) => templateRef.current.nodes.some((n) => n.id === id));
+    if (!ids.length) return false;
     // offset 0 — the clone is placed by its recorded origin, not nudged.
     const { template: next, idMap } = duplicateWithConnections(templateRef.current, ids, {
       ...registryValidateOptions(registry),
       offset: 0,
+      into: rfFocusRef.current,
     });
     const placed = {
       ...next,
       nodes: next.nodes.map((n) => {
         const from = ids.find((id) => idMap[id] === n.id);
-        const origin = from ? origins.get(from) : undefined;
+        const origin = from && !n.outside ? origins.get(from) : undefined;
         return origin ? { ...n, x: origin.x, y: origin.y } : n;
       }),
     };
@@ -5770,17 +6086,17 @@ function StudioInner({
         string,
         { parentId?: string; position: { x: number; y: number }; zoneId?: string | null }
       >();
-      /** Ghost drags land in `meta.views`, not in the node's own geometry. */
-      const ghostMoves = new Map<string, { x: number; y: number; w: number; h: number }>();
+      /** What stands beside a level's frame: its place is the level's record, not the node's own geometry. */
+      const besideMoves = new Map<string, { x: number; y: number; w: number; h: number }>();
       /** Collapsed frames that received a drop and must open to show it. */
       const expanded = new Set<string>();
 
       for (const node of dragged) {
         // Dragging a zone moves the backdrop; it has no parent and no zone.
         if (isZoneNodeId(node.id) || isBoundaryNodeId(node.id)) continue;
-        if (isGhostNodeId(node.id)) {
+        if (isGhostNodeId(node.id) || (rfFocusRef.current && (node.data as DiagramNodeData).outside)) {
           const { w, h } = sizeOf(node);
-          ghostMoves.set(node.id, { x: node.position.x, y: node.position.y, w, h });
+          besideMoves.set(node.id, { x: node.position.x, y: node.position.y, w, h });
           continue;
         }
         const abs = absOf(node.id);
@@ -5935,24 +6251,14 @@ function StudioInner({
           return sortByDepth(next);
         });
       }
-      if (ghostMoves.size && rfFocusRef.current) {
-        // A ghost's place is per-view presentation: write it into the
-        // document's `meta.views[focus]` record. Document write → undoable,
-        // and the next materialization renders the ghost where it was left.
+      if (besideMoves.size && rfFocusRef.current) {
+        // Put down on another side of the frame it stands on that side; put
+        // down in the frame, one of the box's own goes in (`dropOnLevel`).
         const focus = rfFocusRef.current;
         queueMicrotask(() => {
           const lifted = deriveTemplate(flow.getNodes() as Node[], flow.getEdges() as Edge[]);
-          const views = { ...(lifted.meta?.views ?? {}) };
-          const rec = {
-            ...(views[focus] ?? {}),
-            nodes: { ...(views[focus]?.nodes ?? {}) },
-          };
-          for (const [id, box] of ghostMoves) rec.nodes[id] = box;
-          views[focus] = rec;
-          const next = validateTemplate(
-            { ...lifted, meta: { ...(lifted.meta ?? {}), views } },
-            registryValidateOptions(registry),
-          );
+          const put = [...besideMoves].reduce((doc, [id, box]) => dropOnLevel(doc, focus, id, box, { containerKinds: registry.containerKinds, includeHidden: rfIncludesHiddenRef.current }), lifted);
+          const next = validateTemplate(put, registryValidateOptions(registry));
           const rf = materializeTemplate(next);
           commit(rf.nodes, rf.edges, next, dragKey);
         });
@@ -6033,6 +6339,9 @@ function StudioInner({
   const drillInto = useCallback(
     (id: string) => {
       if (activeDiffBase) return; // compare mode owns the canvas
+      // A reader can add nothing to an empty level, so there has to be something on it.
+      const doc = templateRef.current;
+      if (readOnly && !doc.nodes.some((n) => n.parentId === id) && !levelSides(doc, id, levelOptions).size) return;
       const internal = flow.getInternalNode(id);
       const reduced =
         typeof window.matchMedia === "function" &&
@@ -6069,7 +6378,7 @@ function StudioInner({
         swap();
       }
     },
-    [activeDiffBase, flow, drillTo],
+    [activeDiffBase, flow, drillTo, readOnly, levelOptions],
   );
 
   /** Step one level out. Esc's "clean" press and the breadcrumbs share this. */
@@ -6217,6 +6526,9 @@ function StudioInner({
         else showToast(`"${doc.nodes.find((n) => n.id === id)?.label ?? id}" is hidden by the current provider`);
         return;
       }
+      // The ranking has no box to land on: the diagram comes back to show it.
+      const fromHotspots = hotspotsOnRef.current;
+      if (fromHotspots) setStudioView("diagram");
       const selectNodes = new Set(select?.nodes ?? [id]);
       const selectEdges = select?.edges ? new Set(select.edges) : null;
       // A node the provider selection hides has no box to land on however far
@@ -6258,9 +6570,10 @@ function StudioInner({
         } else {
           void flow.fitView({ padding: fitPaddingRef.current, maxZoom: FIT_MAX_ZOOM, duration: 250 });
         }
-      }, 80);
+        // The canvas is mounted again as well as filled, so it needs a little longer.
+      }, fromHotspots ? 160 : 80);
     },
-    [drillTo, flow, setNodes, setEdges, readOnly, showToast, revealInHierarchy],
+    [drillTo, flow, setNodes, setEdges, readOnly, showToast, revealInHierarchy, setStudioView],
   );
 
   useEffect(() => {
@@ -7089,7 +7402,7 @@ function StudioInner({
       drillTo: drillToLevel,
       navigateTo: navigateToNode,
       getView: () => studioViewRef.current,
-      setView: (next: StudioView) => setStudioView(next === "hierarchy" ? "hierarchy" : "diagram"),
+      setView: (next: StudioView) => setStudioView(studioViewOf(next) ?? "diagram"),
       getHierarchyShowAll: () => hierarchyAllRef.current,
       setHierarchyShowAll: (next: boolean) => setHierarchyAll(next === true),
       getLegendShown: () => legendShownRef.current,
@@ -7386,13 +7699,14 @@ function StudioInner({
    */
   const pictureSource = useCallback(
     (doc: DiagramTemplate): DiagramTemplate => {
-      const viewed = readOnly && assigneesOverride ? { ...doc, settings: { ...doc.settings, assignees: assigneesOverride } } : doc;
+      const own = readOnly ? { ...(assigneesOverride ? { assignees: assigneesOverride } : {}), ...viewLevel } : {};
+      const viewed = Object.keys(own).length ? { ...doc, settings: { ...doc.settings, ...own } } : doc;
       // Whether the key is on, as `symbolsOn` says it, but of THIS document:
       // an `update()` just before the export may have turned it on or off.
       const on = legend === "symbols" || ((readOnly ? symbolsOverride : null) ?? symbolsShown(viewed.settings));
       return legend && on !== symbolsShown(viewed.settings) ? setLegendSymbols(viewed, on) : viewed;
     },
-    [readOnly, assigneesOverride, legend, symbolsOverride],
+    [readOnly, assigneesOverride, viewLevel, legend, symbolsOverride],
   );
 
   const produceExport = useCallback(
@@ -7670,6 +7984,18 @@ function StudioInner({
           applySchemaImport(importDbt({ manifest: raw }), file.name, into);
           return;
         }
+        // A sequence diagram isn't this editor's to draw: the host opens it
+        // in the one that does, as a new file, as the start screen has it.
+        if (Array.isArray(raw?.participants) && !Array.isArray(raw.nodes)) {
+          if (!onFileCreate) throw new Error("it is a sequence diagram, which this editor doesn't draw");
+          const doc = parseLlmSequence(text);
+          const landed = { message: `Loaded ${file.name} · in a new file${onLinkFile ? ` — ${copyNote(file.name)}` : ""}` };
+          handOffImportReport(landed);
+          showToast(landed.message);
+          const title = typeof doc.meta?.title === "string" ? doc.meta.title.trim() : "";
+          onFileCreate({ name: title || file.name.replace(/\.json$/i, ""), kind: "sequence", doc });
+          return;
+        }
         // A layout file re-dresses the CURRENT document — it carries no
         // architecture of its own, so it never opens as a new file.
         if (raw?.format === PRESENTATION_FORMAT) {
@@ -7715,7 +8041,7 @@ function StudioInner({
         setPanelOpen(true);
       }
     },
-    [registry, applyTemplate, showToast, applySchemaImport, applyTaskImport, landImport, studioMode, onLinkFile],
+    [registry, applyTemplate, showToast, applySchemaImport, applyTaskImport, landImport, studioMode, onLinkFile, onFileCreate],
   );
 
   /**
@@ -7973,10 +8299,15 @@ function StudioInner({
     [template, registry],
   );
 
+  /** The diagramming methods whose elements or lines the document uses: listed first in the pickers, and taught by the prompts. */
+  const usedMethodsKey = useMemo(() => referencedMethods(template).join(" "), [template]);
+  const usedMethods = useMemo(() => usedMethodsKey.split(" ").filter(Boolean), [usedMethodsKey]);
+  const usedMethodSet: ReadonlySet<string> = useMemo(() => new Set(usedMethods), [usedMethods]);
+
   const promptForClouds = useCallback(
     (clouds: readonly string[], opts?: PromptScopeOptions) =>
-      promptForCloudSelection(registry, clouds, opts),
-    [registry],
+      promptForCloudSelection(registry, clouds, { ...opts, methods: opts?.methods ?? usedMethods }),
+    [registry, usedMethods],
   );
 
   // The AI panel's prompt adapts to the document: the clouds it references
@@ -7992,8 +8323,8 @@ function StudioInner({
   // Refine speaks the CONTENT form: the same vocabulary minus geometry, plus
   // "keep ids stable" — the model never sees coordinates it could mangle.
   const refineSystemPrompt = useMemo(
-    () => promptForCloudSelection(registry, referencedClouds, { geometry: false }),
-    [registry, referencedClouds],
+    () => promptForClouds(referencedClouds, { geometry: false }),
+    [promptForClouds, referencedClouds],
   );
   // The Task flow preset's prompts: the same vocabulary, steered toward a
   // plan of tasks. No clouds — a work plan has no infrastructure to scope.
@@ -8069,6 +8400,7 @@ function StudioInner({
   // The modal's AWS/Azure/GCP toggle — labels and colors from the registry,
   // skipping any cloud an extension deleted.
   const welcomeClouds = useMemo(() => cloudOptionsFor(registry), [registry]);
+  const welcomeMethods = useMemo(() => methodOptionsFor(registry), [registry]);
   // …and the services behind each chip, so the copied schema can be narrowed
   // to the handful of resources the next diagram actually needs.
   const welcomeResources = useMemo(() => cloudResourceOptions(registry), [registry]);
@@ -8250,7 +8582,14 @@ function StudioInner({
           ? templateRef.current.nodes.find((n) => n.id === rfFocusRef.current)
           : undefined;
       const focusScope = focusNode ? { id: focusNode.id, label: focusNode.label } : undefined;
-      const prompt = mode === "refine" ? refineSystemPrompt : systemPrompt;
+      // A method asked for by name is taught too, before the document has any of it.
+      const named = methodsNamedIn(input).filter((method) => !usedMethods.includes(method));
+      const form = mode === "refine" ? { geometry: false } : {};
+      const prompt = named.length
+        ? promptForClouds(referencedClouds, { ...form, methods: [...usedMethods, ...named] })
+        : mode === "refine"
+          ? refineSystemPrompt
+          : systemPrompt;
       const result = await generate(
         {
           mode,
@@ -8264,20 +8603,17 @@ function StudioInner({
         },
         signal,
       );
-      let next: DiagramTemplate;
-      let note = "";
-      if (typeof result === "string") {
-        const report = parseLlmTemplateReport(result, rOpts);
-        // A reply cut off by max_tokens closes and validates cleanly, so the
-        // parts that never arrived would land as deletions.
-        if (report.truncated) {
-          throw new Error("The reply was cut off before the diagram was complete, so nothing was changed. Try a smaller change.");
-        }
-        next = report.template;
-        note = replyNote(result);
-      } else {
-        next = coerceGeneratorResult(result, rOpts);
+      // A host may hand back a document it has parsed: read again, as the text it came from is.
+      const reply = typeof result === "string" ? result : JSON.stringify(result);
+      const report = parseLlmTemplateReport(reply, rOpts);
+      // A reply cut off by max_tokens closes and validates cleanly, so the
+      // parts that never arrived would land as deletions.
+      if (report.truncated) {
+        throw new Error("The reply was cut off before the diagram was complete, so nothing was changed. Try a smaller change.");
       }
+      let next = report.template;
+      const note = typeof result === "string" ? replyNote(result) : "";
+      const lost = templateReplyLosses(reply, report, split?.content.nodes.map((n) => n.id));
       // How a new diagram is to be arranged can be chosen before there is
       // one: Directed flow picked on a blank canvas, then the chat asked to
       // draw. A reply that says nothing about arranging keeps that choice,
@@ -8299,6 +8635,12 @@ function StudioInner({
           };
           keptArrangement = true;
         }
+        // How the inside of a box is to look can be chosen beforehand too.
+        const levels = {
+          ...(own?.inferBoundary && next.settings?.inferBoundary === undefined ? { inferBoundary: true } : {}),
+          ...(own?.boundaryView && !next.settings?.boundaryView ? { boundaryView: own.boundaryView } : {}),
+        };
+        if (Object.keys(levels).length) next = { ...next, settings: { ...next.settings, ...levels } };
       }
       if (split) {
         // Whatever geometry the model emitted anyway is stripped by the
@@ -8310,6 +8652,14 @@ function StudioInner({
           splitTemplate(templateRef.current, rOpts).presentation,
           rOpts,
         );
+      } else if (next.settings?.arrange === "context-map" && templateRef.current.settings?.arrange !== "context-map") {
+        // A context map is read by which side of the middle box things stand
+        // on, and its lines run level: that is worked out, not guessed at.
+        next = autoLayout(next, {
+          containerKinds: registry.containerKinds,
+          ...modeLayoutOptions(studioMode),
+          frames: "all",
+        });
       } else if (keptArrangement && ((next.settings?.arrange ?? "auto") !== "auto" || next.settings?.layout)) {
         // Chosen before there was a diagram to arrange, so it is used as
         // chosen: the model's own placement doesn't get a say over a
@@ -8358,22 +8708,45 @@ function StudioInner({
           }
           return ids;
         };
-        const beforeIds = inSubtree(templateRef.current, focusScope.id);
+        const before = templateRef.current;
+        const beforeIds = inSubtree(before, focusScope.id);
         const afterIds = inSubtree(next, focusScope.id);
-        const outsideDiff = diffTemplates(
-          {
-            ...templateRef.current,
-            nodes: templateRef.current.nodes.filter((n) => !beforeIds.has(n.id)),
-          },
-          { ...next, nodes: next.nodes.filter((n) => !afterIds.has(n.id)) },
-        );
+        // A line with an end inside, before or after, is the inside's own.
+        const within = (doc: DiagramTemplate, ids: ReadonlySet<string>) =>
+          doc.edges.filter((e) => [e.source, e.target, e.sourcePart, e.targetPart].some((id) => id !== undefined && id !== focusScope.id && ids.has(id))).map((e) => e.id);
+        const insideLines = new Set([...within(before, beforeIds), ...within(next, afterIds)]);
+        const around = (doc: DiagramTemplate, ids: ReadonlySet<string>) => ({
+          ...doc,
+          nodes: doc.nodes.filter((n) => !ids.has(n.id)),
+          edges: doc.edges.filter((e) => !insideLines.has(e.id)),
+        });
+        const outsideDiff = diffTemplates(around(before, beforeIds), around(next, afterIds));
         outsideChanges = outsideDiff.summary.added + outsideDiff.summary.removed + outsideDiff.summary.changed;
       }
       const focusRemoved = !!focusScope && !next.nodes.some((n) => n.id === focusScope.id);
-      return { next, note, outsideChanges, focusRemoved };
+      return { next, note, lost, outsideChanges, focusRemoved };
     },
-    [generate, systemPrompt, refineSystemPrompt, registry, studioMode, pickedModelId],
+    [generate, systemPrompt, refineSystemPrompt, promptForClouds, referencedClouds, usedMethods, registry, studioMode, pickedModelId],
   );
+
+  const say = useCallback((entry: Omit<ChatEntry, "id">) => setChat((list) => [...list, { ...entry, id: ++chatSeq.current }]), []);
+
+  /**
+   * The panel stays open over the canvas's left edge, so the result is fitted
+   * into the part you can see: nothing a reply adds lands under the
+   * conversation.
+   */
+  const fitBesidePanel = useCallback(() => {
+    const covered = aiPanelRef.current?.offsetWidth ?? 0;
+    window.setTimeout(
+      () =>
+        void flow.fitView({
+          padding: { top: "48px", right: "48px", bottom: "48px", left: `${covered + 48}px` },
+          duration: 300,
+        }),
+      50,
+    );
+  }, [flow]);
 
   /** Generate: a new diagram from a description, replacing this one. */
   const runGenerate = useCallback(async () => {
@@ -8387,9 +8760,19 @@ function StudioInner({
     setError("");
 
     try {
-      const { next } = await askModel("create", input, {}, controller.signal);
-      applyTemplate(next);
-      setPanelOpen(false);
+      const { next, lost } = await askModel("create", input, {}, controller.signal);
+      if (lost.length) {
+        // Said where it can be answered: the panel stays, on the chat.
+        applyTemplate(next, { fit: false });
+        fitBesidePanel();
+        const asked = input.trim();
+        say({ role: "user", text: asked.length > ASKED_CHARS ? `${asked.slice(0, ASKED_CHARS).trimEnd()}…` : asked });
+        say({ role: "assistant", text: "Drew the diagram.", lost });
+        setCreateOpen(false);
+      } else {
+        applyTemplate(next);
+        setPanelOpen(false);
+      }
       showToast("Diagram generated");
     } catch (err) {
       if ((err as Error).name === "AbortError") return;
@@ -8398,7 +8781,7 @@ function StudioInner({
       setBusy(false);
       abortRef.current = null;
     }
-  }, [generate, busy, createInput, askModel, applyTemplate, showToast]);
+  }, [generate, busy, createInput, askModel, applyTemplate, showToast, say, fitBesidePanel]);
 
   /**
    * Adjust with AI: one chat turn. The instruction and the conversation so
@@ -8419,9 +8802,7 @@ function StudioInner({
     const history: GenerateTurn[] = chat
       .filter((entry) => !entry.failed)
       .slice(-CHAT_HISTORY_TURNS)
-      .map((entry) => ({ role: entry.role, content: entry.text }));
-    const say = (entry: Omit<ChatEntry, "id">) =>
-      setChat((list) => [...list, { ...entry, id: ++chatSeq.current }]);
+      .map((entry) => ({ role: entry.role, content: saidIn(entry) }));
     say({ role: "user", text });
     setRefineInput("");
     setBusy(true);
@@ -8429,7 +8810,7 @@ function StudioInner({
 
     const mode = isBlankDoc(templateRef.current) && !rfFocusRef.current ? "create" : "refine";
     try {
-      const { next, note, outsideChanges, focusRemoved } = await askModel(
+      const { next, note, lost, outsideChanges, focusRemoved } = await askModel(
         mode,
         text,
         { history, chat: true },
@@ -8439,18 +8820,7 @@ function StudioInner({
       const changes = changed.added + changed.removed + changed.changed;
       if (changes) {
         applyTemplate(next, { fit: false });
-        // The chat stays open over the canvas's left edge, so the result is
-        // fitted into the part you can see — what a turn adds never lands
-        // under the conversation.
-        const covered = aiPanelRef.current?.offsetWidth ?? 0;
-        window.setTimeout(
-          () =>
-            void flow.fitView({
-              padding: { top: "48px", right: "48px", bottom: "48px", left: `${covered + 48}px` },
-              duration: 300,
-            }),
-          50,
-        );
+        fitBesidePanel();
       }
       say({
         role: "assistant",
@@ -8462,6 +8832,7 @@ function StudioInner({
         ]
           .filter(Boolean)
           .join(" · "),
+        ...(lost.length ? { lost } : {}),
       });
     } catch (err) {
       if ((err as Error).name !== "AbortError") onErrorRef.current?.((err as Error).message || "The request failed.");
@@ -8477,7 +8848,7 @@ function StudioInner({
       setBusy(false);
       abortRef.current = null;
     }
-  }, [generate, busy, refineInput, chat, askModel, applyTemplate, flow]);
+  }, [generate, busy, refineInput, chat, askModel, applyTemplate, say, fitBesidePanel]);
 
   // The newest turn in view, as a chat keeps it.
   useEffect(() => {
@@ -8536,6 +8907,14 @@ function StudioInner({
     !(singleSelected.data as DiagramNodeData).ghost
       ? singleSelected
       : undefined;
+  /** The box a level is of, while its frame is what is picked: the box itself, for the form that edits it. */
+  const openedNode = useMemo((): Node | null => {
+    if (!singleSelected || !isBoundaryNodeId(singleSelected.id)) return null;
+    const box = template.nodes.find((n) => n.id === documentNodeOf(singleSelected.id));
+    if (!box) return null;
+    const { id, parentId: _parent, x, y, w, h, ...data } = box;
+    return { ...singleSelected, id, position: { x, y }, width: w, height: h, measured: { width: w, height: h }, data };
+  }, [singleSelected, template]);
   /** The selected document nodes and connections, as React Flow holds them. */
   const selectedDocNodes = useMemo(
     () => selectedDocNodeIds.map((id) => nodes.find((n) => n.id === id)).filter((n): n is Node => !!n),
@@ -8601,6 +8980,7 @@ function StudioInner({
       const label = (selectedEdge.data as DiagramEdgeData | undefined)?.label;
       return label || `${nodeLabelOf(selectedEdge.source)} → ${nodeLabelOf(selectedEdge.target)}`;
     }
+    if (selectedNodeIds.length > 1) return `${selectedNodeIds.length} elements`;
     return "";
   })();
 
@@ -8618,23 +8998,29 @@ function StudioInner({
       const targets = new Set(ids);
       setEdges((current) =>
         current.map((e) => {
-          if (!targets.has(e.id)) return e;
+          if (!targets.has(e.id) || isBundleEdge(e)) return e;
           const d = (e.data ?? {}) as DiagramEdgeData;
           const next: DiagramEdgeData = { ...d };
+          [next.sourcePart, next.targetPart] = [d.targetPart, d.sourcePart];
           [next.start, next.end] = [d.end, d.start];
           [next.startField, next.endField] = [d.endField, d.startField];
           [next.startLabel, next.endLabel] = [d.endLabel, d.startLabel];
           [next.startHead, next.endHead] = [d.endHead, d.startHead];
+          // What an end wears stays on the box it is at, and so do words kept there.
+          [next.startBadge, next.endBadge] = [d.endBadge, d.startBadge];
+          if (d.labelAlign) next.labelAlign = d.labelAlign === "start" ? "end" : "start";
           delete next.points;
-          for (const key of ["start", "end", "startField", "endField", "startLabel", "endLabel", "startHead", "endHead"] as const) {
+          for (const key of ["sourcePart", "targetPart", "start", "end", "startField", "endField", "startLabel", "endLabel", "startHead", "endHead", "startBadge", "endBadge"] as const) {
             if (next[key] === undefined) delete next[key];
           }
-          return { ...e, source: e.target, target: e.source, data: next };
+          // A method's kind of line reads from its source to its target, so that much of it turns round.
+          const turned = relationTurned(d, next, kindsAt(e.target, e.source), registry.relationKinds);
+          return { ...e, source: e.target, target: e.source, data: (turned as DiagramEdgeData | undefined) ?? next };
         }),
       );
       commitLater();
     },
-    [readOnly, setEdges, commitLater],
+    [readOnly, setEdges, commitLater, kindsAt, registry],
   );
 
   /**
@@ -8672,6 +9058,17 @@ function StudioInner({
     },
     [readOnly, flow, setEdges, commitLater],
   );
+
+  /** The group one end of a line is in and the other is not, by its id here: what it can run straight out of. */
+  const leavesGroup = (edge: Edge, which: "start" | "end"): string | undefined => {
+    const drawn = flow.getNodes();
+    const framesOf = drawnFrames(
+      drawn.map((n) => ({ id: n.id, parentId: n.parentId, outside: (n.data as DiagramNodeData).outside })),
+      (id) => (drawn.some((n) => n.id === id) ? { x: 0, y: 0, width: 0, height: 0 } : undefined),
+    );
+    const [own, other] = which === "start" ? [edge.source, edge.target] : [edge.target, edge.source];
+    return wayOut("bottom", own, other, framesOf)?.frame;
+  };
 
   // The rows the selected edge's ends could attach to. Read off the canvas,
   // so a field added a moment ago is already offered.
@@ -8712,8 +9109,8 @@ function StudioInner({
       counts.set(relation, (counts.get(relation) ?? 0) + 1);
     }
     const ids = [
-      ...registry.relationOrder.filter((id) => counts.has(id)),
-      ...[...counts.keys()].filter((id) => !registry.relationOrder.includes(id)),
+      ...everyRelation(registry).filter((id) => counts.has(id)),
+      ...[...counts.keys()].filter((id) => !everyRelation(registry).includes(id)),
     ];
     return ids.map((id) => ({ id, count: counts.get(id)!, def: relationDef(registry, id) }));
   }, [viewEdges, registry]);
@@ -8778,17 +9175,12 @@ function StudioInner({
   // ── Selection commands (keyboard-first, all also reachable from the UI) ───
 
   const selectAll = useCallback(() => {
-    // Only what the user could have clicked. Derived view elements — the
-    // boundary frame you are inside, the ghost stand-ins for other levels —
-    // are marked unselectable precisely because they are not editable here,
-    // and selecting them makes the next arrow press move things that snap
-    // back on the following derive.
-    setNodes((current) =>
-      current.map((n) => ({ ...n, selected: n.selectable === false ? false : true })),
-    );
-    setEdges((current) =>
-      current.map((e) => ({ ...e, selected: e.selectable === false ? false : true })),
-    );
+    // On a box's own level, what is the level's own: the frame is the box, and
+    // what stands round it from other levels can be picked, but deleting all of
+    // this one is not a wish to take the box's lines off the level above.
+    const elsewhere = (id: string) => isGhostNodeId(id) || isBoundaryNodeId(id);
+    setNodes((current) => current.map((n) => ({ ...n, selected: n.selectable !== false && !elsewhere(n.id) })));
+    setEdges((current) => current.map((e) => ({ ...e, selected: e.selectable !== false && !elsewhere(e.source) && !elsewhere(e.target) })));
   }, [setNodes, setEdges]);
 
   /**
@@ -8817,6 +9209,109 @@ function StudioInner({
     // hierarchy is up there is no canvas to report it.
     setSelection([], []);
   }, [setNodes, setEdges, setSelection]);
+
+  // ── Filling the sides of a box's own level: use-level-adding.ts ─────────
+  const levelAdd = useLevelAdding({
+    readOnly,
+    registry,
+    template,
+    focusId,
+    active: !activeDiffBase && !canvasAway,
+    pickRef: levelPickRef,
+    templateRef,
+    focusStackRef,
+    dateRef: timelineAtRef,
+    freshNode,
+    applyTemplate,
+    allows: (line) => hostEvents.current.isValidConnection?.(line, templateRef.current) !== false,
+    drillTo,
+    fit: () => window.setTimeout(() => fitPicture(250), 60),
+    clearSelection,
+    setRenamingId,
+    showToast,
+  });
+  addMoreRef.current = levelAdd.addMore;
+  /** What a name typed beside a level's frame asks for besides itself (InlineName's `onMore`). */
+  const addMoreLike = useCallback((id: string, name: string, names: string[]) => {
+    const data = flow.getNode(id)?.data as DiagramNodeData | undefined;
+    addMoreRef.current(id, names.length ? names : [data?.outside ? levelSideText(data.outside, functionLevelRef.current).fresh : name], { open: !names.length, renamed: name });
+  }, [flow]);
+  /** What stands where round the frame of the level on screen, for the controls that say so. */
+  const besideFrame = useMemo(
+    () => (focusId ? levelSides(template, focusId, levelOptions) : null),
+    [template, focusId, levelOptions],
+  );
+  /** What a method numbers its boxes, by the ids on screen. The same map until a number changes: a drag never changes one. */
+  const numbersSig = useMemo(() => JSON.stringify([...methodNumbers(template, registry.containerKinds)]), [template, registry.containerKinds]);
+  const numbers = useMemo(
+    () => new Map((JSON.parse(numbersSig) as Array<[string, string]>).flatMap(([id, number]) => [[id, number], [`${GHOST_NODE_PREFIX}${id}`, number]] as const)),
+    [numbersSig],
+  );
+  /** The sides this level has: above the frame too, for an IDEF0 function. */
+  const sidesHere = useMemo(() => (focusId ? levelSidesOf(template, focusId, levelOptions) : []), [template, focusId, levelOptions]);
+  levelSidesRef.current = sidesHere;
+  const functionLevel = isFunctionLevel(template, focusId);
+  functionLevelRef.current = functionLevel;
+  /** A side's one arrow is asked for: what stands there is picked, which shows the lines it stands for. */
+  const pickSide = (side: LevelSide, adding: boolean) => {
+    setNodes((current) => current.map((n) => ({ ...n, selected: besideFrame?.get(n.id) === side || (adding && !!n.selected) })));
+    if (!adding) setEdges((current) => current.map((e) => (e.selected ? { ...e, selected: false } : e)));
+  };
+  /** Who is joined to the box and not on its level, by name. */
+  const absent = useMemo(() => {
+    if (!focusId || readOnly) return null;
+    const { hidden, above } = levelAbsentees(template, focusId, levelOptions);
+    const nameOf = new Map(template.nodes.map((n) => [n.id, n.label.trim() || (kindDef(registry, n.kind)?.label ?? n.id)]));
+    const named = (ids: readonly string[]) => ids.map((id) => ({ id, label: nameOf.get(id) ?? id }));
+    return { hidden: named(hidden), above: named(above) };
+  }, [template, focusId, readOnly, levelOptions, registry]);
+  /** Put elements from elsewhere on the level on screen, or take them off it and no more. */
+  const showHere = (ids: readonly string[], shown: boolean) => {
+    const focus = rfFocusRef.current;
+    if (readOnly || !focus || !ids.length) return;
+    const kinds = { containerKinds: registry.containerKinds, includeHidden: rfIncludesHiddenRef.current };
+    const next = ids.reduce((doc, id) => showOnLevel(doc, focus, id, shown, kinds), templateRef.current);
+    if (!applyTemplate(next, { fit: shown, ...(shown ? { select: { nodes: ids.map((id) => `${GHOST_NODE_PREFIX}${id}`) } } : {}) }) || shown) return;
+    const nameOf = (id: string) => next.nodes.find((n) => n.id === id)?.label.trim() || "It";
+    showToast(`${ids.length === 1 ? nameOf(ids[0]!) : `${ids.length} elements`} hidden on this level only. “Not shown”, at the top, brings ${ids.length === 1 ? "it" : "them"} back`);
+  };
+  const filledSides = useMemo(() => new Set(besideFrame?.values()), [besideFrame]);
+  /** Stand things on a side of the level, or in the frame: one undo step, however many. */
+  const putOnSide = (viewIds: readonly string[], side: LevelSide | null) => {
+    const focus = rfFocusRef.current;
+    if (readOnly || !focus) return;
+    const kinds = { containerKinds: registry.containerKinds, includeHidden: rfIncludesHiddenRef.current };
+    applyTemplate(viewIds.reduce((doc, id) => setLevelSide(doc, focus, id, side, kinds), templateRef.current), { fit: true, select: { nodes: [...viewIds] } });
+  };
+  /** Of what is picked, what has a place on the level on screen: a child of its box, or a neighbour from elsewhere. */
+  const placedHere = (() => {
+    if (!focusId || !selectedNodeIds.length) return [];
+    const own = new Set(template.nodes.filter((n) => n.parentId === focusId).map((n) => n.id));
+    return selectedNodeIds.filter((id) => (isGhostNodeId(id) ? besideFrame?.has(id) : own.has(id)));
+  })();
+  /** Where several of them stand, moved together. */
+  const placeSeveral = () => {
+    const places = new Set(placedHere.map((id) => besideFrame?.get(id) ?? null));
+    const fromElsewhere = placedHere.filter(isGhostNodeId);
+    return (
+      <InspectorSection caption="On this level">
+        <LevelPlaceControl sides={sidesHere} value={places.size === 1 ? [...places][0] : undefined} inside={!fromElsewhere.length} onPick={(side) => putOnSide(placedHere, side)} />
+        {fromElsewhere.length ? (
+          <button type="button" className="as-btn" title="Leave them out of this level. Their lines, and every other level, stay as they are" onClick={() => showHere(fromElsewhere.map(ghostSourceId), false)}>
+            Hide {fromElsewhere.length === 1 ? "1 neighbour" : `${fromElsewhere.length} neighbours`} on this level
+          </button>
+        ) : null}
+      </InspectorSection>
+    );
+  };
+  /** Bring out what was only drawn beside a box's frame, to the level the box is on. */
+  const showAbove = (id: string) => {
+    if (readOnly) return;
+    const shown = showOnLevelAbove(templateRef.current, id, { containerKinds: registry.containerKinds });
+    if (!shown || !applyTemplate(shown.template, { fit: true, select: { nodes: [shown.viewId] } })) return;
+    const nameOf = (nodeId: string) => shown.template.nodes.find((n) => n.id === nodeId)?.label.trim() || "It";
+    showToast(`${nameOf(id)} now shows on the level above, joined to ${nameOf(rfFocusRef.current ?? "")}`);
+  };
 
   const cutSelection = useCallback(async () => {
     if (readOnly) return;
@@ -8920,7 +9415,8 @@ function StudioInner({
    */
   const groupSelection = useCallback(() => {
     if (readOnly) return;
-    const ids = selectedNodeIds.filter((id) => !isZoneNodeId(id));
+    // What stands beside a level's frame is not in it, and can't be framed there.
+    const ids = selectedDocNodeIds.filter((id) => !(flow.getNode(id)?.data as DiagramNodeData | undefined)?.outside);
     if (ids.length < 1) return;
 
     const boxes = ids
@@ -9004,33 +9500,18 @@ function StudioInner({
   /** Unwrap: children go back to the group's own parent, the frame is removed. */
   const ungroupSelection = useCallback(() => {
     if (readOnly) return;
-    const groupIds = selectedNodeIds.filter((id) => {
+    const groupIds = selectedDocNodeIds.filter((id) => {
       const node = flow.getNode(id);
       return node && kindDef(registry, (node.data as DiagramNodeData).kind).container;
     });
     if (!groupIds.length) return;
 
-    const all = flow.getNodes();
-    setNodes((current) => {
-      const next = current
-        .map((n) => {
-          if (!n.parentId || !groupIds.includes(n.parentId)) return n;
-          const group = all.find((g) => g.id === n.parentId)!;
-          return {
-            ...n,
-            parentId: group.parentId,
-            // The child was relative to the group; make it relative to
-            // whatever the group itself was relative to.
-            position: { x: n.position.x + group.position.x, y: n.position.y + group.position.y },
-            selected: true,
-          };
-        })
-        .filter((n) => !groupIds.includes(n.id));
-      return sortByDepth(next);
-    });
-    commitLater();
+    // Through the document: a shut container's contents aren't on the canvas,
+    // and what isn't there would read as deleted.
+    const { template: next, freed } = ungroup(templateRef.current, groupIds, { containerKinds: registry.containerKinds });
+    if (!applyTemplate(next, { fit: false, select: { nodes: freed } })) return;
     showToast(`Ungrouped ${groupIds.length} container${groupIds.length === 1 ? "" : "s"}`);
-  }, [readOnly, selectedNodeIds, flow, registry, setNodes, commitLater, showToast]);
+  }, [readOnly, selectedDocNodeIds, flow, registry, applyTemplate, showToast]);
 
   // ── Nesting: moving contents between C4 levels ────────────────────────────
   //
@@ -9157,13 +9638,14 @@ function StudioInner({
       // this list: it shows the real canvas, and editing it is the point.
       // The hierarchy view is the same: a picture of the level, with the
       // selection the canvas had still held behind it.
-      const editing = !readOnly && !activeDiffBase && !hierarchyOnRef.current;
+      // Nor while an element is being chosen: there every click is an answer.
+      const editing = !readOnly && !activeDiffBase && !hierarchyOnRef.current && !hotspotsOnRef.current && !levelPickRef.current;
 
       // ── Building in the hierarchy: what is picked there is the selection,
       //    and these keys act on it as the hierarchy reads it. ──
       if (hierarchyOnRef.current && !activeDiffBase && hierarchyBuildRef.current.handleKey(event, mod)) return;
       if (
-        (activeDiffBase || hierarchyOnRef.current) &&
+        (activeDiffBase || hierarchyOnRef.current || hotspotsOnRef.current) &&
         (event.key === "Delete" ||
           event.key === "Backspace" ||
           (mod && ["c", "v", "d", "x", "g", "a"].includes(key)))
@@ -9313,7 +9795,7 @@ function StudioInner({
         !selectedEdgeIds.length
       ) {
         const id = selectedNodeIds[0]!;
-        if (!isGhostNodeId(id) && !isBoundaryNodeId(id)) {
+        if (!isGhostNodeId(id)) {
           event.preventDefault();
           setRenamingId(id);
           return;
@@ -9418,6 +9900,10 @@ function StudioInner({
         }
         if (openMenu !== null) {
           setOpenMenu(null);
+          return;
+        }
+        if (levelPickRef.current) {
+          levelAdd.leave();
           return;
         }
         if (coverageOpen) {
@@ -9588,11 +10074,17 @@ function StudioInner({
   }, [childCountsSig]);
 
   // Which side each glyph's name stands on, stabilized like the counts above:
-  // a drag changes the template on every frame and almost never this.
-  const captionSig = useMemo(
-    () => [...captionSides(template)].map(([id, side]) => `${side}:${id}`).join("|"),
-    [template],
-  );
+  // a drag changes the template on every frame and almost never this. Inside a
+  // box they are the level's own lines, and the marks round it are on it too.
+  const captionSig = useMemo(() => {
+    if (!template.nodes.some((n) => isGlyphKind(n.kind as string))) return "";
+    const shown = !focusId
+      ? template
+      : viewLevel
+        ? scopedView(template, focusId, levelOptions)
+        : levelView(template, focusId, registry.containerKinds, showHidden);
+    return [...captionSides(shown)].map(([id, side]) => `${side}:${id}`).join("|");
+  }, [template, focusId, viewLevel, levelOptions, registry, showHidden]);
   const captionSideOf = useMemo(() => {
     const sides = new Map<string, CaptionSide>();
     for (const part of captionSig ? captionSig.split("|") : []) {
@@ -9673,6 +10165,24 @@ function StudioInner({
         }) ?? [])
       : [];
 
+  // While something is chosen for a level, whatever can't be steps back, and
+  // the box it is chosen for stands out.
+  const { pick: levelPick, choices: levelChoices } = levelAdd;
+  const pickDims = useMemo(
+    () => (levelPick && levelChoices ? keptOnCanvas(new Set([...levelChoices, levelPick.focus]), canvasReps) : null),
+    [levelPick, levelChoices, canvasReps],
+  );
+  const canvasNodes = useMemo(
+    () => (levelPick ? viewNodes.map((n) => (n.id === levelPick.focus ? { ...n, className: `${n.className ?? ""} as-node--pickfrom`.trim() } : n)) : viewNodes),
+    [levelPick, viewNodes],
+  );
+
+  /** The frame of the level on screen while there is nothing in it. */
+  const emptyFrame =
+    focusId && !activeDiffBase && !nodes.some((n) => !isBoundaryNodeId(n.id) && !isGhostNodeId(n.id) && (n.data as DiagramNodeData).outside === undefined)
+      ? nodes.find((n) => isBoundaryNodeId(n.id))
+      : undefined;
+
   const studioContext = useMemo(
     () => ({
       registry,
@@ -9696,15 +10206,17 @@ function StudioInner({
       navigateToNode,
       childCounts,
       captionSides: captionSideOf,
+      numbers,
       renamingId,
       setRenamingId,
+      addMoreLike: focusId && !readOnly ? addMoreLike : undefined,
       showToast,
       // No menu to open leaves a row inert: a click selects its table and a
       // right-click is the browser's, as on any other part of the card.
       onFieldClick: ui.contextMenu ? openFieldMenu : undefined,
       pinnedFields,
       highlightFields: shownHighlights,
-      dimmedIds,
+      dimmedIds: pickDims ?? dimmedIds,
       domainTint: analysis.tint,
       blockedIds,
       taskStates: sharedTaskStates,
@@ -9723,8 +10235,30 @@ function StudioInner({
       ruleEdgeStyles: ruleMatches.edges,
       resizeIcons,
     }),
-    [resizeIcons, registry, readOnly, studioMode, tagFilter, showTeams, assigneesShown, fitNames, showLinks, commitLater, beginZoneResize, endZoneResize, onNavigateFile, focusContext, drillInto, navigateToNode, childCounts, captionSideOf, renamingId, showToast, openFieldMenu, pinnedFields, shownHighlights, dimmedIds, analysis.tint, blockedIds, sharedTaskStates, nodeDecorations, taskLabelOf, assigneeColorOf, personPreview, personFocus, taskGraph, taskFilterIds, today, notation, ruleMatches, currentUser, fieldLabelOf],
+    [resizeIcons, registry, readOnly, studioMode, tagFilter, showTeams, assigneesShown, fitNames, showLinks, commitLater, beginZoneResize, endZoneResize, onNavigateFile, focusContext, drillInto, navigateToNode, childCounts, captionSideOf, numbers, renamingId, addMoreLike, focusId, showToast, openFieldMenu, pinnedFields, shownHighlights, dimmedIds, pickDims, analysis.tint, blockedIds, sharedTaskStates, nodeDecorations, taskLabelOf, assigneeColorOf, personPreview, personFocus, taskGraph, taskFilterIds, today, notation, ruleMatches, currentUser, fieldLabelOf],
   );
+  /** Right-clicked: a level's own frame alone, or nothing but elements from elsewhere. */
+  const onlyFrame = selectedNodeIds.length === 1 && isBoundaryNodeId(selectedNodeIds[0]!);
+  const onlyGhost = !!selectedNodeIds.length && !selectedEdgeIds.length && selectedNodeIds.every(isGhostNodeId);
+  /** What the one line picked goes on to in the boxes it is drawn to, and how many more go the same way inside them. */
+  const furtherIn = (() => {
+    if (!selectedEdge) return null;
+    const under = canvasStandIns(template, nodes, edges).lines.get(selectedEdge.id) ?? [];
+    const line = isBundleEdge(selectedEdge) ? undefined : template.edges.find((e) => e.id === documentEdgeId(selectedEdge.id));
+    if (!line && !under.length) return null;
+    const boxes = [documentNodeOf(selectedEdge.source), documentNodeOf(selectedEdge.target)] as const;
+    const nameOf = (id: string) => template.nodes.find((n) => n.id === id)?.label.trim() || id;
+    // One that stands for several is where they all go; a line of its own, where that one does.
+    const parts = new Map(
+      (line ? [line] : under).flatMap((e) =>
+        [e.sourcePart ?? e.source, e.targetPart ?? e.target].flatMap((id, i) =>
+          id !== boxes[i] && template.nodes.some((n) => n.id === id) ? [[id, { id, name: nameOf(id), boxName: nameOf(boxes[i]!) }] as const] : [],
+        ),
+      ),
+    );
+    const more = line ? under.filter((e) => e.id !== line.id).length : 0;
+    return parts.size || more ? { parts: [...parts.values()].slice(0, FURTHER_IN), more, count: under.length } : null;
+  })();
   const rootStyle = { ...themeToStyle(theme), ...style };
   const modeClass = modeClassName(studioMode, gradients);
 
@@ -9770,6 +10304,7 @@ function StudioInner({
       zones={zones}
       zoneIdOf={zoneIdOf}
       relevantProviders={referencedProviderSet}
+      relevantMethods={usedMethodSet}
       onPatch={patchNodes}
       editFieldId={editField?.nodeId === node.id ? editField.fieldId : undefined}
       onEditFieldFocused={() => setEditField(null)}
@@ -10047,6 +10582,8 @@ function StudioInner({
                         ? "Place everything the way that measures best, whatever shape that is"
                         : arrangeMode === "directed"
                           ? "Arrange as a flow: lines kept from crossing first, and running one way second"
+                          : arrangeMode === "context-map"
+                            ? "Set everything round the box in the middle again: sources left, interfaces right, technology below"
                           : `Arrange nodes within their zones and groups${arrangeMode === "untangle" ? ", untangling the lines" : ", left to right"}`}
                   </div>
                 </button>
@@ -10161,6 +10698,29 @@ function StudioInner({
                     // directed flow directed (setLayoutPrefs).
                     direction={template.settings?.layout?.direction}
                     onDirection={(direction) => setLayoutPrefs({ direction })}
+                  />
+                ) : null}
+                <label
+                  className="as-menu__check"
+                  title="One box in the middle: what feeds it on the left, the interfaces it offers and what they reach on the right, the technology it stands on below. Select a box first to put that one in the middle; drag a line's end to another side of it to move what is there"
+                >
+                  <input
+                    type="radio"
+                    checked={arrangeMode === "context-map"}
+                    onChange={() => {
+                      setArrangeMode("context-map", selectedDiagramIds.length === 1 ? selectedDiagramIds[0] : undefined);
+                      setOpenMenu(null);
+                    }}
+                  />
+                  Context map
+                </label>
+                {arrangeMode === "context-map" ? (
+                  <ContextMapControls
+                    className="as-menu__fields"
+                    template={template}
+                    frame={focusId}
+                    containerKinds={registry.containerKinds}
+                    onHub={(hub) => setArrangeMode("context-map", hub)}
                   />
                 ) : null}
                 {/* Offered once the plan has a date to go by. */}
@@ -10469,6 +11029,32 @@ function StudioInner({
                     <div className="as-menu__sep" role="separator" />
                   </div>
                 ) : null}
+                {/* How the inside of a box shows what is round it. The
+                    document's setting for an editor, so every export has it;
+                    a viewer's own view otherwise. Offered while there is an
+                    inside to see. */}
+                {anyInsides || focusId || (template.edges.length > 0 && (!readOnly || template.settings?.inferBoundary)) ? (
+                  <div role="group" aria-label="Boundary map">
+                    <div className="as-menu__caption" title="The inside of a box: what feeds it on the left, the APIs it serves on the right, the technology it runs on below">
+                      Boundary map
+                    </div>
+                    {BOUNDARY_VIEWS.map((view) => (
+                      <label key={view} className="as-menu__check" title={BOUNDARY_VIEW_TEXT[view].title}>
+                        <input type="radio" checked={boundaryView === view} onChange={() => chooseBoundaryView(view)} />
+                        <span className="as-menu__label">{BOUNDARY_VIEW_TEXT[view].name}</span>
+                        <span className="as-menu__aside">{BOUNDARY_VIEW_TEXT[view].hint}</span>
+                      </label>
+                    ))}
+                    <label
+                      className="as-menu__check"
+                      title="On: everything a box is joined to on the level above stands round it when you open it, and more can be added there. Off: its level shows what was put on it, and what has a line to something inside"
+                    >
+                      <input type="checkbox" checked={inferBoundary} onChange={(event) => chooseInferBoundary(event.target.checked)} />
+                      <span className="as-menu__label">Infer from the level above</span>
+                    </label>
+                    <div className="as-menu__sep" role="separator" />
+                  </div>
+                ) : null}
                 {anyTeams ? (
                   <label className="as-menu__check" title="Show each node's owning-team tag">
                     <input
@@ -10501,7 +11087,7 @@ function StudioInner({
                     there is always a way back. Not where the host said none
                     (`legend={false}`), nor where no legend is drawn (the
                     hierarchy, a compare). */}
-                {legend && !hierarchyOn && !activeDiffBase && (legendHasRows || !legendShown) ? (
+                {legend && !canvasAway && !activeDiffBase && (legendHasRows || !legendShown) ? (
                   <label
                     className="as-menu__check"
                     title="The key in the corner of the canvas — hiding it changes nothing in the document, and a picture exported keeps its legend"
@@ -10777,13 +11363,29 @@ function StudioInner({
             </div>
           ) : null}
 
+          {/* What to work on first: a number beside what relies on each element. */}
+          {ui.hotspots && !activeDiffBase ? (
+            <div className="as-toolbar__group">
+              <button
+                type="button"
+                className={`as-btn${hotspotsOn ? " as-btn--on" : ""}`}
+                onClick={() => setStudioView(hotspotsOn ? "diagram" : "hotspots")}
+                aria-pressed={hotspotsOn}
+                title={hotspotsOn ? "Back to the diagram" : "Where to start: rank this level by a number and by how much relies on each element"}
+              >
+                <UiIcon name="hotspots" />
+                Hotspots
+              </button>
+            </div>
+          ) : null}
+
           {/* Paths: light up a named flow. Offered only when the document
               names one — and not while comparing, when the diff overlay
               stands in for the canvas the glow would land on. The count says
               how many are lit. The rows are the same shape as the tag
               filter's, with the path's colour in front of its title so the
               menu doubles as a key. */}
-          {paths.length && !activeDiffBase && !hierarchyOn && ui.paths ? (
+          {paths.length && !activeDiffBase && !canvasAway && ui.paths ? (
             <div className="as-toolbar__group">
               <ToolbarMenu
                 label={`Paths${activePaths.length ? ` (${activePaths.length})` : ""}`}
@@ -10846,7 +11448,7 @@ function StudioInner({
 
           {/* Saved analyses: questions kept with the model. Offered once there
               is one, or something to ask one about — not while comparing. */}
-          {!activeDiffBase && !hierarchyOn && ui.analyses && (savedAnalyses.length || (!readOnly && anyTables)) ? (
+          {!activeDiffBase && !canvasAway && ui.analyses && (savedAnalyses.length || (!readOnly && anyTables)) ? (
             <div className="as-toolbar__group">
               <ToolbarMenu
                 label={`Analyses${savedAnalyses.length ? ` (${savedAnalyses.length})` : ""}`}
@@ -11086,7 +11688,7 @@ function StudioInner({
             ) : null}
             </>
             ) : null}
-            {ui.zoom ? (
+            {ui.zoom && !hotspotsOn ? (
             <>
             {/* A readout you can act on: click resets to 100%, which is the
                 one thing a percentage makes you want to do. ⌘0 does the same
@@ -11117,6 +11719,7 @@ function StudioInner({
                   menu says so rather than hand back a picture nobody was
                   looking at. The interactive page draws both, and opens on
                   the hierarchy; the hierarchy deck is of the hierarchy. */}
+              {hotspotsOn ? <div className="as-menu__caption">Of the diagram, not the ranking — Download CSV has that</div> : null}
               {hierarchyOn ? (
                 <div className="as-menu__caption">
                   {(() => {
@@ -11279,7 +11882,7 @@ function StudioInner({
 
             {/* Offered only once something is dated — with no dates there is
                 no timeline to scrub, and the button would be a dead end. */}
-            {timeline.stops.length && !activeDiffBase && !hierarchyOn && ui.timeline ? (
+            {timeline.stops.length && !activeDiffBase && !canvasAway && ui.timeline ? (
               <button
                 type="button"
                 className={`as-btn${timelineActive ? " as-btn--on" : ""}`}
@@ -11295,7 +11898,7 @@ function StudioInner({
             ) : null}
 
             {/* The run history (events): offered once something recorded a change. */}
-            {historyMoments.length && !activeDiffBase && !hierarchyOn && ui.timeline ? (
+            {historyMoments.length && !activeDiffBase && !canvasAway && ui.timeline ? (
               <button
                 type="button"
                 className={`as-btn${historyAt !== null ? " as-btn--on" : ""}`}
@@ -11401,7 +12004,7 @@ function StudioInner({
           </div>
         ) : null}
 
-        {timelineActive && !hierarchyOn ? (
+        {timelineActive && !canvasAway ? (
           <TimelineScrubber
             timeline={timeline}
             at={timelineAt!}
@@ -11470,12 +12073,14 @@ function StudioInner({
               setHierarchyBelow([]);
               drillToLevel([]);
             }}
-          />
+          >
+            {absent && !canvasAway && !activeDiffBase ? <LevelAbsent key={focusId} {...absent} onShow={(ids) => showHere(ids, true)} /> : null}
+          </Breadcrumbs>
         ) : null}
 
         <div
           ref={canvasRef}
-          className={`as-canvas as-canvas--tool-${tool}${dropActive ? " as-canvas--dropping" : ""}${activeDiffBase ? " as-canvas--diff" : ""}${hierarchyOn ? " as-canvas--hierarchy" : ""}${roadmapAxis ? " as-canvas--roadmap" : ""}`}
+          className={`as-canvas as-canvas--tool-${tool}${dropActive ? " as-canvas--dropping" : ""}${activeDiffBase ? " as-canvas--diff" : ""}${hierarchyOn ? " as-canvas--hierarchy" : ""}${hotspotsOn ? " as-canvas--hotspots" : ""}${roadmapAxis ? " as-canvas--roadmap" : ""}`}
           onDrop={onDrop}
           onDragOver={onDragOver}
           onDragLeave={() => setDropActive(false)}
@@ -11574,6 +12179,11 @@ function StudioInner({
                     >
                       <p className="as-chat__text">{entry.text}</p>
                       {entry.detail ? <p className="as-chat__detail">{entry.detail}</p> : null}
+                      {entry.lost?.map((line) => (
+                        <p key={line} className="as-chat__lost">
+                          {line}
+                        </p>
+                      ))}
                     </div>
                   ))
                 ) : (
@@ -11744,9 +12354,38 @@ function StudioInner({
                   }
                 : {})}
             />
+          ) : hotspots ? (
+            <HotspotsView
+              key={focusId ?? ""}
+              view={hotspots}
+              arrows={hotspotChoice.arrows}
+              // Which end is the bad one belongs to the number, so another number is read afresh.
+              onNumber={(number) => setHotspotChoice(({ lowIsWorse: _low, ...choice }) => ({ ...choice, number }))}
+              onLowIsWorse={(lowIsWorse) => setHotspotChoice((choice) => ({ ...choice, lowIsWorse }))}
+              onArrows={(arrows) => setHotspotChoice((choice) => ({ ...choice, arrows }))}
+              onOrder={(order) => setHotspotChoice((choice) => ({ ...choice, order }))}
+              onShow={navigateToNode}
+              onInside={openHierarchyLevel}
+              {...(!readOnly
+                ? {
+                    onSetValue: (id: string, value: number | undefined) => void applyTemplate(setHotspotValue(templateRef.current, id, hotspots.number, value), { fit: false }),
+                    onAddNumber: (name: string) => {
+                      const added = addHotspotNumber(templateRef.current, name);
+                      if (!added) {
+                        showToast(`"${name.trim()}" can't be added as a number`);
+                        return false;
+                      }
+                      if (added.template !== templateRef.current) applyTemplate(added.template, { fit: false });
+                      setHotspotChoice(({ lowIsWorse: _low, ...choice }) => ({ ...choice, number: added.id }));
+                      return true;
+                    },
+                  }
+                : {})}
+              {...(ui.export ? { onDownload: () => download(new Blob([hotspotCsv(hotspots)], { type: "text/csv;charset=utf-8" }), `${filename}-hotspots.csv`) } : {})}
+            />
           ) : (
           <ReactFlow
-            nodes={viewNodes}
+            nodes={canvasNodes}
             edges={displayEdges}
             onNodeMouseEnter={
               trackHover || onNodeHover
@@ -11803,7 +12442,11 @@ function StudioInner({
               setHighlightFields(NO_FIELDS);
             }}
             onNodeClick={
-              onHostNodeClick
+              levelPick
+                ? (event, node) => {
+                    if (!isZoneNodeId(node.id)) levelAdd.take(node.id, event.shiftKey);
+                  }
+                : onHostNodeClick
                 ? (event, node) => {
                     const id = documentSelection([node.id], []).nodes[0];
                     if (id !== undefined) onHostNodeClick(id, event);
@@ -11818,18 +12461,16 @@ function StudioInner({
                   }
                 : undefined
             }
-            onEdgeClick={
-              onHostEdgeClick
-                ? (event, edge) => {
-                    const id = documentSelection([], [edge.id]).edges[0];
-                    if (id !== undefined) onHostEdgeClick(id, event);
-                  }
-                : undefined
-            }
+            onEdgeClick={(event, edge) => {
+              const side = levelCardSide(edge.source) ?? levelCardSide(edge.target);
+              if (side) return pickSide(side, event.shiftKey);
+              const id = onHostEdgeClick && documentSelection([], [edge.id]).edges[0];
+              if (id !== undefined) onHostEdgeClick?.(id, event);
+            }}
             onNodeContextMenu={(event, node) => openContextMenu(event, node.id)}
             onEdgeContextMenu={(event, edge) => openContextMenu(event, undefined, edge.id)}
             onPaneContextMenu={(event) => openContextMenu(event as React.MouseEvent)}
-            nodeTypes={NODE_TYPES}
+            nodeTypes={CANVAS_NODE_TYPES}
             edgeTypes={EDGE_TYPES}
             // Manual mode makes React Flow honour each element's own zIndex.
             // In the default "basic" mode an edge touching a nested node
@@ -11841,9 +12482,9 @@ function StudioInner({
             // Only the Cursor tool moves and wires things. Under Select a drag
             // is a band and under Pan it is a pan, so leaving nodes draggable
             // would have every gesture start by shoving whatever it began on.
-            nodesDraggable={!readOnly && tool === "cursor"}
-            nodesConnectable={!readOnly && tool === "cursor"}
-            elementsSelectable
+            nodesDraggable={!readOnly && tool === "cursor" && !levelPick}
+            nodesConnectable={!readOnly && tool === "cursor" && !levelPick}
+            elementsSelectable={!levelPick}
             // The component owns Delete/Backspace so it can cascade to children.
             deleteKeyCode={null}
             // …and the arrow keys, so they move the SELECTION rather than the
@@ -11927,6 +12568,83 @@ function StudioInner({
                 onAdd={(side) => quickAdd(quickAddFrom.id, side)}
               />
             ) : null}
+            {focusId && !readOnly && tool === "cursor" && !levelPick && !activeDiffBase ? (
+              <LevelAddControls
+                key={`sides:${focusId}`}
+                frameId={`${BOUNDARY_NODE_PREFIX}${focusId}`}
+                filled={filledSides}
+                sides={sidesHere}
+                functions={functionLevel}
+                onChoose={levelAdd.choose}
+                onNew={levelAdd.addNew}
+              />
+            ) : null}
+            {/* An empty level, said in the frame it is about: what feeds the box
+                and what it offers can stand round it before anything is inside. */}
+            {emptyFrame ? (
+              <ViewportPortal>
+                <div
+                  className="as-focus-empty nopan"
+                  role="status"
+                  style={{ transform: `translate(${emptyFrame.position.x}px, ${emptyFrame.position.y}px)`, width: emptyFrame.width, height: emptyFrame.height }}
+                >
+                  <div className="as-focus-empty__card">
+                    <p className="as-focus-empty__title">
+                      “{template.nodes.find((n) => n.id === focusId)?.label ?? focusId}” has no
+                      internals yet.
+                    </p>
+                    {/* The level this canvas IS, named as the breadcrumb bar names
+                        it — "its next C4 level" read as C4 · Code one level down. */}
+                    {readOnly ? null : (
+                      <p className="as-focus-empty__hint">
+                        Anything you add here sits inside it, at{" "}
+                        <span className="as-focus-empty__level">{levelName}</span>.
+                      </p>
+                    )}
+                    {absent?.above.length ? (
+                      <p className="as-focus-empty__hint">
+                        On the level above it is joined to {absent.above.length === 1 ? absent.above[0]!.label : `${absent.above.length} others`}.{" "}
+                        <button type="button" className="as-panel__exitlink" onClick={() => showHere(absent.above.map(({ id }) => id), true)}>
+                          Bring {absent.above.length === 1 ? "it" : "them"} in
+                        </button>
+                      </p>
+                    ) : null}
+                    {!readOnly ? (
+                      <div className="as-focus-empty__actions">
+                        <button
+                          type="button"
+                          className="as-btn as-btn--outline"
+                          onClick={() => addNode("service")}
+                        >
+                          <UiIcon name="plus" />
+                          Add node
+                        </button>
+                        {generate && ui.ai ? (
+                          <button
+                            type="button"
+                            className="as-btn as-btn--primary"
+                            onClick={() => setPanelOpen(true)}
+                          >
+                            <UiIcon name="sparkle" />
+                            Draft with AI
+                          </button>
+                        ) : null}
+                      </div>
+                    ) : null}
+                  </div>
+                </div>
+              </ViewportPortal>
+            ) : null}
+            {levelPick ? (
+              <LevelPickBar
+                side={levelPick.side}
+                name={template.nodes.find((n) => n.id === levelPick.focus)?.label.trim() || "this box"}
+                functions={isFunctionLevel(template, levelPick.focus)}
+                taken={levelPick.taken.length}
+                onNew={() => levelAdd.addNew(levelPick.side)}
+                onLeave={levelAdd.leave}
+              />
+            ) : null}
             {/* Drawn in flow coordinates so the guide stays on the line it
                 names at any zoom. */}
             {dragGuides ? (
@@ -11998,7 +12716,7 @@ function StudioInner({
                         })}
                       </div>
                     ) : null}
-                    {symbols.styles.length || symbols.colors.length ? (
+                    {symbols.styles.length || symbols.colors.length || symbols.badges.length ? (
                       <div className={symbols.kinds.length ? "as-legend__section" : undefined} role="list" aria-label="Lines">
                         {legendTitle("lines", "Lines")}
                         {legendFolded.has("lines") ? null : symbols.styles.map((row) => (
@@ -12023,6 +12741,23 @@ function StudioInner({
                               placeholder={`What ${row.color} means`}
                               label={`Meaning of ${row.color} lines`}
                               {...(readOnly ? {} : { onCommit: (next: string) => setSymbolMeaning("color", row.color, next) })}
+                            />
+                            <span className="as-legend__count">{row.count}</span>
+                          </div>
+                        ))}
+                        {legendFolded.has("lines") ? null : symbols.badges.map((row) => (
+                          <div key={`badge-${row.text}`} className="as-legend__row" role="listitem">
+                            <BadgeSwatch
+                              badge={row.badge}
+                              color={row.color}
+                              width={Math.max(24, ...symbols.badges.map((b) => endBadgeSwatch(b.badge, 0, 0).w + 2))}
+                            />
+                            <LegendMeaning
+                              value={row.label}
+                              stated={!!row.label}
+                              placeholder={`What ${row.text} means`}
+                              label={`Meaning of the ${row.text} badge`}
+                              {...(readOnly ? {} : { onCommit: (next: string) => setSymbolMeaning("badge", row.text, next) })}
                             />
                             <span className="as-legend__count">{row.count}</span>
                           </div>
@@ -12329,7 +13064,7 @@ function StudioInner({
               nothing to show, and hiding the bar altogether took Delete and
               Duplicate with it — so selecting five nodes left the user with
               fewer controls than selecting one. */}
-          {multiSelected && !readOnly && !activeDiffBase && !hierarchyOn && ui.inspector ? (
+          {multiSelected && !readOnly && !activeDiffBase && !canvasAway && !levelPick && ui.inspector ? (
             <InspectorBar
               collapsed={inspectorCollapsed}
               onToggle={toggleInspector}
@@ -12343,6 +13078,7 @@ function StudioInner({
                 zones={zones}
                 zoneIdOf={zoneIdOf}
                 relevantProviders={referencedProviderSet}
+                relevantMethods={usedMethodSet}
                 fieldsOf={edgeEndFields}
                 labelOf={nodeLabelOf}
                 onNavigate={navigateToCanvasNode}
@@ -12350,6 +13086,7 @@ function StudioInner({
                 onPatchEdges={patchEdges}
                 onPatchZone={patchZone}
                 onSwapEnds={swapEdgeEnds}
+                leavesGroup={leavesGroup}
                 onClearRoutes={(ids) => clearEdgeRoutes(ids)}
                 onAlign={alignSelection}
                 onDistribute={distributeSelection}
@@ -12362,11 +13099,31 @@ function StudioInner({
                 dataFields={inspectorDataFields}
                 currentUser={currentUser}
               />
+              {placedHere.length > 1 ? placeSeveral() : null}
               {renderSlot(inspectorExtras)}
             </InspectorBar>
           ) : null}
+          {/* Several neighbours from other levels, which no form here edits:
+              where they stand, and the ways to take them off the level. */}
+          {placedHere.length > 1 && !multiSelected && !selectedEdge && !selectedZoneNode && !readOnly && !activeDiffBase && !canvasAway && !levelPick && ui.inspector ? (
+            <InspectorBar collapsed={inspectorCollapsed} onToggle={toggleInspector} summary={inspectorSummary}>
+              <InspectorSection caption="Selection">
+                <span className="as-inspector__count">{inspectorSummary}</span>
+              </InspectorSection>
+              {placeSeveral()}
+              {renderSlot(inspectorExtras)}
+              <button
+                type="button"
+                className="as-btn as-btn--danger"
+                title={onlyGhost ? "Take away the lines that bring them onto this level. The elements themselves stay" : undefined}
+                onClick={deleteSelection}
+              >
+                {onlyGhost ? "Disconnect" : "Delete"}
+              </button>
+            </InspectorBar>
+          ) : null}
 
-          {(selectedNode || selectedEdge || selectedZoneNode) && !multiSelected && !readOnly && !activeDiffBase && !hierarchyOn && ui.inspector ? (
+          {(selectedNode || selectedEdge || selectedZoneNode) && !multiSelected && !readOnly && !activeDiffBase && !canvasAway && !levelPick && ui.inspector ? (
             <InspectorBar
               collapsed={inspectorCollapsed}
               onToggle={toggleInspector}
@@ -12388,6 +13145,7 @@ function StudioInner({
                   <span className="as-inspector__ghostnote">
                     “{(selectedNode.data as DiagramNodeData).label}” lives outside this level.
                   </span>
+                  <LevelPlaceControl sides={sidesHere} value={besideFrame?.get(selectedNode.id) ?? null} inside={false} onPick={(side) => putOnSide([selectedNode.id], side)} />
                   <button
                     type="button"
                     className="as-btn"
@@ -12395,15 +13153,32 @@ function StudioInner({
                   >
                     Go to definition
                   </button>
+                  <button type="button" className="as-btn" title="Leave it out of this level. Its lines, and every other level, stay as they are" onClick={() => showHere([ghostSourceId(selectedNode.id)], false)}>
+                    Hide on this level
+                  </button>
                 </InspectorSection>
+              ) : openedNode ? (
+                // The frame is the box this level is of: its own form.
+                nodeInspectorFor(openedNode)
               ) : selectedNode ? (
-                nodeInspectorFor(selectedNode)
+                <>
+                  {nodeInspectorFor(selectedNode)}
+                  {focusId && template.nodes.some((n) => n.id === selectedNode.id && n.parentId === focusId) ? (
+                    <InspectorSection caption="On this level">
+                      <LevelPlaceControl sides={sidesHere} value={besideFrame?.get(selectedNode.id) ?? null} inside onPick={(side) => putOnSide([selectedNode.id], side)} />
+                      {besideFrame?.has(selectedNode.id) ? (
+                        <button type="button" className="as-btn" title="It is drawn on this level only. This puts it on the level above too, joined to the box" onClick={() => showAbove(selectedNode.id)}>
+                          Show on the level above
+                        </button>
+                      ) : null}
+                    </InspectorSection>
+                  ) : null}
+                </>
               ) : null}
-              {selectedEdge && isGhostEdgeId(selectedEdge.id) ? (
-                <InspectorSection caption="External connection">
+              {selectedEdge && isBundleEdge(selectedEdge) ? (
+                <InspectorSection caption="Several arrows">
                   <span className="as-inspector__ghostnote">
-                    Stands in for a connection crossing this level — edit it where both ends are
-                    visible.
+                    {furtherIn?.count ? `${furtherIn.count} arrows` : "Several arrows"} further in, drawn as one here. Edit them where both ends show.
                   </span>
                 </InspectorSection>
               ) : selectedEdge ? (
@@ -12417,8 +13192,19 @@ function StudioInner({
                   registry={registry}
                   onPatch={patchEdges}
                   onSwapEnds={swapEdgeEnds}
+                  leavesGroup={leavesGroup}
                   onClearRoutes={(ids) => clearEdgeRoutes(ids)}
                 />
+              ) : null}
+              {furtherIn ? (
+                <InspectorSection caption="Further in">
+                  {furtherIn.parts.map(({ id, name, boxName }) => (
+                    <button key={id} type="button" className="as-btn" title={`Inside ${boxName}, this arrow is drawn to ${name}. Go there`} onClick={() => navigateToNode(id)}>
+                      {name}
+                    </button>
+                  ))}
+                  {furtherIn.more ? <span className="as-inspector__ghostnote">{furtherIn.more === 1 ? "1 more arrow" : `${furtherIn.more} more arrows`} inside</span> : null}
+                </InspectorSection>
               ) : null}
               {renderSlot(inspectorExtras)}
               {nesting ? (
@@ -12437,7 +13223,7 @@ function StudioInner({
                   {nesting.mode === "nest" ? "Nest…" : "Inline…"}
                 </button>
               ) : null}
-              {(selectedNode && !isGhostNodeId(selectedNode.id)) || selectedZoneNode ? (
+              {(selectedNode && !isGhostNodeId(selectedNode.id) && !openedNode) || selectedZoneNode ? (
                 <button
                   type="button"
                   className="as-btn as-btn--icon"
@@ -12452,55 +13238,17 @@ function StudioInner({
                   <UiIcon name="copy" />
                 </button>
               ) : null}
-              <button type="button" className="as-btn as-btn--danger" onClick={deleteSelection}>
-                Delete
-              </button>
+              {openedNode || (selectedEdge && isBundleEdge(selectedEdge)) ? null : (
+                <button
+                  type="button"
+                  className="as-btn as-btn--danger"
+                  title={selectedNode && isGhostNodeId(selectedNode.id) ? "Take away the lines that bring it onto this level. The element itself stays" : undefined}
+                  onClick={deleteSelection}
+                >
+                  {selectedNode && isGhostNodeId(selectedNode.id) ? "Disconnect" : "Delete"}
+                </button>
+              )}
             </InspectorBar>
-          ) : null}
-
-          {/* The canvas's own empty level; the hierarchy draws its first box instead. */}
-          {focusId &&
-          !activeDiffBase &&
-          !hierarchyOn &&
-          !nodes.some(
-            (n) => !isZoneNodeId(n.id) && !isBoundaryNodeId(n.id) && !isGhostNodeId(n.id),
-          ) ? (
-            <div className="as-focus-empty" role="status">
-              <div className="as-focus-empty__card">
-                <p className="as-focus-empty__title">
-                  “{template.nodes.find((n) => n.id === focusId)?.label ?? focusId}” has no
-                  internals yet.
-                </p>
-                {/* The level this canvas IS, named as the breadcrumb bar names
-                    it — "its next C4 level" read as C4 · Code one level down. */}
-                <p className="as-focus-empty__hint">
-                  Anything you add here sits inside it, at{" "}
-                  <span className="as-focus-empty__level">{levelName}</span>.
-                </p>
-                {!readOnly ? (
-                  <div className="as-focus-empty__actions">
-                    <button
-                      type="button"
-                      className="as-btn as-btn--outline"
-                      onClick={() => addNode("service")}
-                    >
-                      <UiIcon name="plus" />
-                      Add node
-                    </button>
-                    {generate && ui.ai ? (
-                      <button
-                        type="button"
-                        className="as-btn as-btn--primary"
-                        onClick={() => setPanelOpen(true)}
-                      >
-                        <UiIcon name="sparkle" />
-                        Draft with AI
-                      </button>
-                    ) : null}
-                  </div>
-                ) : null}
-              </div>
-            </div>
           ) : null}
 
           {/* Failures have to be visible whether or not the AI panel exists.
@@ -12602,7 +13350,7 @@ function StudioInner({
                 ⊞ opens the level inside · ▾ shows what was folded away ·{" "}
                 {ui.hierarchy ? "double-click a box to see it in the diagram · " : ""}Esc steps back
               </div>
-            ) : !readOnly && ui.hints ? (
+            ) : !readOnly && ui.hints && !hotspotsOn ? (
               <div className="as-hint">
                 drag from a node edge to connect · drop nodes into groups to nest · drag an edge label
                 to slide it · {modKey}Z undo
@@ -12625,6 +13373,8 @@ function StudioInner({
             cloudResources={welcomeResources}
             usedResources={welcomeUsedResources}
             initialClouds={referencedClouds}
+            methods={welcomeMethods}
+            initialMethods={usedMethods}
             parse={parseWelcomeJson}
             onInsert={handleWelcomeInsert}
             parseOther={onFileCreate ? parseLlmSequence : undefined}
@@ -12691,6 +13441,7 @@ function StudioInner({
             mode={pendingNest.mode}
             registry={registry}
             relevantProviders={referencedProviderSet}
+            relevantMethods={usedMethodSet}
             onCancel={() => setPendingNest(null)}
             onConfirm={runNesting}
           />
@@ -12829,18 +13580,22 @@ function StudioInner({
                     </>
                   );
                 })()}
-                <ContextItem
-                  label="Copy"
-                  hint={`${modKey}C`}
-                  onPick={() => void copySelection()}
-                  close={closeContext}
-                />
-                <ContextItem
-                  label="Duplicate"
-                  hint={`${modKey}D`}
-                  onPick={() => void duplicateSelection()}
-                  close={closeContext}
-                />
+                {onlyFrame || onlyGhost ? null : (
+                  <>
+                    <ContextItem
+                      label="Copy"
+                      hint={`${modKey}C`}
+                      onPick={() => void copySelection()}
+                      close={closeContext}
+                    />
+                    <ContextItem
+                      label="Duplicate"
+                      hint={`${modKey}D`}
+                      onPick={() => void duplicateSelection()}
+                      close={closeContext}
+                    />
+                  </>
+                )}
                 {contextMenu.kind === "node" && selectedNodeIds.length === 1 ? (
                   <ContextItem
                     label={pins.some((p) => !p.fieldId && p.nodeId === documentNodeOf(selectedNodeIds[0]!)) ? "Unpin table" : "Pin table for search"}
@@ -12928,12 +13683,11 @@ function StudioInner({
                     <ContextItem
                       label="Rename"
                       hint="F2"
-                      disabled={selectedDocNodeIds.length !== 1}
-                      onPick={() => setRenamingId(selectedDocNodeIds[0] ?? null)}
+                      disabled={selectedDocNodeIds.length !== 1 && !onlyFrame}
+                      onPick={() => setRenamingId(selectedDocNodeIds[0] ?? (onlyFrame ? selectedNodeIds[0]! : null))}
                       close={closeContext}
                     />
-                    {/* The way into an EMPTY box's level, where a breakdown
-                        starts: double-click names an empty box (see nodes.tsx). */}
+                    {/* What a double-click does, for a box with nothing in it too. */}
                     {contextMenu.kind === "node" && selectedDocNodeIds.length === 1 ? (
                       <ContextItem
                         label="Open its level"
@@ -12943,6 +13697,13 @@ function StudioInner({
                             : "Break it down"
                         }
                         onPick={() => drillInto(selectedDocNodeIds[0]!)}
+                        close={closeContext}
+                      />
+                    ) : null}
+                    {contextMenu.kind === "node" && selectedDocNodeIds.length === 1 && besideFrame?.has(selectedDocNodeIds[0]!) ? (
+                      <ContextItem
+                        label="Show on the level above"
+                        onPick={() => showAbove(selectedDocNodeIds[0]!)}
                         close={closeContext}
                       />
                     ) : null}
@@ -12961,6 +13722,34 @@ function StudioInner({
                     />
                   </>
                 ) : (
+                  <>
+                  {(() => {
+                    // The end the pointer is nearer to, when a line leaves a group at both.
+                    const line = selectedEdge;
+                    const at = contextMenu.at;
+                    if (!line || !at) return null;
+                    const far = (id: string) => {
+                      const n = flow.getInternalNode(id);
+                      if (!n) return Infinity;
+                      const { x, y } = n.internals.positionAbsolute;
+                      return Math.hypot(at.x - x - (n.measured.width ?? 0) / 2, at.y - y - (n.measured.height ?? 0) / 2);
+                    };
+                    const which = (["start", "end"] as const)
+                      .filter((end) => leavesGroup(line, end))
+                      .sort((a, b) => far(a === "start" ? line.source : line.target) - far(b === "start" ? line.source : line.target))[0];
+                    if (!which) return null;
+                    const anchor = (line.data as DiagramEdgeData)[which];
+                    return (
+                      <WayOutRow
+                        group={nodeLabelOf(leavesGroup(line, which)!)}
+                        value={anchor?.through ? anchor.side : null}
+                        onPick={(side) => {
+                          patchEdges([line.id], endPatch(which, side ? `through-${side}` : (anchor?.side ?? "auto")));
+                          closeContext();
+                        }}
+                      />
+                    );
+                  })()}
                   <ContextItem
                     label="Clear route"
                     hint={selectedEdgeIds.length > 1 ? `${selectedEdgeIds.length} lines` : undefined}
@@ -12972,9 +13761,17 @@ function StudioInner({
                     onPick={() => clearEdgeRoutes(routedEdgeIds)}
                     close={closeContext}
                   />
+                  </>
                 )}
                 <hr className="as-context__rule" />
-                <ContextItem label="Delete" danger hint="Del" onPick={deleteSelection} close={closeContext} />
+                {onlyGhost && !readOnly ? (
+                  <ContextItem label="Hide on this level" onPick={() => showHere(selectedNodeIds.map(ghostSourceId), false)} close={closeContext} />
+                ) : null}
+                {onlyFrame ? (
+                  <ContextItem label="Go up a level" hint="Esc" onPick={drillOut} close={closeContext} />
+                ) : (
+                  <ContextItem label={onlyGhost ? "Disconnect" : "Delete"} danger hint="Del" onPick={deleteSelection} close={closeContext} />
+                )}
               </>
             )}
           </div>
@@ -13059,6 +13856,18 @@ export default ArchitectureStudio;
  * how long it runs, so every task goes back to a standard card, and the axis is
  * forgotten. Any other document comes back as it is.
  */
+/** What a context map was made of, as a toast says it. */
+function contextMapNote(template: DiagramTemplate, frame: string | null | undefined, containerKinds: readonly string[], level: string): string {
+  // On a box's own level the box is the middle, unless something in it was named.
+  const asked = template.settings?.contextMap?.hub;
+  const box = frame ? template.nodes.find((n) => n.id === frame) : undefined;
+  if (box && !template.nodes.some((n) => n.id === asked && n.parentId === frame)) return `Arranged${level} with ${box.label.trim() ? `“${box.label.trim()}”` : "its box"} in the middle`;
+  const id = contextMapHub(template, { frame: frame ?? null, containerKinds });
+  if (id === undefined) return `Arranged${level} as Best fit: a context map needs a line between two boxes`;
+  const label = (template.nodes.find((n) => n.id === id) ?? template.zones?.find((z) => z.id === id))?.label.trim();
+  return `Arranged${level} around ${label ? `“${label}”` : "the box with the most lines"}`;
+}
+
 function offRoadmap(template: DiagramTemplate): DiagramTemplate {
   if (!isRoadmap(template)) return template;
   const { roadmap: _axis, ...settings } = template.settings ?? {};

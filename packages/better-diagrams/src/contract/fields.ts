@@ -172,6 +172,9 @@ export interface FieldDocument {
     id: string;
     source: string;
     target: string;
+    /** What it goes on to inside those. */
+    sourcePart?: string;
+    targetPart?: string;
     direction?: string;
     startField?: string;
     endField?: string;

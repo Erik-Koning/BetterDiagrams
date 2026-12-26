@@ -110,6 +110,29 @@
               },
               "description": "Clouds whose component kinds (aws-lambda, azure-functions…) the diagram may use. Default: the ones the file already uses, else none."
             },
+            "methods": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "idef0",
+                  "dfd",
+                  "archimate",
+                  "uml",
+                  "sysml",
+                  "ddd",
+                  "event-storming",
+                  "wardley",
+                  "team-topologies",
+                  "agentic",
+                  "gsn",
+                  "fault-tree",
+                  "causal-loop",
+                  "discovery"
+                ]
+              },
+              "description": "Diagramming methods whose elements and lines the diagram may use. dfd also covers STRIDE threat models. Default: the ones the file already uses, else none."
+            },
             "geometry": {
               "type": "boolean",
               "description": "false to leave out positions and sizes, letting the editor lay the diagram out. Default true."
@@ -156,6 +179,29 @@
                 ]
               },
               "description": "Clouds whose component kinds (aws-lambda, azure-functions…) the prompt teaches. Default: the ones the file already uses, else none."
+            },
+            "methods": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "idef0",
+                  "dfd",
+                  "archimate",
+                  "uml",
+                  "sysml",
+                  "ddd",
+                  "event-storming",
+                  "wardley",
+                  "team-topologies",
+                  "agentic",
+                  "gsn",
+                  "fault-tree",
+                  "causal-loop",
+                  "discovery"
+                ]
+              },
+              "description": "Diagramming methods whose elements and lines the prompt teaches. dfd also covers STRIDE threat models. Default: the ones the file already uses, else none."
             },
             "geometry": {
               "type": "boolean",
@@ -270,9 +316,10 @@
                 "flow",
                 "untangle",
                 "directed",
-                "roadmap"
+                "roadmap",
+                "context-map"
               ],
-              "description": "For scope all: auto (Best fit), flow (left to right), untangle (fewest crossings), directed (a process or pipeline: lines kept from crossing, running one way) or roadmap (tasks by date). It's recorded in the diagram, so the editor's Tidy keeps it. Default: the diagram's own, else Best fit."
+              "description": "For scope all: auto (Best fit), flow (left to right), untangle (fewest crossings), directed (a process or pipeline: lines kept from crossing, running one way), roadmap (tasks by date) or context-map (one box in the middle, its sources left, its interfaces right, its technology below). It's recorded in the diagram, so the editor's Tidy keeps it. Default: the diagram's own, else Best fit."
             },
             "direction": {
               "type": "string",

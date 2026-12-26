@@ -16,11 +16,15 @@ import {
   CLOUDS,
   DIAGRAM_KINDS,
   INSTRUCTIONS_MARK,
+  METHODS,
   arrangeDiagram,
   arrangePlan,
   checkDiagram,
   instructionsMarkdown,
+  instructionsPrint,
+  pointedAt,
   promptKindOf,
+  refreshedInstructions,
   schemaAnswer,
   schemaPrompt,
   withPointer,
@@ -47,11 +51,15 @@ export const BUILD_TOOL = "build_better_diagram";
 /** The files agents read on their own, where the command can leave a pointer. */
 const AGENT_FILES = ["AGENTS.md", "CLAUDE.md", ".github/copilot-instructions.md"];
 
+/** Where the command offers to write the instructions, in the folder. */
+const INSTRUCTIONS_PATH = "docs/better-diagrams.md";
+
 const CLOUD_LABELS: Record<(typeof CLOUDS)[number], string> = { aws: "AWS", azure: "Azure", gcp: "Google Cloud" };
 
 interface SchemaInput {
   kind?: DiagramKind;
   clouds?: string[];
+  methods?: string[];
   geometry?: boolean;
   file?: string;
 }
@@ -145,7 +153,7 @@ async function textOf(uri: vscode.Uri): Promise<string> {
 const kindName = (kind: DiagramKind | undefined) => (kind === "sequence" ? "sequence diagram" : kind === "tasks" ? "task flow" : "diagram");
 
 /** The prompt an agent asked for, from the schema tools' input: the file it names read and parsed. */
-async function schemaRequest({ kind, clouds, geometry, file }: SchemaInput): Promise<SchemaRequest> {
+async function schemaRequest({ kind, clouds, methods, geometry, file }: SchemaInput): Promise<SchemaRequest> {
   if (kind !== undefined && !DIAGRAM_KINDS.includes(kind)) {
     throw new Error(`kind is one of ${DIAGRAM_KINDS.join(", ")}, not ${kind}.`);
   }
@@ -158,7 +166,7 @@ async function schemaRequest({ kind, clouds, geometry, file }: SchemaInput): Pro
       // Not JSON (yet): the format, untailored, is still the answer.
     }
   }
-  return { kind, clouds, geometry, existing };
+  return { kind, clouds, methods, geometry, existing };
 }
 
 class SchemaTool implements vscode.LanguageModelTool<SchemaInput> {
@@ -430,21 +438,26 @@ async function exists(uri: vscode.Uri): Promise<boolean> {
   }
 }
 
-/** `uri`'s text with a pointer to `target` in it, as an edit a person can undo. Saved unless they had unsaved changes there. */
+/** `uri`'s text replaced, as an edit a person can undo. Saved unless they had unsaved changes there. */
+async function replaceText(uri: vscode.Uri, change: (text: string) => string): Promise<"saved" | "unsaved"> {
+  const document = await vscode.workspace.openTextDocument(uri);
+  const dirty = document.isDirty;
+  const edit = new vscode.WorkspaceEdit();
+  edit.replace(uri, document.validateRange(new vscode.Range(0, 0, document.lineCount, 0)), change(document.getText()));
+  await vscode.workspace.applyEdit(edit);
+  if (dirty) return "unsaved";
+  await document.save();
+  return "saved";
+}
+
+/** A pointer to `target` in `uri`, everything else in it as it was. */
 async function addPointer(uri: vscode.Uri, target: vscode.Uri): Promise<"saved" | "unsaved"> {
   const path = posix.relative(posix.dirname(uri.path), target.path);
   if (!(await exists(uri))) {
     await vscode.workspace.fs.writeFile(uri, new TextEncoder().encode(withPointer("", path)));
     return "saved";
   }
-  const document = await vscode.workspace.openTextDocument(uri);
-  const dirty = document.isDirty;
-  const edit = new vscode.WorkspaceEdit();
-  edit.replace(uri, document.validateRange(new vscode.Range(0, 0, document.lineCount, 0)), withPointer(document.getText(), path));
-  await vscode.workspace.applyEdit(edit);
-  if (dirty) return "unsaved";
-  await document.save();
-  return "saved";
+  return replaceText(uri, (text) => withPointer(text, path));
 }
 
 /** What Add Agent Instructions would otherwise ask, given up front (from a script, an agent or a test). */
@@ -452,6 +465,8 @@ export interface InstructionsChoices {
   /** The workspace folder whose agents these are. */
   folder?: vscode.Uri;
   clouds?: string[];
+  /** Diagramming methods to teach: "idef0", "archimate"… */
+  methods?: string[];
   /** The instructions file. */
   target?: vscode.Uri;
   /** Files to point at it, relative to the folder: from AGENTS.md, CLAUDE.md, .github/copilot-instructions.md. */
@@ -464,7 +479,7 @@ export interface InstructionsChoices {
  * and a pointer to it from the files they read on their own. Resolves with
  * the instructions file, or undefined when nothing was written.
  */
-async function addAgentInstructions(choices: InstructionsChoices = {}): Promise<vscode.Uri | undefined> {
+async function addAgentInstructions(version: string, choices: InstructionsChoices = {}): Promise<vscode.Uri | undefined> {
   const folders = vscode.workspace.workspaceFolders ?? [];
   const folder = choices.folder
     ? { uri: choices.folder }
@@ -475,23 +490,28 @@ async function addAgentInstructions(choices: InstructionsChoices = {}): Promise<
     if (!folders.length) void vscode.window.showInformationMessage("Open the repo's folder first: the instructions go in it.");
     return undefined;
   }
-  const clouds =
-    choices.clouds ??
-    (
-      await vscode.window.showQuickPick(
-        CLOUDS.map((id) => ({ label: CLOUD_LABELS[id], id })),
-        {
-          canPickMany: true,
-          title: "Which clouds do the diagrams here use?",
-          placeHolder: "Their component kinds join the instructions. None is fine.",
-        },
-      )
-    )?.map((cloud) => cloud.id);
-  if (!clouds) return undefined;
+  let { clouds, methods } = choices;
+  if (!clouds && !methods) {
+    const picked = await vscode.window.showQuickPick(
+      [
+        { label: "Clouds", kind: vscode.QuickPickItemKind.Separator, id: "" },
+        ...CLOUDS.map((id) => ({ label: CLOUD_LABELS[id], id: id as string })),
+        { label: "Diagram methods", kind: vscode.QuickPickItemKind.Separator, id: "" },
+        ...METHODS,
+      ],
+      {
+        canPickMany: true,
+        title: "Which clouds and diagram methods do the diagrams here use?",
+        placeHolder: "What each is drawn with joins the instructions. None is fine.",
+      },
+    );
+    if (!picked) return undefined;
+    clouds = methods = picked.map((item) => item.id);
+  }
   const target =
     choices.target ??
     (await vscode.window.showSaveDialog({
-      defaultUri: vscode.Uri.joinPath(folder.uri, "docs", "better-diagrams.md"),
+      defaultUri: vscode.Uri.joinPath(folder.uri, INSTRUCTIONS_PATH),
       filters: { Markdown: ["md"] },
       saveLabel: "Write Instructions",
       title: "Agent Instructions for Better Diagrams",
@@ -502,7 +522,7 @@ async function addAgentInstructions(choices: InstructionsChoices = {}): Promise<
     void vscode.window.showErrorMessage(`${name} is there already and wasn't written by Better Diagrams, so it wasn't written over.`);
     return undefined;
   }
-  await vscode.workspace.fs.writeFile(target, new TextEncoder().encode(instructionsMarkdown(clouds)));
+  await vscode.workspace.fs.writeFile(target, new TextEncoder().encode(instructionsMarkdown(version, clouds, methods)));
 
   let pointers = choices.pointers?.filter((path) => AGENT_FILES.includes(path));
   if (!pointers) {
@@ -534,7 +554,54 @@ async function addAgentInstructions(choices: InstructionsChoices = {}): Promise<
   return target;
 }
 
-export function registerAgentTools(records: FileRecords): vscode.Disposable {
+/** The instructions files in the open folders: where the command puts one, and where an agent file's pointer leads. */
+async function instructionsFiles(): Promise<vscode.Uri[]> {
+  const found = new Map<string, vscode.Uri>();
+  for (const { uri: folder } of vscode.workspace.workspaceFolders ?? []) {
+    const pointers = await Promise.all(
+      AGENT_FILES.map(async (path) => {
+        const file = vscode.Uri.joinPath(folder, path);
+        const target = (await exists(file)) ? pointedAt(await textOf(file)) : undefined;
+        return target && vscode.Uri.joinPath(file, "..", target);
+      }),
+    );
+    for (const uri of [vscode.Uri.joinPath(folder, INSTRUCTIONS_PATH), ...pointers]) {
+      if (uri && !found.has(uri.toString()) && (await exists(uri))) found.set(uri.toString(), uri);
+    }
+  }
+  return [...found.values()];
+}
+
+const DECLINED = "agentInstructions.declined";
+
+/**
+ * Instructions written by an earlier version teach agents an earlier format.
+ * Offers to write such a file again, once for each new text: turned down, it
+ * isn't offered until there is a newer one. `ask` puts the question, and
+ * answers whether to go ahead.
+ */
+export async function offerFreshInstructions(
+  state: vscode.Memento,
+  version: string,
+  ask: (question: string) => Thenable<boolean> = async (question) =>
+    (await vscode.window.showInformationMessage(question, "Refresh", "Not Now")) === "Refresh",
+): Promise<void> {
+  for (const uri of await instructionsFiles()) {
+    const fresh = refreshedInstructions(await textOf(uri), version);
+    const declined = state.get<Record<string, string>>(DECLINED, {});
+    if (!fresh || declined[uri.toString()] === instructionsPrint(fresh)) continue;
+    const name = vscode.workspace.asRelativePath(uri);
+    if (!(await ask(`${name} teaches agents an older version of the diagram format. Refresh it? Anything added to it by hand is replaced.`))) {
+      await state.update(DECLINED, { ...state.get(DECLINED, {}), [uri.toString()]: instructionsPrint(fresh) });
+      continue;
+    }
+    // Read again: the question can stand for hours, over a checkout or another window's refresh.
+    const now = (await exists(uri)) ? refreshedInstructions(await textOf(uri), version) : undefined;
+    if (now) await replaceText(uri, () => now);
+  }
+}
+
+export function registerAgentTools(records: FileRecords, version: string): vscode.Disposable {
   const tabs = new PromptTabs();
   return vscode.Disposable.from(
     tabs,
@@ -545,6 +612,6 @@ export function registerAgentTools(records: FileRecords): vscode.Disposable {
     vscode.lm.registerTool(STATE_TOOL, new StateTool()),
     vscode.lm.registerTool(ARRANGE_TOOL, new ArrangeTool(records)),
     vscode.lm.registerTool(BUILD_TOOL, new BuildTool()),
-    vscode.commands.registerCommand("betterDiagrams.addAgentInstructions", addAgentInstructions),
+    vscode.commands.registerCommand("betterDiagrams.addAgentInstructions", (choices?: InstructionsChoices) => addAgentInstructions(version, choices)),
   );
 }

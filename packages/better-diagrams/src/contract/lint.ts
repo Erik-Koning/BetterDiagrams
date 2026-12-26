@@ -27,6 +27,8 @@ import { edgeFieldIds, type FieldRef } from "./fields";
 import { dataModelLintRules } from "./data-model-lint";
 import { taskLintRules } from "./task-lint";
 import { TASK_KIND } from "./tasks";
+import { methodLintRules } from "./method-lint";
+import { methodOfKind } from "./methods";
 import { ACTOR_KIND, ICON_KIND, c4LevelMismatches, type C4Options } from "./c4";
 
 export type LintSeverity = "error" | "warning" | "info";
@@ -90,9 +92,20 @@ const isFlowchart = (n: DiagramNode) => FLOWCHART_KINDS.has(n.kind as string);
  */
 const isTask = (n: DiagramNode) => n.kind === TASK_KIND;
 
-const isLeaf = (n: DiagramNode) => !isAnnotation(n) && !isContainer(n) && !isPoint(n);
+/**
+ * An element of a method where standing alone is ordinary: a sticky note on an
+ * event storm's wall, a team nobody works with yet.
+ */
+const isLoose = (n: DiagramNode) => !!methodOfKind(n.kind as string)?.loose;
+/** Drawn with a method whose elements are not software: a claim, a goal, a function of a business. */
+const isOtherMethod = (n: DiagramNode) => {
+  const method = methodOfKind(n.kind as string);
+  return !!method && !method.software;
+};
+
+const isLeaf = (n: DiagramNode) => !isAnnotation(n) && !isContainer(n) && !isPoint(n) && !isLoose(n);
 /** A real architecture element: something a team could own and operate. */
-const isComponent = (n: DiagramNode) => isLeaf(n) && !isFlowchart(n) && !isTask(n);
+const isComponent = (n: DiagramNode) => isLeaf(n) && !isFlowchart(n) && !isTask(n) && !isOtherMethod(n);
 const isSunset = (n: DiagramNode) => n.status === "deprecated" || n.status === "retired";
 
 // The ignore tag lives in its own module so rule sets built outside this file
@@ -115,7 +128,7 @@ const ARCHITECTURE_RULES: Record<string, LintRuleDef> = {
     description: "A component nothing talks to is usually a mistake or leftover.",
     severity: "warning",
     check(t) {
-      const connected = new Set(t.edges.flatMap((e) => [e.source, e.target]));
+      const connected = new Set(t.edges.flatMap((e) => [e.source, e.target, e.sourcePart, e.targetPart]));
       const parents = new Set(t.nodes.map((n) => n.parentId).filter(Boolean));
       return t.nodes
         .filter(
@@ -159,6 +172,9 @@ const ARCHITECTURE_RULES: Record<string, LintRuleDef> = {
         // who uses a system that e-mails them back is a context diagram, not a
         // dependency loop.
         if ([e.source, e.target].some((id) => NOT_SOFTWARE.has(byId.get(id)?.kind as string))) continue;
+        // Nor is a loop a fault in a method that is drawn with loops: data
+        // that comes back, a cause that feeds itself, an agent that tries again.
+        if ([e.source, e.target].some((id) => methodOfKind(byId.get(id)?.kind as string))) continue;
         if (byId.get(e.source) && lintIgnored(byId.get(e.source)!, "no-cycles")) continue;
         if (!adjacency.has(e.source)) adjacency.set(e.source, []);
         adjacency.get(e.source)!.push(e.target);
@@ -328,7 +344,7 @@ export function c4LevelRule(opts: C4Options = {}): LintRuleDef {
   };
 }
 
-export const BUILTIN_LINT_RULES: Record<string, LintRuleDef> = { ...ARCHITECTURE_RULES, ...dataModelLintRules(), ...taskLintRules() };
+export const BUILTIN_LINT_RULES: Record<string, LintRuleDef> = { ...ARCHITECTURE_RULES, ...dataModelLintRules(), ...taskLintRules(), ...methodLintRules() };
 
 /** Run a rule table over a document. Findings come back most-severe first. */
 export function lintTemplate(

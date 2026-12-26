@@ -1,0 +1,237 @@
+{
+  "version": 1,
+  "nodes": [
+    {
+      "id": "ordering",
+      "label": "Ordering",
+      "kind": "ddd-context",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": 421,
+      "y": 321,
+      "w": 190,
+      "h": 100,
+      "fontSize": 13
+    },
+    {
+      "id": "catalog",
+      "label": "Catalogue",
+      "kind": "ddd-context",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": 499,
+      "y": 646,
+      "w": 190,
+      "h": 100,
+      "fontSize": 13
+    },
+    {
+      "id": "payments",
+      "label": "Payments",
+      "kind": "ddd-context",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": 736,
+      "y": 231,
+      "w": 190,
+      "h": 100,
+      "fontSize": 13
+    },
+    {
+      "id": "shipping",
+      "label": "Shipping",
+      "kind": "ddd-context",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": 97,
+      "y": 404,
+      "w": 190,
+      "h": 100,
+      "fontSize": 13
+    },
+    {
+      "id": "identity",
+      "label": "Identity",
+      "kind": "ddd-context",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": 353,
+      "y": 0,
+      "w": 190,
+      "h": 100,
+      "fontSize": 13
+    },
+    {
+      "id": "warehouse",
+      "label": "Warehouse",
+      "kind": "ddd-context",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": 0,
+      "y": 712,
+      "w": 190,
+      "h": 100,
+      "fontSize": 13
+    },
+    {
+      "id": "erp",
+      "label": "Legacy ERP",
+      "kind": "ddd-context",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": 273,
+      "y": 876,
+      "w": 190,
+      "h": 100,
+      "fontSize": 13
+    }
+  ],
+  "edges": [
+    {
+      "id": "e0",
+      "source": "catalog",
+      "target": "ordering",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "sky",
+      "relation": "ddd-customer-supplier",
+      "direction": "none",
+      "startBadge": {
+        "text": "S",
+        "shape": "circle",
+        "fill": "solid"
+      },
+      "endBadge": {
+        "text": "C",
+        "shape": "circle"
+      }
+    },
+    {
+      "id": "e1",
+      "source": "identity",
+      "target": "ordering",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "violet",
+      "relation": "ddd-open-host",
+      "direction": "none",
+      "startBadge": {
+        "text": "OHS PL"
+      },
+      "endBadge": {
+        "text": "D"
+      }
+    },
+    {
+      "id": "e2",
+      "source": "ordering",
+      "target": "payments",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "rose",
+      "relation": "ddd-partnership",
+      "direction": "none",
+      "startBadge": {
+        "text": "P",
+        "shape": "circle"
+      },
+      "endBadge": {
+        "text": "P",
+        "shape": "circle"
+      }
+    },
+    {
+      "id": "e3",
+      "source": "ordering",
+      "target": "shipping",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "sky",
+      "relation": "ddd-customer-supplier",
+      "direction": "none",
+      "startBadge": {
+        "text": "S",
+        "shape": "circle",
+        "fill": "solid"
+      },
+      "endBadge": {
+        "text": "C",
+        "shape": "circle"
+      }
+    },
+    {
+      "id": "e4",
+      "source": "shipping",
+      "target": "warehouse",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "rose",
+      "relation": "ddd-shared-kernel",
+      "direction": "none",
+      "startBadge": {
+        "text": "SK",
+        "fill": "solid"
+      },
+      "endBadge": {
+        "text": "SK",
+        "fill": "solid"
+      }
+    },
+    {
+      "id": "e5",
+      "source": "erp",
+      "target": "warehouse",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "emerald",
+      "relation": "ddd-acl",
+      "direction": "none",
+      "startBadge": {
+        "text": "U"
+      },
+      "endBadge": {
+        "text": "ACL"
+      }
+    },
+    {
+      "id": "e6",
+      "source": "erp",
+      "target": "catalog",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "amber",
+      "relation": "ddd-conformist",
+      "direction": "none",
+      "startBadge": {
+        "text": "U"
+      },
+      "endBadge": {
+        "text": "CF"
+      }
+    }
+  ],
+  "meta": {
+    "title": "Online shop: context map"
+  }
+}

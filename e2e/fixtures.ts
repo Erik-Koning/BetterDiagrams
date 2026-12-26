@@ -104,6 +104,7 @@ export class Studio {
   }
 
   async openMenu(label: string): Promise<Locator> {
+    await this.closeSettings();
     await this.menuButton(label).click();
     const menu = this.root.getByRole("menu");
     await expect(menu).toBeVisible();
@@ -195,6 +196,7 @@ export class Studio {
    * is anything to replace. Not for layout files, which never ask.
    */
   async importFile(path: string): Promise<void> {
+    await this.closeSettings();
     const chooser = this.page.waitForEvent("filechooser");
     await this.root.getByRole("button", { name: "Import", exact: true }).click();
     const row = this.root.getByRole("menuitem", { name: /^Open file…/ });
@@ -345,11 +347,11 @@ export class Studio {
 
   /**
    * A host view setting — Read-only, Minimap, AI panel, Light, Marketing,
-   * Gradients, Lines on hover, JSON — as its checkbox in the Settings menu,
+   * Gradients, Lines on hover, JSON — as its checkbox in the Settings sheet,
    * opened on the way if it is closed.
    */
   async setting(name: string): Promise<Locator> {
-    const menu = this.page.getByRole("menu", { name: "Settings", exact: true });
+    const menu = this.page.getByRole("dialog", { name: "Settings", exact: true });
     if (!(await menu.isVisible())) {
       await this.page.getByRole("button", { name: "Settings", exact: true }).click();
       await expect(menu).toBeVisible();
@@ -357,20 +359,33 @@ export class Studio {
     return menu.getByLabel(name, { exact: true });
   }
 
+  /** Put the Settings sheet away, if it is open: it stands over the end of the toolbar. */
+  async closeSettings(): Promise<void> {
+    const close = this.page.getByRole("button", { name: "Close settings", exact: true });
+    if (await close.isVisible()) await close.click();
+  }
+
   /**
-   * Open a template from Settings ▾ → Templates by its file name — the menu
+   * Open a template from Settings → Templates by its file name — the sheet
    * lists it once the app has reached the dev server's templates route.
    */
   async openTemplate(file: string): Promise<void> {
-    const menu = this.page.getByRole("menu", { name: "Settings", exact: true });
+    const menu = this.page.getByRole("dialog", { name: "Settings", exact: true });
     if (!(await menu.isVisible())) await this.page.getByRole("button", { name: "Settings", exact: true }).click();
-    await menu.getByRole("menuitem").filter({ hasText: file }).click();
+    await menu.getByRole("button").filter({ hasText: file }).click();
   }
 
   /** Open the live-template side panel and return the rendered JSON. */
   async showJson(): Promise<Locator> {
-    await (await this.setting("JSON")).check();
     const json = this.page.locator(".app__json");
+    if (!(await json.isVisible())) {
+      // Pressed without the pointer: a test reads the document in the middle of
+      // hovering a box, and a trip to Settings would lose what the hover shows.
+      // Ticking it closes the sheet, which the panel is under.
+      const sheet = this.page.getByRole("dialog", { name: "Settings", exact: true });
+      if (!(await sheet.isVisible())) await this.page.getByRole("button", { name: "Settings", exact: true }).dispatchEvent("click");
+      await sheet.getByLabel("JSON", { exact: true }).dispatchEvent("click");
+    }
     await expect(json).toBeVisible();
     return json;
   }

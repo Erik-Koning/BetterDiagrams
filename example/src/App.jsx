@@ -38,6 +38,7 @@ import {
   validateTemplate,
 } from "@mosphere/better-diagrams";
 import "@mosphere/better-diagrams/styles.css";
+import { SettingsSheet } from "./SettingsSheet.jsx";
 import { DEFAULT_VIEW, VALIDATE, completeTheme, lossOf, registry, studioTheme, templateFile, validateDoc } from "./documents.js";
 import {
   LINKED_PREFIX,
@@ -395,6 +396,7 @@ export default function App() {
   const [editJsonOpen, setEditJsonOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const settingsRef = useRef(null);
+  const closeSettings = useCallback(() => setSettingsOpen(false), []);
   // What's selected on the canvas, in document terms. The editors fire this
   // on mount too, so a file switch (which remounts them) clears it for free.
   const [selection, setSelection] = useState(null);
@@ -731,7 +733,11 @@ export default function App() {
   const [openPicker, setOpenPicker] = useState(false);
   /** …and its save dialog? Save as… is offered only with one. */
   const [savePicker, setSavePicker] = useState(false);
-  /** id → the disk file it was last synced with and that document's JSON, so an idle app writes nothing. */
+  /**
+   * id → the disk file it was last synced with, that document's JSON, so an
+   * idle app writes nothing, and the `revision` of the file it came from, so
+   * a save can't land on an outside edit the app hasn't heard about.
+   */
   const writtenRef = useRef(new Map());
   /** Ids of files whose last save failed — warned about once, until a save goes through. */
   const failingRef = useRef(new Set());
@@ -957,7 +963,7 @@ export default function App() {
       if (!adopted.length) return;
       const byId = new Map(adopted.map((a) => [a.id, a]));
       for (const a of adopted) {
-        writtenRef.current.set(a.id, { ...a.path, json: JSON.stringify(a.doc) });
+        writtenRef.current.set(a.id, { ...a.path, json: JSON.stringify(a.doc), revision: a.revision });
         // Whatever kept its save failing (a half-written file), disk has won now.
         clearFailure(a.id);
       }
@@ -1009,24 +1015,28 @@ export default function App() {
         }
         releaseUnreadable(file.id);
         const json = JSON.stringify(doc);
+        const { revision } = result;
         // Compared against the LIVE document, not the one this pass started
         // from: an edit made while the read was in flight is newer than the
         // record, and only a real disk change may replace it.
         const live = workspaceRef.current.files.find((f) => f.id === file.id);
         if (!live) continue;
-        if (isSavable(path.folder) && noteLoss(file.id, path, lossOf(file.kind, raw, doc))) {
+        if (isSavable(path.folder) && noteLoss(file.id, path, lossOf(file.kind, raw))) {
           warnLoss(file.id, live.name, whereIs(linkedRef.current, path.folder, path.file, savedTemplatesRef.current), lossRef.current.get(file.id).issues);
         }
         if (json === JSON.stringify(live.doc)) {
-          writtenRef.current.set(file.id, { ...path, json });
+          writtenRef.current.set(file.id, { ...path, json, revision });
           continue;
         }
         // The file still says what it said when this copy last synced with
         // it: news of nothing — a watcher catching up on a write made before
         // it looked. Edits made here since are newer, and their save is due.
         const record = writtenRef.current.get(file.id);
-        if (record && boundTo({ disk: record }, path) && record.json === json) continue;
-        adopted.push({ id: file.id, path, doc });
+        if (record && boundTo({ disk: record }, path) && record.json === json) {
+          writtenRef.current.set(file.id, { ...record, revision });
+          continue;
+        }
+        adopted.push({ id: file.id, path, doc, revision });
       }
       adoptFromDisk(adopted);
       return adopted;
@@ -1076,6 +1086,14 @@ export default function App() {
     };
   }, [reconcile, applyListing, updateWorkspace]);
 
+  /** Say which files were just reloaded with an outside edit. */
+  const sayReloaded = useCallback((adopted) => {
+    for (const { id, path } of adopted) {
+      const file = workspaceRef.current.files.find((f) => f.id === id);
+      toast.info(`Reloaded ${file?.name ?? path.file} from disk`, { description: whereIs(linkedRef.current, path.folder, path.file, savedTemplatesRef.current) });
+    }
+  }, []);
+
   // Another program changed a template on disk: reload whichever open file
   // is synced with it — the file on disk wins. A file whose disk copy
   // already matches is left alone, so the app's saves don't bounce back as
@@ -1104,13 +1122,9 @@ export default function App() {
         .filter((f) => !saved || inSync(f, paths.get(f.id)) || unreadableRef.current.has(f.id))
         .map((f) => ({ file: f, path: paths.get(f.id) }));
       if (!targets.length) return;
-      const adopted = await reconcile(targets);
-      for (const a of adopted) {
-        const file = workspaceRef.current.files.find((f) => f.id === a.id);
-        toast.info(`Reloaded ${file?.name ?? name} from disk`, { description: whereIs(linkedRef.current, folder, name, savedTemplatesRef.current) });
-      }
+      sayReloaded(await reconcile(targets));
     });
-  }, [templatesDir, reconcile, refreshTemplates]);
+  }, [templatesDir, reconcile, refreshTemplates, sayReloaded]);
 
   // A linked folder appeared or vanished on disk (moved, deleted, a drive
   // unmounted): re-list, so the menu and the re-link warning catch up.
@@ -1200,8 +1214,30 @@ export default function App() {
           continue;
         }
         if (cancelled) return;
-        const result = await writeTemplate(path, file.doc);
+        const madeFrom = moved ? undefined : before?.revision;
+        let result = await writeTemplate(path, file.doc, madeFrom);
         if (cancelled) return;
+        if (result.changed) {
+          // Another program got there first, and its word hasn't reached this
+          // page yet: the file wins, as it does when the word comes in time.
+          const adopted = await reconcile([{ file, path }]);
+          sayReloaded(adopted);
+          if (cancelled) return;
+          if (adopted.length || isUnreadable(file.id, path)) continue;
+          const now = writtenRef.current.get(file.id);
+          // Taken from the file while this save was on its way, or the file says the same already.
+          if (now?.json !== before.json) continue;
+          // Something was added that this editor would drop: ask first, as above.
+          const added = lossRef.current.get(file.id);
+          if (added && !added.acknowledged && added.key === `${path.folder}/${path.file}`) {
+            askLoss(file, path, added);
+            continue;
+          }
+          // Only the way it is written had changed: this edit is still due.
+          // Otherwise it couldn't be read again, which is said below.
+          if (now.revision !== madeFrom) result = await writeTemplate(path, file.doc, now.revision);
+          if (cancelled) return;
+        }
         if (!result.ok) {
           failures.push({ file, path, result });
           continue;
@@ -1218,7 +1254,7 @@ export default function App() {
           await removeTemplate(before.file);
         }
         if (cancelled) return;
-        writtenRef.current.set(file.id, { ...path, json });
+        writtenRef.current.set(file.id, { ...path, json, revision: result.revision });
         touched = true;
       }
       // Deleted in the app ⇒ deleted on disk — scratch only. The workspace is
@@ -1242,7 +1278,7 @@ export default function App() {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [files, holdsLifted, templatesDir, refreshTemplates, reportSaveFailures]);
+  }, [files, holdsLifted, templatesDir, refreshTemplates, reportSaveFailures, reconcile, sayReloaded]);
 
   // Closing the tab inside the debounce would drop the last edit; hand the
   // unsynced files to the browser to finish writing on the way out.
@@ -1259,7 +1295,7 @@ export default function App() {
         if (isHeld(path) || isUnreadable(file.id, path)) continue;
         const loss = lossRef.current.get(file.id);
         if (loss && !loss.acknowledged && loss.key === `${path.folder}/${path.file}`) continue;
-        flushTemplate(path, file.doc);
+        flushTemplate(path, file.doc, before && boundTo({ disk: before }, path) ? before.revision : undefined);
       }
     };
     window.addEventListener("pagehide", flush);
@@ -1295,7 +1331,7 @@ export default function App() {
     return [...groups.values()];
   }, [files, linked, templatesDir]);
 
-  /** The Link-a-folder form in the Settings menu: null, or `{ group? }` — `group` when it re-links one. */
+  /** The Link-a-folder form in Settings: null, or `{ group? }` — `group` when it re-links one. */
   const [linkForm, setLinkForm] = useState(null);
   const [linkPath, setLinkPath] = useState("");
   const [linkError, setLinkError] = useState(null);
@@ -1339,7 +1375,7 @@ export default function App() {
     setSettingsOpen(true);
   }, []);
 
-  // The forms belong to the menu: closing the menu puts them away.
+  // The forms belong to Settings: closing it puts them away.
   useEffect(() => {
     if (settingsOpen) return;
     setLinkForm(null);
@@ -1371,10 +1407,10 @@ export default function App() {
     }
   }, [strandedKey]);
 
-  /** Bind a workspace file to a disk file, in sync as of `json` — the disk copy's. */
+  /** Bind a workspace file to a disk file, in sync as of `json` — the disk copy's, read as `revision`. */
   const bindTo = useCallback(
-    (id, path, json) => {
-      writtenRef.current.set(id, { ...path, json });
+    (id, path, json, revision) => {
+      writtenRef.current.set(id, { ...path, json, revision });
       clearFailure(id);
       updateWorkspace((ws) => ({ ...ws, files: ws.files.map((f) => (f.id === id ? { ...f, disk: path } : f)) }));
     },
@@ -1418,7 +1454,7 @@ export default function App() {
     async (id, target, where) => {
       const f = workspaceRef.current.files.find((x) => x.id === id);
       if (!f) return "closed";
-      const raw = (await readTemplate(target))?.doc;
+      const { doc: raw, revision } = (await readTemplate(target)) ?? {};
       let doc;
       try {
         doc = raw && validateDoc(f.kind, raw);
@@ -1430,9 +1466,9 @@ export default function App() {
       const live = workspaceRef.current.files.find((x) => x.id === id);
       if (!live) return "closed";
       // Whichever copy wins, the next save asks first if it would drop something of the file's.
-      noteLoss(id, target, lossOf(f.kind, raw, doc));
+      noteLoss(id, target, lossOf(f.kind, raw));
       if (json === JSON.stringify(live.doc)) {
-        bindTo(id, target, json);
+        bindTo(id, target, json, revision);
         return "synced";
       }
       const held = boundTo(live, target);
@@ -1454,7 +1490,7 @@ export default function App() {
         // would leave it quietly saving to scratch instead.
         ...(held ? { closeButton: false, dismissible: false } : {}),
         // Bound in sync with the DISK copy, so auto-save writes this one over it.
-        action: { label: "Keep my edits", onClick: () => bindTo(id, target, json) },
+        action: { label: "Keep my edits", onClick: () => bindTo(id, target, json, revision) },
         // A button of its own: sonner's `cancel` button does nothing on a
         // toast that can't be dismissed, which a held question is.
         cancel: (
@@ -1464,7 +1500,7 @@ export default function App() {
             data-cancel=""
             onClick={() => {
               toast.dismiss(`relink:${id}`);
-              adoptFromDisk([{ id, path: target, doc }]);
+              adoptFromDisk([{ id, path: target, doc, revision }]);
             }}
           >
             Use the file
@@ -1644,14 +1680,14 @@ export default function App() {
       const id = nextFileId();
       const savable = isSavable(entry.folder);
       // In sync from the start: opening writes nothing back.
-      if (savable) writtenRef.current.set(id, { ...path, json: JSON.stringify(doc) });
+      if (savable) writtenRef.current.set(id, { ...path, json: JSON.stringify(doc), revision: result.revision });
       updateWorkspace((ws) => ({
         ...ws,
         files: [...ws.files, { id, name: entry.name, kind, doc, ...(savable ? { disk: path } : {}) }],
         activeId: id,
       }));
       toast.success(`${verb} ${entry.name}`, { description: `${note ? `${note}: ` : ""}${where} — saved back as you edit` });
-      if (savable && noteLoss(id, path, lossOf(kind, raw, doc))) warnLoss(id, entry.name, where, lossRef.current.get(id).issues);
+      if (savable && noteLoss(id, path, lossOf(kind, raw))) warnLoss(id, entry.name, where, lossRef.current.get(id).issues);
     },
     [setActiveDoc, updateWorkspace, reconcile, refreshTemplates, syncOrAsk],
   );
@@ -1872,7 +1908,7 @@ export default function App() {
   // as if it had been opened from there: a folder the menu lists binds
   // there, anywhere else is symlinked into templates/symlinks/. From then on
   // edits save there, and edits made there reload here. Where the server has
-  // no save dialog to show, the Settings menu takes the path typed instead.
+  // no save dialog to show, Settings takes the path typed instead.
 
   /** A save dialog is up: another click would only stack a second one behind it. */
   const savingAsRef = useRef(false);
@@ -1889,7 +1925,7 @@ export default function App() {
         toast.info(`${twin.name} was open from ${where}`, { description: `It's a copy of its own now, saved to scratch — the file holds ${f.name}.` });
       }
       // In sync as of the document sent; an edit made while it was being saved saves next.
-      bindTo(f.id, path, JSON.stringify(f.doc));
+      bindTo(f.id, path, JSON.stringify(f.doc), answer.revision);
       lossRef.current.delete(f.id);
       toast.dismiss(`loss:${f.id}`);
       // Its scratch copy has a real home now — unless that home is the scratch copy itself.
@@ -2033,7 +2069,10 @@ export default function App() {
           if (here?.doc === f.doc) continue; // kept: this tab's own edits, saved from here
           const json = JSON.stringify(f.doc);
           if (here && JSON.stringify(here.doc) === json) continue; // nothing new
-          writtenRef.current.set(f.id, { ...paths.get(f.id), json });
+          // The file as this tab last read it: a save the other tab made since is known to the store.
+          const path = paths.get(f.id);
+          const record = writtenRef.current.get(f.id);
+          writtenRef.current.set(f.id, { ...path, json, revision: record && boundTo({ disk: record }, path) ? record.revision : undefined });
         }
         const has = (id) => files.some((f) => f.id === id);
         const activeId = has(ws.activeId) ? ws.activeId : has(theirActive) ? theirActive : (files[0]?.id ?? null);
@@ -2066,23 +2105,6 @@ export default function App() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
-  // The settings dropdown dismisses like any menu: click away or Escape.
-  useEffect(() => {
-    if (!settingsOpen) return;
-    const onPointerDown = (event) => {
-      if (!settingsRef.current?.contains(event.target)) setSettingsOpen(false);
-    };
-    const onKeyDown = (event) => {
-      if (event.key === "Escape") setSettingsOpen(false);
-    };
-    window.addEventListener("pointerdown", onPointerDown);
-    window.addEventListener("keydown", onKeyDown);
-    return () => {
-      window.removeEventListener("pointerdown", onPointerDown);
-      window.removeEventListener("keydown", onKeyDown);
-    };
-  }, [settingsOpen]);
-
   const isSequence = active?.kind === "sequence";
   /**
    * Whether the open file is a work plan. Copy schema and Edit JSON both
@@ -2102,7 +2124,7 @@ export default function App() {
   /** A path pasted into the New dialog opens that file where it is: no dialog needed, only a store that links files. */
   const onOpenPath = templatesDir?.symlinks ? openDiskPath : undefined;
   /**
-   * The Settings menu's Templates sections, `[folder, caption, note, title?,
+   * Settings' Templates sections, `[folder, caption, note, title?,
    * link?]` each: only the folders this server keeps (`better-diagrams` keeps
    * no examples), then the linked ones.
    */
@@ -2195,8 +2217,9 @@ export default function App() {
               </button>
             </>
           ) : null}
-          <div className="app__menu" ref={settingsRef}>
+          <>
             <button
+              ref={settingsRef}
               type="button"
               className="app__btn"
               onClick={() => {
@@ -2208,15 +2231,15 @@ export default function App() {
                   return !on;
                 });
               }}
-              aria-haspopup="menu"
+              aria-haspopup="dialog"
               aria-expanded={settingsOpen}
             >
               <UiIcon name="settings" size={14} />
               Settings
             </button>
             {settingsOpen ? (
-              <div className="app__dropdown" role="menu" aria-label="Settings">
-                {/* Linking a folder takes over the top of the menu, so a
+              <SettingsSheet opener={settingsRef} onClose={closeSettings}>
+                {/* Linking a folder takes over the top of the sheet, so a
                     re-link raised from a warning lands in view. */}
                 {linkForm ? (
                   <form
@@ -2327,7 +2350,7 @@ export default function App() {
                 {/* The view settings live here rather than loose on the bar:
                     they are set once and left, and eight chips across the
                     top read as a toolbar for things you never touch. Each
-                    is a checkbox, so the menu stays open while you tick. */}
+                    is a checkbox, so the sheet stays open while you tick. */}
                 <span className="app__dropdown-caption">View</span>
                 {[
                   ["Read-only", readOnly, setReadOnly, "Hide every editing affordance; pan, zoom and export still work"],
@@ -2361,7 +2384,16 @@ export default function App() {
                         ],
                       ]
                     : []),
-                  ["JSON", showJson, setShowJson, "The live template panel beside the editor"],
+                  [
+                    "JSON",
+                    showJson,
+                    (on) => {
+                      setShowJson(on);
+                      // The panel stands where the sheet is: turned on, it is what there is to see.
+                      if (on) setSettingsOpen(false);
+                    },
+                    "The live template panel beside the editor",
+                  ],
                 ].map(([label, checked, set, hint]) => (
                   <label key={label} className="app__dropdown-check" title={hint}>
                     <input type="checkbox" checked={checked} onChange={(e) => set(e.target.checked)} />
@@ -2407,7 +2439,6 @@ export default function App() {
                             <button
                               key={`${entry.folder}/${entry.file}`}
                               type="button"
-                              role="menuitem"
                               className="app__dropdown-item"
                               // A template opens as a workspace file of its own kind,
                               // so any readable one can open; only a folder tree,
@@ -2438,7 +2469,6 @@ export default function App() {
                                 {entry.missing ? (
                                   <button
                                     type="button"
-                                    role="menuitem"
                                     className="app__dropdown-action"
                                     aria-label={`Re-link ${entry.file}`}
                                     title="Point the link at where the file is now; what's open from it syncs again"
@@ -2452,7 +2482,6 @@ export default function App() {
                                 ) : null}
                                 <button
                                   type="button"
-                                  role="menuitem"
                                   className="app__dropdown-action app__dropdown-action--quiet"
                                   aria-label={`Unlink ${entry.file}`}
                                   title={`Remove the link — ${entry.target ?? "the file it points at"} stays where it is`}
@@ -2471,7 +2500,6 @@ export default function App() {
                           {link?.missing ? (
                             <button
                               type="button"
-                              role="menuitem"
                               className="app__dropdown-item"
                               onClick={() =>
                                 openLinkForm(
@@ -2489,7 +2517,7 @@ export default function App() {
                             </button>
                           ) : null}
                           {link?.source === "saved" ? (
-                            <button type="button" role="menuitem" className="app__dropdown-item" onClick={() => void unlink(link)}>
+                            <button type="button" className="app__dropdown-item" onClick={() => void unlink(link)}>
                               Unlink {link.name}
                               <span className="app__dropdown-desc">Stop listing it; files open from it save to scratch instead</span>
                             </button>
@@ -2507,24 +2535,23 @@ export default function App() {
                       .filter((g) => !g.missing)
                       .map((g) => (
                         <Fragment key={g.folder}>
-                          <button type="button" role="menuitem" className="app__dropdown-item" onClick={() => openLinkForm(g)}>
+                          <button type="button" className="app__dropdown-item" onClick={() => openLinkForm(g)}>
                             Re-link {g.display}…
                             <span className="app__dropdown-desc">{namesOf(g.files)} — edits stay in this browser until then</span>
                           </button>
-                          <button type="button" role="menuitem" className="app__dropdown-item" onClick={() => unbind(g.folder)}>
+                          <button type="button" className="app__dropdown-item" onClick={() => unbind(g.folder)}>
                             Stop syncing {namesOf(g.files)}
                             <span className="app__dropdown-desc">Keep {g.files.length === 1 ? "it" : "them"} as ordinary files, saved to scratch</span>
                           </button>
                         </Fragment>
                       ))}
-                    <button type="button" role="menuitem" className="app__dropdown-item" onClick={() => openLinkForm()}>
+                    <button type="button" className="app__dropdown-item" onClick={() => openLinkForm()}>
                       Link a folder…
                       <span className="app__dropdown-desc">Diagram JSON that lives with another project, outside this repo</span>
                     </button>
                     {filePicker ? (
                       <button
                         type="button"
-                        role="menuitem"
                         className="app__dropdown-item"
                         onClick={() => {
                           setSettingsOpen(false);
@@ -2538,7 +2565,6 @@ export default function App() {
                     {savePicker ? (
                       <button
                         type="button"
-                        role="menuitem"
                         className="app__dropdown-item"
                         onClick={() => {
                           setSettingsOpen(false);
@@ -2552,7 +2578,6 @@ export default function App() {
                     {onSaveFileAs && active ? (
                       <button
                         type="button"
-                        role="menuitem"
                         className="app__dropdown-item"
                         onClick={() => {
                           // The dialog is the server's; the form for a typed path is this menu's own.
@@ -2571,7 +2596,6 @@ export default function App() {
                 <span className="app__dropdown-caption">Examples</span>
                 <button
                   type="button"
-                  role="menuitem"
                   className="app__dropdown-item"
                   disabled={!active || isSequence}
                   onClick={() => {
@@ -2586,7 +2610,6 @@ export default function App() {
                 </button>
                 <button
                   type="button"
-                  role="menuitem"
                   className="app__dropdown-item"
                   disabled={!active || isSequence}
                   onClick={() => {
@@ -2604,9 +2627,9 @@ export default function App() {
                     Examples load into architecture files — switch to one to use them.
                   </span>
                 ) : null}
-              </div>
+              </SettingsSheet>
             ) : null}
-          </div>
+          </>
         </div>
       </header>
 
@@ -2762,9 +2785,12 @@ export default function App() {
             resources={copyPromptCtx.cloudResources}
             initialClouds={copyPromptCtx.referencedClouds}
             usedResources={copyPromptCtx.usedResources}
+            methods={copyPromptCtx.methodOptions}
+            initialMethods={copyPromptCtx.referencedMethods}
             buildPrompt={(scope, { geometry }) =>
               copyPromptCtx.promptForClouds(scope.clouds, {
                 components: scope.components,
+                methods: scope.methods,
                 geometry,
               })
             }
@@ -2807,6 +2833,8 @@ export default function App() {
             promptForClouds={editPromptCtx?.promptForClouds}
             cloudResources={editPromptCtx?.cloudResources}
             usedResources={editPromptCtx?.usedResources}
+            methods={editPromptCtx?.methodOptions}
+            initialMethods={editPromptCtx?.referencedMethods}
             initialClouds={editPromptCtx?.referencedClouds}
             initialText={JSON.stringify(active.doc, null, 2)}
             parse={(text) =>

@@ -112,13 +112,66 @@ const again = layout("place", join(work, "directed.json"), "--out", "again.json"
 if (again.status !== 0 || !again.stderr.includes("directed flow")) fail("bd-layout place should keep the document's own arrangement", again.stdout + again.stderr);
 const untangle = layout("place", rough, "--mode", "untangle", "--out", "untangled.json");
 if (untangle.status !== 0) fail("bd-layout place should know every arrange mode the editor does", untangle.stdout + untangle.stderr);
+const mapped = layout("place", rough, "--mode", "context-map", "--hub", JSON.parse(readFileSync(rough, "utf8")).nodes[0].id, "--out", "mapped.json");
+if (mapped.status !== 0 || !mapped.stderr.includes("context map")) fail("bd-layout place --mode context-map failed", mapped.stdout + mapped.stderr);
 // A file whose reading drops something is not written over unless asked.
+const marked = join(work, "marked.json");
+writeFileSync(marked, JSON.stringify({ version: 1, nodes: [{ id: "a", label: "A", kind: "service", icon: "hsm-mark", x: 0, y: 0 }, { id: "b", label: "B", kind: "service", x: 30, y: 20 }], edges: [] }));
+const withIcon = layout("fix", marked, "--write");
+if (withIcon.status !== 0 || !readFileSync(marked, "utf8").includes("hsm-mark")) fail("bd-layout fix should keep an icon it doesn't know", withIcon.stdout + withIcon.stderr);
 const lossy = join(work, "lossy.json");
 writeFileSync(lossy, JSON.stringify({ version: 1, mystery: 1, nodes: [{ id: "a", label: "A", kind: "service", x: 0, y: 0, w: 170, h: 76 }], edges: [] }));
 const refused = layout("fix", lossy, "--write");
 if (refused.status !== 2 || !readFileSync(lossy, "utf8").includes("mystery")) fail("bd-layout fix --write should refuse to drop an unknown key", refused.stdout + refused.stderr);
 const forced = layout("fix", lossy, "--write", "--force");
 if (forced.status !== 0) fail("bd-layout fix --write --force should write", forced.stdout + forced.stderr);
+
+// The state command repairs a cut-off file, says so, and leaves the box without a position for the
+// layout command to place at the end of its row. (Polishing may even out the gaps along the row.)
+const state = (...args) =>
+  spawnSync("npx", ["--yes", "--package", tarball, "bd-state", ...args], { cwd: work, env, encoding: "utf8" });
+const partly = join(work, "partly.json");
+writeFileSync(
+  partly,
+  '{"version":1,"nodes":[{"id":"a","label":"A","kind":"service","x":0,"y":0},{"id":"b","label":"B","kind":"service","x":320,"y":0},' +
+    '{"id":"new","label":"New","kind":"service"}],"edges":[{"id":"e","source":"a","target":"b"},{"id":"e2","source":"b","target":"new"},{"id":"e3","sou',
+);
+const spots = () => Object.fromEntries(JSON.parse(readFileSync(partly, "utf8")).nodes.map((n) => [n.id, [n.x, n.y]]));
+const healed = state("fix", partly);
+if (healed.status !== 0 || !healed.stdout.includes("ended before the diagram did")) fail("bd-state fix should heal a cut-off file and say it was cut off", healed.stdout + healed.stderr);
+if (spots().new[0] !== undefined) fail("bd-state fix should leave a box without a position without one", JSON.stringify(spots()));
+const settled = layout("fix", partly, "--write");
+const { a, b, new: added } = spots();
+if (settled.status !== 0 || `${a}` !== "0,0" || b[1] !== 0 || added[1] !== 0 || added[0] < b[0] + 170) fail("bd-layout fix should place the new box beside the one it is wired to, not move the others out of its way", `${JSON.stringify(spots())}\n${settled.stderr}`);
+
+// A sound file with a kind and an icon of its own keeps both, and hears about them; the rest is still repaired.
+const theirs = join(work, "theirs.json");
+const sound = { version: 1, nodes: [{ id: "a", label: "A", kind: "hsm", icon: "hsm-mark", description: "", parentId: null, zoneId: null, x: 0, y: 0, w: 170, h: 76, fontSize: 13 }], edges: [] };
+writeFileSync(theirs, JSON.stringify({ ...sound, edges: [{ id: "e", source: "a", target: "gone" }] }));
+const kept = state("fix", theirs, "--json");
+const answer = kept.status === 0 ? JSON.parse(kept.stdout) : {};
+const [own] = JSON.parse(readFileSync(theirs, "utf8")).nodes;
+if (own.kind !== "hsm" || own.icon !== "hsm-mark") fail("bd-state fix should keep a kind and an icon it doesn't know", JSON.stringify(own));
+if (`${answer.kept?.kinds}|${answer.kept?.icons}` !== "hsm|hsm-mark" || answer.issues?.length !== 1 || answer.issues[0].code !== "missing-reference") fail("bd-state fix should list what it kept apart from what it lost", kept.stdout + kept.stderr);
+const once = readFileSync(theirs, "utf8");
+const twice = state("fix", theirs);
+if (readFileSync(theirs, "utf8") !== once || !twice.stdout.includes('Kept the kind "hsm"')) fail("bd-state fix should leave a sound file as it is, and still say what it kept", twice.stdout + twice.stderr);
+
+// For an agent with no editor: the prompt alone on stdout, and a check that changes nothing.
+const agent = (...args) => spawnSync("npx", [...command, ...args], { cwd: work, env, encoding: "utf8" });
+const prompt = agent("prompt", "--clouds", "aws");
+if (prompt.status !== 0 || !prompt.stdout.startsWith("You convert") || !prompt.stdout.includes("aws-lambda")) fail("better-diagrams prompt should print the prompt", prompt.stdout.slice(0, 400) + prompt.stderr);
+if (agent("prompt", "--cloud", "aws").status !== 2) fail("better-diagrams prompt should refuse a flag it doesn't know");
+const fine = agent("check", "smoke.json");
+if (fine.status !== 0) fail("better-diagrams check should pass a sound diagram", fine.stdout + fine.stderr);
+const stray = join(work, "stray.json");
+writeFileSync(stray, JSON.stringify({ version: 1, nodes: [{ id: "a", label: "A", kind: "service" }], edges: [{ id: "e", source: "a", target: "gone" }] }));
+const untouched = readFileSync(stray, "utf8");
+const found = agent("check", "smoke.json", stray);
+if (found.status !== 1 || !found.stdout.includes("/edges/0") || readFileSync(stray, "utf8") !== untouched) fail("better-diagrams check should find the stray line, and leave the file alone", found.stdout + found.stderr);
+writeFileSync(stray, JSON.stringify({ version: 1, nodes: [{ id: "a", label: "A", kind: "enclave", collapsed: true }], edges: [] }));
+const named = [agent("check", stray), agent("check", stray, "--kinds", "enclave")];
+if (`${named.map((run) => run.status)}` !== "1,0" || !named[0].stderr.includes("--kinds enclave")) fail("better-diagrams check should pass a frame of your own once it is named", named.map((run) => run.stdout + run.stderr).join("\n"));
 
 console.log(`smoke-cli: ok — ${link}`);
 stop();

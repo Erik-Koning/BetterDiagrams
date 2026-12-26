@@ -59,6 +59,8 @@ export interface StudioControls {
    * prop or `setView` on the ref.
    */
   hierarchy?: boolean;
+  /** The Hotspots button. A host's `view="hotspots"` still shows it. */
+  hotspots?: boolean;
   /** The Paths menu. */
   paths?: boolean;
   /** The Analyses menu. */
@@ -109,6 +111,7 @@ export const STUDIO_CONTROLS = [
   "arrange",
   "view",
   "hierarchy",
+  "hotspots",
   "paths",
   "analyses",
   "scenario",

@@ -61,7 +61,9 @@ const near = (a: number, b: number, tol: number) => Math.abs(a - b) <= tol;
 /**
  * The corners of a route the picture drew as a polyline — straight segments,
  * with each corner rounded by a quadratic, which `parsePath` has turned into
- * the equivalent cubic. Null when any piece is a true curve.
+ * the equivalent cubic. A curve with nowhere to bend to, such as the end of a
+ * line that runs straight out of its group and on to a box right under it, is
+ * one more straight segment. Null when any piece is a true curve.
  */
 export function polylineVertices(segs: readonly Seg[]): Pt[] | null {
   const pts: Pt[] = [];
@@ -80,8 +82,9 @@ export function polylineVertices(segs: readonly Seg[]): Pt[] | null {
       const q1 = { x: cur.x + 1.5 * (s.c1.x - cur.x), y: cur.y + 1.5 * (s.c1.y - cur.y) };
       const q2 = { x: s.p.x + 1.5 * (s.c2.x - s.p.x), y: s.p.y + 1.5 * (s.c2.y - s.p.y) };
       const tol = Math.max(1, Math.hypot(s.p.x - cur.x, s.p.y - cur.y) * 1e-3);
-      if (!near(q1.x, q2.x, tol) || !near(q1.y, q2.y, tol)) return null;
-      pts.push(q1, s.p);
+      if (near(q1.x, q2.x, tol) && near(q1.y, q2.y, tol)) pts.push(q1, s.p);
+      else if (straight(cur, s.c1, s.c2, s.p, 1)) pts.push(s.p);
+      else return null;
     }
     cur = s.op === "M" || s.op === "L" || s.op === "C" ? s.p : cur;
   }
@@ -236,14 +239,8 @@ export function connectorFor(segs: readonly Seg[], opts: { elbow?: boolean } = {
   if (body.length !== 1 || start?.op !== "M" || curve?.op !== "C") return custom();
   const p0 = start.p;
   const pn = curve.p;
-  // A curve whose handles lie on its chord is a straight line, and is
-  // written as one — the curve between two level boxes, say.
-  const chord = sub(pn, p0);
-  const length = Math.hypot(chord.x, chord.y);
-  const offChord = (p: Pt) => Math.abs((p.x - p0.x) * chord.y - (p.y - p0.y) * chord.x) / (length || 1);
-  if (length > 0 && Math.max(offChord(curve.c1), offChord(curve.c2)) <= Math.max(MIN_SIDE, length * 0.002)) {
-    return placed(frameFor(p0, pn, 0), "straightConnector1");
-  }
+  // The curve between two level boxes, say.
+  if (straight(p0, curve.c1, curve.c2, pn)) return placed(frameFor(p0, pn, 0), "straightConnector1");
   const t0 = curve.c1.x !== p0.x || curve.c1.y !== p0.y ? sub(curve.c1, p0) : sub(curve.c2, p0);
   const t1 = curve.c2.x !== pn.x || curve.c2.y !== pn.y ? sub(pn, curve.c2) : sub(pn, curve.c1);
   const leavesAcross = Math.abs(t0.x) >= Math.abs(t0.y);
@@ -264,6 +261,14 @@ export function connectorFor(segs: readonly Seg[], opts: { elbow?: boolean } = {
   }
   // Turning a quarter on the way: curvedConnector2, arriving along +y.
   return lt1.y > 0 && f0.w > 0 && f0.h > 0 ? placed(f0, "curvedConnector2") : custom();
+}
+
+/** Whether a curve's handles lie on its chord, near enough: it is a straight line, and is written as one. */
+function straight(p0: Pt, c1: Pt, c2: Pt, pn: Pt, within = MIN_SIDE): boolean {
+  const chord = sub(pn, p0);
+  const length = Math.hypot(chord.x, chord.y);
+  const offChord = (p: Pt) => Math.abs((p.x - p0.x) * chord.y - (p.y - p0.y) * chord.x) / (length || 1);
+  return length > 0 && Math.max(offChord(c1), offChord(c2)) <= Math.max(within, length * 0.002);
 }
 
 const sub = (a: Pt, b: Pt): Pt => ({ x: a.x - b.x, y: a.y - b.y });

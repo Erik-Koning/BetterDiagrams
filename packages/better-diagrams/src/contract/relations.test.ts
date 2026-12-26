@@ -12,6 +12,7 @@ import {
   resolveRelationKinds,
 } from "./relations";
 import { buildSystemPrompt, fromReactFlow, toReactFlow, validateTemplate, type DiagramTemplate } from "./schema";
+import { METHOD_RELATION_KINDS } from "./methods";
 import { mergeTemplate, splitTemplate } from "./presentation";
 
 const doc = (edge: Record<string, unknown>): DiagramTemplate =>
@@ -75,7 +76,8 @@ describe("resolveRelationKinds", () => {
 
   it("is the built-ins untouched with nothing to apply", () => {
     const { kinds, order } = resolveRelationKinds(undefined);
-    expect(kinds).toEqual(RELATION_KINDS);
+    // The diagramming methods' are known as well, and not listed: see methods.test.ts.
+    expect(kinds).toEqual({ ...RELATION_KINDS, ...METHOD_RELATION_KINDS });
     expect(order).toEqual([...RELATION_KIND_ORDER]);
   });
 });

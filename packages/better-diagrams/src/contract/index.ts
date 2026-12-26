@@ -48,6 +48,7 @@ export {
   HTML_TIMELINE_DATES,
   HTML_LATER,
   HTML_LEGENDS,
+  BOUNDARY_VIEWS,
   NODE_LABEL_MODES,
   ASSIGNEE_DISPLAYS,
   EDGE_COLOR_HEX,
@@ -60,6 +61,7 @@ export {
   MIGRATIONS,
   migrateTemplate,
   validateTemplate,
+  ownVocabulary,
   visibleElements,
   assignZonesByGeometry,
   snapNodesIntoZones,
@@ -73,7 +75,6 @@ export {
   buildSystemPrompt,
   DIAGRAM_SYSTEM_PROMPT,
   parseLlmTemplate,
-  parseLlmTemplateReport,
   safeUrl,
   FILE_LINK_PREFIX,
   toReactFlow,
@@ -90,6 +91,7 @@ export {
   uncrossFieldAnchors,
   lineEndSlots,
   withEndSlots,
+  drawnFrames,
   // Node text layout and container frame styling — the vocabularies a host
   // building its own inspector needs, plus the height a wrapped label demands.
   NODE_TEXT_ALIGNS,
@@ -111,7 +113,8 @@ export type { NodeShape } from "./shapes";
 export { LANE_KINDS, PROCESS_KINDS, GATE_BUBBLE_ROOM, captionReach, hangAbove, hangBelow, hasOpenGate, isGlyphKind, processReads, type CaptionReach } from "./schema";
 export { CAPTION_WIDTH, ICON_SHAPE_FILL, LANE_BAND, captionLines, captionSize, isGlyphShape, isIconShape, isPointedShape, laneBandRect, laneRuns } from "./shapes";
 export { captionSides, type CaptionSide } from "./captions";
-export { CAPTION_SIDES } from "./schema";
+export { CAPTION_SIDES, LEVEL_SIDES, type LevelSide } from "./schema";
+export { contextMapHub, contextMapLayout } from "./context-map";
 export { hasLanes, laneLayout, lanesRun, type LaneOptions } from "./lanes";
 // The one text measurement validation, the canvas and every exporter share.
 // Public because a host drawing its own node bodies has to agree with it.
@@ -140,6 +143,7 @@ export type {
   GroupContents,
   ArrangeMode,
   DirectedMethod,
+  ContextMapPreferences,
   DirectedPreferences,
   DirectedPriority,
   LayoutAlgorithm,
@@ -155,6 +159,9 @@ export type {
   HtmlTimelineDate,
   HtmlLater,
   HtmlLegend,
+  BoundaryView,
+  EdgeHush,
+  LevelCard,
   NodeLabelMode,
   AssigneeDisplay,
   DiagramNode,
@@ -166,6 +173,7 @@ export type {
   Migration,
   PromptOptions,
   ValidateOptions,
+  OwnVocabulary,
   Visibility,
   DiagramNodeData,
   ZoneNodeData,
@@ -538,8 +546,32 @@ export type {
 } from "./presentation";
 
 // ── Scoped views (C4 drill-down) ─────────────────────────────────────────────
-export { scopedView, liftScopedReactFlow, drillableIds, focusPath } from "./scope";
+export { scopedView, liftScopedReactFlow, boundaryMapIds, drillableIds, focusPath, levelAbsentees, levelSides } from "./scope";
+// What stands round a box on its own level, edited as pure functions: something
+// new beside it, something already in the diagram joined to it, the side each
+// stands on, and out to the level above.
+export {
+  addAlike,
+  entersFrom,
+  levelSideKind,
+  levelSidesOf,
+  addOutside,
+  canJoinLevel,
+  connectOnLevel,
+  leaveLevel,
+  setLevelSide,
+  showOnLevel,
+  showOnLevelAbove,
+  LEVEL_SIDE_KIND,
+  type AddAlikeOptions,
+  type AddOutsideOptions,
+  type ConnectOnLevelOptions,
+  type ConnectOnLevelResult,
+  type LevelEditOptions,
+  type LevelEditResult,
+} from "./level-edit";
 export type { ScopedViewOptions } from "./scope";
+export type { SurroundingFrame } from "./through";
 // Moving contents BETWEEN levels — the edit the views above only display.
 export { nestContents, inlineContents } from "./nesting";
 export type { NestOptions, InlineOptions } from "./nesting";
@@ -582,7 +614,7 @@ export type {
 // ── Editing the document ─────────────────────────────────────────────────────
 // Pure edits that keep every reference consistent (contract/edit.ts), the
 // validation repairs listed rather than applied silently, and the document as
-// a JSON Schema for editors, other languages and structured output.
+// a JSON Schema for editors and other languages.
 export {
   uniqueId,
   addNode,
@@ -598,15 +630,15 @@ export {
   removeElements,
 } from "./edit";
 export type { NodeInput, EdgeInput, ZoneInput, ElementUpdate, ElementIds, RemoveOptions } from "./edit";
-export { validateTemplateReport, VALIDATION_ISSUE_CODES } from "./validation-report";
-export type { ValidationIssue, ValidationIssueCode, ValidationReport } from "./validation-report";
+export { validateTemplateReport, parseLlmTemplateReport, keepUnplaced, VALIDATION_ISSUE_CODES } from "./validation-report";
+export type { ValidationIssue, ValidationIssueCode, ValidationReport, LlmTemplateReport, UnplacedTemplate } from "./validation-report";
 export { diagramJsonSchema } from "./json-schema";
 export type { JsonSchema, JsonSchemaOptions } from "./json-schema";
 
 // ── JSON repair ──────────────────────────────────────────────────────────────
 // The gentle healer behind parseLlmTemplate / parseLlmSequence, exported on
 // its own for pipelines that parse model replies or pasted JSON themselves.
-export { repairJsonText } from "./json-repair";
+export { repairJsonText, parseLlmJsonReport } from "./json-repair";
 export type { JsonRepairResult, JsonRepairOptions, JsonApproximation } from "./json-repair";
 
 // ── Lint ─────────────────────────────────────────────────────────────────────
@@ -629,11 +661,44 @@ export {
   c4LevelMismatches,
 } from "./c4";
 export type { C4Options, C4LevelMismatch } from "./c4";
+
+// ── Diagramming methods ──────────────────────────────────────────────────────
+// The catalogue of what can be drawn, the packs of kinds and line kinds behind
+// the notations the built-in kinds don't cover, and how a method is found in a
+// document or in a request.
+export {
+  METHODS,
+  METHOD_FAMILIES,
+  METHOD_FAMILY_NAMES,
+  METHOD_PACKS,
+  METHOD_PACK_IDS,
+  buildMethodPromptSections,
+  mainMethod,
+  methodOfKind,
+  methodOfRelation,
+  methodRelationFor,
+  methodsNamedIn,
+  referencedMethods,
+} from "./methods";
+export type { MethodDef, MethodFamily, MethodKindDef, MethodPack, MethodPackId, MethodRelationDef } from "./methods";
+export { methodNumbers } from "./method-numbers";
+// The prompt for any of them in one call, clouds and methods included.
+export { buildDiagramPrompt, DIAGRAM_PROMPT_TYPES } from "./diagram-prompt";
+export type { DiagramPromptOptions, DiagramPromptType } from "./diagram-prompt";
+export { CLOUD_PROVIDER_IDS } from "./cloud";
+export type { CloudProviderId } from "./cloud";
+export { methodLintRules } from "./method-lint";
+export { knownRelation, relationChange, relationTurned, sidesMeant } from "./relations";
+export type { RelationDressing, RelationEnds } from "./relations";
 export { C4_LEVELS } from "./schema";
 export type { C4Level } from "./schema";
 
+// What a line wears at its ends: badges, and words kept at one end.
+export { END_BADGE_FILLS, END_BADGE_SHAPES, LABEL_ALIGNS, MAX_END_BADGE_TEXT, endBadgeSize, validateEndBadge } from "./line-ends";
+export type { EndBadge, EndBadgeFill, EndBadgeShape, LabelAlign } from "./line-ends";
+
 // The key to a diagram's own notation: its kinds of element, and what its
-// lines' styles and colours mean.
+// lines' styles, colours and badges mean.
 export {
   DEFAULT_LINE_STYLE_MEANINGS,
   MAX_LEGEND_MEANING,
@@ -643,7 +708,7 @@ export {
   setLegendSymbols,
   setLegendMeaning,
 } from "./legend";
-export type { SymbolKey, SymbolKeyKind, SymbolKeyStyle, SymbolKeyColor, SymbolKeyOptions } from "./legend";
+export type { SymbolKey, SymbolKeyKind, SymbolKeyStyle, SymbolKeyColor, SymbolKeyBadge, SymbolKeyOptions } from "./legend";
 export { LEGEND_SYMBOLS } from "./schema";
 export type { LegendSettings, LegendSymbols } from "./schema";
 
@@ -659,6 +724,17 @@ export type {
   HierarchyRole,
   HierarchyLinkKind,
 } from "./hierarchy";
+// What to work on first: a number each element has, beside how much relies on it.
+export {
+  addHotspotNumber,
+  hotspotCsv,
+  hotspotHeadline,
+  hotspotValue,
+  hotspotView,
+  isHotspotNumberEditable,
+  setHotspotValue,
+} from "./hotspots";
+export type { HotspotArrows, HotspotNumber, HotspotOptions, HotspotOrder, HotspotRow, HotspotView } from "./hotspots";
 // Building a level as a hierarchy, the view's own edits as pure functions: a
 // box out from another along the flow, a box beside one fed by what feeds
 // it, a line between two, a box hung under another with its branch, siblings
@@ -711,6 +787,7 @@ export {
   EMPTY_SEQUENCE,
   EXAMPLE_SEQUENCE,
   validateSequence,
+  validateSequenceReport,
   sequenceFromTemplate,
   removeMessages,
   moveMessage,
@@ -733,6 +810,8 @@ export type {
   SeqFragment,
   SeqNote,
   SequenceTemplate,
+  SequenceValidationReport,
+  LlmSequenceReport,
   SeqRFNode,
   SeqRFEdge,
 } from "./sequence";
@@ -775,3 +854,4 @@ export {
   materializeSequenceCombo,
 } from "./states";
 export type { ZoneAxis, StateAxes, StateCombo, StateSelection } from "./states";
+export type { NodeBrief } from "./brief";

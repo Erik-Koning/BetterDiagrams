@@ -1,0 +1,322 @@
+{
+  "version": 1,
+  "nodes": [
+    {
+      "id": "user",
+      "label": "Customer",
+      "kind": "actor",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": 1,
+      "y": 246,
+      "w": 48,
+      "h": 48,
+      "fontSize": 13
+    },
+    {
+      "id": "inguard",
+      "label": "Input check",
+      "kind": "ai-guardrail",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": 173,
+      "y": 232,
+      "w": 214,
+      "h": 76,
+      "fontSize": 13
+    },
+    {
+      "id": "lead",
+      "label": "Support lead",
+      "kind": "ai-orchestrator",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": 511,
+      "y": 232,
+      "w": 214,
+      "h": 76,
+      "fontSize": 13
+    },
+    {
+      "id": "billing",
+      "label": "Billing agent",
+      "kind": "ai-agent",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": 848,
+      "y": 58,
+      "w": 214,
+      "h": 76,
+      "fontSize": 13
+    },
+    {
+      "id": "tech",
+      "label": "Technical agent",
+      "kind": "ai-agent",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": 848,
+      "y": 174,
+      "w": 214,
+      "h": 76,
+      "fontSize": 13
+    },
+    {
+      "id": "model",
+      "label": "Frontier model",
+      "kind": "llm",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": 848,
+      "y": 406,
+      "w": 214,
+      "h": 76,
+      "fontSize": 13
+    },
+    {
+      "id": "mcp",
+      "label": "Billing MCP server",
+      "kind": "ai-mcp-server",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": 1185,
+      "y": 0,
+      "w": 214,
+      "h": 76,
+      "fontSize": 13
+    },
+    {
+      "id": "docs",
+      "label": "Help centre",
+      "kind": "ai-knowledge",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": 1185,
+      "y": 232,
+      "w": 214,
+      "h": 76,
+      "fontSize": 13
+    },
+    {
+      "id": "mem",
+      "label": "Conversation memory",
+      "kind": "ai-memory",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": 848,
+      "y": 290,
+      "w": 214,
+      "h": 76,
+      "fontSize": 13
+    },
+    {
+      "id": "judge",
+      "label": "Answer check",
+      "kind": "ai-evaluator",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": 1185,
+      "y": 116,
+      "w": 214,
+      "h": 76,
+      "fontSize": 13
+    },
+    {
+      "id": "human",
+      "label": "Support agent on duty",
+      "kind": "ai-human",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": 1565,
+      "y": 130,
+      "w": 48,
+      "h": 48,
+      "fontSize": 13
+    }
+  ],
+  "edges": [
+    {
+      "id": "e0",
+      "source": "user",
+      "target": "inguard",
+      "label": "asks",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate"
+    },
+    {
+      "id": "e1",
+      "source": "inguard",
+      "target": "lead",
+      "label": "clean message",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate"
+    },
+    {
+      "id": "e2",
+      "source": "lead",
+      "target": "billing",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "violet",
+      "relation": "ai-delegates",
+      "start": {
+        "side": "right",
+        "t": 0.158,
+        "auto": true
+      }
+    },
+    {
+      "id": "e3",
+      "source": "lead",
+      "target": "tech",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "violet",
+      "relation": "ai-delegates",
+      "start": {
+        "side": "right",
+        "t": 0.386,
+        "auto": true
+      }
+    },
+    {
+      "id": "e4",
+      "source": "lead",
+      "target": "mem",
+      "label": "",
+      "labelT": 0.5,
+      "style": "dotted",
+      "color": "amber",
+      "relation": "ai-retrieves",
+      "direction": "both",
+      "start": {
+        "side": "right",
+        "t": 0.614,
+        "auto": true
+      }
+    },
+    {
+      "id": "e5",
+      "source": "lead",
+      "target": "model",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "sky",
+      "relation": "ai-calls",
+      "start": {
+        "side": "right",
+        "t": 0.842,
+        "auto": true
+      }
+    },
+    {
+      "id": "e6",
+      "source": "billing",
+      "target": "mcp",
+      "label": "refund, invoice",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "sky",
+      "relation": "ai-calls",
+      "start": {
+        "side": "right",
+        "t": 0.368,
+        "auto": true
+      }
+    },
+    {
+      "id": "e7",
+      "source": "tech",
+      "target": "docs",
+      "label": "",
+      "labelT": 0.5,
+      "style": "dotted",
+      "color": "amber",
+      "relation": "ai-retrieves",
+      "direction": "both",
+      "start": {
+        "side": "right",
+        "t": 0.632,
+        "auto": true
+      }
+    },
+    {
+      "id": "e8",
+      "source": "billing",
+      "target": "judge",
+      "label": "draft",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "start": {
+        "side": "right",
+        "t": 0.632,
+        "auto": true
+      },
+      "end": {
+        "side": "left",
+        "t": 0.368,
+        "auto": true
+      }
+    },
+    {
+      "id": "e9",
+      "source": "tech",
+      "target": "judge",
+      "label": "draft",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "start": {
+        "side": "right",
+        "t": 0.368,
+        "auto": true
+      },
+      "end": {
+        "side": "left",
+        "t": 0.632,
+        "auto": true
+      }
+    },
+    {
+      "id": "e10",
+      "source": "judge",
+      "target": "human",
+      "label": "low confidence",
+      "labelT": 0.5,
+      "style": "dashed",
+      "color": "rose",
+      "relation": "ai-escalates"
+    }
+  ],
+  "meta": {
+    "title": "Support assistant: agents, tools and guardrails"
+  }
+}

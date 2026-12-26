@@ -103,11 +103,13 @@ export {
   buildTemplateSystemPrompt,
   templatePromptContext,
   cloudResourceOptions,
+  methodOptionsFor,
   usedCloudResources,
 } from "./template-prompt";
 export type {
   CloudOption,
   CloudResourceOption,
+  MethodOption,
   PromptScopeOptions,
   TemplatePromptContext,
 } from "./template-prompt";

@@ -2,9 +2,12 @@
  * json-schema.ts — the document as a JSON Schema (draft 2020-12).
  *
  * For everything that isn't TypeScript: an editor's `$schema` autocompletion,
- * a backend in another language, an LLM's structured output. It describes the
- * document validation PRODUCES — closed vocabularies, no unknown keys — so a
- * value the schema rejects is one `validateTemplate` would repair or drop.
+ * a backend in another language. It describes the document validation PRODUCES —
+ * closed vocabularies, no unknown keys — so a value the schema rejects is one
+ * `validateTemplate` would repair or drop. Not for a model API's structured
+ * output, which takes a part of JSON Schema only: Claude's refuses the number
+ * and array limits, the `not` and the free-key maps here. A model gets the
+ * prompt (`buildSystemPrompt`), and its reply goes to `parseLlmTemplateReport`.
  *
  *   import schema from "@mosphere/better-diagrams/schema.json";   // built-ins
  *   diagramJsonSchema({ knownKinds: ["vault"] });                    // plus a registry's
@@ -45,8 +48,10 @@ import {
   HTML_LATER,
   HTML_LEGENDS,
   CAPTION_SIDES,
+  LEVEL_SIDES,
   LEGEND_SYMBOLS,
   C4_LEVELS,
+  BOUNDARY_VIEWS,
   NODE_LABEL_MODES,
   ASSIGNEE_DISPLAYS,
   LINK_KINDS,
@@ -61,8 +66,10 @@ import { ZONE_OUTLINES, ZONE_SHAPES } from "./zones";
 import { MAX_GATES, MAX_GATE_LABEL } from "./gates";
 import { MAX_EVENTS } from "./events";
 import { MAX_LEGEND_MEANING } from "./legend";
+import { END_BADGE_FILLS, END_BADGE_SHAPES, LABEL_ALIGNS, MAX_END_BADGE_TEXT } from "./line-ends";
 
 import { ALL_CLOUD_KIND_IDS } from "./cloud";
+import { ALL_METHOD_KIND_IDS } from "./methods";
 import { ANALYSIS_KINDS } from "./analyses";
 import {
   COMPUTED_NODE_FIELDS,
@@ -114,7 +121,7 @@ const object = (properties: Record<string, JsonSchema>, required: string[] = [],
  * reason: without them a custom kind is one validation turns into "service".
  */
 export function diagramJsonSchema(options: JsonSchemaOptions = {}): JsonSchema {
-  const kinds = [...NODE_KINDS, ...ALL_CLOUD_KIND_IDS, ...(options.knownKinds ?? [])];
+  const kinds = [...NODE_KINDS, ...ALL_CLOUD_KIND_IDS, ...ALL_METHOD_KIND_IDS, ...(options.knownKinds ?? [])];
   const icons = [...ICON_NAMES, ...(options.knownIcons ?? [])];
   const providers = [...PROVIDER_IDS, ...(options.knownProviders ?? [])];
 
@@ -127,6 +134,7 @@ export function diagramJsonSchema(options: JsonSchemaOptions = {}): JsonSchema {
       description: str("A line or two under the title."),
       fields: { type: "array", items: ref("field"), maxItems: 500, description: "Rows — a table's columns, an enum's values." },
       parentId: { type: ["string", "null"], description: "The node this one sits inside: a container's frame, or another node's drill-in detail." },
+      outside: oneOf(LEVEL_SIDES, "On a child: stands outside its parent on the parent's own level, on this side of it, and is drawn nowhere else. `left` for what feeds it, `right` for the interfaces it offers, `bottom` for the technology it stands on, `top` for what governs it (the control of an IDEF0 function). It needs no edge, and no x/y."),
       x: num("Left edge, relative to the parent when there is one."),
       y: num("Top edge, relative to the parent when there is one."),
       w: num("Width.", { exclusiveMinimum: 0 }),
@@ -177,13 +185,28 @@ export function diagramJsonSchema(options: JsonSchemaOptions = {}): JsonSchema {
     "A box on the canvas.",
   );
 
+  const endBadge: JsonSchema = {
+    anyOf: [
+      { type: "string", pattern: "\\S", description: "The word alone, in the default shape." },
+      object({
+        text: { type: ["string", "number"], description: `The word: S, CF, ACL. Cut to ${MAX_END_BADGE_TEXT} characters. Absent draws the shape alone.` },
+        shape: oneOf(END_BADGE_SHAPES, "Default squircle."),
+        fill: oneOf(END_BADGE_FILLS, "outline, or solid in the line's own colour. Default outline."),
+      }),
+    ],
+    description: "A mark where a line meets a box.",
+  };
+
   const edge = object(
     {
       id: str("Unique among edges. Generated when absent.", { minLength: 1 }),
       source: str("The node the line starts from.", { minLength: 1 }),
       target: str("The node it points at. May equal source for a loop.", { minLength: 1 }),
+      sourcePart: str("The part inside source the line really comes from, drawn only on the levels inside source. A descendant of source."),
+      targetPart: str("The part inside target the line really goes to, drawn only on the levels inside target. A descendant of target."),
       label: str("A short verb phrase on the line."),
       labelT: num("Where the label sits along the line.", { minimum: 0.15, maximum: 0.85 }),
+      labelAlign: oneOf(LABEL_ALIGNS, "Keep the label at one end of the line, past what that end draws, instead of at labelT."),
       style: oneOf(EDGE_STYLES, "Line style. Default solid."),
       color: oneOf(EDGE_COLORS, "Line colour. Default slate."),
       providers: strings("Provider ids this connection exists on."),
@@ -193,6 +216,8 @@ export function diagramJsonSchema(options: JsonSchemaOptions = {}): JsonSchema {
       direction: oneOf(EDGE_DIRECTIONS, "Arrowheads. Default forward."),
       startHead: oneOf(EDGE_HEADS, "The glyph at the source end."),
       endHead: oneOf(EDGE_HEADS, "The glyph at the target end."),
+      startBadge: ref("endBadge", "A shape with a word in it at the source end, in place of an arrowhead."),
+      endBadge: ref("endBadge", "A shape with a word in it at the target end, in place of the arrowhead."),
       seq: { type: "integer", minimum: 1, description: "Step number for a dynamic diagram." },
       routing: oneOf(EDGE_ROUTINGS, "Routing for this line. Absent follows meta.routing."),
       start: ref("anchor", "Pin the start to a side of the source box."),
@@ -272,6 +297,14 @@ export function diagramJsonSchema(options: JsonSchemaOptions = {}): JsonSchema {
         type: "object",
         additionalProperties: object({ x: num("Left."), y: num("Top."), w: num("Width.", { exclusiveMinimum: 0 }), h: num("Height.", { exclusiveMinimum: 0 }) }, ["x", "y", "w", "h"]),
       },
+      sides: {
+        type: "object",
+        additionalProperties: oneOf(LEVEL_SIDES, "The side of the frame it stands on."),
+      },
+      shown: {
+        type: "object",
+        additionalProperties: { type: "boolean", description: "Whether an element from elsewhere is on this level: true chosen for it, false hidden from it." },
+      },
       edges: {
         type: "object",
         additionalProperties: object({
@@ -323,7 +356,7 @@ export function diagramJsonSchema(options: JsonSchemaOptions = {}): JsonSchema {
       settings: object(
         {
           groupContents: oneOf(GROUP_CONTENTS, "Whether groups show their contents. Default show."),
-          arrange: oneOf(ARRANGE_MODES, "What Tidy optimises for. Default auto, which picks the layout that measures best; directed keeps a flow's lines from crossing and running backward; roadmap lays a plan out by date."),
+          arrange: oneOf(ARRANGE_MODES, "What Tidy optimises for. Default auto, which picks the layout that measures best; directed keeps a flow's lines from crossing and running backward; roadmap lays a plan out by date; context-map puts one box in the middle, what feeds it on its left, its interfaces on its right and the technology it stands on below."),
           layout: object(
             {
               algorithm: oneOf(LAYOUT_ALGORITHMS, "Which family of layout auto uses. Default auto: try those that apply and keep the best."),
@@ -345,6 +378,11 @@ export function diagramJsonSchema(options: JsonSchemaOptions = {}): JsonSchema {
             },
             [],
             "How the directed arrangement trades crossings against direction. Read only when arrange is directed.",
+          ),
+          contextMap: object(
+            { hub: str("The id of the box in the middle. Absent, the best-connected one.") },
+            [],
+            "What a context map is a map of. Read only when arrange is context-map.",
           ),
           roadmap: object(
             {
@@ -375,12 +413,20 @@ export function diagramJsonSchema(options: JsonSchemaOptions = {}): JsonSchema {
                 additionalProperties: false,
                 description: "What a line colour means in this diagram, in a few words. A colour with no meaning isn't in the key.",
               },
+              badges: {
+                type: "object",
+                propertyNames: { minLength: 1, maxLength: MAX_END_BADGE_TEXT },
+                additionalProperties: MEANING,
+                description: "What the word in a badge at a line's end stands for, by the word: ACL, Anti-corruption layer.",
+              },
             },
             [],
-            "The key to the diagram's own notation, and what its lines mean.",
+            "The key to the diagram's own notation, and what its lines and badges mean.",
           ),
           nodeLabels: oneOf(NODE_LABEL_MODES, "fit grows each box until its whole name shows, moving what is beside and below it along; truncate keeps the sizes given, and a long name ends in an ellipsis. Default fit."),
           assignees: oneOf(ASSIGNEE_DISPLAYS, "Whether task cards show the names of the people assigned to them. Default show."),
+          boundaryView: oneOf(BOUNDARY_VIEWS, "How the inside of a box shows what is round it. map draws each source, API and technology as a box, with words on the lines; focus draws them as an icon and a name close to the frame, giving the room to what is inside; summary lists them on one card a side, joined by one arrow. Default map."),
+          inferBoundary: { type: "boolean", description: "Whether the inside of a box starts from the level above: everything joined to the box there stands round it. Default false: a box's level shows what was put on it, and whatever has a line to something inside." },
           capacity: { type: "object", additionalProperties: { type: "number", minimum: 0 }, description: "Story points per person, by name." },
           taskStates: { ...strings("The states every task can be in, in order. The first is where a task starts; the last counts as done. Absent means notDone, then done."), minItems: 2 },
           styleRules: {
@@ -413,6 +459,7 @@ export function diagramJsonSchema(options: JsonSchemaOptions = {}): JsonSchema {
     $defs: {
       node,
       edge,
+      endBadge,
       zone,
       field,
       path,
@@ -421,7 +468,7 @@ export function diagramJsonSchema(options: JsonSchemaOptions = {}): JsonSchema {
       color: str("`#rgb`, `#rrggbb`, `#rrggbbaa`, or `#rrggbb/NN` with NN a percent opacity.", {
         pattern: "^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$|^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})/\\d{1,3}$",
       }),
-      anchor: object({ side: oneOf(EDGE_ANCHOR_SIDES, "Which side."), t: num("Where along that side.", { minimum: 0, maximum: 1 }), auto: { type: "boolean", description: "Chosen by the auto-placer rather than a person, so the next Tidy may change it." } }, ["side"]),
+      anchor: object({ side: oneOf(EDGE_ANCHOR_SIDES, "Which side."), t: num("Where along that side.", { minimum: 0, maximum: 1 }), auto: { type: "boolean", description: "Chosen by the auto-placer rather than a person, so the next Tidy may change it." }, through: { type: "boolean", description: "The line runs straight on from this side, behind whatever is in the way, until it is out of the group its box is in, and turns only there. Use it for a line out of a box in a group whose way out other boxes are in." } }, ["side"]),
       points: {
         type: "array",
         items: { type: "array", prefixItems: [{ type: "number" }, { type: "number" }], minItems: 2, maxItems: 2 },

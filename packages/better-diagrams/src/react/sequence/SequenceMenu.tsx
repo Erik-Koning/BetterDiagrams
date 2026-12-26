@@ -4,7 +4,9 @@
  * What it offers depends on what was pressed: the bare canvas adds things
  * where it was pressed (a participant in that column gap, a message or a
  * note at that moment in time); a participant, a message, a note, a frame or
- * a bar offers what can be done to it. The editor decides what each row does;
+ * a bar offers what can be done to it. On one of several picked messages the
+ * rows are for all of them, and say how many; what only makes sense for one
+ * (its name, what goes next to it) is left out. The editor decides what each row does;
  * this only lays the rows out, so every row here is also a toolbar, inspector
  * or keyboard action and the menu is never the only way to do something.
  */
@@ -92,6 +94,8 @@ function Chips<T extends string>({
 export function SequenceMenu({
   menu,
   template,
+  messageIds,
+  alsoNodes,
   canAddMessage,
   canMoveColumn,
   actions,
@@ -99,6 +103,10 @@ export function SequenceMenu({
 }: {
   menu: SequenceMenuState;
   template: SequenceTemplate;
+  /** The messages a message's rows are for: the pressed one, and any picked with it. */
+  messageIds: readonly string[];
+  /** Whether something that is no message is picked too, and so goes with Delete. */
+  alsoNodes: boolean;
   /** Two columns to send between. */
   canAddMessage: boolean;
   /** Whether the pressed column can go left (-1) and right (1). */
@@ -136,26 +144,38 @@ export function SequenceMenu({
       ];
       break;
     case "message": {
-      const message = template.messages.find((m) => m.id === menu.id);
+      const messages = template.messages.filter((m) => messageIds.includes(m.id));
+      const several = messages.length > 1;
+      // One to itself has no other way round.
+      const reversible = messages.filter((m) => m.from !== m.to).length;
+      const style = messages[0]?.style;
       rows = [
-        item("Rename", actions.rename, "↵"),
+        several ? null : item("Rename", actions.rename, "↵"),
         <Chips
           key="style"
           label="Style"
           options={MESSAGE_STYLES}
-          current={message?.style}
+          current={messages.every((m) => m.style === style) ? style : undefined}
           onPick={actions.setMessageStyle}
           close={close}
         />,
-        item("Reverse direction", actions.reverseMessage, undefined, {
-          disabled: !message || message.from === message.to,
-        }),
-        item("Insert message below", actions.insertMessageBelow, "M"),
-        item("Add note beside", actions.addNoteBesideMessage, "T"),
+        item(
+          several && reversible ? `Reverse ${reversible} message${reversible === 1 ? "" : "s"}` : "Reverse direction",
+          actions.reverseMessage,
+          undefined,
+          { disabled: !reversible },
+        ),
+        several ? null : item("Insert message below", actions.insertMessageBelow, "M"),
+        several ? null : item("Add note beside", actions.addNoteBesideMessage, "T"),
         <Chips key="frame" label="Frame" options={FRAGMENT_KINDS} onPick={actions.wrapIn} close={close} />,
         rule("r1"),
-        item("Duplicate", actions.duplicate, "⌘D"),
-        item("Delete", actions.remove, "⌫", { danger: true }),
+        item(several ? `Duplicate ${messages.length} messages` : "Duplicate", actions.duplicate, "⌘D"),
+        item(
+          alsoNodes ? "Delete selection" : several ? `Delete ${messages.length} messages` : "Delete",
+          actions.remove,
+          "⌫",
+          { danger: true },
+        ),
       ];
       break;
     }

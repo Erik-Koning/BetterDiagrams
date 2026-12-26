@@ -357,7 +357,9 @@ export function buildTimelineHtml(opts: TimelineHtmlOptions): string {
   body.bd-lines-hover.bd-lines-strict .bd-el[data-from]:not(.bd-line-on):not(:has([data-path], [data-route])) {
     opacity: 0; pointer-events: none;
   }
-  .bd-menu label:has(#bd-keeplines:disabled) { opacity: 0.5; }`
+  .bd-menu label:has(#bd-keeplines:disabled) { opacity: 0.5; }
+  /* A line a level's summary keeps back is not one of "all lines": it shows for the box that is pointed at. */
+  .bd-el[data-hush]:not(.bd-line-on):not(:has([data-path], [data-route])) { opacity: 0; pointer-events: none; }`
       : ""
   }`;
   const viewerJs = `${
@@ -901,6 +903,9 @@ ${explorer ? explorerScripts(explorer) : ""}${opts.tasks ? htmlTaskScripts(opts.
 
 // ─── Multi-view: one page, one section per C4 level ──────────────────────────
 
+/** The address of a level within its page, by the ids that lead to it. */
+export const levelHash = (path: readonly string[]) => `#/${path.map(encodeURIComponent).join("/")}`;
+
 /** One drill level in the exported page. */
 export interface ViewEntry {
   /** The focused node's id; "" is the root (C1) view. */
@@ -915,6 +920,8 @@ export interface ViewEntry {
   svg: string;
   /** data-el attribute → view key: which group opens what on click. */
   drills: Record<string, string>;
+  /** The same for a double-click, and a `⊞` of its own: a box whose click selects it. */
+  opens?: Record<string, string>;
 }
 
 export interface MultiViewHtmlOptions {
@@ -1009,7 +1016,7 @@ export function buildMultiViewHtml(opts: MultiViewHtmlOptions): string {
     Object.fromEntries(
       opts.views.map((v) => [
         v.key,
-        { crumb: v.crumb, level: v.levelLabel, parent: v.parent, drills: v.drills },
+        { crumb: v.crumb, level: v.levelLabel, parent: v.parent, drills: v.drills, opens: v.opens },
       ]),
     ),
   ).replace(/</g, "\\u003c");
@@ -1084,14 +1091,40 @@ export function buildMultiViewHtml(opts: MultiViewHtmlOptions): string {
       if (parent !== null) show(parent);
     }
   });
+  // The second half of a double-click on something one click opens lands on
+  // whatever the level just opened has there. It is not a click on that.
+  var openedAt = -1;
+  ["click", "dblclick"].forEach(function (type) {
+    document.addEventListener(type, function (e) {
+      if (openedAt < 0 || e.detail < 2 || e.timeStamp - openedAt > 500) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    }, true);
+  });
+  // The ⊞ of a box with only a boundary map: a link to its level, followed
+  // here so the page's address keeps what else it says. With a key held it is
+  // the browser's, and opens the level in a tab of its own.
+  document.addEventListener("click", function (e) {
+    var a = e.target && e.target.closest ? e.target.closest("a.bd-link") : null;
+    var key = a ? byHash[a.getAttribute("href")] : undefined;
+    if (key === undefined || e.metaKey || e.ctrlKey || e.shiftKey) return;
+    e.preventDefault();
+    openedAt = e.timeStamp;
+    show(key);
+  }, true);
   sections.forEach(function (section) {
     var key = section.getAttribute("data-view");
     var drills = (VIEWS[key] || {}).drills || {};
+    var opens = (VIEWS[key] || {}).opens || {};
     [].slice.call(section.querySelectorAll("[data-el]")).forEach(function (g) {
       var el = g.getAttribute("data-el");
       if (el in drills) {
         g.setAttribute("data-drill", "");
-        g.addEventListener("click", function () { show(drills[el]); });
+        g.addEventListener("click", function (e) { openedAt = e.timeStamp; show(drills[el]); });
+      } else if (el in opens) {
+        g.addEventListener("dblclick", function (e) {
+          if (!(e.target.closest && e.target.closest("a, .bd-row${opts.tasks ? ", [data-part]" : ""}"))) show(opens[el]);
+        });
       }
     });
   });

@@ -20,14 +20,15 @@
  * loaded on demand (`import()` from the built-in exporters), so an editor that
  * never exports a deck never ships it.
  */
-import { scopedView } from "../contract/scope";
-import { cardParentIdsOf, frameResolver } from "../contract/layout-frames";
+import { boundaryMapIds, scopedView } from "../contract/scope";
+import { levelCardSide } from "../contract/boundary-views";
+import { cardParentIdsOf, levelResolver } from "../contract/layout-frames";
 import { GHOST_NODE_PREFIX, BOUNDARY_NODE_PREFIX, type DiagramTemplate } from "../contract/schema";
 import type { SequenceTemplate } from "../contract/sequence";
 import type { StyleRule } from "../contract/style-rules";
 import { DARK_EXPORT_PALETTE, drawnGeometry, emitOptions, emitTemplate, makeSkin, type ExportPalette } from "../react/draw";
 import { resolveStudioMode } from "../react/theme";
-import type { ResolvedRegistry } from "../react/registry-types";
+import { closedKindsOf, type ResolvedRegistry } from "../react/registry-types";
 import { deckSize, fitFor, levelNotes, metaDescription, packDeck, titleDeckSlide, type DeckSlide } from "./assemble";
 import { buildHierarchyDeck } from "./hierarchy";
 import { buildSequenceDeck } from "./sequence";
@@ -73,13 +74,30 @@ interface Level {
 }
 
 /**
- * The levels, as slides: the top canvas, then every card with an inside,
- * depth first in document order — each card's inside directly after the
+ * Every box with a slide of its own: a card with something inside, a box or a
+ * group with a boundary map, inferred or made, and one with something beside
+ * it that only its own level shows. A group's inside is on the slide the group
+ * is on, so without a map it has none.
+ */
+function openedIds(template: DiagramTemplate, registry: ResolvedRegistry): Set<string> {
+  const { containerKinds } = registry;
+  return new Set([
+    ...cardParentIdsOf(template, containerKinds),
+    ...template.nodes.flatMap((n) => (n.outside && n.parentId ? [n.parentId] : [])),
+    ...boundaryMapIds(template, { containerKinds, closedKinds: closedKindsOf(registry) }),
+  ]);
+}
+
+/** The most levels the contents lists with every map among them: past it, the maps are left to the boxes they open from. */
+const CONTENTS_MAX = 42;
+
+/**
+ * The levels, as slides: the top canvas, then every box with a slide of its
+ * own (`cards`), depth first in document order — each card's inside directly after the
  * slide it sits on, and the insides within it after that.
  */
-function deckLevels(template: DiagramTemplate, containerKinds?: readonly string[]): Level[] {
-  const cards = cardParentIdsOf(template, containerKinds);
-  const levelOf = frameResolver(template, cards);
+function deckLevels(template: DiagramTemplate, cards: ReadonlySet<string>, containerKinds?: readonly string[]): Level[] {
+  const levelOf = levelResolver(template, cardParentIdsOf(template, containerKinds));
   const under = new Map<string | null, string[]>();
   for (const n of template.nodes) {
     if (!cards.has(n.id)) continue;
@@ -155,13 +173,13 @@ export function buildDeck(
   const mode = resolveStudioMode(options.mode);
   const skin = makeSkin(mode, palette, options.gradients !== false);
   const containerKinds = registry.containerKinds;
-  const levels = deckLevels(template, containerKinds);
+  const cards = openedIds(template, registry);
+  const levels = deckLevels(template, cards, containerKinds);
   // The levels' slides come after the title slide, when there is one.
   const first = options.titleSlide === false ? 1 : 2;
   const slideOf = new Map(levels.map((l, i) => [l.focus, i + first]));
   const byId = new Map(template.nodes.map((n) => [n.id, n]));
-  const cards = cardParentIdsOf(template, containerKinds);
-  const levelOf = frameResolver(template, cards);
+  const levelOf = levelResolver(template, cardParentIdsOf(template, containerKinds));
   const rootName = String(template.meta?.title ?? "").trim() || "Overview";
   const labelOf = (id: string) => byId.get(id)?.label.trim() || id;
 
@@ -169,6 +187,10 @@ export function buildDeck(
   // "this opens" on a slide where the card is also a link.
   const drillCounts: Record<string, number> = {};
   for (const n of template.nodes) if (n.parentId && cards.has(n.parentId)) drillCounts[n.parentId] = (drillCounts[n.parentId] ?? 0) + 1;
+  // One with only a map has a `⊞` alone, and the box itself is the link.
+  const holds = new Set(template.nodes.map((n) => n.parentId));
+  const mapOnly = new Set([...cards].filter((id) => !holds.has(id)));
+  const mapLinks = Object.fromEntries([...mapOnly].map((id) => [id, ""]));
 
   // Each level drawn once, by the picture export's own emitter.
   const pictures: LevelPicture[] = levels.map((level) => {
@@ -184,6 +206,7 @@ export function buildDeck(
         mode,
         gradients: options.gradients,
         drillCounts,
+        mapLinks,
         ...(options.styleRules?.length ? { styleRules: options.styleRules } : {}),
         ...(view !== template ? { wholeDocument: template } : {}),
       }),
@@ -198,6 +221,7 @@ export function buildDeck(
     const links = new Map<string, SlideLink>();
     for (const { node } of picture.geometry.nodes) {
       const id = node.id;
+      if (levelCardSide(id)) continue;
       if (id.startsWith(BOUNDARY_NODE_PREFIX)) {
         // The frame of a drill level: back to the level it sits on.
         const parentSlide = slideOf.get(level.path.length ? level.path[level.path.length - 1]! : null);
@@ -242,6 +266,9 @@ export function buildDeck(
   const slides: DeckSlide[] = built.map(({ xml, rels, notes }) => ({ xml, rels, notes }));
   if (first > 1) {
     const depthOf = (l: Level) => (l.focus === null ? 0 : l.path.length + 1);
+    const maps = levels.filter((l) => l.focus !== null && mapOnly.has(l.focus)).length;
+    const insides = levels.length - maps;
+    const listed = levels.map((level, i) => ({ level, slide: i + first })).filter(({ level }) => levels.length <= CONTENTS_MAX || level.focus === null || !mapOnly.has(level.focus));
     slides.unshift(
       titleDeckSlide({
         size,
@@ -249,10 +276,11 @@ export function buildDeck(
         title: String(template.meta?.title ?? "").trim() || "Untitled diagram",
         subtitle: metaDescription(template.meta),
         facts: [
-          ...(levels.length > 1 ? [`${levels.length} levels`] : []),
+          ...(insides > 1 ? [`${insides} levels`] : []),
+          ...(maps ? [`${maps} boundary map${maps === 1 ? "" : "s"}`] : []),
           ...(template.meta?.versionTag ? [String(template.meta.versionTag)] : []),
         ],
-        contents: levels.map((l, i) => ({ label: l.focus === null ? rootName : labelOf(l.focus), depth: depthOf(l), slide: i + first })),
+        contents: listed.map(({ level: l, slide }) => ({ label: l.focus === null ? rootName : labelOf(l.focus), depth: depthOf(l), slide })),
         first,
       }),
     );

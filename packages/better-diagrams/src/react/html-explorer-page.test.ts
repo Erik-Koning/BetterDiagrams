@@ -67,6 +67,46 @@ async function openPage(template: DiagramTemplate = bakery()) {
   return { win, doc, $, view, group, row, mouse, key, search, menu, pick, button, ringed };
 }
 
+describe("a box with only a boundary map", () => {
+  const shop = () =>
+    validateTemplate({
+      version: 1,
+      settings: { inferBoundary: true },
+      nodes: [{ id: "crm", label: "CRM" }, { id: "orders", label: "Orders", x: 300 }, { id: "cart", label: "Cart", parentId: "orders" }],
+      edges: [{ id: "a", source: "crm", target: "orders" }],
+    } as never);
+
+  it("keeps its click, and opens by a double-click, its ⊞ or its menu", async () => {
+    const p = await openPage(shop());
+    p.mouse(p.group("node:crm"), "click");
+    expect(p.view()).toBe("");
+    p.mouse(p.group("node:crm"), "dblclick");
+    expect(p.view()).toBe("crm");
+    expect(p.group("node:ghost:orders")).toBeTruthy();
+    p.key("Escape");
+    expect(p.view()).toBe("");
+    p.mouse(p.group("node:crm").querySelector("a.bd-link rect")!, "click");
+    expect(p.view()).toBe("crm");
+    expect(p.win.location.hash).toBe("#/crm");
+    p.key("Escape");
+    p.mouse(p.group("node:crm"), "contextmenu");
+    p.pick("Open");
+    expect(p.view()).toBe("crm");
+  });
+
+  it("takes a double-click on a box that one click opens as one step in", async () => {
+    const p = await openPage(shop());
+    p.mouse(p.group("node:orders"), "click", { detail: 1 });
+    expect(p.view()).toBe("orders");
+    // The second half lands on what the new level has there.
+    p.mouse(p.group("node:boundary:orders"), "click", { detail: 2 });
+    p.mouse(p.group("node:boundary:orders"), "dblclick", { detail: 2 });
+    expect(p.view()).toBe("orders");
+    p.mouse(p.group("node:boundary:orders"), "click", { detail: 1 });
+    expect(p.view()).toBe("");
+  });
+});
+
 describe("search", () => {
   it("finds nodes on every level, and Enter walks the matches — drilling where one lives", async () => {
     const p = await openPage();

@@ -2,6 +2,43 @@
 
 ## Unreleased
 
+- **More kinds of diagram**: IDEF0, data flow and threat models, ArchiMate, UML, SysML, event storming,
+  context maps, Wardley maps, Team Topologies, AI agents, assurance cases, fault trees, causal loops and
+  opportunity trees. Pick them under **Diagram methods**, or name one when you ask an agent for a diagram.
+  **Settings → Examples · Methods** has one to start from for each, and
+  **Add Agent Instructions…** can write the methods you pick into the instructions.
+- **Hotspots**, on the toolbar, ranks what to work on first: each box's number (incidents, complexity, cost,
+  story points) beside how much relies on it, with the answer in a sentence. Type the numbers in there, or
+  ask an agent to fill them in. **Settings → Examples** has *Where to start* to try it on.
+- **Double-click any box to work inside it.** What feeds it stands on the left, what it serves on the
+  right and what it runs on below, and the frame grows with what you put in it. The **+** on each side
+  adds something new there with its arrow, or lets you click things on the level above to connect them.
+  `⇧Enter` in a name adds the next one, and a pasted list adds one for each line. The frame
+  itself can be selected, renamed, edited and connected. Renaming a box is `F2` or `Enter`.
+- **View → Boundary map** shows the inside of a box three ways: a *Map* with everything round it as boxes,
+  *Focus* with icons and names close in so the middle has the room, and *Summary* with one card a side.
+  The document keeps it, and exports have it.
+- **View → Boundary map → Infer from the level above** fills the inside of a box from the diagram it is
+  in: everything the box is joined to there. It is off until a document turns it on, so an existing
+  diagram's boxes show what is joined to something inside them and say how many others are not shown;
+  click that to bring them in. **Hide on this level** takes one off again, here only.
+- What stands round a box has the colours it has where it lives, is found by a tag filter, and is left out
+  when the chosen provider hides it. `⌘A` inside a box takes what is in it, not its neighbours.
+- The web page and PowerPoint exports have a page and a slide for a box's boundary map, though nothing is
+  inside it, when the map is inferred or was made by hand.
+- **Detail stays on its own level.** Point an arrow at a part inside a box, or draw more of them, and the
+  level above keeps the one arrow it had, with its words. Its panel says where it goes further in.
+- New boxes no longer land on top of each other, and one added inside another opens ready to be named.
+- **Fixed: ungrouping inside a box deleted what was in the group**, and adding a zone there deleted the
+  diagram's zones.
+- **Lines can run straight out of a group**, behind the boxes in their way, and turn at its border:
+  right-click a line and press the arrow for down, left, right or up.
+- **Badges on lines.** Select a line and give either end a short word in a shape (squircle, circle,
+  oval, square, rectangle or triangle, outlined or solid), and keep the line's label at its start or
+  end. The legend can say what each badge means, and exports draw them.
+- **Arrange → Context map** sets one box in the middle with its sources on the left, the interfaces it
+  serves on the right and its technology below. Select the box first, or pick it under **Around**.
+  `#betterDiagramsArrange` takes it as the mode `context-map`.
 - **Sequence diagrams are edited on the canvas.** Drag across from one lifeline (or an activation bar)
   to another to draw a message where you pressed; drag a picked arrow's end onto another lifeline to
   re-point it. Double-click anything to rename it in place, and new things open ready to be named.
@@ -12,6 +49,25 @@
 - **The hierarchy view always draws a line to a group**, from the box it starts at: straight down where
   it can, round what is in between where it can't. Such a line could be missing, or drawn from the
   group its box is in.
+- **Repairing a diagram no longer costs people their arrangement.** `#betterDiagramsValidate` with
+  `fix` wrote `0,0` for a box an agent had added without a position, so `#betterDiagramsArrange` took
+  it for placed and moved other boxes round it. It is left unplaced now, and arranging places just it.
+  A file whose JSON was damaged keeps the app's own kinds, and the answer lists what was dropped and
+  says when the file had been cut off.
+- **Repairing or arranging a diagram keeps kinds and icons the editor doesn't know**, and says which they
+  are. They were turned into plain services, in the file.
+- **Fixed: opening a diagram with a Region, a Vault or a Redis Cache lost part of it**: whether the region was
+  folded and its outline, and an icon chosen from those kinds.
+- **The agent instructions file can't go stale unnoticed.** When a new version teaches agents a different
+  format, VS Code offers to refresh the file **Add Agent Instructions…** wrote, once.
+- **The AI panel says what a reply asked for that isn't drawn**, a line to a box that isn't there or a
+  kind that doesn't exist, and "fix that" works.
+- **Sequence notes no longer cover the messages**: rows make room for them, and a note can stretch over two
+  participants. **Fit** shows the whole of a sequence, and one opens that way.
+- **Several things on a box's level change sides together**, from the panel, as one undo step.
+- A `⇧`- or `⌘`-click that misses, on a sequence's bare canvas, keeps what is picked.
+- **`#betterDiagramsValidate` says what is wrong in a sequence**, item by item, as it does for an
+  architecture diagram, and no longer warns about one that only spells its defaults out.
 
 ## 0.8.0 — 2026-12-20
 

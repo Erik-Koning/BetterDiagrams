@@ -453,6 +453,31 @@ test.describe("the VS Code webview", () => {
     await expect(page.locator(".react-flow__minimap")).toHaveCount(0);
   });
 
+  test("Hotspots opens in the panel, and a number typed into it reaches VS Code as one edit", async ({ webview, page }, testInfo) => {
+    await webview.open();
+    await webview.init(json(ARCHITECTURE));
+    await expect(webview.nodeTitled("Storefront")).toBeVisible();
+    await webview.root.getByRole("button", { name: "Hotspots", exact: true }).click();
+    const view = page.getByRole("region", { name: "Hotspots" });
+    await expect(view.getByRole("status")).toBeVisible();
+    expect(await webview.posted("edit")).toEqual([]);
+
+    await view.getByRole("button", { name: "New number" }).click();
+    await page.keyboard.type("Incidents");
+    await page.keyboard.press("Enter");
+    const before = (await webview.posted("edit")).length;
+    await view.getByRole("textbox", { name: "Incidents of Storefront" }).fill("7");
+    await view.getByRole("textbox", { name: "Incidents of Storefront" }).blur();
+    type Doc = { nodes: Array<{ label: string; data?: Record<string, unknown> }> };
+    await expect
+      .poll(async () => ((await webview.posted("edit")).at(-1)?.doc as Doc | undefined)?.nodes.find((n) => n.label === "Storefront")?.data?.incidents)
+      .toBe(7);
+    await page.waitForTimeout(500);
+    expect((await webview.posted("edit")).length - before).toBe(1);
+    await expect(view.getByRole("status")).toContainText("2 of 3 have no number yet");
+    await page.screenshot({ path: testInfo.outputPath("hotspots.png") });
+  });
+
   test("read-only from the menu holds for this editor and writes no setting", async ({ webview }) => {
     await webview.open();
     await webview.init(json(ARCHITECTURE));

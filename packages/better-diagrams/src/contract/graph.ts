@@ -20,7 +20,7 @@
  *
  * Zero dependencies, like every contract module.
  */
-import type { DiagramPath } from "./paths";
+import { lineEnds, type DiagramPath } from "./paths";
 import { edgeFieldIds, fieldKey, type FieldRef } from "./fields";
 
 /** The slice of a document the searches read — structural, so a view doc serves too. */
@@ -30,6 +30,9 @@ export interface GraphDocument {
     id: string;
     source: string;
     target: string;
+    /** The parts inside those that it goes on to: a walk may arrive at either. */
+    sourcePart?: string;
+    targetPart?: string;
     direction?: string;
     /** Row anchors — what makes a route field-to-field rather than table-to-table. */
     startField?: string;
@@ -97,8 +100,11 @@ function buildAdjacency(doc: GraphDocument, opts: GraphOptions): Map<string, Arc
     if (e.source === e.target) continue;
     const twoWay = opts.undirected || opts.direction === "both" || e.direction === "both" || e.direction === "none";
     const reversed = opts.direction === "in";
-    if (twoWay || !reversed) out.get(e.source)!.push({ edge: e.id, to: e.target });
-    if (twoWay || reversed) out.get(e.target)!.push({ edge: e.id, to: e.source });
+    const { from, to } = lineEnds(e);
+    for (const a of from) for (const b of to) {
+      if (twoWay || !reversed) out.get(a)?.push({ edge: e.id, to: b });
+      if (twoWay || reversed) out.get(b)?.push({ edge: e.id, to: a });
+    }
   }
   // The node filter bars entry: an excluded node is never stepped onto. The
   // searches exempt their own endpoints before the filter gets here.
@@ -346,8 +352,8 @@ export function walkToPath(
   const between = new Map<string, number>();
   const pairKey = (a: string, b: string) => (a < b ? `${a} ${b}` : `${b} ${a}`);
   for (const e of doc.edges) {
-    const key = pairKey(e.source, e.target);
-    between.set(key, (between.get(key) ?? 0) + 1);
+    const { from, to } = lineEnds(e);
+    for (const key of from.flatMap((a) => to.map((b) => pairKey(a, b)))) between.set(key, (between.get(key) ?? 0) + 1);
   }
   const steps: string[] = [];
   walk.nodes.forEach((id, i) => {
@@ -539,7 +545,10 @@ function edgesWithin(
   opts: GraphOptions,
 ): string[] {
   return doc.edges
-    .filter((e) => reached.has(e.source) && reached.has(e.target))
+    .filter((e) => {
+      const { from, to } = lineEnds(e);
+      return from.some((id) => reached.has(id)) && to.some((id) => reached.has(id));
+    })
     .filter((e) => !opts.edgeFilter || opts.edgeFilter(e))
     .map((e) => e.id);
 }

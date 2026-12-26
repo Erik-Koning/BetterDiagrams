@@ -1,0 +1,239 @@
+{
+  "version": 1,
+  "nodes": [
+    {
+      "id": "o",
+      "label": "Finish sign-up: 40% to 55%",
+      "kind": "ost-outcome",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": 266,
+      "y": 0,
+      "w": 264,
+      "h": 80,
+      "fontSize": 13
+    },
+    {
+      "id": "a",
+      "label": "“I don't know why you need my phone”",
+      "kind": "ost-opportunity",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "wrap": true,
+      "x": 119,
+      "y": 176,
+      "w": 190,
+      "h": 99,
+      "fontSize": 13
+    },
+    {
+      "id": "b",
+      "label": "“I lost my place when I switched to email”",
+      "kind": "ost-opportunity",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "wrap": true,
+      "x": 487,
+      "y": 176,
+      "w": 190,
+      "h": 99,
+      "fontSize": 13
+    },
+    {
+      "id": "a1",
+      "label": "Ask for it later",
+      "kind": "ost-solution",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": 0,
+      "y": 371,
+      "w": 184,
+      "h": 81,
+      "fontSize": 13
+    },
+    {
+      "id": "a2",
+      "label": "Say what it is for",
+      "kind": "ost-solution",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": 244,
+      "y": 371,
+      "w": 184,
+      "h": 81,
+      "fontSize": 13
+    },
+    {
+      "id": "b1",
+      "label": "Resume from the email link",
+      "kind": "ost-solution",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "wrap": true,
+      "x": 492,
+      "y": 371,
+      "w": 180,
+      "h": 81,
+      "fontSize": 13
+    },
+    {
+      "id": "e1",
+      "label": "Fake-door test",
+      "kind": "ost-experiment",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": 2,
+      "y": 548,
+      "w": 180,
+      "h": 81,
+      "fontSize": 13
+    },
+    {
+      "id": "e2",
+      "label": "Copy test on 5% of visitors",
+      "kind": "ost-experiment",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "wrap": true,
+      "x": 246,
+      "y": 548,
+      "w": 180,
+      "h": 81,
+      "fontSize": 13
+    },
+    {
+      "id": "e3",
+      "label": "Prototype with 6 people",
+      "kind": "ost-experiment",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "wrap": true,
+      "x": 492,
+      "y": 548,
+      "w": 180,
+      "h": 81,
+      "fontSize": 13
+    }
+  ],
+  "edges": [
+    {
+      "id": "e0",
+      "source": "o",
+      "target": "a",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "start": {
+        "side": "bottom",
+        "t": 0.462,
+        "auto": true
+      }
+    },
+    {
+      "id": "e1",
+      "source": "o",
+      "target": "b",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "start": {
+        "side": "bottom",
+        "t": 0.538,
+        "auto": true
+      }
+    },
+    {
+      "id": "e2",
+      "source": "a",
+      "target": "a1",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "start": {
+        "side": "bottom",
+        "t": 0.447,
+        "auto": true
+      }
+    },
+    {
+      "id": "e3",
+      "source": "a",
+      "target": "a2",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "start": {
+        "side": "bottom",
+        "t": 0.553,
+        "auto": true
+      }
+    },
+    {
+      "id": "e4",
+      "source": "b",
+      "target": "b1",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate"
+    },
+    {
+      "id": "e5",
+      "source": "a1",
+      "target": "e1",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate"
+    },
+    {
+      "id": "e6",
+      "source": "a2",
+      "target": "e2",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate"
+    },
+    {
+      "id": "e7",
+      "source": "b1",
+      "target": "e3",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate"
+    }
+  ],
+  "meta": {
+    "title": "Opportunity solution tree: more people finish sign-up"
+  },
+  "settings": {
+    "layout": {
+      "algorithm": "tree",
+      "direction": "down"
+    }
+  }
+}

@@ -7,12 +7,14 @@
  * so the two stay pixel-identical without either importing the other.
  */
 import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { EDGE_DASH, VERSION_TAG_POSITIONS, type EdgeStyle, type VersionTagPosition } from "../contract/schema";
+import { EDGE_COLOR_HEX, EDGE_DASH, VERSION_TAG_POSITIONS, type EdgeColor, type EdgeStyle, type VersionTagPosition } from "../contract/schema";
 import type { NodeShape } from "../contract/shapes";
 import { silhouettePath } from "./shapes";
 import { edgeHeadPath, endGlyphInset } from "../contract/geometry";
+import { endBadgeSwatch, type EndBadge } from "../contract/line-ends";
 import type { RelationKindDef } from "../contract/relations";
 import type { StyleLegendEntry } from "../contract/style-rules";
+import { EndBadgeMark } from "./edges";
 import { SvgIcon } from "./icons";
 import { UiIcon, type UiIconName } from "./ui-icons";
 import { isMac } from "./keys";
@@ -1551,6 +1553,15 @@ export function LineSwatch({ style = "solid", color = "slate" }: { style?: EdgeS
   );
 }
 
+/** The key's sample of a badge at a line's end, `width` wide so that a column of them lines up. */
+export function BadgeSwatch({ badge, color, width }: { badge: EndBadge; color: string; width: number }) {
+  return (
+    <svg className="as-legend__line" width={width} height="16" viewBox={`0 0 ${width} 16`} aria-hidden="true">
+      <EndBadgeMark at={endBadgeSwatch(badge, 1, 1)} color={EDGE_COLOR_HEX[color as EdgeColor] ?? EDGE_COLOR_HEX.slate} colorClass={`as-edge--c-${color}`} />
+    </svg>
+  );
+}
+
 /**
  * What a line's style or colour means, in the key: text that turns into a
  * field when it is clicked, in an editor. Enter or leaving the field keeps
@@ -1727,6 +1738,7 @@ export function Breadcrumbs({
   level,
   onNavigate,
   onExit,
+  children,
 }: {
   /** [0] is the root entry; the last entry is the current focus. */
   path: BreadcrumbEntry[];
@@ -1738,6 +1750,8 @@ export function Breadcrumbs({
   /** Clicking crumb `i` drills to that level (`i === 0` exits to the root). */
   onNavigate: (index: number) => void;
   onExit: () => void;
+  /** What else there is to say of the level, after its name. */
+  children?: ReactNode;
 }) {
   const depth = path.length - 1;
   return (
@@ -1766,6 +1780,7 @@ export function Breadcrumbs({
       >
         {level ?? levelLabel(depth)}
       </span>
+      {children}
       <span className="as-focusbar__spacer" />
       <button type="button" className="as-btn" onClick={onExit}>
         Exit focus

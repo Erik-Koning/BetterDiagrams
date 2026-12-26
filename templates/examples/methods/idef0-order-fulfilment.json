@@ -1,0 +1,591 @@
+{
+  "version": 1,
+  "nodes": [
+    {
+      "id": "fulfil",
+      "label": "Fulfil customer orders",
+      "kind": "idef0-function",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": 237,
+      "y": 186,
+      "w": 216,
+      "h": 96,
+      "fontSize": 13
+    },
+    {
+      "id": "order",
+      "label": "Customer order",
+      "kind": "idef0-boundary",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "captionSide": "left",
+      "x": 135,
+      "y": 210,
+      "w": 16,
+      "h": 16,
+      "fontSize": 13
+    },
+    {
+      "id": "stock",
+      "label": "Stock on hand",
+      "kind": "idef0-boundary",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "captionSide": "left",
+      "x": 135,
+      "y": 242,
+      "w": 16,
+      "h": 16,
+      "fontSize": 13
+    },
+    {
+      "id": "terms",
+      "label": "Terms of sale",
+      "kind": "idef0-boundary",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "captionSide": "top",
+      "x": 286,
+      "y": 60,
+      "w": 16,
+      "h": 16,
+      "fontSize": 13
+    },
+    {
+      "id": "safety",
+      "label": "Shipping rules",
+      "kind": "idef0-boundary",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "captionSide": "top",
+      "x": 389,
+      "y": 60,
+      "w": 16,
+      "h": 16,
+      "fontSize": 13
+    },
+    {
+      "id": "staff",
+      "label": "Warehouse staff",
+      "kind": "idef0-boundary",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": 280,
+      "y": 392,
+      "w": 16,
+      "h": 16,
+      "fontSize": 13
+    },
+    {
+      "id": "wms",
+      "label": "Warehouse system",
+      "kind": "idef0-boundary",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": 395,
+      "y": 392,
+      "w": 16,
+      "h": 16,
+      "fontSize": 13
+    },
+    {
+      "id": "parcel",
+      "label": "Delivered parcel",
+      "kind": "idef0-boundary",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "captionSide": "right",
+      "x": 539,
+      "y": 210,
+      "w": 16,
+      "h": 16,
+      "fontSize": 13
+    },
+    {
+      "id": "invoice",
+      "label": "Invoice",
+      "kind": "idef0-boundary",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "captionSide": "right",
+      "x": 539,
+      "y": 242,
+      "w": 16,
+      "h": 16,
+      "fontSize": 13
+    },
+    {
+      "id": "purpose",
+      "label": "Purpose: find where orders wait. Viewpoint: the warehouse manager.",
+      "kind": "text",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": 135,
+      "y": 460,
+      "w": 420,
+      "h": 58,
+      "fontSize": 13
+    },
+    {
+      "id": "check",
+      "label": "Check and accept order",
+      "kind": "idef0-function",
+      "icon": "none",
+      "description": "",
+      "parentId": "fulfil",
+      "zoneId": null,
+      "x": 32,
+      "y": 56,
+      "w": 230,
+      "h": 96,
+      "fontSize": 13
+    },
+    {
+      "id": "pick",
+      "label": "Pick and pack goods",
+      "kind": "idef0-function",
+      "icon": "none",
+      "description": "",
+      "parentId": "fulfil",
+      "zoneId": null,
+      "x": 423,
+      "y": 204,
+      "w": 230,
+      "h": 96,
+      "fontSize": 13
+    },
+    {
+      "id": "ship",
+      "label": "Ship parcel",
+      "kind": "idef0-function",
+      "icon": "none",
+      "description": "",
+      "parentId": "fulfil",
+      "zoneId": null,
+      "x": 816,
+      "y": 352,
+      "w": 230,
+      "h": 96,
+      "fontSize": 13
+    },
+    {
+      "id": "bill",
+      "label": "Bill customer",
+      "kind": "idef0-function",
+      "icon": "none",
+      "description": "",
+      "parentId": "fulfil",
+      "zoneId": null,
+      "x": 1227,
+      "y": 500,
+      "w": 230,
+      "h": 96,
+      "fontSize": 13
+    }
+  ],
+  "edges": [
+    {
+      "id": "e0",
+      "source": "order",
+      "target": "fulfil",
+      "targetPart": "check",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "relation": "idef0-input",
+      "start": {
+        "side": "right",
+        "auto": true
+      },
+      "end": {
+        "side": "left",
+        "t": 0.3333,
+        "auto": true
+      }
+    },
+    {
+      "id": "e1",
+      "source": "stock",
+      "target": "fulfil",
+      "targetPart": "pick",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "relation": "idef0-input",
+      "start": {
+        "side": "right",
+        "auto": true
+      },
+      "end": {
+        "side": "left",
+        "t": 0.6667,
+        "auto": true
+      }
+    },
+    {
+      "id": "e2",
+      "source": "terms",
+      "target": "fulfil",
+      "targetPart": "check",
+      "label": "",
+      "labelT": 0.46,
+      "style": "solid",
+      "color": "amber",
+      "relation": "idef0-control",
+      "start": {
+        "side": "bottom",
+        "auto": true
+      },
+      "end": {
+        "side": "top",
+        "t": 0.3333,
+        "auto": true
+      },
+      "points": [
+        [
+          294,
+          126
+        ],
+        [
+          309,
+          126
+        ]
+      ]
+    },
+    {
+      "id": "e3",
+      "source": "safety",
+      "target": "fulfil",
+      "targetPart": "ship",
+      "label": "",
+      "labelT": 0.46,
+      "style": "solid",
+      "color": "amber",
+      "relation": "idef0-control",
+      "start": {
+        "side": "bottom",
+        "auto": true
+      },
+      "end": {
+        "side": "top",
+        "t": 0.6667,
+        "auto": true
+      },
+      "points": [
+        [
+          397,
+          126
+        ],
+        [
+          381,
+          126
+        ]
+      ]
+    },
+    {
+      "id": "e4",
+      "source": "staff",
+      "target": "fulfil",
+      "targetPart": "pick",
+      "label": "",
+      "labelT": 0.462,
+      "style": "solid",
+      "color": "violet",
+      "relation": "idef0-mechanism",
+      "start": {
+        "side": "top",
+        "auto": true
+      },
+      "end": {
+        "side": "bottom",
+        "t": 0.3333,
+        "auto": true
+      },
+      "points": [
+        [
+          288,
+          342
+        ],
+        [
+          309,
+          342
+        ]
+      ]
+    },
+    {
+      "id": "e5",
+      "source": "wms",
+      "target": "fulfil",
+      "targetPart": "check",
+      "label": "",
+      "labelT": 0.462,
+      "style": "solid",
+      "color": "violet",
+      "relation": "idef0-mechanism",
+      "start": {
+        "side": "top",
+        "auto": true
+      },
+      "end": {
+        "side": "bottom",
+        "t": 0.6667,
+        "auto": true
+      },
+      "points": [
+        [
+          403,
+          342
+        ],
+        [
+          381,
+          342
+        ]
+      ]
+    },
+    {
+      "id": "e6",
+      "source": "fulfil",
+      "target": "parcel",
+      "sourcePart": "ship",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "emerald",
+      "relation": "idef0-output",
+      "start": {
+        "side": "right",
+        "t": 0.3333,
+        "auto": true
+      },
+      "end": {
+        "side": "left",
+        "auto": true
+      }
+    },
+    {
+      "id": "e7",
+      "source": "fulfil",
+      "target": "invoice",
+      "sourcePart": "bill",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "emerald",
+      "relation": "idef0-output",
+      "start": {
+        "side": "right",
+        "t": 0.6667,
+        "auto": true
+      },
+      "end": {
+        "side": "left",
+        "auto": true
+      }
+    },
+    {
+      "id": "e8",
+      "source": "check",
+      "target": "pick",
+      "label": "Accepted order",
+      "labelT": 0.383,
+      "style": "solid",
+      "color": "amber",
+      "relation": "idef0-control",
+      "start": {
+        "side": "right",
+        "t": 0.6667,
+        "auto": true
+      },
+      "end": {
+        "side": "top",
+        "auto": true
+      },
+      "points": [
+        [
+          538,
+          120
+        ]
+      ]
+    },
+    {
+      "id": "e9",
+      "source": "check",
+      "target": "bill",
+      "label": "Agreed price",
+      "labelT": 0.365,
+      "style": "solid",
+      "color": "amber",
+      "relation": "idef0-control",
+      "start": {
+        "side": "right",
+        "t": 0.3333,
+        "auto": true
+      },
+      "end": {
+        "side": "top",
+        "t": 0.6667,
+        "auto": true
+      },
+      "points": [
+        [
+          1380,
+          88
+        ]
+      ]
+    },
+    {
+      "id": "e10",
+      "source": "pick",
+      "target": "ship",
+      "label": "Packed goods",
+      "labelT": 0.151,
+      "style": "solid",
+      "color": "slate",
+      "relation": "idef0-input",
+      "start": {
+        "side": "right",
+        "t": 0.6667,
+        "auto": true
+      },
+      "end": {
+        "side": "left",
+        "auto": true
+      },
+      "points": [
+        [
+          742,
+          268
+        ],
+        [
+          742,
+          400
+        ]
+      ]
+    },
+    {
+      "id": "e11",
+      "source": "ship",
+      "target": "bill",
+      "label": "Proof of shipping",
+      "labelT": 0.377,
+      "style": "solid",
+      "color": "amber",
+      "relation": "idef0-control",
+      "start": {
+        "side": "right",
+        "t": 0.6667,
+        "auto": true
+      },
+      "end": {
+        "side": "top",
+        "t": 0.3333,
+        "auto": true
+      },
+      "points": [
+        [
+          1303,
+          416
+        ]
+      ]
+    },
+    {
+      "id": "e12",
+      "source": "pick",
+      "target": "check",
+      "label": "Stock shortage",
+      "labelT": 0.65,
+      "style": "solid",
+      "color": "amber",
+      "relation": "idef0-control",
+      "start": {
+        "side": "right",
+        "t": 0.3333,
+        "auto": true
+      },
+      "end": {
+        "side": "top",
+        "t": 0.6667,
+        "auto": true
+      },
+      "points": [
+        [
+          726,
+          236
+        ],
+        [
+          726,
+          30
+        ],
+        [
+          185,
+          30
+        ]
+      ]
+    },
+    {
+      "id": "e13",
+      "source": "bill",
+      "target": "check",
+      "label": "Payment problem",
+      "labelT": 0.394,
+      "style": "solid",
+      "color": "slate",
+      "relation": "idef0-input",
+      "start": {
+        "side": "right",
+        "t": 0.6667,
+        "auto": true
+      },
+      "end": {
+        "side": "left",
+        "t": 0.6667,
+        "auto": true
+      },
+      "points": [
+        [
+          1483,
+          564
+        ],
+        [
+          1483,
+          622
+        ],
+        [
+          6,
+          622
+        ],
+        [
+          6,
+          120
+        ]
+      ]
+    }
+  ],
+  "meta": {
+    "title": "Fulfil customer orders (IDEF0)",
+    "routing": "orthogonal"
+  }
+}

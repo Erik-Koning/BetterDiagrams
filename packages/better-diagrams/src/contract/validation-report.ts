@@ -44,12 +44,14 @@ import {
   NODE_TEXT_ALIGNS,
   NODE_TEXT_VALIGNS,
   NOTATIONS,
+  BOUNDARY_VIEWS,
   HTML_LINES,
   HTML_TIMELINES,
   HTML_TIMELINE_DATES,
   HTML_LATER,
   HTML_LEGENDS,
   CAPTION_SIDES,
+  LEVEL_SIDES,
   LEGEND_SYMBOLS,
   C4_LEVELS,
   SETTINGS_KEYS,
@@ -57,18 +59,22 @@ import {
   TASK_STAGES,
   TEMPLATE_KEYS,
   VERSION_TAG_POSITIONS,
+  givesNumber,
   idOf,
   migrateTemplate,
   validateTemplate,
+  type DiagramNode,
   type DiagramTemplate,
   type ValidateOptions,
 } from "./schema";
+import { parseLlmJsonReport } from "./json-repair";
 import { ZONE_KEYS, ZONE_OUTLINES, ZONE_SHAPES } from "./zones";
 import { PATH_KEYS } from "./paths";
 import { TASK_KIND } from "./tasks";
 import { sameTaskStates, taskStatesOf } from "./task-states";
 import { styleRuleIssues } from "./style-rules";
 import { MAX_LEGEND_MEANING } from "./legend";
+import { END_BADGE_FILLS, END_BADGE_KEYS, END_BADGE_SHAPES, LABEL_ALIGNS, MAX_END_BADGE_TEXT } from "./line-ends";
 
 export const VALIDATION_ISSUE_CODES = [
   /** An element that couldn't be read at all — no usable id, or not an object. */
@@ -114,7 +120,62 @@ const pointer = (...parts: Array<string | number>) =>
   parts.map((p) => `/${String(p).replace(/~/g, "~0").replace(/\//g, "~1")}`).join("");
 
 /** The `num()` reading validation uses: blank means "not given", anything else must be finite. */
-const readsAsNumber = (v: unknown) => !given(v) || Number.isFinite(Number(v));
+const readsAsNumber = (v: unknown) => !given(v) || givesNumber(v);
+
+/** A model's reply read into a document, and everything that was done to it on the way. */
+export interface LlmTemplateReport extends ValidationReport {
+  /** What the healer fixed in the JSON itself: smart quotes, a trailing comma. */
+  repairs: string[];
+  /** The reply stopped before the document did. */
+  truncated: boolean;
+}
+
+/**
+ * `parseLlmTemplate`, plus what was done to the reply to get there.
+ *
+ * Two of these a caller must not swallow, because the document looks sound
+ * without them:
+ *
+ *  - `truncated`: a reply cut off by max_tokens closes cleanly and validates
+ *    cleanly, so the nodes and edges that never arrived are indistinguishable
+ *    from ones the model chose to delete — and a refine merges that as a
+ *    deletion.
+ *  - `issues`: what validation dropped or changed in what did arrive — a line
+ *    to an id that isn't there, a kind it doesn't know read as a "service"
+ *    (pass a registry's own as `knownKinds`). Paths point into the reply's JSON.
+ */
+export function parseLlmTemplateReport(llmText: string, opts?: ValidateOptions): LlmTemplateReport {
+  const { value, repairs, truncated } = parseLlmJsonReport(llmText);
+  return { ...validateTemplateReport(value, opts), repairs, truncated };
+}
+
+/** A document as a file may hold it: a box can have no position yet. */
+export type UnplacedTemplate = Omit<DiagramTemplate, "nodes"> & {
+  nodes: Array<Omit<DiagramNode, "x" | "y"> & Partial<Pick<DiagramNode, "x" | "y">>>;
+};
+
+/**
+ * `template`, validated from `raw`, without the positions validation filled
+ * in: a box `raw` gives no x or y has none here either.
+ *
+ * For writing a repaired document back to its file. Validation stands an
+ * unplaced box at 0,0, and written out like that it can't be told from one
+ * somebody put there: the next arrangement takes it for part of the picture,
+ * and moves the boxes round it instead of placing it.
+ */
+export function keepUnplaced(template: DiagramTemplate, raw: unknown): UnplacedTemplate {
+  // Validation keeps every node with an id, in order: the nth of these is the nth of those.
+  const from = list((migrateTemplate(raw ?? {}) as Obj).nodes).filter((n): n is Obj => isObj(n) && idOf(n.id) !== null);
+  return {
+    ...template,
+    nodes: template.nodes.map((node, i) => {
+      const kept: UnplacedTemplate["nodes"][number] = { ...node };
+      if (from[i] && !givesNumber(from[i].x)) delete kept.x;
+      if (from[i] && !givesNumber(from[i].y)) delete kept.y;
+      return kept;
+    }),
+  };
+}
 
 /**
  * Validate a document and list what validation repaired. Throws exactly
@@ -197,6 +258,10 @@ export function validateTemplateReport(raw: unknown, opts: ValidateOptions = {})
     vocab(node, "textAlign", NODE_TEXT_ALIGNS, at, defaultTextAlign(out.kind) === "center" ? `the text is centred` : `the text is left-aligned`);
     vocab(node, "textVAlign", NODE_TEXT_VALIGNS, at, `the text is centred vertically`);
     vocab(node, "captionSide", CAPTION_SIDES, at, `the name goes under the mark, or where no line is`);
+    vocab(node, "outside", LEVEL_SIDES, at, `the node is inside its parent`);
+    if (LEVEL_SIDES.includes(node.outside as (typeof LEVEL_SIDES)[number]) && !out.outside) {
+      add("not-applicable", `${at}/outside`, `"outside" says which side of its parent a child stands on, and this node has no parent, so it was dropped.`);
+    }
     // A stage is one of the task's own states when it has them, else a built-in one.
     if (given(node.stage) && node.stage !== out.stage && !out.done) {
       const states = taskStatesOf(template, out);
@@ -297,6 +362,25 @@ export function validateTemplateReport(raw: unknown, opts: ValidateOptions = {})
     vocab(edge, "direction", EDGE_DIRECTIONS, at, `it points forward`);
     vocab(edge, "startHead", EDGE_HEADS, at, `the end draws the default head`);
     vocab(edge, "endHead", EDGE_HEADS, at, `the end draws the default head`);
+    for (const key of ["startBadge", "endBadge"] as const) {
+      const badge = edge[key];
+      if (!given(badge)) continue;
+      const bat = `${at}/${key}`;
+      if (isObj(badge)) {
+        unknownKeys(badge, END_BADGE_KEYS, bat, "badge");
+        vocab(badge, "shape", END_BADGE_SHAPES, bat, out[key] ? `it is drawn as a squircle` : `there was nothing to draw`);
+        vocab(badge, "fill", END_BADGE_FILLS, bat, `it is drawn as an outline`);
+      }
+      const word = isObj(badge) ? badge.text : badge;
+      if (!out[key]) {
+        add("dropped", bat, `A badge needs a "text" or a "shape", so ${show(badge)} was dropped.`);
+      } else if (given(word) && typeof word !== "string" && typeof word !== "number") {
+        add("unknown-value", isObj(badge) ? `${bat}/text` : bat, `A badge's text is a short word, so ${show(word)} was dropped.`);
+      } else if ([...String(word ?? "").replace(/\s+/g, " ").trim()].length > MAX_END_BADGE_TEXT) {
+        add("unknown-value", isObj(badge) ? `${bat}/text` : bat, `A badge's text is at most ${MAX_END_BADGE_TEXT} characters, so this one was cut short.`);
+      }
+    }
+    vocab(edge, "labelAlign", LABEL_ALIGNS, at, `the label rides the line`);
     vocab(edge, "routing", EDGE_ROUTINGS, at, `it follows the document's routing`);
     for (const [key, endKey] of [
       ["startField", "source"],
@@ -304,6 +388,15 @@ export function validateTemplateReport(raw: unknown, opts: ValidateOptions = {})
     ] as const) {
       if (given(edge[key]) && !out[key]) {
         add("missing-reference", `${at}/${key}`, `${key} ${show(edge[key])} names no field of the ${endKey} node, so the line attaches to the box.`);
+      }
+    }
+    for (const [key, end] of [
+      ["sourcePart", "source"],
+      ["targetPart", "target"],
+    ] as const) {
+      // Settled on to what shows in an open frame, it is said by the end itself.
+      if (given(edge[key]) && !out[key] && edge[key] !== out[end]) {
+        add("missing-reference", `${at}/${key}`, `${key} ${show(edge[key])} is nothing inside the ${end} node, so the line goes to that node alone.`);
       }
     }
     date(edge, at, out.date);
@@ -353,10 +446,25 @@ export function validateTemplateReport(raw: unknown, opts: ValidateOptions = {})
       vocab(doc.settings.directed, "priority", DIRECTED_PRIORITIES, "/settings/directed", `a crossing counts three times a backward line`);
       vocab(doc.settings.directed, "method", DIRECTED_METHODS, "/settings/directed", `every method is tried`);
     }
+    if (given(doc.settings.contextMap)) {
+      const map = doc.settings.contextMap;
+      if (!isObj(map)) {
+        add("unknown-value", "/settings/contextMap", `contextMap is an object ({"hub":"a node's id"}), so ${show(map)} was dropped.`);
+      } else {
+        unknownKeys(map, ["hub"], "/settings/contextMap", "contextMap");
+        if (given(map.hub) && !template.settings?.contextMap?.hub) {
+          add("missing-reference", "/settings/contextMap/hub", `hub ${show(map.hub)} names no node, so the best-connected box is the middle.`);
+        }
+      }
+    }
     if (given(doc.settings.roadmap) && !template.settings?.roadmap) {
       add("unknown-value", "/settings/roadmap", `The roadmap axis needs a "from" date and a numeric "dayWidth", so it was dropped and is fitted to the plan.`);
     }
     vocab(doc.settings, "notation", NOTATIONS, "/settings", `both notations are drawn`);
+    vocab(doc.settings, "boundaryView", BOUNDARY_VIEWS, "/settings", `the inside of a box is shown as a map`);
+    if (given(doc.settings.inferBoundary) && typeof doc.settings.inferBoundary !== "boolean") {
+      add("unknown-value", "/settings/inferBoundary", `${show(doc.settings.inferBoundary)} isn't true or false, so a box's level shows only what was put on it.`);
+    }
     vocab(doc.settings, "htmlLines", HTML_LINES, "/settings", `the HTML page shows every line`);
     vocab(doc.settings, "htmlTimeline", HTML_TIMELINES, "/settings", `the HTML page opens with its timeline bar`);
     vocab(doc.settings, "htmlTimelineDate", HTML_TIMELINE_DATES, "/settings", `the HTML page's timeline opens on today`);
@@ -364,9 +472,9 @@ export function validateTemplateReport(raw: unknown, opts: ValidateOptions = {})
     vocab(doc.settings, "htmlLegend", HTML_LEGENDS, "/settings", `the HTML page opens with its legend`);
     if (isObj(doc.settings.legend)) {
       const legend = doc.settings.legend;
-      unknownKeys(legend, ["symbols", "lineStyles", "lineColors"], "/settings/legend", "legend");
+      unknownKeys(legend, ["symbols", "lineStyles", "lineColors", "badges"], "/settings/legend", "legend");
       vocab(legend, "symbols", LEGEND_SYMBOLS, "/settings/legend", `the legend has no key to the notation`);
-      const meanings = (key: "lineStyles" | "lineColors", known: readonly string[], what: string) => {
+      const meanings = (key: "lineStyles" | "lineColors" | "badges", known: readonly string[] | undefined, what: string) => {
         const value = legend[key];
         if (!given(value)) return;
         const at = `/settings/legend${pointer(key)}`;
@@ -375,7 +483,9 @@ export function validateTemplateReport(raw: unknown, opts: ValidateOptions = {})
           return;
         }
         for (const [name, text] of Object.entries(value)) {
-          if (!known.includes(name)) {
+          if (!known && (!name.trim() || [...name].length > MAX_END_BADGE_TEXT)) {
+            add("unknown-key", `${at}${pointer(name)}`, `"${name}" isn't a word a badge can hold (1 to ${MAX_END_BADGE_TEXT} characters), so its meaning was dropped.`);
+          } else if (known && !known.includes(name)) {
             add("unknown-key", `${at}${pointer(name)}`, `"${name}" isn't a ${what} (${known.join(", ")}), so its meaning was dropped.`);
           } else if (typeof text !== "string") {
             if (given(text)) add("unknown-value", `${at}${pointer(name)}`, `A meaning is a few words of text, so ${show(text)} was dropped.`);
@@ -388,6 +498,7 @@ export function validateTemplateReport(raw: unknown, opts: ValidateOptions = {})
       };
       meanings("lineStyles", EDGE_STYLES, "line style");
       meanings("lineColors", EDGE_COLORS, "line colour");
+      meanings("badges", undefined, "badge");
     } else if (given(doc.settings.legend)) {
       add("unknown-value", "/settings/legend", `legend is an object ({"symbols":"show"}), so ${show(doc.settings.legend)} was dropped.`);
     }

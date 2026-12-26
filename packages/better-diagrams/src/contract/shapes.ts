@@ -22,8 +22,18 @@ import { approxTextWidth, wrapText } from "./text";
  *   circle-double  — something that happens on the way: two rings
  *   diamond-cross / -plus / -ring — a gateway: one path, every path, any of them
  *
- * The circles and the marked diamonds are GLYPHS (`isGlyphShape`): small, with
- * the node's name under them instead of inside.
+ * and the ones the methods of methods.ts draw with:
+ *
+ *   ellipse        — a use case, a data flow's process: an oval with its name inside
+ *   store          — a data flow's store: a box whose top and bottom are ruled
+ *   folder         — a package: a box with a tab
+ *   cube           — a node something is deployed to: a box with a depth
+ *   octagon        — a box with its corners cut off
+ *   note           — a sheet with one corner folded over
+ *   gate-and / -or — a fault tree's gates
+ *
+ * The circles, the marked diamonds and the gates are GLYPHS (`isGlyphShape`):
+ * small, with the node's name under them instead of inside.
  */
 export const NODE_SHAPES = [
   "card",
@@ -41,6 +51,14 @@ export const NODE_SHAPES = [
   "diamond-cross",
   "diamond-plus",
   "diamond-ring",
+  "ellipse",
+  "store",
+  "folder",
+  "cube",
+  "octagon",
+  "note",
+  "gate-and",
+  "gate-or",
   // Not an outline at all: the node's icon, standing on its own.
   "icon",
 ] as const;
@@ -57,13 +75,18 @@ export function isCircleShape(shape: NodeShape | undefined): boolean {
   return shape === "circle" || shape === "circle-bold" || shape === "circle-double";
 }
 
+/** A fault tree's gate. */
+export function isGateShape(shape: NodeShape | undefined): boolean {
+  return shape === "gate-and" || shape === "gate-or";
+}
+
 /**
  * A shape a line meets only at the middle of a side: a diamond's four points,
- * a circle's four quarters. Two lines onto one side share that point; spread
+ * a circle's four quarters, a gate's one output and one input. Two lines onto one side share that point; spread
  * along the side, as on a box, they would end in thin air.
  */
 export function isPointedShape(shape: NodeShape | undefined): boolean {
-  return isDiamondShape(shape) || isCircleShape(shape);
+  return isDiamondShape(shape) || isCircleShape(shape) || isGateShape(shape);
 }
 
 /**
@@ -72,7 +95,7 @@ export function isPointedShape(shape: NodeShape | undefined): boolean {
  * (`captionLines`) and is never made to fit inside.
  */
 export function isGlyphShape(shape: NodeShape | undefined): boolean {
-  return isCircleShape(shape) || (isDiamondShape(shape) && shape !== "diamond") || shape === "icon";
+  return isCircleShape(shape) || isGateShape(shape) || (isDiamondShape(shape) && shape !== "diamond") || shape === "icon";
 }
 
 /**
@@ -131,6 +154,31 @@ export const SUBROUTINE_BAR = 9;
 /** The corner of a rounded box: a state's. */
 export function roundedRadius(w: number, h: number): number {
   return Math.min(18, h / 2, w / 2);
+}
+
+/** A folder's tab: how far it rises above the box, and how wide it is. */
+export function folderTab(w: number, h: number): { w: number; h: number } {
+  return { w: Math.min(72, w * 0.42), h: Math.min(12, h * 0.16) };
+}
+
+/** How far a cube's back stands up and to the right of its front. */
+export function cubeDepth(w: number, h: number): number {
+  return Math.min(12, h * 0.16, w * 0.1);
+}
+
+/** How much of each corner an octagon is without. */
+export function octagonCut(w: number, h: number): number {
+  return Math.min(16, h * 0.24, w * 0.12);
+}
+
+/** The folded corner of a note. */
+export function noteFold(w: number, h: number): number {
+  return Math.min(14, h * 0.2, w * 0.12);
+}
+
+/** How far an OR gate's foot is hollowed out. */
+export function gateHollow(h: number): number {
+  return h * 0.2;
 }
 
 /** Room a shape's outline takes from its box, on top of the card's own padding. */
@@ -202,6 +250,20 @@ export function shapeInsets(shape: NodeShape, w: number, h: number): ShapeInsets
       return { top: 0, bottom: 0, inline: SUBROUTINE_BAR - 2 };
     case "rounded":
       return { top: 0, bottom: 0, inline: roundedRadius(w, h) * 0.25 };
+    case "ellipse":
+      // The box an ellipse holds, less the card's own padding, which already
+      // keeps text off the outline at the middle of each side.
+      return { top: h * 0.12, bottom: h * 0.12, inline: w * 0.1 };
+    case "folder":
+      return { top: folderTab(w, h).h, bottom: 0, inline: 0 };
+    case "cube": {
+      const d = cubeDepth(w, h);
+      return { top: d, bottom: 0, inline: d * 0.8 };
+    }
+    case "octagon":
+      return { top: 0, bottom: 0, inline: octagonCut(w, h) * 0.4 };
+    case "note":
+      return { top: 0, bottom: 0, inline: noteFold(w, h) * 0.3 };
     default:
       return { top: 0, bottom: 0, inline: 0 };
   }

@@ -55,7 +55,14 @@ async function openPage(template: DiagramTemplate, extra: Partial<ExportContext>
 describe("the hierarchy in the page", () => {
   it("draws each level a second way after its diagram, and one button switches every level", async () => {
     const p = await openPage(migration);
+    const parents = new Set(migration.nodes.map((n) => n.parentId));
     for (const section of p.doc.querySelectorAll("section[data-view]")) {
+      const key = section.getAttribute("data-view")!;
+      // A box with only a boundary map holds nothing to put in order.
+      if (key && !parents.has(key)) {
+        expect(section.querySelectorAll('svg[data-face="hierarchy"]')).toHaveLength(0);
+        continue;
+      }
       const faces = [...section.querySelectorAll("svg")].map((svg) => svg.getAttribute("data-face"));
       // The diagram first: what the page reads its size and its rows from.
       expect(faces[0]).toBe("diagram");

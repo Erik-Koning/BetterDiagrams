@@ -177,6 +177,39 @@ test("a conflict inside the save debounce: the file on disk wins", async ({ stud
   expect((nodeOf(onDisk, "design") as { done?: boolean }).done).toBeUndefined();
 });
 
+test("an outside edit the app was never told of still wins over the save that would land on it", async ({ studio, page }) => {
+  // The word of a change goes missing on the way to the page: a watcher too late, a socket reconnecting.
+  await page.routeWebSocket(/.*/, (socket) => {
+    const server = socket.connectToServer();
+    server.onMessage((message) => {
+      if (!String(message).includes("better-diagrams:template")) socket.send(message);
+    });
+  });
+  const { path } = await openPlan(studio, SCRATCH);
+  const check = page.locator('.react-flow__node[data-id="design"]').getByRole("checkbox");
+  editOnDisk(path, (doc) => {
+    nodeOf(doc, "ship").label = "Ship (moved to Friday)";
+  });
+  await page.waitForTimeout(500);
+  await expect(title(page, "ship")).toHaveText("Ship");
+  await check.click();
+  await expect(title(page, "ship")).toHaveText("Ship (moved to Friday)");
+  await expect(reloadToasts(page)).toHaveCount(1);
+  expect((nodeOf(read(path), "design") as { done?: boolean }).done).toBeUndefined();
+
+  // From there on it saves; also over a file that was only written another way.
+  writeFileSync(path, JSON.stringify(read(path)));
+  await check.click();
+  await expect.poll(() => (nodeOf(read(path), "design") as { done?: boolean }).done).toBe(true);
+  expect(nodeOf(read(path), "ship").label).toBe("Ship (moved to Friday)");
+
+  // And one that added what this editor can't keep is asked about, unseen as it was.
+  editOnDisk(path, (doc) => void Object.assign(nodeOf(doc, "ship"), { owner: "team-payments" }));
+  await check.click();
+  await expect(page.locator("[data-sonner-toast]").filter({ hasText: "will remove 1 thing" })).toContainText('"owner"');
+  expect(nodeOf(read(path), "ship")).toHaveProperty("owner", "team-payments");
+});
+
 test("an edit made while the app was closed wins at startup, and is not overwritten", async ({ studio, context }) => {
   const { path } = await openPlan(studio, SCRATCH);
   await studio.page.close();
@@ -254,15 +287,15 @@ test("a linked folder lists its diagrams at any depth and leaves other JSON out;
   // package.json is counted under the caption rather than listed.
   await studio.goto();
   await page.getByRole("button", { name: "Settings", exact: true }).click();
-  const menu = page.getByRole("menu", { name: "Settings", exact: true });
+  const menu = page.getByRole("dialog", { name: "Settings", exact: true });
   await expect(menu.getByText("Linked / better-diagrams-e2e-linked")).toBeVisible();
-  await expect(menu.getByRole("menuitem").filter({ hasText: diagram }).first()).toBeEnabled();
-  await expect(menu.getByRole("menuitem").filter({ hasText: nested })).toBeEnabled();
-  await expect(menu.getByRole("menuitem").filter({ hasText: pkg })).toHaveCount(0);
+  await expect(menu.getByRole("button").filter({ hasText: diagram }).first()).toBeEnabled();
+  await expect(menu.getByRole("button").filter({ hasText: nested })).toBeEnabled();
+  await expect(menu.getByRole("button").filter({ hasText: pkg })).toHaveCount(0);
   await expect(menu.getByText(/other JSON files? (isn't a diagram|aren't diagrams)/)).toBeVisible();
 
   // The nested one opens live like any other: an edit saves back to it.
-  await menu.getByRole("menuitem").filter({ hasText: nested }).click();
+  await menu.getByRole("button").filter({ hasText: nested }).click();
   await expect(title(page, "design")).toHaveText("Design");
   await page.locator('.react-flow__node[data-id="design"]').getByRole("checkbox").click();
   await expect.poll(() => (nodeOf(read(join(E2E_LINKED_DIR, nested)), "design") as { done?: boolean }).done).toBe(true);
@@ -388,8 +421,8 @@ test("a folder linked from the menu lists its diagrams live, is kept for the nex
   const { dir, file } = planFolder(base);
   await studio.goto();
   await page.getByRole("button", { name: "Settings", exact: true }).click();
-  const menu = page.getByRole("menu", { name: "Settings", exact: true });
-  await menu.getByRole("menuitem").filter({ hasText: "Link a folder…" }).click();
+  const menu = page.getByRole("dialog", { name: "Settings", exact: true });
+  await menu.getByRole("button").filter({ hasText: "Link a folder…" }).click();
   await menu.getByLabel("Folder path").fill(dir);
   await menu.getByRole("button", { name: "Link", exact: true }).click();
   await expect(menu.getByText(`Linked / ${base}`, { exact: true })).toBeVisible();
@@ -402,7 +435,7 @@ test("a folder linked from the menu lists its diagrams live, is kept for the nex
 
   // Unlinking stops the sync; the file it was bound to stays where it is.
   await page.getByRole("button", { name: "Settings", exact: true }).click();
-  await menu.getByRole("menuitem").filter({ hasText: `Unlink ${base}` }).click();
+  await menu.getByRole("button").filter({ hasText: `Unlink ${base}` }).click();
   await expect.poll(savedLinks).not.toContain(dir);
   await expect
     .poll(async () => {
@@ -552,7 +585,7 @@ test.describe("linked files", () => {
 
     // Unlinking takes the link away and leaves the file; the open copy carries on unbound.
     await page.getByRole("button", { name: "Settings", exact: true }).click();
-    await page.getByRole("menu", { name: "Settings", exact: true }).getByRole("menuitem", { name: `Unlink ${basename(E2E_PICK_FILE)}` }).click();
+    await page.getByRole("dialog", { name: "Settings", exact: true }).getByRole("button", { name: `Unlink ${basename(E2E_PICK_FILE)}` }).click();
     await expect.poll(isLink).toBe(false);
     expect(existsSync(E2E_PICK_FILE)).toBe(true);
     await expect
@@ -728,10 +761,10 @@ test.describe("linked files", () => {
     await expect(warning).toBeVisible();
     expect(existsSync(E2E_PICK_FILE)).toBe(false);
     await page.getByRole("button", { name: "Settings", exact: true }).click();
-    const menu = page.getByRole("menu", { name: "Settings", exact: true });
-    await expect(menu.getByRole("menuitem").filter({ hasText: "which is missing" })).toBeVisible();
-    await expect(menu.getByRole("menuitem", { name: `Re-link ${basename(E2E_PICK_FILE)}` })).toBeVisible();
-    await page.getByRole("button", { name: "Settings", exact: true }).click();
+    const menu = page.getByRole("dialog", { name: "Settings", exact: true });
+    await expect(menu.getByRole("button").filter({ hasText: "which is missing" })).toBeVisible();
+    await expect(menu.getByRole("button", { name: `Re-link ${basename(E2E_PICK_FILE)}` })).toBeVisible();
+    await page.getByRole("button", { name: "Close settings" }).click();
 
     // Re-link… from the warning; the dialog answers where the file is now.
     writeFileSync(E2E_PICK_ANSWER, moved);
@@ -788,7 +821,7 @@ test.describe("linked files", () => {
     // Re-link… from the menu; the dialog answers where the file is now.
     writeFileSync(E2E_PICK_ANSWER, moved);
     await page.getByRole("button", { name: "Settings", exact: true }).click();
-    await page.getByRole("menu", { name: "Settings", exact: true }).getByRole("menuitem", { name: `Re-link ${basename(E2E_PICK_FILE)}` }).click();
+    await page.getByRole("dialog", { name: "Settings", exact: true }).getByRole("button", { name: `Re-link ${basename(E2E_PICK_FILE)}` }).click();
     await expect.poll(() => repointed).toBe(true);
     expect(realpathSync(link)).toBe(realpathSync(moved));
     // The watcher reports the file under the link in that window. Linux's sees
@@ -982,8 +1015,8 @@ test.describe("save as", () => {
     // From the Settings menu this time, onto the diagram that's there: Replace writes over it.
     await page.getByRole("button", { name: "Settings", exact: true }).click();
     await page
-      .getByRole("menu", { name: "Settings", exact: true })
-      .getByRole("menuitem", { name: /^Save .* as…/ })
+      .getByRole("dialog", { name: "Settings", exact: true })
+      .getByRole("button", { name: /^Save .* as…/ })
       .click();
     // It starts beside the file this one is open from, under its name.
     await expect(field).toHaveValue(target);

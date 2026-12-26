@@ -2,7 +2,7 @@
  * presentation.ts — the content/presentation split.
  *
  * One document, two homes. The CONTENT form is a template with the placement
- * stripped: nodes without `x/y/w/h`, edges without `labelT/start/end/points`
+ * stripped: nodes without `x/y/w/h`, edges without `labelT/labelAlign/start/end/points`
  * — everything an AI needs to reason about the architecture and nothing it
  * can mangle about the layout. The PRESENTATION form is the placement alone,
  * keyed by element id. Merging the two rebuilds the original template
@@ -33,6 +33,7 @@ import {
   type ViewRecord,
 } from "./schema";
 import { autoLayout, placeUnpositioned } from "./layout";
+import { LABEL_ALIGNS, type LabelAlign } from "./line-ends";
 
 export type { ViewRecord } from "./schema";
 
@@ -57,6 +58,7 @@ export interface EdgeRoute {
   source?: string;
   target?: string;
   labelT?: number;
+  labelAlign?: LabelAlign;
   start?: EdgeAnchor;
   end?: EdgeAnchor;
   points?: Array<[number, number]>;
@@ -94,7 +96,8 @@ function cleanAnchor(raw: unknown): EdgeAnchor | undefined {
   const side = raw.side as EdgeAnchorSide;
   const t = finite(raw.t) ? Math.min(1, Math.max(0, raw.t)) : 0.5;
   const auto = raw.auto === true ? { auto: true } : {};
-  return t === 0.5 ? { side, ...auto } : { side, t, ...auto };
+  const through = raw.through === true ? { through: true } : {};
+  return { side, ...(t === 0.5 ? {} : { t }), ...auto, ...through };
 }
 
 function cleanPoints(raw: unknown): Array<[number, number]> | undefined {
@@ -142,16 +145,18 @@ export function validatePresentation(raw: unknown): DiagramPresentation {
       const start = cleanAnchor(rec.start);
       const end = cleanAnchor(rec.end);
       const points = cleanPoints(rec.points);
+      const labelAlign = LABEL_ALIGNS.find((align) => align === rec.labelAlign);
       const route: EdgeRoute = {
         ...(typeof rec.source === "string" && rec.source ? { source: rec.source } : {}),
         ...(typeof rec.target === "string" && rec.target ? { target: rec.target } : {}),
         ...(labelT !== undefined && labelT !== 0.5 ? { labelT } : {}),
+        ...(labelAlign ? { labelAlign } : {}),
         ...(start ? { start } : {}),
         ...(end ? { end } : {}),
         ...(points ? { points } : {}),
       };
       // A record that says nothing beyond its endpoints says nothing at all.
-      if (route.labelT !== undefined || route.start || route.end || route.points) edges[id] = route;
+      if (route.labelT !== undefined || route.labelAlign || route.start || route.end || route.points) edges[id] = route;
     }
     if (Object.keys(edges).length) out.edges = edges;
   }
@@ -189,17 +194,18 @@ export function splitTemplate(
 
   const edgeRecords: Record<string, EdgeRoute> = {};
   const edges = t.edges.map((e) => {
-    const { labelT, start, end, points, ...rest } = e;
+    const { labelT, labelAlign, start, end, points, ...rest } = e;
     const route: EdgeRoute = {
       source: e.source,
       target: e.target,
       // 0.5 is the default the validator resynthesises — never stored.
       ...(labelT !== undefined && labelT !== 0.5 ? { labelT } : {}),
+      ...(labelAlign ? { labelAlign } : {}),
       ...(start ? { start } : {}),
       ...(end ? { end } : {}),
       ...(points ? { points } : {}),
     };
-    if (route.labelT !== undefined || route.start || route.end || route.points) {
+    if (route.labelT !== undefined || route.labelAlign || route.start || route.end || route.points) {
       edgeRecords[e.id] = route;
     }
     return rest as DiagramEdge;

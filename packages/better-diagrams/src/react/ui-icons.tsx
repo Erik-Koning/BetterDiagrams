@@ -89,6 +89,9 @@ export const UI_ICONS = {
   /** A level as a hierarchy: a layer across the top, and what is under it filling its width. */
   hierarchy: ["M3.5 4h17v5h-17z", "M3.5 12h7.5v8h-7.5z", "M13 12h7.5v8H13z"],
 
+  /** Rows with a bar to each side of one line: how much relies on it, and its number. */
+  hotspots: ["M12 3.5v17", "M12 6h8.5", "M12 12h4", "M12 18h6", "M12 6H5", "M12 12H3.5", "M12 18H9"],
+
   // ── Files and views ──────────────────────────────────────────────────────
   /** Export writes a file out to the disk: the download arrow. */
   download: ["M12 3.5v11.5", "M7.5 10.5L12 15l4.5-4.5", "M4 20h16"],

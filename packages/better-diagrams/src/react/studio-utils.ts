@@ -22,6 +22,7 @@ import {
   type DiagramTemplate,
   type GroupContents,
 } from "../contract/schema";
+import { levelCardSide } from "../contract/boundary-views";
 import { documentNodeId } from "./path-view";
 import {
   type TimelineFuture,
@@ -37,15 +38,15 @@ import type { StudioSelection } from "./ArchitectureStudio";
  * A canvas selection in DOCUMENT terms: a zone loses its canvas prefix, a
  * collapse-rerouted edge resolves to the document edge it stands in for
  * (deduped — several hidden edges can share one stand-in), a ghost resolves
- * to the document element it projects, and the boundary frame is nothing.
+ * to the document element it projects, and a level's frame to the box it is.
  */
 export function documentSelection(nodeIds: readonly string[], edgeIds: readonly string[]): StudioSelection {
   return {
     nodes: [
       ...new Set(
         nodeIds
-          .filter((id) => !isZoneNodeId(id) && !isBoundaryNodeId(id))
-          .map((id) => (isGhostNodeId(id) ? ghostSourceId(id) : id)),
+          .filter((id) => !isZoneNodeId(id))
+          .map(documentNodeOf),
       ),
     ],
     edges: [
@@ -93,6 +94,8 @@ export function viewSignatureOf(
   containerKinds?: readonly string[],
   /** A read-only viewer's fold override — view state, like `showHidden`. */
   viewFold: GroupContents | null = null,
+  /** Their own way of seeing the inside of a box, likewise. */
+  viewLevel: string | null = null,
 ): string {
   const zones = (template.zones ?? []).map((z) => `${z.id}:${z.provider}`).join("|");
   // Every container drawn closed — its own flag, or the document's fold. The
@@ -104,7 +107,7 @@ export function viewSignatureOf(
   // splits on it to separate edits (provider switch, collapse → commit) from
   // pure view changes (ghost toggle, drill focus → no undo entry). Anything
   // document-derived added later must go BEFORE that marker; view state after.
-  return `${zones}|collapsed:${collapsed}|hidden:${showHidden}|focus:${focusId ?? ""}|fold:${viewFold ?? ""}`;
+  return `${zones}|collapsed:${collapsed}|hidden:${showHidden}|focus:${focusId ?? ""}|fold:${viewFold ?? ""}|boundary:${viewLevel ?? ""}`;
 }
 
 /** The longest prefix of the focus stack whose nodes still exist in `doc`. */
@@ -145,22 +148,60 @@ export function pruneFocusStack(doc: DiagramTemplate, stack: readonly string[]):
 }
 
 /**
- * View-only affordance pass over a scoped canvas: the boundary frame is
- * scenery (locked already stops drags; selection would put a dead-end in the
- * inspector), and ghosts move only to be tidied — their drags land in
- * `meta.views`, handled by drag-stop, not by the ordinary commit path.
+ * What an editor adds to the canvas of a level drawn from `doc`.
+ *
+ * The frame takes lines like any box, and is not dragged: its place follows
+ * from what it wraps. It is picked by its name and its edge (see `GroupNode`)
+ * rather than by React Flow, whose rubber band would take the frame along with
+ * anything banded inside it. It carries the document the canvas was drawn
+ * from, so an edit is always read against that one, however many documents
+ * later it is read (`shownFrom`).
+ *
+ * A side's card (`levelCardSide`) is a backdrop: a press on it lands on the
+ * canvas, as one beside it would.
+ *
+ * A line that stands for several says so (`bundle`): the rest are lines of the
+ * document, `own`, and are edited here as themselves. Each derived line is read
+ * out by the names at its ends, whose ids here are no one's to hear.
  */
-export function decorateScopedNodes(nodes: Node[]): Node[] {
-  return nodes.map((n) =>
-    isBoundaryNodeId(n.id)
-      ? // Not selectable (its inspector would be a dead end) and not
-        // draggable (the frame is derived from what it wraps) — but very
-        // much CONNECTABLE: an edge drawn to the frame is an edge to the
-        // component itself, which is how you wire this level to its parent.
-        { ...n, selectable: false, draggable: false }
-      : n,
-  );
+export function decorateLevel(
+  canvas: { nodes: Node[]; edges: Edge[] },
+  doc: DiagramTemplate,
+  own: ReadonlyMap<string, string>,
+  /** Drawn a reader's own way, which is nothing the document says: nothing is read back off it. */
+  viewed = false,
+): { nodes: Node[]; edges: Edge[] } {
+  const names = new Map(canvas.nodes.map((n) => [n.id, (n.data as { label?: string }).label?.trim() || "an unnamed box"]));
+  return {
+    nodes: canvas.nodes.map((n) =>
+      !isBoundaryNodeId(n.id)
+        ? n
+        : levelCardSide(n.id)
+          ? { ...n, selectable: false, draggable: false, connectable: false, focusable: false, style: { ...n.style, pointerEvents: "none" } }
+          : { ...n, selectable: false, draggable: false, data: { ...n.data, shownFrom: doc, ...(viewed ? { viewed } : {}) } },
+    ),
+    edges: canvas.edges.map((line) => {
+      if (!isGhostEdgeId(line.id)) return line;
+      const e = { ...line, ariaLabel: `Edge from ${names.get(line.source) ?? line.source} to ${names.get(line.target) ?? line.target}` };
+      if (own.has(e.id)) return e;
+      const bundle = { ...e, data: { ...e.data, bundle: true } };
+      // A card's arrow is a side's, and no line of the document's at all.
+      return levelCardSide(e.source) || levelCardSide(e.target) ? { ...bundle, selectable: false, focusable: false, className: "as-edge--side" } : bundle;
+    }),
+  };
 }
+
+/** The document a level's canvas was drawn from; undefined for any other canvas. */
+export function shownFrom(nodes: readonly Node[]): DiagramTemplate | undefined {
+  return nodes.find((n) => isBoundaryNodeId(n.id))?.data.shownFrom as DiagramTemplate | undefined;
+}
+
+/** Whether a level's canvas was drawn a reader's own way, over the document's. */
+export const drawnForReader = (nodes: readonly Node[]): boolean => nodes.some((n) => isBoundaryNodeId(n.id) && !!n.data.viewed);
+
+/** Whether a canvas line stands for several, so that there is no one line to edit through it. */
+export const isBundleEdge = (edge: { id: string; data?: unknown }): boolean =>
+  (isCollapsedEdgeId(edge.id) || isGhostEdgeId(edge.id)) && !!(edge.data as { bundle?: boolean } | undefined)?.bundle;
 
 /**
  * Flag the canvas for the scrub cursor: later elements are either greyed out
@@ -237,4 +278,23 @@ export function sortByDepth(nodes: Node[]): Node[] {
     return d;
   };
   return [...zoneNodes, ...[...nodes].sort((a, b) => depth(a) - depth(b))];
+}
+
+type Spot = { x: number; y: number; w: number; h: number };
+
+/** Clear space left between a new box and what is there. */
+const SPOT_GAP = 40;
+/** How many boxes away from where it was wanted a new one may go before it is put there anyway. */
+const SPOT_REACH = 4;
+
+/** Where a new box goes: where it is wanted, or the nearest place beside that with nothing on it. */
+export function freeSpot(wanted: Spot, taken: readonly Spot[]): { x: number; y: number } {
+  const [across, down] = [wanted.w + SPOT_GAP, wanted.h + SPOT_GAP];
+  const steps = Array.from({ length: SPOT_REACH * 2 + 1 }, (_, i) => i - SPOT_REACH);
+  const spots = steps
+    .flatMap((i) => steps.map((j) => ({ x: wanted.x + i * across, y: wanted.y + j * down, far: Math.hypot(i * across, j * down) })))
+    // As near one way as another, below comes first, then to the right.
+    .sort((a, b) => a.far - b.far || b.y - a.y || b.x - a.x);
+  const free = spots.find((s) => !taken.some((t) => s.x < t.x + t.w && t.x < s.x + wanted.w && s.y < t.y + t.h && t.y < s.y + wanted.h));
+  return { x: free?.x ?? wanted.x, y: free?.y ?? wanted.y };
 }

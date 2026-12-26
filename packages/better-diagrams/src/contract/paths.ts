@@ -115,8 +115,17 @@ export interface PathGlow {
 /** The slice of a document `resolvePath` reads — structural, so a view doc serves too. */
 export interface PathDocument {
   nodes: ReadonlyArray<{ id: string }>;
-  edges: ReadonlyArray<{ id: string; source: string; target: string }>;
+  edges: ReadonlyArray<{ id: string; source: string; target: string; sourcePart?: string; targetPart?: string }>;
 }
+
+/**
+ * What a line joins: the box at each end and, where it goes on to something
+ * inside that, the part too. A walk may arrive at either.
+ */
+export const lineEnds = (e: PathDocument["edges"][number]): { from: string[]; to: string[] } => ({
+  from: e.sourcePart ? [e.source, e.sourcePart] : [e.source],
+  to: e.targetPart ? [e.target, e.targetPart] : [e.target],
+});
 
 type Hop = Omit<ResolvedPathStep, "index">;
 
@@ -141,13 +150,15 @@ export function resolvePath(doc: PathDocument, path: Pick<DiagramPath, "id" | "s
   const walkable = doc.edges.filter((e) => nodeIds.has(e.source) && nodeIds.has(e.target));
   const edgeById = new Map(walkable.map((e) => [e.id, e]));
   /** Edges by the unordered pair they join, for the one-edge inference. */
-  const between = new Map<string, Array<{ id: string; source: string; target: string }>>();
+  const between = new Map<string, Array<PathDocument["edges"][number]>>();
   const pairKey = (a: string, b: string) => (a < b ? `${a} ${b}` : `${b} ${a}`);
   for (const e of walkable) {
-    const key = pairKey(e.source, e.target);
-    const list = between.get(key);
-    if (list) list.push(e);
-    else between.set(key, [e]);
+    const { from, to } = lineEnds(e);
+    for (const key of from.flatMap((a) => to.map((b) => pairKey(a, b)))) {
+      const list = between.get(key);
+      if (list) list.push(e);
+      else between.set(key, [e]);
+    }
   }
 
   const hops: Hop[] = [];
@@ -167,41 +178,44 @@ export function resolvePath(doc: PathDocument, path: Pick<DiagramPath, "id" | "s
     hops.push(reversed ? { kind: "edge", id, reversed: true } : { kind: "edge", id });
   };
 
-  /** The far end of the last explicitly named edge, owed to the chain. */
+  /** The far end of the last explicitly named edge, owed to the chain; and what else would do for it. */
   let owed: string | null = null;
+  let within: string[] = [];
 
   for (const raw of path.steps) {
     const edge = edgeById.get(raw);
     const isNode = nodeIds.has(raw);
     const on = standingOn();
-    const asEdge = !!edge && (!isNode || (on !== null && (edge.source === on || edge.target === on)));
+    const ends = edge && lineEnds(edge);
+    const asEdge = !!edge && (!isNode || (on !== null && [...ends!.from, ...ends!.to].includes(on)));
 
-    if (asEdge && edge) {
+    if (asEdge && edge && ends) {
       if (owed !== null) {
         pushNode(owed);
         owed = null;
       }
       const from = standingOn();
-      const near = from !== null && (edge.source === from || edge.target === from) ? from : edge.source;
+      const near = from !== null && [...ends.from, ...ends.to].includes(from) ? from : edge.source;
       pushNode(near);
-      const reversed = near === edge.target && edge.source !== edge.target;
+      const reversed = ends.to.includes(near) && edge.source !== edge.target;
       pushEdge(edge.id, reversed);
       owed = reversed ? edge.source : edge.target;
+      within = reversed ? ends.from : ends.to;
       continue;
     }
 
     if (!isNode) continue; // unknown id — nothing to light
 
     if (owed !== null) {
-      if (owed !== raw) pushNode(owed);
+      if (!within.includes(raw)) pushNode(owed);
       owed = null;
     }
     const from = standingOn();
     if (from !== null && from !== raw) {
       const joining = between.get(pairKey(from, raw)) ?? [];
       if (joining.length === 1) {
-        const e = joining[0];
-        pushEdge(e.id, e.target === from && e.source !== e.target);
+        const e = joining[0]!;
+        pushEdge(e.id, lineEnds(e).to.includes(from) && e.source !== e.target);
       }
     }
     pushNode(raw);
