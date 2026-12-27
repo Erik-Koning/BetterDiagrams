@@ -3,10 +3,26 @@
 All notable changes to `@mosphere/better-diagrams`. The public API is pinned in
 `packages/better-diagrams/etc/*.api.md`; a change there is listed here.
 
-## Unreleased
+## 0.9.0 — 2026-12-27
 
 ### Added
 
+- **A Claude Code skill.** `/plugin marketplace add Erik-Koning/BetterDiagrams`, then
+  `/plugin install better-diagrams@better-diagrams`. Claude reads the format, writes the diagram as a file in
+  your repo, checks it, looks at it, and opens it in your browser for you to change. The README's new section,
+  *With Claude, or another agent*, says which way in fits which app.
+- **`better-diagrams render <file>`** draws a diagram to a PNG or an SVG as the editor does, one level of it
+  (`--level`), light or dark (`--theme`), in either look (`--look`). A PNG takes a Chromium browser on the
+  machine, or `@resvg/resvg-js`, now an optional peer dependency.
+- **`better-diagrams mcp <folder>`**, a Model Context Protocol server for apps where an agent has no terminal:
+  the tools the VS Code extension gives its chat, and three to read, write and look at a diagram. It reaches
+  only that folder, opens no port, never writes over a change it hasn't read, and has the agent ask before it
+  rearranges a diagram a person has arranged. It speaks the 2026-07-28 protocol and the ones back to 2024-11-05.
+- `better-diagrams prompt --out <format.md>` writes the format to a file, for an agent whose shell cuts long
+  output short.
+- **`bd-layout add <file>`** places the boxes with no position, each beside what it's wired to, and leaves the
+  rest where it is.
+- `onEdit` in `DiskStoreOptions`: told the path of a file once a person's change in the editor is saved to it.
 - **Diagramming methods.** Fourteen packs of kinds, line kinds and prompt sections: IDEF0, data flow
   (with STRIDE threat models), ArchiMate 3.2 and 4, UML structure, SysML, strategic domain-driven design,
   event storming, Wardley maps, Team Topologies, AI agent architecture, assurance cases (GSN), fault and

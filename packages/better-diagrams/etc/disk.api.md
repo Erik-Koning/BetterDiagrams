@@ -52,6 +52,7 @@ export interface DiskStoreOptions {
     // (undocumented)
     logger?: DiskLogger;
     notify?: (event: string, data: unknown) => void;
+    onEdit?: (path: string) => void;
     watcher?: DiskWatcher;
 }
 

@@ -12,6 +12,11 @@
  *       clear overlaps, route lines and labels around what's in the way. A box
  *       without a position is placed first, beside what it's wired to.
  *
+ *   bd-layout add <file.json> [--write | --out <file>]
+ *       Place the boxes without a position, each beside what it's wired to, and
+ *       move nothing else but to make room in a frame that grew. The one to run
+ *       after adding to a diagram a person has arranged.
+ *
  *   bd-layout place <file.json> [--mode <m>] [--algorithm <a>] [--direction <d>]
  *                               [--shape <s>] [--spacing <s>] [--write | --out <file>]
  *       Place everything from the graph, ignoring where things are now, the way
@@ -112,12 +117,13 @@ function fail(message) {
 const USAGE = [
   "usage: bd-layout lint <file.json> [--json] [--min-score <n>] [--all-canvases]",
   "       bd-layout fix <file.json> [--write | --out <file>] [--all-canvases]",
+  "       bd-layout add <file.json> [--write | --out <file>]",
   "       bd-layout place <file.json> [--mode auto|flow|untangle|directed|roadmap|context-map] [--algorithm <a>] [--direction <d>] [--shape <s>] [--spacing <s>] [--write | --out <file>]",
   "       bd-layout place <file.json> --mode directed [--priority <p>] [--method <m>] [--direction <d>] [--write | --out <file>]",
   "       bd-layout place <file.json> --mode context-map [--hub <id>] [--spacing <s>] [--write | --out <file>]",
   "       bd-layout best <file.json> [--write | --out <file>]",
   "       each also takes --kinds <a,b> and --container-kinds <a,b> for kinds of your own,",
-  "       and fix, place and best take --force to write a file that reading changed",
+  "       and fix, add, place and best take --force to write a file that reading changed",
 ].join("\n");
 
 function oneOf(value, allowed, name) {
@@ -132,7 +138,7 @@ if (flags.help || !command) {
   console.error(USAGE);
   process.exit(flags.help ? 0 : 2);
 }
-if (!["lint", "fix", "place", "best"].includes(command)) fail(`no command "${command}". ${USAGE}`);
+if (!["lint", "fix", "add", "place", "best"].includes(command)) fail(`no command "${command}". ${USAGE}`);
 if (!file) fail(`${command} wants a diagram file. ${USAGE}`);
 
 let raw;
@@ -205,7 +211,7 @@ for (const key of Object.keys(options)) if (options[key] === undefined) delete o
 
 let result;
 let note;
-if (command === "fix") {
+if (command === "fix" || command === "add") {
   // A box without a position isn't part of the arrangement: it is placed first, beside what
   // it's wired to. With none placed at all there is no arrangement to place it in. One standing
   // outside its parent never has a position: its parent's level works out where it goes.
@@ -213,9 +219,15 @@ if (command === "fix") {
   const unplaced = boxes.filter((n) => n.x === undefined || n.y === undefined).map((n) => n.id);
   const first = unplaced.length && unplaced.length < boxes.length ? placeAdded(doc, unplaced, kindOptions) : { template: doc, beside: [], stacked: [] };
   const added = [...first.beside, ...first.stacked];
-  result = polishLayout(first.template, options);
-  const polished = result === first.template ? "nothing a polish could improve" : "polished";
-  note = added.length ? `placed ${added.join(", ")}, which had no position; ${polished}` : polished;
+  if (command === "add") {
+    if (unplaced.length && unplaced.length === boxes.length) fail(`nothing in ${file} has a position yet, so there is nothing to add to: \`bd-layout best\` lays it all out`);
+    result = added.length ? first.template : doc;
+    note = added.length ? `placed ${added.join(", ")}` : "every box has a position already";
+  } else {
+    result = polishLayout(first.template, options);
+    const polished = result === first.template ? "nothing a polish could improve" : "polished";
+    note = added.length ? `placed ${added.join(", ")}, which had no position; ${polished}` : polished;
+  }
 } else if (command === "place") {
   const mode = oneOf(flags.mode, ARRANGE_MODES, "mode") ?? doc.settings?.arrange ?? "auto";
   const priority = oneOf(flags.priority, DIRECTED_PRIORITIES, "priority");

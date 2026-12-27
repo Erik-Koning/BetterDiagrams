@@ -26,6 +26,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { displayOf, writeFileAtomic } from "./files";
 import { formatDiagram, plainJson } from "./format";
+import { notedAt } from "./notes";
 import { createDiskStore, type DiskStore, type Listing, type TemplateEntry } from "./store";
 import { startStandalone, type Standalone } from "./standalone";
 
@@ -671,6 +672,23 @@ describe("standalone", () => {
     // DNS rebinding: a page on another name, pointed at 127.0.0.1, gets nothing.
     expect((await raw(port, "/__templates", "evil.example")).status).toBe(403);
     expect((await raw(port, "/", `evil.example:${port}`)).status).toBe(403);
+  });
+
+  it("notes that a person changed a file, for an agent to ask before it rearranges it; not one saved as it was", async () => {
+    running = await startStandalone({ appDir: app, home, linked: [repo], port: 0, logger: quiet });
+    const { url } = running;
+    const id = running.store.listing().linked[0].folder;
+    const at = route(url, id, "docs/arch/BetterDiagram.json");
+    const file = join(repo, "docs", "arch", "BetterDiagram.json");
+    writeFileSync(file, await formatDiagram(file, plan("As it was")));
+    expect((await put(at, plan("As it was"))).status).toBe(200);
+    expect(notedAt(home, "edited", file)).toBeUndefined();
+    expect((await put(at, plan("Changed here"))).status).toBe(200);
+    expect(Date.now() - Date.parse(notedAt(home, "edited", file)!)).toBeLessThan(60_000);
+    expect(notedAt(home, "arranged", file)).toBeUndefined();
+    // By any path to it: the note is the file's, not the link's.
+    symlinkSync(file, join(root, "alias.json"));
+    expect(notedAt(home, "edited", join(root, "alias.json"))).toBe(notedAt(home, "edited", file));
   });
 
   it("streams an outside edit to the page, and its own write only as a save", async () => {

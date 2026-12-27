@@ -1,7 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.9.0 — 2026-12-27
 
+- **Add Agent Instructions…** now also tells an agent how to look at a picture of what it drew, and how to
+  place only the boxes it added. A file an earlier version wrote is offered a refresh.
 - **More kinds of diagram**: IDEF0, data flow and threat models, ArchiMate, UML, SysML, event storming,
   context maps, Wardley maps, Team Topologies, AI agents, assurance cases, fault trees, causal loops and
   opportunity trees. Pick them under **Diagram methods**, or name one when you ask an agent for a diagram.

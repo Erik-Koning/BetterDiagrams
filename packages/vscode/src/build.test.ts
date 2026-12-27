@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { hierarchyView } from "@mosphere/better-diagrams";
-import { BUILD_OPS, buildDiagram } from "./build";
+import { BUILD_OPS, buildDiagram } from "./agent";
 
 const json = (doc: unknown) => `${JSON.stringify(doc, null, 2)}\n`;
 const box = (id: string, label: string, x: number, y: number, extra: Record<string, unknown> = {}) => ({ id, label, kind: "service", x, y, w: 170, h: 76, ...extra });

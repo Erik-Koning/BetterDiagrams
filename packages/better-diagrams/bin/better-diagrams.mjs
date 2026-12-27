@@ -10,8 +10,10 @@
  *     --no-open    don't open the browser
  *   better-diagrams prompt                   # the format, for an agent to write one
  *   better-diagrams check docs/arch.json     # what the editor would drop or change in it
+ *   better-diagrams render docs/arch.json    # the picture of it, docs/arch.png
+ *   better-diagrams mcp docs                 # tools for an agent, on that folder's diagrams
  *
- * Those two are agent-commands.mjs. A folder of either name opens as ./check.
+ * Those four are agent-commands.mjs. A folder of one of those names opens as ./check.
  *
  * Serves the built editor on 127.0.0.1 with the disk store behind it: files
  * open live — edits save back to them, formatted the way their repo formats

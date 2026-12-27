@@ -1,0 +1,13 @@
+{
+  "name": "better-diagrams",
+  "description": "Better Diagrams for Claude Code: diagrams as files you and Claude edit together.",
+  "owner": { "name": "Erik Koning", "url": "https://github.com/Erik-Koning" },
+  "plugins": [
+    {
+      "name": "better-diagrams",
+      "source": "./plugins/better-diagrams",
+      "description": "Architecture diagrams, data models, processes, task plans and sequence diagrams, drawn by Claude and edited by you in the browser.",
+      "category": "productivity"
+    }
+  ]
+}

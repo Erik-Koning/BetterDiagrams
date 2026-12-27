@@ -144,6 +144,14 @@ const settled = layout("fix", partly, "--write");
 const { a, b, new: added } = spots();
 if (settled.status !== 0 || `${a}` !== "0,0" || b[1] !== 0 || added[1] !== 0 || added[0] < b[0] + 170) fail("bd-layout fix should place the new box beside the one it is wired to, not move the others out of its way", `${JSON.stringify(spots())}\n${settled.stderr}`);
 
+// `add` places the new box and moves nothing: not even two boxes that overlap, which `fix` would part.
+const theirsStill = [{ id: "a", label: "A", kind: "service", x: 0, y: 0 }, { id: "b", label: "B", kind: "service", x: 30, y: 20 }];
+writeFileSync(partly, JSON.stringify({ version: 1, nodes: [...theirsStill, { id: "new", label: "New", kind: "service" }], edges: [{ id: "e", source: "b", target: "new" }] }));
+const joined = layout("add", partly, "--write");
+if (joined.status !== 0 || `${spots().a}|${spots().b}` !== "0,0|30,20" || !(spots().new[0] >= 200)) fail("bd-layout add should place the new box and leave the others", `${JSON.stringify(spots())}\n${joined.stderr}`);
+writeFileSync(partly, JSON.stringify({ version: 1, nodes: [{ id: "a", label: "A", kind: "service" }], edges: [] }));
+if (layout("add", partly, "--write").status !== 2) fail("bd-layout add should say there's no arrangement to add to");
+
 // A sound file with a kind and an icon of its own keeps both, and hears about them; the rest is still repaired.
 const theirs = join(work, "theirs.json");
 const sound = { version: 1, nodes: [{ id: "a", label: "A", kind: "hsm", icon: "hsm-mark", description: "", parentId: null, zoneId: null, x: 0, y: 0, w: 170, h: 76, fontSize: 13 }], edges: [] };
@@ -161,6 +169,9 @@ if (readFileSync(theirs, "utf8") !== once || !twice.stdout.includes('Kept the ki
 const agent = (...args) => spawnSync("npx", [...command, ...args], { cwd: work, env, encoding: "utf8" });
 const prompt = agent("prompt", "--clouds", "aws");
 if (prompt.status !== 0 || !prompt.stdout.startsWith("You convert") || !prompt.stdout.includes("aws-lambda")) fail("better-diagrams prompt should print the prompt", prompt.stdout.slice(0, 400) + prompt.stderr);
+const saved = agent("prompt", "--out", "format.md");
+if (saved.status !== 0 || !readFileSync(join(work, "format.md"), "utf8").startsWith("You convert") || !saved.stdout.trim().endsWith("format.md")) fail("better-diagrams prompt --out should write the prompt to a file", saved.stdout.slice(0, 400) + saved.stderr);
+if (agent("prompt", "--out", "smoke.json").status !== 2 || !readFileSync(join(work, "smoke.json"), "utf8").includes("nodes")) fail("better-diagrams prompt --out should not write over a diagram");
 if (agent("prompt", "--cloud", "aws").status !== 2) fail("better-diagrams prompt should refuse a flag it doesn't know");
 const fine = agent("check", "smoke.json");
 if (fine.status !== 0) fail("better-diagrams check should pass a sound diagram", fine.stdout + fine.stderr);
@@ -172,6 +183,33 @@ if (found.status !== 1 || !found.stdout.includes("/edges/0") || readFileSync(str
 writeFileSync(stray, JSON.stringify({ version: 1, nodes: [{ id: "a", label: "A", kind: "enclave", collapsed: true }], edges: [] }));
 const named = [agent("check", stray), agent("check", stray, "--kinds", "enclave")];
 if (`${named.map((run) => run.status)}` !== "1,0" || !named[0].stderr.includes("--kinds enclave")) fail("better-diagrams check should pass a frame of your own once it is named", named.map((run) => run.stdout + run.stderr).join("\n"));
+
+// A picture: an SVG needs nothing, a PNG a browser. A machine with none is told what to install.
+const svg = agent("render", "smoke.json", "--out", "smoke.svg");
+if (svg.status !== 0 || !readFileSync(join(work, "smoke.svg"), "utf8").includes("Smoke")) fail("better-diagrams render should draw an SVG", svg.stdout + svg.stderr);
+const png = agent("render", "smoke.json");
+const noBrowser = png.status === 1 && png.stderr.includes("Making a PNG needs") && !png.stderr.includes("No browser here could draw it");
+if (noBrowser) console.log("smoke-cli: no browser on this machine, so no PNG was tried");
+else if (png.status !== 0 || readFileSync(join(work, "smoke.png")).subarray(1, 4).toString() !== "PNG") fail("better-diagrams render should draw a PNG", png.stdout + png.stderr);
+
+// The MCP server, from the same tarball, in both of the protocol's ways of opening.
+const lines = (messages) => messages.map((message) => `${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`).join("");
+const mcp = spawnSync("npx", [...command, "mcp", "."], {
+  cwd: work,
+  env,
+  encoding: "utf8",
+  input: lines([
+    { id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "smoke", version: "1" } } },
+    { method: "notifications/initialized" },
+    { id: 2, method: "tools/list" },
+    { id: 3, method: "tools/call", params: { name: "read_better_diagram", arguments: {} } },
+    { id: 4, method: "server/discover", params: { _meta: { "io.modelcontextprotocol/protocolVersion": "2026-07-28", "io.modelcontextprotocol/clientCapabilities": {} } } },
+  ]),
+});
+const answers = Object.fromEntries(mcp.stdout.split("\n").filter(Boolean).map((line) => JSON.parse(line)).map((message) => [message.id, message.result]));
+if (mcp.status !== 0 || answers[1]?.serverInfo?.name !== "better-diagrams" || !answers[2]?.tools?.some((tool) => tool.name === "arrange_better_diagram") || !answers[3]?.content?.[0]?.text.includes("smoke.json") || !answers[4]?.supportedVersions?.length) {
+  fail("better-diagrams mcp should answer initialize, tools/list, a call and server/discover", mcp.stdout.slice(0, 2000) + mcp.stderr);
+}
 
 console.log(`smoke-cli: ok — ${link}`);
 stop();

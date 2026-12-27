@@ -1,6 +1,6 @@
 {
   "name": "@mosphere/better-diagrams",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "description": "Embeddable React architecture and sequence diagram editors with an LLM-authorable JSON schema.",
   "keywords": [
     "diagram",
@@ -143,6 +143,7 @@
   },
   "peerDependencies": {
     "@anthropic-ai/sdk": ">=0.133.0",
+    "@resvg/resvg-js": ">=2.6.0",
     "openai": ">=7.34.0",
     "prettier": ">=2",
     "react": ">=18",
@@ -150,6 +151,9 @@
   },
   "peerDependenciesMeta": {
     "@anthropic-ai/sdk": {
+      "optional": true
+    },
+    "@resvg/resvg-js": {
       "optional": true
     },
     "openai": {
@@ -173,6 +177,7 @@
   "devDependencies": {
     "@anthropic-ai/sdk": "^0.133.0",
     "@microsoft/api-extractor": "^7.60.1",
+    "@resvg/resvg-js": "^2.6.2",
     "@testing-library/jest-dom": "^7.0.0",
     "@testing-library/react": "^16.3.2",
     "@testing-library/user-event": "^14.6.10",

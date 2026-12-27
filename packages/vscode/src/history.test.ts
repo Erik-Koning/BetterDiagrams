@@ -3,7 +3,8 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { FileRecords, committedAt, type Store } from "./history";
+import { committedAt } from "./agent";
+import { FileRecords, type Store } from "./history";
 
 /** A Memento kept in memory. */
 function store(): Store & { data: Map<string, unknown> } {

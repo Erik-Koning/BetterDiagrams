@@ -187,6 +187,8 @@ export interface DiskStoreOptions {
   /** How to tell the open app — Vite's HMR socket under `vite dev`. Absent, the store streams events itself. */
   notify?: (event: string, data: unknown) => void;
   logger?: DiskLogger;
+  /** Told the real path of a file once a person's change in the editor is saved to it. */
+  onEdit?: (path: string) => void;
   /** Where the dialogs' stand-in commands are read from (see pick.ts). */
   env?: NodeJS.ProcessEnv;
 }
@@ -1106,6 +1108,7 @@ export function createDiskStore(options: DiskStoreOptions): DiskStore {
         const saved = await saveAs(path, body.doc, overwrite);
         if ("error" in saved) return json(res, saved.status, { error: saved.error, ...(saved.exists ? { exists: true } : {}) });
         const at = safePath(saved.entry.folder, saved.entry.file);
+        if (at) options.onEdit?.(realOrResolved(at));
         const text = at ? lastWritten.get(at) : undefined;
         return json(res, 200, { entry: saved.entry, ...(text !== undefined ? { revision: revisionOf(text) } : {}), ...listing() });
       }
@@ -1205,13 +1208,14 @@ export function createDiskStore(options: DiskStoreOptions): DiskStore {
         // the write. A save through this store since (another window's) is not
         // such a change: a copy with edits of its own is newer (see `announce`).
         const madeFrom = req.headers["if-match"];
-        const now = madeFrom && isFile(full) ? readFileSync(full, "utf8") : undefined;
-        if (now !== undefined && revisionOf(now) !== madeFrom && now !== lastWritten.get(full)) {
+        const now = isFile(full) ? readFileSync(full, "utf8") : undefined;
+        if (madeFrom && now !== undefined && revisionOf(now) !== madeFrom && now !== lastWritten.get(full)) {
           return json(res, 412, { error: `${name} was changed on disk since it was read`, changed: true });
         }
         lastWritten.set(full, text);
         writeFileAtomic(full, text);
         if (link) served.add(full);
+        if (text !== now) options.onEdit?.(realOrResolved(full));
         res.setHeader("etag", revisionOf(text));
         return json(res, 200, { ok: true, folder, file: name });
       }

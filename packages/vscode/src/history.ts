@@ -11,8 +11,6 @@
  * Independent of VS Code's API (a Memento is all it needs), so it's tested on
  * its own.
  */
-import { execFile } from "node:child_process";
-import { basename, dirname } from "node:path";
 import type { DiagramHistory } from "./agent";
 
 /** The part of VS Code's Memento this needs. */
@@ -98,19 +96,4 @@ export class FileRecords {
     if (!Object.keys(all).some((uri) => within(uri, at))) return;
     await this.write(Object.fromEntries(Object.entries(all).filter(([uri]) => !within(uri, at))));
   }
-}
-
-/**
- * When the file at `path` was last committed to git: undefined when it never
- * was, it isn't in a repository, or git isn't there to ask.
- */
-export async function committedAt(path: string, timeout = 5_000): Promise<string | undefined> {
-  const git = (...args: string[]) =>
-    new Promise<string | undefined>((resolve) => {
-      execFile("git", args, { cwd: dirname(path), timeout }, (error, stdout) => resolve(error ? undefined : stdout.trim() || undefined));
-    });
-  // A file git doesn't track was never committed as it stands. Asked first, and
-  // at once: git log looks through all of history before it finds nothing.
-  if (!(await git("ls-files", "--", basename(path)))) return undefined;
-  return git("log", "-1", "--format=%cI", "--", basename(path));
 }

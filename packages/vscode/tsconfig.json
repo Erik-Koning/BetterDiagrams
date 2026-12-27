@@ -19,6 +19,7 @@
     // The library from source, as the builds take it (see the vite configs).
     "paths": {
       "@mosphere/better-diagrams": ["../better-diagrams/src/index.ts"],
+      "@mosphere/better-diagrams/agent": ["../better-diagrams/src/agent/index.ts"],
       "@mosphere/better-diagrams/disk": ["../better-diagrams/src/disk/index.ts"]
     }
   },

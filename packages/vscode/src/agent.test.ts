@@ -7,6 +7,7 @@ import {
   INSTRUCTIONS_MARK,
   arrangeDiagram,
   arrangePlan,
+  buildDiagram,
   checkDiagram,
   standingOf,
   unplacedIds,
@@ -21,7 +22,6 @@ import {
   updateDiagramState,
   withPointer,
 } from "./agent";
-import { buildDiagram } from "./build";
 
 const unplacedIn = (raw: unknown) => unplacedIds(validateTemplate(raw), raw);
 const json = (doc: unknown) => `${JSON.stringify(doc, null, 2)}\n`;

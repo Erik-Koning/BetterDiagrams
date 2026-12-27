@@ -14,6 +14,7 @@ const here = (path: string) => fileURLToPath(new URL(path, import.meta.url));
 export default defineConfig({
   resolve: {
     alias: {
+      "@mosphere/better-diagrams/agent": here("../better-diagrams/src/agent/index.ts"),
       "@mosphere/better-diagrams/disk": here("../better-diagrams/src/disk/index.ts"),
       "@mosphere/better-diagrams": here("../better-diagrams/src/index.ts"),
       "@app": here("../../example/src"),

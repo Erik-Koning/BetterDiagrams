@@ -1,0 +1,10 @@
+{
+  "name": "better-diagrams",
+  "displayName": "Better Diagrams",
+  "description": "Architecture diagrams, data models, processes, task plans and sequence diagrams, drawn by Claude and edited by you in the browser.",
+  "author": { "name": "Erik Koning" },
+  "homepage": "https://github.com/Erik-Koning/BetterDiagrams#readme",
+  "repository": "https://github.com/Erik-Koning/BetterDiagrams",
+  "license": "MIT",
+  "keywords": ["diagram", "architecture", "c4", "erd", "sequence-diagram", "flowchart"]
+}

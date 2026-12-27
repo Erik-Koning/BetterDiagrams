@@ -19,7 +19,9 @@ import {
   METHODS,
   arrangeDiagram,
   arrangePlan,
+  buildDiagram,
   checkDiagram,
+  committedAt,
   instructionsMarkdown,
   instructionsPrint,
   pointedAt,
@@ -36,10 +38,9 @@ import {
   updateDiagramState,
   fixDiagram,
 } from "./agent";
-import { buildDiagram } from "./build";
 import { readView } from "./editor";
 import { diagramText } from "./files";
-import { committedAt, type FileRecords } from "./history";
+import type { FileRecords } from "./history";
 
 export const SCHEMA_TOOL = "get_better_diagrams_schema";
 export const PROMPT_TOOL = "show_better_diagrams_prompt";
@@ -82,7 +83,7 @@ interface ArrangeInput {
 
 interface BuildInput {
   file?: string;
-  /** The operations, in order (see build.ts): an array, or its JSON text. */
+  /** The operations, in order (see the library's src/agent/build.ts): an array, or its JSON text. */
   ops?: unknown;
 }
 

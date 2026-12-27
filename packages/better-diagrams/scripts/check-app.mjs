@@ -3,11 +3,12 @@
  * built from the example app, outside this package, so `npm run build` here
  * doesn't make it. The release workflow builds it (`build:app`) before it
  * publishes, as `npm run release:dry` at the repo root does; a publish
- * without it would ship a command with no editor.
+ * without it would ship a command with no editor. With it comes app/host/, the
+ * app's own reading of a document, which `render` and `mcp` share with it.
  */
 import { existsSync } from "node:fs";
 
-if (!existsSync(new URL("../app/index.html", import.meta.url))) {
-  console.error("app/ is missing — run `npm run build:app` at the repo root first (`npm run release:dry` there does both).");
+if (["index.html", "host/documents.js"].some((file) => !existsSync(new URL(`../app/${file}`, import.meta.url)))) {
+  console.error("app/ is missing or incomplete — run `npm run build:app` at the repo root first (`npm run release:dry` there does both).");
   process.exit(1);
 }

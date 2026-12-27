@@ -15,7 +15,7 @@ or a new layout.
 | 2 | Best fit for large grouped systems | The lowest-scoring pictures, and the most common kind of real document | L |
 | 3 | Lanes and process charts keep their shape under every arrangement | Known crossings and collapses in swimlanes | M |
 | 4 | Hotspots, second round | New view, with one gap people will meet at once | M |
-| 5 | Agents: an MCP server and a smaller schema | The commands exist; this puts them where agents look | M |
+| 5 | Agents: a smaller schema, and insert on a line | The MCP server, `render` and the Claude Code skill shipped in 0.9.0 | S |
 | 6 | Methods: exchange files and checks | Makes ArchiMate and BPMN usable beside other tools | L |
 | 7 | Small editor work | Each stands alone; pick up between the others | S each |
 
@@ -113,18 +113,15 @@ top, and a 200-row CSV comes in as one undo step.
 
 ## 5. Agents
 
-**Problem.** An agent outside VS Code has to know that `better-diagrams prompt`, `check` and `bd-layout`
-exist.
+**Built, in 0.9.0:** the MCP server (`better-diagrams mcp`), `better-diagrams render`, `bd-layout add`, the
+Claude Code plugin in `plugins/`, and the tools' code in one place (`packages/better-diagrams/src/agent`)
+for VS Code and the server both.
 
-**Build.**
+**Still to build.**
 
-1. **An MCP server** in the package, `better-diagrams mcp`: the prompt, check, repair, build-by-id and
-   arrange tools VS Code already has, on files in one folder. It reads and writes nothing outside that
-   folder, and opens no port.
-2. **Insert on a line** as one of the build tool's steps.
-3. **A smaller schema** that fits a model's structured output limits, for one diagram type at a time. The
+1. **Insert on a line** as one of the build tool's steps.
+2. **A smaller schema** that fits a model's structured output limits, for one diagram type at a time. The
    full one is too large for that and says so.
-4. `packages/vscode/src/agent.ts` split by tool first, so both servers share the code.
 
 **Default:** no network access and no telemetry. It uses the same arrange rule as VS Code: ask before
 laying out a diagram a person has arranged.

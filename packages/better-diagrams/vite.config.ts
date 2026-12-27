@@ -54,6 +54,9 @@ export default defineConfig({
         // editor's own "PowerPoint (.pptx)" export reaches the same module
         // through a dynamic `import()`, so the main entry never carries it.
         pptx: `${here}src/pptx/index.ts`,
+        // The agent tools behind `better-diagrams mcp` and `render`. Not in the
+        // package's exports: bin/ reaches it by path, and it is no API.
+        agent: `${here}src/agent/index.ts`,
       },
       name: "ArchitectureStudio",
       formats: ["es", "cjs"],

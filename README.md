@@ -43,6 +43,7 @@ A repo that keeps its diagrams beside its code opens them without a checkout of 
 `npx @mosphere/better-diagrams docs/BetterDiagram.json` serves the editor with that file live — see
 **Diagrams in another repo, without this one** below, beside **Live files on disk**. In VS Code,
 the extension opens the same file in the same editor, in a tab — see **VS Code** below.
+To have Claude or another agent draw them, see [With Claude, or another agent](#with-claude-or-another-agent).
 
 The end-to-end suite starts its own dev server on :5174 and drives the example in
 Chromium — first run `npx playwright install chromium`. It never writes to
@@ -67,6 +68,44 @@ and the server refuses any model it doesn't offer.
 off. Behind a custom base URL only the model set for it is offered, since a gateway's names are its
 own. The dev server says which model it found when it starts. The keys stay in the server
 (`@mosphere/better-diagrams/server`); the browser only ever sees `/api/diagram`.
+
+## With Claude, or another agent
+
+A diagram is a JSON file in your repo. The agent writes it; you open it in the editor, in your browser,
+and drag, rename and connect things; both of you go on changing the same file. There is no website to
+sign in to and no checkout of this repo to keep: everything comes from the npm package.
+
+**In Claude Code**, install the skill, then ask for a diagram ("draw how the services in this repo talk
+to each other"):
+
+```
+/plugin marketplace add Erik-Koning/BetterDiagrams
+/plugin install better-diagrams@better-diagrams
+```
+
+It has Claude read the format, find out what is true in your code, write the file, check it, look at a
+picture of it, and open it in your browser. The page follows the file as Claude changes it, and what you
+move is saved to the file. The skill is one file, `plugins/better-diagrams/skills/better-diagrams/SKILL.md`,
+for any agent that reads skills: `npx skills add Erik-Koning/BetterDiagrams` installs it in the others.
+
+**In Claude Desktop, Cursor and other apps that take MCP servers**, where the agent has no terminal, add
+`better-diagrams mcp` with the folder your diagrams are in:
+
+```json
+{
+  "mcpServers": {
+    "better-diagrams": {
+      "command": "npx",
+      "args": ["-y", "@mosphere/better-diagrams", "mcp", "/path/to/your/repo"]
+    }
+  }
+}
+```
+
+**In VS Code**, the extension gives its chat the same tools: see [VS Code](#vs-code).
+
+**Anything else** can run the commands itself: `prompt`, `check` and `render`, and `bd-layout`. See
+[For an agent, or a CI job](#for-an-agent-or-a-ci-job).
 
 ## Diagramming methods
 
@@ -3480,19 +3519,38 @@ npx @mosphere/better-diagrams docs/arch/Context.json --new   # start one that is
 Installed once (`npm install -g @mosphere/better-diagrams`), it's `better-diagrams
 docs/BetterDiagram.json` from any folder.
 
-**For an agent, or a CI job: `prompt` and `check`.** Neither opens the editor or changes a file.
+#### For an agent, or a CI job
+
+`prompt`, `check` and `render` don't open the editor or change a diagram.
 
 ```bash
 npx @mosphere/better-diagrams prompt                               # the format: the prompt the editor gives its own AI
 npx @mosphere/better-diagrams prompt tasks                         # or for a task flow; sequence for a sequence diagram
 npx @mosphere/better-diagrams prompt --clouds aws --methods idef0  # with a cloud's components, or a method's
+npx @mosphere/better-diagrams prompt --out /tmp/format.md          # into a file, for an agent to read
 npx @mosphere/better-diagrams check docs/*.json                    # what the editor would drop or change as it saves each
+npx @mosphere/better-diagrams render docs/Context.json             # a picture of it: docs/Context.png
+npx @mosphere/better-diagrams mcp docs                             # the same and more as an MCP server, for one folder
 ```
 
 `check` exits 1 when a file has a line to a box that isn't there, a misspelt key, a kind that isn't
 built in (`--kinds` names your own), or anything else that wouldn't survive a save, and 2 for a file
 that isn't a diagram; `--json` answers as JSON. It says nothing about how the picture looks: that is
 `bd-layout lint`. A folder that is really called `check` or `prompt` opens as `./check`.
+
+`render` draws a file as the editor does and prints where it put the picture. `--out` names it, a `.png`
+or an `.svg`; `--level <id>` draws the inside of a box; `--theme dark`, `--look technical` and `--scale`
+dress it. A file with no positions is drawn as Best fit would lay it out. A PNG is made by a Chromium
+browser on the machine (Chrome, Edge, Chromium or Brave, or the one `BD_BROWSER` names), started without
+a window and with nothing to load, or by `@resvg/resvg-js` when that is installed. With neither, it
+says so and exits 1; an SVG needs neither.
+
+`mcp` speaks the Model Context Protocol on stdin and stdout. Its tools read, write, check, draw, arrange
+and build on the diagrams in the folder it is given, and refuse anything outside it. It opens no port and
+sends nothing anywhere. A diagram is written over only as the agent last read it, so a change you make in
+the editor meanwhile isn't lost, and one that you have arranged or committed isn't laid out again until
+the agent says you agreed. For that, the editor notes under `~/.better-diagrams` when you last changed a
+file.
 
 It links the folders it's given (this one by default) and opens the browser at the first file;
 everything above works the same — live files, Save as…, the question before a lossy save,
@@ -3964,6 +4022,7 @@ The same thing from the command line, for a script, a CI job or a model checking
 ```sh
 bd-layout lint diagram.json --min-score 90   # A score and findings; exit 1 under the floor. --json for tools.
 bd-layout fix diagram.json --write           # Keep the arrangement, fix what lint finds.
+bd-layout add diagram.json --write           # Place only the boxes with no position; move nothing else.
 bd-layout place diagram.json --direction down --algorithm tree --out placed.json
 bd-layout place diagram.json --mode directed --priority balanced --write
 bd-layout place diagram.json --mode context-map --hub orders --write
@@ -3971,14 +4030,15 @@ bd-layout best diagram.json --write          # What to run after a model writes 
 ```
 
 `lint` and `fix` look at the top canvas unless `--all-canvases` is given. `fix` first places any box
-the file gives no position, beside what it is wired to. `place` arranges the way
+the file gives no position, beside what it is wired to; `add` does only that, for a diagram someone has
+arranged and a script has added to. `place` arranges the way
 the Arrange menu does: `--mode auto` (Best fit), `flow`, `untangle`, `directed` (with `--priority`
 and `--method`), `context-map` (with `--hub`, the id of the box in the middle) or `roadmap`, and without `--mode` the way the document already says
 (`settings.arrange`), as Tidy does. It also takes `--shape` and `--spacing`, and what was chosen is
 written into the document's settings, so the next Tidy in the editor arranges it the same way. A
 diagram with kinds of your own wants them named, `--kinds a,b` (and
 `--container-kinds a,b` for those that hold other boxes): without that, a kind this package doesn't
-know reads as a service, so `fix`, `place` and `best` refuse to write the file. They also refuse to
+know reads as a service, so `fix`, `add`, `place` and `best` refuse to write the file. They also refuse to
 write over a file that reading changed (an unknown key, a line to a box that isn't there), and list
 what, unless `--force` is given; a file is written beside itself and moved into place, so a run cut
 short leaves it as it was. A flag it doesn't
@@ -4133,7 +4193,8 @@ and on the clipboard, since the chat never shows an extension tool's answer) and
 `#betterDiagramsValidate` (what the editor would repair or drop in a file, its Checks, how its
 layout measures and how new it is) and `#betterDiagramsArrange` (the editor's arrangements,
 applied to the file: all of a diagram the agent has just made, only the boxes it added to one a
-person has edited or committed, with `placeAdded`). For agents that read files instead, **Better Diagrams: Add Agent Instructions…** writes
+person has edited or committed, with `placeAdded`). They are the tools `better-diagrams mcp` serves, from one source
+(`packages/better-diagrams/src/agent`). For agents that read files instead, **Better Diagrams: Add Agent Instructions…** writes
 the same format into the repo and points `AGENTS.md`, `CLAUDE.md` or
 `.github/copilot-instructions.md` at it, and the extension offers to refresh that file when a later
 version's format differs.
@@ -4161,7 +4222,8 @@ See `packages/vscode/README.md`.
 | `@mosphere/better-diagrams/styles.css` | The editor's styles, React Flow's included | — |
 | `@mosphere/better-diagrams/schema.json` | The document's JSON Schema | — |
 
-Three commands come with it: `better-diagrams` (the editor for a repo's diagrams, above),
+Three commands come with it: `better-diagrams` (the editor for a repo's diagrams, and `prompt`, `check`,
+`render` and `mcp` for agents, above),
 `bd-layout` (arrange and check a diagram from a shell, above) and `bd-folder` (the folder format
 from a shell). Each entry is ESM and CommonJS with its own types. The build keeps one file per source module, so a
 host's bundler drops what it never imports — a host using only the architecture editor doesn't
@@ -4177,7 +4239,8 @@ shape — every signature, prop and type — in the API reports under `packages/
 change to the public API therefore arrives as a diff someone reviews. Releases are listed in
 `CHANGELOG.md`. CI (`.github/workflows/ci.yml`) typechecks and tests the library on React 18 and
 19, checks the API reports, lints the packed tarball with publint and arethetypeswrong, runs the
-`better-diagrams` command from it (`scripts/smoke-cli.mjs`), and runs the end-to-end suite.
+`better-diagrams` command from it, `render` and `mcp` included (`scripts/smoke-cli.mjs`), and runs the
+end-to-end suite.
 
 **Documents.** Documents carry a `version`, and `migrateTemplate` runs them up to `CURRENT_VERSION` through a
 registered migration chain. A document from a **newer** build throws rather than being coerced —
@@ -4205,6 +4268,10 @@ tagged publishes nothing, so every other push to `main` leaves the stores alone.
 # bump the version, turn its CHANGELOG's "Unreleased" into "<version> — <date>", then:
 git commit -am "0.2.0" && git push origin main
 ```
+
+The Claude Code plugin has no version of its own: whoever installed it follows `main`, and it runs the
+published package. So a change to `plugins/` that needs a new command goes out with, or after, the release
+that has it.
 
 Either workflow run by hand (Actions → Run workflow, on `main`) rehearses — the same checks and
 build, then `npm publish --dry-run` or Open VSX's sign-in check — and never publishes.

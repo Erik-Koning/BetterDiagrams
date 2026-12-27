@@ -11,32 +11,23 @@
  * leaves the file as it was, and the answer says which and why, so an agent
  * fixes it and sends the list again rather than finding half of it done.
  *
- * Pure. The build tool (agent-tools.ts) wraps it.
+ * Pure: a host's build tool wraps it.
  */
-import {
-  LAYOUT_RULES,
-  addConnected,
-  addOutline,
-  addSibling,
-  connectBoxes,
-  groupBoxes,
-  isGlyphShape,
-  kindDef,
-  lintLayout,
-  modeLayoutOptions,
-  moveUnder,
-  ownVocabulary,
-  parseOutline,
-  reorderSiblings,
-  resolveRegistry,
-  type DiagramTemplate,
-  type LayoutReport,
-  type OwnVocabulary,
-  type StudioMode,
-} from "@mosphere/better-diagrams";
-import { isDiagram, plainJson } from "@mosphere/better-diagrams/disk";
-import { VALIDATE, kindOf, lossOf, registry, validateDoc } from "@app/documents.js";
-import { checkDiagram, containerKinds } from "./agent";
+import { addConnected } from "../contract/add-connected";
+import { addSibling } from "../contract/add-sibling";
+import { connectBoxes, groupBoxes, moveUnder, reorderSiblings } from "../contract/hierarchy-edit";
+import { LAYOUT_RULES } from "../contract/layout-lint";
+import { addOutline, parseOutline } from "../contract/outline";
+import type { DiagramTemplate } from "../contract/schema";
+import { isGlyphShape } from "../contract/shapes";
+import { ownVocabulary, type OwnVocabulary } from "../contract/schema";
+import { plainJson } from "../disk/format";
+import { isDiagram } from "../disk/store";
+import { resolveRegistry } from "../react/registry";
+import { kindDef } from "../react/registry-types";
+import { modeLayoutOptions, type StudioMode } from "../react/theme";
+import { checkDiagram } from "./check";
+import { count, errorsIn, listed, measure, type AgentHost } from "./host";
 
 /** What the build tool can do, each by box id. */
 export const BUILD_OPS = ["add_beside", "add_below", "move_under", "reorder", "connect", "group", "add_outline"] as const;
@@ -79,12 +70,9 @@ interface Step {
 /** An operation the agent can fix: why it can't be done. */
 class Refused extends Error {}
 
-const listed = (ids: readonly string[], most = 8) => (ids.length > most ? `${ids.slice(0, most).join(", ")} and ${ids.length - most} more` : ids.join(", "));
-const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
-
 /** The registry's reading of kinds: what is a frame, a note, a point, a person, a glyph. */
-function kindsOf() {
-  const resolved = resolveRegistry(registry);
+function kindsOf(host: AgentHost) {
+  const resolved = resolveRegistry(host.registry);
   const people = new Set(["actor", ...Object.entries(resolved.nodeKinds).filter(([, def]) => def.shape === "person").map(([kind]) => kind)]);
   /** A box a person adds as a step of the hierarchy: not a frame, a note, a point, a person or a glyph. */
   const plain = (kind: string) => {
@@ -95,26 +83,26 @@ function kindsOf() {
 }
 
 /** The diagram in `text`, read as the editor reads it; a report instead when it can't be built on. */
-function readForBuilding(name: string, text: string): { doc: DiagramTemplate; own: OwnVocabulary } | { report: string } {
+function readForBuilding(host: AgentHost, name: string, text: string): { doc: DiagramTemplate; own: OwnVocabulary } | { report: string } {
   let raw: unknown;
   try {
     raw = JSON.parse(text);
   } catch (error) {
     return { report: `${name} isn't valid JSON (${(error as Error).message}). Repair it first: validate_better_diagram with fix: true.` };
   }
-  if (!isDiagram(raw)) return { report: checkDiagram(name, text) };
-  const kind = kindOf(raw);
+  if (!isDiagram(raw)) return { report: checkDiagram(host, name, text) };
+  const kind = host.kindOf(raw);
   if (kind === "sequence") return { report: `${name} is a sequence diagram: it has no boxes to build a hierarchy of.` };
   let doc: DiagramTemplate;
   let own: OwnVocabulary;
   try {
     // Written back afterwards, so a kind of the document's own is kept, as the repair keeps it.
-    own = ownVocabulary(raw, VALIDATE);
-    doc = validateDoc("architecture", raw, own.options);
+    own = ownVocabulary(raw, host.VALIDATE);
+    doc = host.validateDoc("architecture", raw, own.options);
   } catch (error) {
     return { report: `${name} couldn't be read as a diagram: ${(error as Error).message}` };
   }
-  const loss = lossOf(kind, raw, own.options);
+  const loss = host.lossOf(kind, raw, own.options);
   if (loss.length) {
     // Building writes the document as it was read: what reading dropped would go from the file with it.
     return {
@@ -340,9 +328,6 @@ function opName(input: unknown): string {
   }
 }
 
-const measure = (doc: DiagramTemplate, own: OwnVocabulary): LayoutReport => lintLayout(doc, { frames: "all", containerKinds: containerKinds(own) });
-const errorsIn = (report: LayoutReport) => report.findings.filter((finding) => finding.severity === "error");
-
 /**
  * Apply `request.ops` to the diagram in `text`, the file `name`, all of them
  * or none, and write it in the repo's formatting (`format`). Answers what
@@ -350,6 +335,7 @@ const errorsIn = (report: LayoutReport) => report.findings.filter((finding) => f
  * as it was — and the new text when anything changed.
  */
 export async function buildDiagram(
+  host: AgentHost,
   name: string,
   text: string,
   request: BuildRequest,
@@ -362,10 +348,10 @@ export async function buildDiagram(
   } catch (error) {
     return none(`Nothing was built in ${name}: ${(error as Error).message}`);
   }
-  const read = readForBuilding(name, text);
+  const read = readForBuilding(host, name, text);
   if ("report" in read) return none(read.report);
   const original = read.doc;
-  const kinds = kindsOf();
+  const kinds = kindsOf(host);
   const { rankGap, nodeGap } = modeLayoutOptions(request.presentation);
   const gaps = { ...(rankGap ? { rankGap } : {}), ...(nodeGap ? { nodeGap } : {}) };
 
@@ -399,7 +385,7 @@ export async function buildDiagram(
   }
 
   // As the editor reads it: a new box grown to show its whole name, and the room it takes made.
-  const result = validateDoc("architecture", doc, read.own.options);
+  const result = host.validateDoc("architecture", doc, read.own.options);
   const fresh = new Set(created);
   const was = new Map(original.nodes.map((n) => [n.id, n]));
   for (const n of result.nodes) {
@@ -407,8 +393,8 @@ export async function buildDiagram(
     if (before && !fresh.has(n.id) && (before.x !== n.x || before.y !== n.y)) moved.add(n.id);
   }
   const movedIds = [...moved].filter((id) => !fresh.has(id) && result.nodes.some((n) => n.id === id));
-  const before = measure(original, read.own);
-  const after = measure(result, read.own);
+  const before = measure(host, original, read.own);
+  const after = measure(host, result, read.own);
   const lines = [`Built in ${name}:`, ...done];
   if (created.length) lines.push(`New boxes: ${listed(created, 24)}.`);
   lines.push(movedIds.length ? `Moved on the canvas: ${listed(movedIds, 24)}.` : "Nothing that was there moved.");
@@ -422,6 +408,6 @@ export async function buildDiagram(
   }
   const written = await format(result);
   if (written === text) return { report: lines.join("\n"), created, moved: movedIds, refused };
-  lines.push("The person can take it all back with one Undo.");
+  if (host.says.undo) lines.push("The person can take it all back with one Undo.");
   return { text: written, report: lines.join("\n"), created, moved: movedIds, refused };
 }

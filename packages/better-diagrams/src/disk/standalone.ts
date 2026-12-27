@@ -18,12 +18,13 @@ import { createReadStream, existsSync, mkdirSync, statSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { extname, join, normalize, resolve, sep } from "node:path";
+import { leaveNote } from "./notes";
 import { createDiskStore, type DiskLogger, type DiskStore } from "./store";
 
 export interface StandaloneOptions {
   /** The built editor: an index.html and its assets. */
   appDir: string;
-  /** Where scratch/, symlinks/ and linked.json live. */
+  /** Where scratch/, symlinks/, notes/ and linked.json live. */
   home: string;
   /** Folders to link — the command line's. */
   linked?: string[];
@@ -129,7 +130,7 @@ export async function startStandalone({ appDir, home, linked = [], port = 5199, 
   if (!existsSync(join(appDir, "index.html"))) throw new Error(`No editor at ${appDir} — build it first (npm run build:app)`);
   const dirs = { scratch: join(home, "scratch"), symlinks: join(home, "symlinks") };
   for (const dir of Object.values(dirs)) mkdirSync(dir, { recursive: true });
-  const store = createDiskStore({ dirs, linked, linkedSource: "cli", linksFile: join(home, "linked.json"), logger });
+  const store = createDiskStore({ dirs, linked, linkedSource: "cli", linksFile: join(home, "linked.json"), logger, onEdit: (path) => leaveNote(home, "edited", path) });
   let bound = port;
   const allowed = () => new Set([`127.0.0.1:${bound}`, `localhost:${bound}`]);
   const server = createServer((req, res) => {

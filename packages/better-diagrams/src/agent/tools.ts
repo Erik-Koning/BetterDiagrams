@@ -1,0 +1,474 @@
+/**
+ * tools.ts — the agent tools on the files of one folder, for
+ * `better-diagrams mcp`: what VS Code's tools do, under the same names (their
+ * answers name each other), and what an agent with no other tools needs
+ * besides — to read a diagram, write one, and look at it.
+ *
+ * Nothing outside the folder is read or written, and nothing in it but
+ * diagrams: `.json` files that are one, or that aren't there yet.
+ */
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { displayOf, isDir, isFile, isInside, lstatOrNull, realOrResolved, writeFileAtomic } from "../disk/files";
+import { formatDiagram } from "../disk/format";
+import { leaveNote, notedAt } from "../disk/notes";
+import { scanFolder } from "../disk/scan";
+import { isDiagram } from "../disk/store";
+import { ARRANGE_MODES, LAYOUT_DIRECTIONS } from "../contract/schema";
+import { ARRANGE_SCOPES, arrangeDiagram, arrangePlan, type ArrangeRequest } from "./arrange";
+import { BUILD_OPS, buildDiagram } from "./build";
+import { checkDiagram, fixDiagram, updateDiagramState } from "./check";
+import { committedAt, type DiagramHistory } from "./history";
+import { listed, type AgentDocuments, type AgentHost } from "./host";
+import type { McpContent, McpTool } from "./mcp";
+import { CLOUDS, DIAGRAM_KINDS, methodsOf, schemaAnswer } from "./prompt";
+import { NoRaster, fittedScale, svgToPng } from "./raster";
+import { PICTURE_LOOKS, PICTURE_THEMES, drawDiagram } from "./render";
+
+export interface FolderToolsOptions {
+  /** The folder the tools work in. */
+  root: string;
+  /** Where notes of what has happened to a file are kept: `~/.better-diagrams`. */
+  home: string;
+  /** How the app reads a document: example/src/documents.js. */
+  documents: AgentDocuments;
+}
+
+/** The longer side of a picture handed to a model, in pixels: past it, one is scaled down before the model sees it. */
+const PICTURE_SIDE = 2000;
+/** A diagram is never megabytes: as the disk store has it. */
+const MAX_BYTES = 5_000_000;
+
+const FILE = { type: "string", description: "The diagram's path in the folder: docs/architecture.json" };
+const text = (said: string): McpContent[] => [{ type: "text", text: said }];
+
+export const MCP_INSTRUCTIONS = `Better Diagrams: architecture diagrams, data models, task flows and sequence diagrams, each a JSON file that people open and edit in the Better Diagrams editor.
+
+To make one: get_better_diagrams_schema for the format, write_better_diagram (leave positions out), arrange_better_diagram, validate_better_diagram and fix what it reports, then render_better_diagram and look at the picture before you say it's done.
+
+To change one that is there: read_better_diagram first, since the person may have changed it. Add to it with build_better_diagram, or write it back with every id kept. Its arrangement is theirs: place only what you added.
+
+The person sees and edits it with: npx @mosphere/better-diagrams <file>. That page updates by itself as the file changes, so they can keep it open while you work.`;
+
+export function folderTools({ root: folder, home, documents }: FolderToolsOptions): McpTool[] {
+  const root = realOrResolved(folder);
+  const host: AgentHost = {
+    ...documents,
+    says: { confirm: "arrange_better_diagram answers with what to ask them", undo: false },
+  };
+
+  /** The text of each file as this agent last had it from read or write: it may write over that text, and no other. */
+  const known = new Map<string, string>();
+
+  /** A diagram's path, held to the folder: through a link on the way, too. */
+  const locate = (file: unknown): { path: string; name: string } => {
+    if (typeof file !== "string" || !file.trim()) throw new Error("Give the diagram's path as file.");
+    const asked = isAbsolute(file) ? file : join(root, file);
+    let there = resolve(asked);
+    const missing: string[] = [];
+    // The part of it that exists says where it really is.
+    while (!lstatOrNull(there) && dirname(there) !== there) {
+      missing.unshift(there.slice(dirname(there).length).replace(/^[/\\]/, ""));
+      there = dirname(there);
+    }
+    if (!existsSync(there)) throw new Error(`${file} goes through a link to something that isn't there.`);
+    const path = join(realOrResolved(there), ...missing);
+    if (!isInside(path, root)) throw new Error(`${file} is outside ${displayOf(root)}, the folder these tools work in.`);
+    if (!path.endsWith(".json")) throw new Error(`${file} isn't a .json file: a diagram is one.`);
+    return { path, name: relative(root, path).split(sep).join("/") };
+  };
+
+  const read = (path: string, name: string): string => {
+    if (!isFile(path)) throw new Error(`There's no file at ${name}. read_better_diagram without a file lists the diagrams in the folder.`);
+    const said = readFileSync(path, "utf8");
+    if (said.length > MAX_BYTES) throw new Error(`${name} is too large to be a diagram.`);
+    return said;
+  };
+
+  /** Written whole, unless something else has written to it since `from` was read. */
+  const save = (path: string, name: string, from: string, next: string) => {
+    if (read(path, name) !== from) throw new Error(`${name} changed while this was being worked out, so it wasn't written. Try again.`);
+    writeFileAtomic(path, next);
+  };
+
+  const historyOf = async (path: string): Promise<DiagramHistory> => {
+    const personEditedAt = notedAt(home, "edited", path);
+    const arrangedAt = notedAt(home, "arranged", path);
+    const committed = await committedAt(path);
+    return { ...(personEditedAt ? { personEditedAt } : {}), ...(arrangedAt ? { arrangedAt } : {}), ...(committed ? { committedAt: committed } : {}) };
+  };
+
+  const format = (path: string) => (doc: unknown) => formatDiagram(path, doc);
+
+  const diagramsIn = () => {
+    const { files, truncated } = scanFolder(root);
+    const rows = files.flatMap((file) => {
+      try {
+        const doc = JSON.parse(readFileSync(join(root, file), "utf8"));
+        if (!isDiagram(doc)) return [];
+        const title = typeof doc.meta?.title === "string" ? `: ${doc.meta.title}` : "";
+        const size = Array.isArray(doc.participants) ? `sequence, ${doc.participants.length} participants` : `${doc.nodes.length} boxes`;
+        return [`- ${file}${title} (${size})`];
+      } catch {
+        return []; // Not JSON, or not to be read: not a diagram to offer.
+      }
+    });
+    if (!rows.length) return `There are no diagrams in ${displayOf(root)} yet.`;
+    return [`The diagrams in ${displayOf(root)}:`, ...rows, ...(truncated ? ["There are more JSON files than were looked at."] : [])].join("\n");
+  };
+
+  const strings = (value: unknown, name: string): string[] | undefined => {
+    if (value === undefined || value === null) return undefined;
+    const list = typeof value === "string" ? value.split(",").map((word) => word.trim()).filter(Boolean) : value;
+    if (!Array.isArray(list) || list.some((word) => typeof word !== "string")) throw new Error(`${name} is a list of strings.`);
+    return list as string[];
+  };
+  const oneOf = <T extends string>(value: unknown, allowed: readonly T[], name: string): T | undefined => {
+    if (value === undefined || value === null) return undefined;
+    if (!allowed.includes(value as T)) throw new Error(`${name} is one of ${allowed.join(", ")}, not ${JSON.stringify(value)}.`);
+    return value as T;
+  };
+
+  /**
+   * `next` with the places `was`, the file it replaces, gives the boxes that
+   * `next` leaves without one: an agent writes what a diagram says, and the
+   * arrangement it doesn't mention is kept. A box that moved to another
+   * parent has no place there yet.
+   */
+  const keepPlaces = (next: unknown, was: unknown): string[] => {
+    const nodes = (doc: unknown) => ((doc as { nodes?: unknown } | null)?.nodes ?? []) as Array<Record<string, unknown> | null>;
+    if (!Array.isArray(nodes(next)) || !Array.isArray(nodes(was))) return [];
+    const before = new Map(nodes(was).flatMap((n) => (n && typeof n.id === "string" ? [[n.id, n] as const] : [])));
+    const kept: string[] = [];
+    for (const n of nodes(next)) {
+      if (!n || typeof n !== "object" || n.x !== undefined || n.y !== undefined) continue;
+      const old = before.get(n.id as string);
+      if (!old || typeof old.x !== "number" || typeof old.y !== "number" || (old.parentId ?? null) !== (n.parentId ?? null)) continue;
+      n.x = old.x;
+      n.y = old.y;
+      for (const side of ["w", "h"]) if (n[side] === undefined && old[side] !== undefined) n[side] = old[side];
+      kept.push(n.id as string);
+    }
+    return kept;
+  };
+
+  const tools: McpTool[] = [
+    {
+      name: "get_better_diagrams_schema",
+      title: "Better Diagrams format",
+      description:
+        "Returns the Better Diagrams document format: the prompt the editor gives its own AI, naming every key, node kind, icon and rule a diagram's JSON may use. Read it before writing a diagram. To change an existing one, pass its path as file: the format is then tailored to its kind and to the clouds and methods it uses.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          kind: {
+            type: "string",
+            enum: DIAGRAM_KINDS,
+            description: "architecture (components and connections, data models, processes), tasks (a plan of tasks and their prerequisites) or sequence (messages between participants over time). Default: the file's kind, else architecture.",
+          },
+          clouds: { type: "array", items: { type: "string", enum: CLOUDS }, description: "Clouds whose component kinds (aws-lambda, azure-functions…) the diagram may use. Default: the ones the file already uses, else none." },
+          methods: {
+            type: "array",
+            items: { type: "string", enum: methodsOf(host).map((method) => method.id) },
+            description: "Diagramming methods whose elements and lines the diagram may use. dfd also covers STRIDE threat models. Default: the ones the file already uses, else none.",
+          },
+          geometry: { type: "boolean", description: "false to leave out positions and sizes, for arrange_better_diagram to work out. Default true." },
+          file: { type: "string", description: "An existing diagram in the folder to tailor the format to." },
+        },
+      },
+      annotations: { readOnlyHint: true, openWorldHint: false },
+      async run(args) {
+        const known = methodsOf(host).map((method) => method.id);
+        let existing: unknown;
+        if (args.file !== undefined) {
+          const { path, name } = locate(args.file);
+          try {
+            existing = JSON.parse(read(path, name));
+          } catch (error) {
+            // Not JSON (yet): the format, untailored, is still the answer. No file at all is a mistake to say.
+            if (!(error instanceof SyntaxError)) throw error;
+          }
+        }
+        const methods = strings(args.methods, "methods");
+        methods?.forEach((method) => oneOf(method, known, "methods"));
+        const clouds = strings(args.clouds, "clouds");
+        clouds?.forEach((cloud) => oneOf(cloud, CLOUDS, "clouds"));
+        return text(schemaAnswer(host, { kind: oneOf(args.kind, DIAGRAM_KINDS, "kind"), clouds, methods, geometry: args.geometry !== false, existing }));
+      },
+    },
+    {
+      name: "read_better_diagram",
+      title: "Read a diagram, or list them",
+      description: "Returns a diagram's JSON as it is on disk now. Without file, lists the diagrams in the folder. Read a diagram again before you write it: the person may have changed it in the editor.",
+      inputSchema: { type: "object", properties: { file: { ...FILE, description: `${FILE.description}. Leave out to list the diagrams there are.` } } },
+      annotations: { readOnlyHint: true, openWorldHint: false },
+      async run(args) {
+        if (args.file === undefined) return text(diagramsIn());
+        const { path, name } = locate(args.file);
+        const said = read(path, name);
+        let doc: unknown;
+        try {
+          doc = JSON.parse(said);
+        } catch {
+          // A diagram someone broke: read, so that it can be mended. Anything else isn't this tool's to show.
+          if (!/"(nodes|participants)"\s*:/.test(said)) throw new Error(`${name} isn't a diagram.`);
+        }
+        if (doc !== undefined && !isDiagram(doc)) throw new Error(checkDiagram(host, name, said));
+        known.set(path, said);
+        return text(said);
+      },
+    },
+    {
+      name: "write_better_diagram",
+      title: "Write a diagram",
+      description:
+        "Writes a whole diagram to a .json file in the folder, new or existing, in the repo's own JSON formatting, and answers with the same check validate_better_diagram makes. A box you leave without x and y keeps the place it has in the file, so write what the diagram says and leave its arrangement alone. An existing diagram is written over only when you have read it since it last changed. For adding boxes to an existing diagram, build_better_diagram is shorter and places them.",
+      inputSchema: {
+        type: "object",
+        properties: { file: FILE, diagram: { type: "object", description: "The whole document, in the format get_better_diagrams_schema gives." } },
+        required: ["file", "diagram"],
+      },
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+      async run(args) {
+        const { path, name } = locate(args.file);
+        let doc = args.diagram;
+        if (typeof doc === "string") {
+          try {
+            doc = JSON.parse(doc);
+          } catch (error) {
+            throw new Error(`diagram isn't valid JSON: ${(error as Error).message}. Nothing was written.`);
+          }
+        }
+        if (!isDiagram(doc)) throw new Error(`Nothing was written: ${checkDiagram(host, "the diagram", JSON.stringify(doc ?? null))}`);
+        let kept: string[] = [];
+        const was = existsSync(path) ? read(path, name) : undefined;
+        if (was !== undefined && was.trim()) {
+          let before: unknown;
+          try {
+            before = JSON.parse(was);
+          } catch {
+            // Broken JSON: written over only once it has been read, like the rest.
+          }
+          if (before !== undefined && !isDiagram(before)) throw new Error(`${name} is there already and isn't a diagram, so it wasn't written over.`);
+          if (known.get(path) !== was) {
+            throw new Error(
+              known.has(path)
+                ? `${name} has changed since you read it, so it wasn't written over. Read it again with read_better_diagram and make your change to that.`
+                : `${name} is there already, so it wasn't written over. Read it first with read_better_diagram, or give another name.`,
+            );
+          }
+          kept = keepPlaces(doc, before);
+        }
+        const next = await formatDiagram(path, doc);
+        if (was === undefined) {
+          mkdirSync(dirname(path), { recursive: true });
+          writeFileAtomic(path, next);
+        } else save(path, name, was, next);
+        known.set(path, next);
+        const said = [was === undefined ? `Wrote ${name}, a new file.` : `Wrote ${name}.`];
+        if (kept.length) said.push(`Kept the place of ${listed(kept)}, which you gave none.`);
+        return text(`${said.join(" ")}\n\n${checkDiagram(host, name, next, await historyOf(path))}`);
+      },
+    },
+    {
+      name: "validate_better_diagram",
+      title: "Check a diagram",
+      description:
+        "Checks a diagram the way the editor reads it: what it would repair or drop on opening (unknown keys, values outside the vocabulary, lines to nothing), its Checks (unconnected components, cycles…), how its layout measures (a score out of 100, overlapping boxes, lines through boxes, boxes without a position), how new it is, and what of it to arrange. Call it after changing a diagram and fix what it reports. With fix: true it also repairs the file and writes it back.",
+      inputSchema: {
+        type: "object",
+        properties: { file: FILE, fix: { type: "boolean", description: "Repair the file as the editor reads it (damaged JSON healed, what validation repairs repaired) and write it back. Answers what changed." } },
+        required: ["file"],
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+      async run(args) {
+        const { path, name } = locate(args.file);
+        const said = read(path, name);
+        const history = await historyOf(path);
+        if (args.fix !== true) return text(checkDiagram(host, name, said, history));
+        const repaired = await fixDiagram(host, name, said, format(path));
+        if (repaired.text !== undefined) save(path, name, said, repaired.text);
+        return text(`${repaired.report}\n\n${checkDiagram(host, name, repaired.text ?? said, history)}`);
+      },
+    },
+    {
+      name: "render_better_diagram",
+      title: "Look at a diagram",
+      description:
+        "Returns a picture of a diagram as the editor draws it. Look at it after making or changing one: check that the names read, that the lines say what you meant, and that nothing covers anything. A box with an inside is a level of its own: give its id as level to see it.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          file: FILE,
+          level: { type: "string", description: "The id of a box to draw the inside of. Default: the top level." },
+          theme: { type: "string", enum: PICTURE_THEMES, description: "Default light." },
+          look: { type: "string", enum: PICTURE_LOOKS, description: "marketing (cards, as the editor opens) or technical (denser, every label shown). Default marketing." },
+        },
+        required: ["file"],
+      },
+      annotations: { readOnlyHint: true, openWorldHint: false },
+      async run(args) {
+        const { path, name } = locate(args.file);
+        if (args.level !== undefined && typeof args.level !== "string") throw new Error("level is a box's id.");
+        const picture = drawDiagram(host, name, read(path, name), {
+          level: args.level || undefined,
+          theme: oneOf(args.theme, PICTURE_THEMES, "theme"),
+          look: oneOf(args.look, PICTURE_LOOKS, "look"),
+        });
+        if ("report" in picture) throw new Error(picture.report);
+        const scale = fittedScale(picture, 2, PICTURE_SIDE);
+        try {
+          const png = await svgToPng(picture.svg, { width: picture.width, height: picture.height, scale });
+          const small = scale < 0.75 ? ["It is large, so its smaller words may not read at this size: draw one level at a time, and go by validate_better_diagram for the rest."] : [];
+          return [{ type: "image", data: Buffer.from(png).toString("base64"), mimeType: "image/png" }, ...(picture.notes.length || small.length ? text([...picture.notes, ...small].join("\n")) : [])];
+        } catch (error) {
+          if (!(error instanceof NoRaster)) throw error;
+          throw new Error(`${error.message}\nWithout a picture, go by validate_better_diagram: its layout score and what it lists as wrong.`);
+        }
+      },
+    },
+    {
+      name: "arrange_better_diagram",
+      title: "Arrange a diagram",
+      description:
+        'Lays out an architecture diagram or task flow with the editor\'s own arrangements and writes it back; answers with what moved and the layout score before and after. scope "all" lays out the whole diagram (Best fit, which keeps the placement it has where that already measures well, or the arrangement mode names). scope "new" places only the boxes in ids, and any the file gives no position, beside what they\'re wired to; nothing else moves. scope "polish" keeps the arrangement and fixes it by the smallest moves. Without scope, it chooses by how new the diagram is. Arrange only as far as the arrangement is yours: "all" for a diagram you made for this request, "new" or "polish" for one that was there before. Not for sequence diagrams.',
+      inputSchema: {
+        type: "object",
+        properties: {
+          file: FILE,
+          scope: { type: "string", enum: ARRANGE_SCOPES, description: "Default: all for a new diagram, else new when there's something to place, else polish." },
+          ids: { type: "array", items: { type: "string" }, description: "For scope new: the ids of the boxes you added." },
+          mode: {
+            type: "string",
+            enum: ARRANGE_MODES,
+            description: "For scope all: auto (Best fit), flow (left to right), untangle (fewest crossings), directed (a process or pipeline, running one way), roadmap (tasks by date) or context-map (one box in the middle, its sources left, its interfaces right). It's recorded in the diagram. Default: the diagram's own, else Best fit.",
+          },
+          direction: { type: "string", enum: LAYOUT_DIRECTIONS, description: "For scope all: the way the picture reads." },
+          confirmed: { type: "boolean", description: "true once the person has said yes to having all of their diagram arranged again. Only after you have asked them." },
+        },
+        required: ["file"],
+      },
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+      async run(args) {
+        const { path, name } = locate(args.file);
+        const said = read(path, name);
+        const ids = strings(args.ids, "ids");
+        const request: ArrangeRequest = {
+          scope: oneOf(args.scope, ARRANGE_SCOPES, "scope"),
+          mode: oneOf(args.mode, ARRANGE_MODES, "mode"),
+          direction: oneOf(args.direction, LAYOUT_DIRECTIONS, "direction"),
+          ...(ids ? { ids } : {}),
+          history: await historyOf(path),
+          presentation: "marketing",
+        };
+        const plan = arrangePlan(host, said, request);
+        if (plan?.ask && args.confirmed !== true) {
+          return text(
+            `${name} wasn't arranged. ${plan.ask}\nAsk the person whether they want that. If they say yes, call this again with confirmed: true. ` +
+              'Otherwise, scope "new" with the ids of the boxes you added places just those, and scope "polish" clears overlaps by the smallest moves.',
+          );
+        }
+        const result = await arrangeDiagram(host, name, said, request, format(path));
+        if (result.text !== undefined) {
+          save(path, name, said, result.text);
+          leaveNote(home, "arranged", path);
+        }
+        return text(result.report);
+      },
+    },
+    {
+      name: "build_better_diagram",
+      title: "Add to a diagram",
+      description:
+        "Adds to or reshapes an existing architecture diagram or task flow by box id, places each new or moved box beside what it hangs from, and leaves the rest of the person's arrangement alone. Prefer it to rewriting the file. A line runs from what uses to what is used, so a box hangs under the boxes that lead to it. Operations: add_beside (a sibling, fed by what feeds id), add_below (a new box id leads to), move_under (hang id under parent, its branch with it), reorder (sibling boxes in the order of ids), connect (a line from from to to), group (frame ids in a new group), add_outline (an indented list, one box per line, each under the one it's indented under). They apply all together or not at all: when one can't be done nothing is written, and the answer says which and why. A later one may name a box an earlier one made: give it newId.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          file: FILE,
+          ops: {
+            type: "array",
+            description: "The operations, applied in order.",
+            items: {
+              type: "object",
+              properties: {
+                op: { type: "string", enum: BUILD_OPS },
+                id: { type: "string", description: "add_beside, add_below: the box to add beside or below. move_under: the box to move." },
+                label: { type: "string", description: "add_beside, add_below: the new box's name (required). connect: the line's words. group: the group's name." },
+                kind: { type: "string", description: "add_beside, add_below, add_outline: the new boxes' kind (see get_better_diagrams_schema). Default: the kind of the box they're added at, or most of the diagram's." },
+                newId: { type: "string", description: "add_beside, add_below, group: the new box's id, for a later operation to name. Default: made from its label." },
+                side: { type: "string", enum: ["before", "after"], description: "add_beside: before or after the box. Default after." },
+                parent: { type: "string", description: "move_under: the box to hang it under." },
+                ids: { type: "array", items: { type: "string" }, description: "reorder: sibling boxes in their new order. group: the boxes to frame, all in one frame." },
+                from: { type: "string", description: "connect: the box the line leads from (the one that uses)." },
+                to: { type: "string", description: "connect: the box the line leads to (the one used)." },
+                text: { type: "string", description: "add_outline: the indented list, one box per line." },
+                under: { type: "string", description: "add_outline: the box its top lines hang under. Default: they're new top boxes." },
+                frame: { type: "string", description: "add_outline without under: the group or box whose inside the new top boxes go in. Default: the top of the diagram." },
+              },
+              required: ["op"],
+            },
+          },
+        },
+        required: ["file", "ops"],
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+      async run(args) {
+        const { path, name } = locate(args.file);
+        if (args.ops === undefined) throw new Error('Give the operations as ops: [{ "op": "add_below", "id": "<box>", "label": "<name>" }, …].');
+        const said = read(path, name);
+        const result = await buildDiagram(host, name, said, { ops: args.ops, presentation: "marketing" }, format(path));
+        if (result.text !== undefined) save(path, name, said, result.text);
+        return text(result.report);
+      },
+    },
+    {
+      name: "update_better_diagram_state",
+      title: "Report progress on a diagram",
+      description:
+        "Reports progress on a diagram's elements without rewriting it: values in data (status, attempts…), a task's stage or done, a gate's met, links to add. Only the nodes named change, and each change joins the diagram's history. \"increment\" is for counters, \"expect\" refuses the change if someone moved the node on, and \"heartbeat\": [ids] says a step is still running. A person's approval (humanValidated) or a person-only gate is never an agent's to set.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          file: FILE,
+          patch: {
+            type: "object",
+            description:
+              '{ "by": "agent:<name>", "note"?: "why", "nodes": { "<id>": { "expect"?: { "stage": "build" }, "stage"?: "review", "done"?: true, "data"?: { "status": "passed" }, "increment"?: { "attempts": 1 }, "gates"?: { "<gate id>": { "met": true } }, "links"?: { "add": [{ "url": "https://…", "label": "PR #412", "kind": "pr" }] } } }, "heartbeat"?: ["<id>"] }',
+          },
+        },
+        required: ["file", "patch"],
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+      async run(args) {
+        const { path, name } = locate(args.file);
+        let { patch } = args;
+        if (patch === undefined) throw new Error('Give the change as patch: { "nodes": { "<id>": { "data": { … } } } }.');
+        if (typeof patch === "string") {
+          try {
+            patch = JSON.parse(patch);
+          } catch (error) {
+            throw new Error(`patch isn't valid JSON: ${(error as Error).message}`);
+          }
+        }
+        const said = read(path, name);
+        const result = updateDiagramState(name, said, patch);
+        if (result.text !== undefined) save(path, name, said, result.text);
+        return text(result.report);
+      },
+    },
+  ];
+
+  // One at a time: two changes to a file at once would each be worked out from the file without the other.
+  let last: Promise<unknown> = Promise.resolve();
+  return tools.map((tool) => ({
+    ...tool,
+    run(args) {
+      const turn = last.then(() => tool.run(args));
+      last = turn.catch(() => {});
+      return turn;
+    },
+  }));
+}
+
+/** Whether a folder can be served: there, and not the whole disk, where an app that starts servers may start one. */
+export const servable = (folder: string): boolean => isDir(folder) && dirname(resolve(folder)) !== resolve(folder);

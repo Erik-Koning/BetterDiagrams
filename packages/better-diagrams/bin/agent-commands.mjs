@@ -1,8 +1,9 @@
 /**
- * `better-diagrams prompt` and `better-diagrams check` — for an agent, or a CI
- * job, that writes diagrams without the editor: the format to write, and what
- * the editor would make of a file once it is written. Neither changes anything,
- * and neither needs the built editor, only the contract.
+ * `better-diagrams prompt`, `check`, `render` and `mcp` — for an agent, or a CI
+ * job, that writes diagrams without the editor: the format to write, what the
+ * editor would make of a file once it is written, and the picture it shows.
+ * None of the three changes a diagram. `mcp` offers the same, and the tools
+ * that do change one, to an agent that has no shell to run these in.
  *
  *   better-diagrams prompt [architecture | tasks | sequence]
  *       The system prompt the editor gives its own AI, on stdout.
@@ -10,6 +11,7 @@
  *         --methods idef0,dfd      and those methods' (README, Diagramming methods)
  *         --kinds a,b              and node kinds of your own
  *         --no-geometry            elements only: the editor lays them out
+ *         --out <format.md>        into a file, for an agent whose shell cuts long output short
  *
  *   better-diagrams check <file.json>...
  *       What the editor would drop or change in each file as it opens and saves
@@ -17,30 +19,49 @@
  *       built in. Exits 1 when there is any, 2 for a file that isn't a diagram.
  *         --kinds a,b, --icons a,b   your own, so not a mistake
  *         --json                     as JSON
+ *
+ *   better-diagrams render <file.json>
+ *       The picture the editor shows, beside the file as a .png.
+ *         --out <picture.png | .svg>   somewhere else, or as an SVG
+ *         --level <id>                 the inside of that box, not the top level
+ *         --theme light|dark           default light
+ *         --look marketing|technical   default marketing, as the editor opens
+ *         --scale <n>                  pixels to a CSS pixel in a .png, default 2
+ *       A .png takes a Chromium browser or @resvg/resvg-js; an .svg takes neither.
+ *
+ *   better-diagrams mcp [folder]
+ *       A Model Context Protocol server on stdin and stdout, whose tools read,
+ *       write, check, arrange and draw the diagrams in that folder (this one).
  */
-import { existsSync, statSync } from "node:fs";
+import { existsSync, statSync, writeFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
+import { homedir } from "node:os";
+import { extname, join, resolve } from "node:path";
 
-export const COMMANDS = ["prompt", "check"];
+export const COMMANDS = ["prompt", "check", "render", "mcp"];
 
 export const COMMAND_USAGE = [
-  "better-diagrams prompt [architecture | tasks | sequence] [--clouds aws,azure,gcp] [--methods <a,b>] [--kinds <a,b>] [--no-geometry]",
+  "better-diagrams prompt [architecture | tasks | sequence] [--clouds aws,azure,gcp] [--methods <a,b>] [--kinds <a,b>] [--no-geometry] [--out <format.md>]",
   "better-diagrams check <file.json>... [--kinds <a,b>] [--icons <a,b>] [--json]",
+  "better-diagrams render <file.json> [--out <picture.png | picture.svg>] [--level <id>] [--theme light|dark] [--look marketing|technical] [--scale <n>]",
+  "better-diagrams mcp [folder]",
 ];
 
 /** How many of a file's findings are printed: past this a file wants rewriting, not a list. `--json` has them all. */
 const MOST = 40;
 
 const FLAGS = {
-  prompt: { lists: ["clouds", "methods", "kinds"], switches: ["no-geometry", "help"] },
-  check: { lists: ["kinds", "icons"], switches: ["json", "help"] },
+  prompt: { lists: ["clouds", "methods", "kinds"], values: ["out"], switches: ["no-geometry", "help"] },
+  check: { lists: ["kinds", "icons"], values: [], switches: ["json", "help"] },
+  render: { lists: [], values: ["out", "level", "theme", "look", "scale"], switches: ["help"] },
+  mcp: { lists: [], values: [], switches: ["help"] },
 };
 
 /** A bad command line: said on stderr, exit 2. */
 class Misuse extends Error {}
 
 function parse(command, argv) {
-  const { lists, switches } = FLAGS[command];
+  const { lists, values, switches } = FLAGS[command];
   const words = [];
   const flags = {};
   for (let i = 0; i < argv.length; i += 1) {
@@ -50,10 +71,10 @@ function parse(command, argv) {
     else {
       const [, key, given] = /^--([^=]*)(?:=(.*))?$/s.exec(arg);
       if (switches.includes(key) && given === undefined) flags[key] = true;
-      else if (lists.includes(key)) {
+      else if (lists.includes(key) || values.includes(key)) {
         const value = given ?? argv[(i += 1)];
         if (!value || value.startsWith("--")) throw new Misuse(`--${key} wants a value`);
-        flags[key] = value.split(",").map((word) => word.trim()).filter(Boolean);
+        flags[key] = values.includes(key) ? value : value.split(",").map((word) => word.trim()).filter(Boolean);
       }
       // A misspelt flag must not pass for one that was never given.
       else throw new Misuse(switches.includes(key) ? `--${key} takes no value` : `no flag --${key}`);
@@ -62,9 +83,24 @@ function parse(command, argv) {
   return { words, flags };
 }
 
+/** All that `prompt` and `check` need of the package. */
+const theContract = () =>
+  import(new URL("../dist/contract.js", import.meta.url).href).catch((error) => {
+    throw new Misuse(error?.code === "ERR_MODULE_NOT_FOUND" ? "the package is not built: run `npm run build` at the repo root first" : `couldn't load the package: ${error?.message ?? error}`);
+  });
+
+function save(out, content) {
+  try {
+    writeFileSync(out, content);
+  } catch (error) {
+    throw new Misuse(`${out} can't be written: ${error.message}`);
+  }
+}
+
 const quoted = (words) => words.map((word) => `"${word}"`).join(", ");
 
-function prompt(contract, words, flags) {
+async function prompt(words, flags) {
+  const contract = await theContract();
   const [type = "architecture", ...more] = words;
   if (more.length || !contract.DIAGRAM_PROMPT_TYPES.includes(type)) {
     throw new Misuse(`prompt is for one of ${contract.DIAGRAM_PROMPT_TYPES.join(", ")}, not ${words.join(" ")}`);
@@ -77,10 +113,16 @@ function prompt(contract, words, flags) {
     if (unknown.length) throw new Misuse(`--${flag} takes ${known.join(", ")}, not ${unknown.join(", ")}`);
   }
   const { clouds, methods, kinds } = flags;
-  if (type === "sequence" && (clouds || methods || kinds || flags["no-geometry"])) throw new Misuse("a sequence has one prompt: it takes no flags");
+  if (type === "sequence" && (clouds || methods || kinds || flags["no-geometry"])) throw new Misuse("a sequence has one prompt: it takes no flag but --out");
+  const text = `${contract.buildDiagramPrompt({ type, clouds, methods, kinds, geometry: flags["no-geometry"] ? false : undefined })}\n`;
+  if (flags.out !== undefined) {
+    // Not a .json: that is a diagram, and this would be written over it.
+    if (![".md", ".txt"].includes(extname(flags.out).toLowerCase())) throw new Misuse(`--out is a .md or a .txt, not ${flags.out}`);
+    save(flags.out, text);
+  }
   return {
     code: 0,
-    out: `${contract.buildDiagramPrompt({ type, clouds, methods, kinds, geometry: flags["no-geometry"] ? false : undefined })}\n`,
+    out: flags.out === undefined ? text : `${resolve(flags.out)}\n`,
     // Beside the prompt, not in it, so `> prompt.txt` holds the prompt alone.
     note: "Where this says to respond with JSON, write that JSON to the diagram's .json file. Then: better-diagrams check <file.json>",
   };
@@ -126,8 +168,9 @@ function lines({ file, error, issues, unknown }) {
   ];
 }
 
-async function check(contract, words, flags) {
+async function check(words, flags) {
   if (!words.length) throw new Misuse("check wants a diagram file");
+  const contract = await theContract();
   const reports = await Promise.all(words.map((file) => look(contract, file, { knownKinds: flags.kinds ?? [], knownIcons: flags.icons ?? [] })));
   const bad = (r) => !r.error && r.issues.length + r.unknown.kinds.length + r.unknown.icons.length > 0;
   const own = { kinds: [...new Set(reports.flatMap((r) => r.unknown?.kinds ?? []))], icons: [...new Set(reports.flatMap((r) => r.unknown?.icons ?? []))] };
@@ -137,6 +180,77 @@ async function check(contract, words, flags) {
     out: flags.json ? `${JSON.stringify(reports.map((r) => ({ ...r, ok: !r.error && !bad(r) })), null, 2)}\n` : `${reports.flatMap(lines).join("\n")}\n`,
     note: hints.join("\n"),
   };
+}
+
+const oneOf = (flags, name, allowed) => {
+  if (flags[name] !== undefined && !allowed.includes(flags[name])) throw new Misuse(`--${name} is ${allowed.join(" or ")}, not ${flags[name]}`);
+  return flags[name];
+};
+
+/** The most pixels a .png is made on its longer side: past it, nothing that is handed one will open it. */
+const MOST_PIXELS = 8000;
+
+/** The agent tools, and the app's own reading of a document, so that what they say is what the editor does. */
+async function agentTools() {
+  const load = (path) =>
+    import(new URL(path, import.meta.url).href).catch((error) => {
+      throw new Misuse(
+        error?.code === "ERR_MODULE_NOT_FOUND" ? `the package is not built, or something it needs isn't installed (${error.message}). In a checkout, run \`npm run build && npm run build:app\` at the repo root` : `couldn't load the package: ${error?.message ?? error}`,
+      );
+    });
+  const [tools, documents] = await Promise.all([load("../dist/agent.js"), load("../app/host/documents.js")]);
+  return { tools, documents };
+}
+
+async function render(words, flags) {
+  if (words.length !== 1) throw new Misuse("render wants one diagram file");
+  const { tools, documents } = await agentTools();
+  const [file] = words;
+  const theme = oneOf(flags, "theme", tools.PICTURE_THEMES);
+  const look = oneOf(flags, "look", tools.PICTURE_LOOKS);
+  const scale = flags.scale === undefined ? 2 : Number(flags.scale);
+  if (!(scale > 0 && scale <= 8)) throw new Misuse(`--scale is a number up to 8, not ${flags.scale}`);
+  const out = flags.out ?? `${file.replace(/\.json$/i, "")}${flags.level ? `-${flags.level.replace(/[^\w.-]+/g, "-")}` : ""}.png`;
+  const kind = extname(out).toLowerCase();
+  if (kind !== ".png" && kind !== ".svg") throw new Misuse(`--out is a .png or an .svg, not ${out}`);
+  let text;
+  try {
+    text = await readFile(file, "utf8");
+  } catch (error) {
+    throw new Misuse(`${file} can't be read: ${error.message}`);
+  }
+  const host = { ...documents, says: { confirm: "", undo: false } };
+  const picture = tools.drawDiagram(host, file, text, { theme, look, level: flags.level });
+  if (picture.report) return { code: 2, out: "", note: picture.report };
+  const notes = [...picture.notes];
+  let drawn = picture.svg;
+  if (kind === ".png") {
+    const fitted = tools.fittedScale(picture, scale, MOST_PIXELS);
+    if (fitted < scale) notes.push(`Drawn at ${fitted.toFixed(2)} pixels to a CSS pixel, not ${scale}: it would be over ${MOST_PIXELS} pixels long.`);
+    try {
+      drawn = await tools.svgToPng(picture.svg, { width: picture.width, height: picture.height, scale: fitted });
+    } catch (error) {
+      if (!(error instanceof tools.NoRaster)) throw error;
+      return { code: 1, out: "", note: `better-diagrams: ${error.message}` };
+    }
+  }
+  save(out, drawn);
+  return { code: 0, out: `${resolve(out)}\n`, note: notes.join("\n") };
+}
+
+async function mcp(words) {
+  if (words.length > 1) throw new Misuse("mcp works in one folder");
+  const root = resolve(words[0] ?? ".");
+  const { tools, documents } = await agentTools();
+  if (!tools.servable(root)) throw new Misuse(words.length ? `${words[0]} isn't a folder` : `name the folder the diagrams are in (this was started in ${root})`);
+  // stdout carries the protocol and nothing else: whatever a library has to say goes beside it.
+  console.log = console.info = console.debug = console.error;
+  if (process.stdin.isTTY) console.error(`better-diagrams mcp is a server for an agent to start, on the diagrams in ${root}. In Claude Code:\n  claude mcp add better-diagrams -- npx -y @mosphere/better-diagrams mcp ${words[0] ?? "."}`);
+  const { version } = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8"));
+  const home = resolve(process.env.BD_HOME ?? join(homedir(), ".better-diagrams"));
+  const server = tools.createMcpServer({ name: "better-diagrams", title: "Better Diagrams", version, instructions: tools.MCP_INSTRUCTIONS, tools: tools.folderTools({ root, home, documents }) });
+  await tools.serveStdio(server, process.stdin, process.stdout);
+  return { code: 0, out: "" };
 }
 
 /** Resolves once the text has gone, or its reader has: `… | head` closes the pipe early, which is no error here. */
@@ -155,10 +269,7 @@ export async function runCommand(command, argv) {
       await write(process.stderr, `usage: ${COMMAND_USAGE[COMMANDS.indexOf(command)]}\n`);
       return 0;
     }
-    const contract = await import(new URL("../dist/contract.js", import.meta.url).href).catch((error) => {
-      throw new Misuse(error?.code === "ERR_MODULE_NOT_FOUND" ? "the package is not built: run `npm run build` at the repo root first" : `couldn't load the package: ${error?.message ?? error}`);
-    });
-    const { code, out, note } = await (command === "prompt" ? prompt : check)(contract, words, flags);
+    const { code, out, note } = await { prompt, check, render, mcp }[command](words, flags);
     await write(process.stdout, out);
     if (note) await write(process.stderr, `${note}\n`);
     return code;
