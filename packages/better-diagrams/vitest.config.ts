@@ -10,5 +10,8 @@ export default defineConfig({
     // (`environmentMatchGlobs` is deprecated in Vitest 3.)
     environment: "node",
     setupFiles: ["src/test-setup.ts"],
+    // Mounting the studio in jsdom takes seconds on a CI runner (4 of the default 5 under
+    // React 19), and a slow runner went past it. A test of speed sets a limit of its own.
+    testTimeout: 15_000,
   },
 });
