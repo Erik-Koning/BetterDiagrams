@@ -26,7 +26,8 @@ test.describe("the Settings sheet", () => {
   test("fits the window and scrolls to its last row, short or narrow", async ({ page, studio }) => {
     await studio.goto();
     const sheet = page.getByRole("dialog", { name: "Settings", exact: true });
-    for (const size of [{ width: 1200, height: 420 }, { width: 375, height: 460 }]) {
+    // Well short of the list in any font: it is some 20px shorter in Linux's than in macOS's.
+    for (const size of [{ width: 1200, height: 380 }, { width: 375, height: 380 }]) {
       await page.setViewportSize(size);
       await page.getByRole("button", { name: "Settings", exact: true }).click();
       await expect(sheet).toBeVisible();
