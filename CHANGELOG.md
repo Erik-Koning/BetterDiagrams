@@ -3,6 +3,15 @@
 All notable changes to `@mosphere/better-diagrams`. The public API is pinned in
 `packages/better-diagrams/etc/*.api.md`; a change there is listed here.
 
+## Unreleased
+
+- **Fixed: every AI request failed with version 1 of `@anthropic-ai/sdk` when `ANTHROPIC_API_KEY` and
+  `ANTHROPIC_AUTH_TOKEN` were both set.** The route passed both, and that version takes one. It passes the key
+  now, and the token when there is no key. A key still goes to a gateway on `ANTHROPIC_BASE_URL` as `X-Api-Key`
+  with either version.
+- The AI panel's **Model** picker offers Claude Fable 5.2, Opus 5.6 and Sonnet 5.6 too. The default is still
+  Opus 5.5: Opus 5.6 can refuse accounts with zero data retention. `ANTHROPIC_MODEL=claude-opus-5-6` makes it yours.
+
 ## 0.9.0 — 2026-12-27
 
 ### Added

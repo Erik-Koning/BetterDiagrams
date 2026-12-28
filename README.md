@@ -59,10 +59,12 @@ export OPENAI_API_KEY=sk-...          # GPT-6 Astra; OPENAI_KEY works too, OPENA
 npm run dev
 ```
 
-The panel's **Model** picker chooses among the models your keys open up: Claude Fable 5.1, Opus 5.5,
-Sonnet 5.5 and Haiku 5.5 with an Anthropic key, and GPT-6 Astra, GPT-6.1 Sol, GPT-6.1 Terra and GPT-6
-Luna with an OpenAI one. Set both to choose across all eight. The choice is kept for your next visit,
-and the server refuses any model it doesn't offer.
+The panel's **Model** picker chooses among the models your keys open up: Claude Fable 5.2 and 5.1, Opus
+5.6 and 5.5, Sonnet 5.6 and 5.5 and Haiku 5.5 with an Anthropic key, and GPT-6 Astra, GPT-6.1 Sol, GPT-6.1
+Terra and GPT-6 Luna with an OpenAI one. Set both to choose across all of them. The choice is kept for your
+next visit, and the server refuses any model it doesn't offer. Fable and Opus 5.6 need an Anthropic account
+that keeps data for 30 days: one with zero data retention can get an error from them, and Opus 5.5, the default,
+works for both. With `ANTHROPIC_API_KEY` and `ANTHROPIC_AUTH_TOKEN` both set, the key is used.
 
 `ANTHROPIC_MODEL` or `OPENAI_MODEL` changes the default on that side, and `BD_AI=off` turns the route
 off. Behind a custom base URL only the model set for it is offered, since a gateway's names are its
