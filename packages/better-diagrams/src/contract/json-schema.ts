@@ -179,6 +179,7 @@ export function diagramJsonSchema(options: JsonSchemaOptions = {}): JsonSchema {
       locked: bool("Pinned in place in the editor."),
       plain: bool("Text notes: bare text without a box."),
       collapsed: bool("Containers: folded into a chip."),
+      trustBoundary: bool("Containers: a trust boundary. Data that crosses its edge has to say how it is protected."),
       data: ref("data", "The host's own metadata. Never drawn."),
     },
     ["id"],

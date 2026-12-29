@@ -111,14 +111,26 @@ describe("boxes grow to show their whole name", () => {
     expect(at(d, "t").w).toBe(170);
   });
 
-  it("leaves frames, notes, glyphs and tables to size themselves", () => {
+  it("leaves frames, notes and glyphs to size themselves", () => {
     const d = doc([
       card("g", "A group with a very long name indeed", 0, 0, { kind: "group", w: 200, h: 120 }),
       card("note", "A note with a very long text in it", 0, 300, { kind: "text", w: 120, h: 40 }),
-      card("t", "a_table_with_a_long_name", 0, 500, { kind: "table", fields: [{ id: "id", name: "id" }] }),
     ]);
     expect(at(d, "g").w).toBe(200);
-    expect(at(d, "t").w).toBe(170);
+    expect(at(d, "note").w).toBe(120);
+  });
+
+  it("widens a table to its name, and never wraps it over its rows", () => {
+    const table = (label: string, more = {}) => at(doc([card("t", label, 0, 0, { kind: "table", icon: "none", fields: [{ id: "id", name: "id" }], ...more })]), "t");
+    const grown = table("a_table_with_a_long_name");
+    expect(grown.w).toBeGreaterThan(170);
+    expect(titleRoom(grown.w).marketing).toBeGreaterThanOrEqual(titleWidthBound("a_table_with_a_long_name", 16));
+    expect(grown.h).toBe(table("t").h);
+    const long = table("a_table_whose_name_goes_on_for_longer_than_any_box_ought_to_be");
+    expect(long).toMatchObject({ w: FIT_WIDEST, h: grown.h });
+    expect(long.wrap).toBeUndefined();
+    // One that fits keeps the size it was given, and so does one asked to wrap.
+    expect(table("orders").w).toBe(170);
   });
 });
 

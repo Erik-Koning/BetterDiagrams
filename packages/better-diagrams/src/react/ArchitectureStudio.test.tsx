@@ -2232,8 +2232,10 @@ describe("ArchitectureStudio", () => {
       nodes: [
         { id: "people", label: "People", kind: "group", icon: "none", description: "", parentId: null, collapsed: true, x: 0, y: 0, w: 300, h: 200 },
         { id: "session", label: "Session", kind: "service", icon: "box", description: "", parentId: "people", x: 30, y: 60, w: 170, h: 76 },
+        { id: "web", label: "Web", kind: "service", icon: "box", description: "", parentId: null, x: 400, y: 0, w: 170, h: 76 },
+        { id: "api", label: "API", kind: "service", icon: "box", description: "", parentId: null, x: 400, y: 160, w: 170, h: 76 },
       ],
-      edges: [],
+      edges: [{ id: "calls", source: "web", target: "api" }],
     });
     const { container } = mount(<ArchitectureStudio defaultValue={mapped} />);
 

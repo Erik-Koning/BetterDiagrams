@@ -55,6 +55,7 @@ import {
   isBoundaryNodeId,
   ghostSourceId,
   isGhostNodeId,
+  saidStatus,
   type DiagramNode,
   type DiagramSettings,
   type DiagramTemplate,
@@ -86,7 +87,7 @@ import {
   type EndBadge,
   type PlacedBadge,
 } from "../contract/line-ends";
-import { edgeWordsRect } from "../contract/layout-lint";
+import { boundsOf, edgeWordsRect, sampleGeometry } from "../contract/layout-lint";
 import {
   ASSIGNEE_FONT,
   ASSIGNEE_GAP,
@@ -1411,17 +1412,19 @@ export function emitTemplate(
   }
   // Edges, routed by the one function `drawnGeometry` shares.
   const routes = routeEdges(template, registry, { edges, byId });
-  // Words kept at a line's end stand past it as far as they are long, which
-  // beside the outermost box can be off the page too.
+  // A line that swings out past the outermost box, and the words on it or at
+  // its end, can be off the page too.
   edges.forEach((edge, i) => {
     const geo = routes[i];
-    const words = geo && edge.labelAlign ? edgeWordsRect(geo, edge.labelT ?? 0.5, edge, template.settings?.notation) : undefined;
-    if (!words) return;
+    if (!geo) return;
     const spare = PAD - 24;
-    b.minX = Math.min(b.minX, words.x + spare);
-    b.maxX = Math.max(b.maxX, words.x + words.w - spare);
-    b.minY = Math.min(b.minY, words.y + spare);
-    b.maxY = Math.max(b.maxY, words.y + words.h - spare);
+    for (const drawn of [boundsOf(sampleGeometry(geo, 48)), edgeWordsRect(geo, edge.labelT ?? 0.5, edge, template.settings?.notation)]) {
+      if (!drawn) continue;
+      b.minX = Math.min(b.minX, drawn.x + spare);
+      b.maxX = Math.max(b.maxX, drawn.x + drawn.w - spare);
+      b.minY = Math.min(b.minY, drawn.y + spare);
+      b.maxY = Math.max(b.maxY, drawn.y + drawn.h - spare);
+    }
   });
   // The task graph: who waits on whom, and the People key. A picture has no
   // hover, so dependencies are drawn like any line and no person is picked.
@@ -2060,7 +2063,7 @@ export function emitTemplate(
     // The stage's eyebrow, in the name chip rather than above the frame: a
     // boundary has no card body to hang one under, and the chip is where a
     // reader already looks for the group's name.
-    const frameStatusText = node.status ? ` · ${node.status.toUpperCase()}` : "";
+    const frameStatusText = saidStatus(node.status) ? ` · ${node.status!.toUpperCase()}` : "";
     const labelW = approxTextWidth(node.label, 11, skin.chipFont);
     const statusW = approxTextWidth(frameStatusText, 11, skin.chipFont);
     // After the name and its stage, inside the chip — `.as-group__label`'s order.
@@ -2467,7 +2470,7 @@ export function emitTemplate(
     // Lifecycle status: outline style for not-built-yet, dimming for on-the-
     // way-out — the same conventions the editor's CSS applies. `stubbed` gets
     // the heavy construction dash; `dark` gets a hazard-tape ring on top.
-    const status = node.status;
+    const status = saidStatus(node.status);
     const statusDash = statusDashOf(status);
     // A finished task recedes like the canvas's `.as-node--done`.
     const isTask = node.kind === TASK_KIND;
@@ -2542,7 +2545,9 @@ export function emitTemplate(
     if (sil.detail) cmds.push({ op: "path", d: sil.detail, stroke: accent, strokeAlpha: (glyph ? 0.7 : 0.35) * dim, strokeWidth: 1.2 });
     // A shape's own mark, in its ink at full strength: a gateway's cross,
     // plus or ring, the dot of an end (`.as-node__silhouette-mark`).
-    if (sil.mark) {
+    // The dot gives way to an icon that says how it ends (a message, an error).
+    const ownIcon = glyph ? ((rule?.icon ? iconArt(registry, rule.icon) : undefined) ?? iconArt(registry, node.icon)) : undefined;
+    if (sil.mark && !(ownIcon && sil.mark.fill)) {
       cmds.push(
         sil.mark.fill
           ? { op: "path", d: sil.mark.d, fill: skin.iconInk(accent), fillAlpha: dim }
@@ -2556,10 +2561,7 @@ export function emitTemplate(
       // On its own (`bare`) the icon is as large as the box, in the kind's
       // colour at full strength, and never missing: a node with no icon of
       // its own wears its kind's (`ShapeNode` on the canvas does the same).
-      const glyphIcon =
-        (rule?.icon ? iconArt(registry, rule.icon) : undefined) ??
-        iconArt(registry, node.icon) ??
-        (bare ? iconArt(registry, def.icon) : undefined);
+      const glyphIcon = ownIcon ?? (bare ? iconArt(registry, def.icon) : undefined);
       if (glyphIcon) {
         const size = Math.round(Math.min(box.width, box.height) * (bare ? ICON_SHAPE_FILL : 0.5));
         const tx = box.x + (box.width - size) / 2;
@@ -2636,9 +2638,13 @@ export function emitTemplate(
     const icon = (rule?.icon ? iconArt(registry, rule.icon) : undefined) ?? iconArt(registry, node.icon);
     // The card's own padding and the flex gap either side of the icon chip —
     // `.as-node` is 6px/12px with a 10px gap, and marketing widens both.
-    const chipInset = skin.marketing ? 14 : 12;
-    const chipGap = skin.marketing ? 12 : 10;
-    const textX = box.x + room.inline + (icon ? chipInset + skin.iconBox + chipGap : 14);
+    // A wrapped card's box was measured with the technical ones, chip included,
+    // and marketing keeps to them there (`.as-root--marketing .as-node--wrap`).
+    const roomy = skin.marketing && !textBelow;
+    const chipInset = roomy ? 14 : 12;
+    const chipGap = roomy ? 12 : 10;
+    const iconBox = textBelow ? Math.min(skin.iconBox, 28) : skin.iconBox;
+    const textX = box.x + room.inline + (icon ? chipInset + iconBox + chipGap : 14);
     // The shape's inset comes off the right as well as the left, as the
     // canvas's `paddingInline` does — or text runs into a diamond's corner.
     const textW = box.width - (textX - box.x) - 10 - room.inline;
@@ -2687,7 +2693,7 @@ export function emitTemplate(
     // A wrapped title takes as many lines as it needs; validateTemplate has
     // already grown the box to hold them, using this same measurement.
     const titleLines = node.wrap
-      ? wrapText(node.label, fontSize, "sans", textW, Number.MAX_SAFE_INTEGER)
+      ? wrapText(node.label, fontSize, "sans", textW, Number.MAX_SAFE_INTEGER, true)
       : [ellipsise(node.label, fontSize, "sans", textW)];
     const lineH = Math.round(fontSize * 1.35);
     // What the extra lines push down: description, strike-through, everything
@@ -2712,7 +2718,7 @@ export function emitTemplate(
       Math.floor((box.height - cTop - cBottom - 49 - titleOverflow) / descLineH) + 1,
     );
     const descLines = node.description
-      ? wrapText(node.description, descSize, "sans", descW, rows.length ? 1 : node.wrap ? descRoom : 2)
+      ? wrapText(node.description, descSize, "sans", descW, rows.length ? 1 : node.wrap ? descRoom : 2, textBelow)
       : [];
 
     // Vertical placement moves the whole text block inside the box.
@@ -2732,11 +2738,15 @@ export function emitTemplate(
     // emitter has always used; a marketing card with its eyebrow gone has to
     // close that row up, or the title floats where the eyebrow used to be —
     // the canvas closes it by having one fewer flex child.
-    const TITLE_DY = eyebrow ? 31 : Math.round(fontSize * 1.2) + 2;
+    // A wrapped card with no eyebrow is headed by its chip, the title centred
+    // beside it, and the description starts below whichever is the taller.
+    const titleH = titleLines.length * lineH;
+    const headH = textBelow && icon && !eyebrow ? Math.max(iconBox, titleH) : 0;
+    const TITLE_DY = headH ? Math.round(6 + (headH - titleH) / 2 + fontSize) : eyebrow ? 31 : Math.round(fontSize * 1.2) + 2;
     // A metric's value, in large type under its name (`.as-node__metric`).
     const metric = node.kind === "metric" ? (metricText(node.data) ?? { value: "—" }) : null;
     const METRIC_H = metric ? 26 : 0;
-    const DESC_DY = TITLE_DY + 14 + METRIC_H;
+    const DESC_DY = (headH ? 16 + headH - titleOverflow : TITLE_DY + 14) + METRIC_H;
     // A wrapped diamond centres its date with the rest of the block, as the
     // canvas stacks it: 3px above a 17px chip.
     const blockH =
@@ -2744,7 +2754,7 @@ export function emitTemplate(
     const slack = Math.max(0, box.height - cTop - cBottom - blockH);
     // Wrapped text reads from the top, as a document does — except in a
     // diamond, which only has room for it in the middle.
-    const stepCentred = !!node.wrap && STEP_KINDS.includes(node.kind as string) && !node.description && !node.date;
+    const stepCentred = !!node.wrap && (STEP_KINDS.includes(node.kind as string) || node.kind === "io") && !node.description && !node.date;
     const vShift = room.centred || stepCentred
       ? slack / 2
       : rows.length || textBelow
@@ -2762,12 +2772,12 @@ export function emitTemplate(
     // padding edge when the text is (records included, which pin to the top).
     // Half the chip plus the card's top padding: where a pinned chip centres,
     // which moves with the chip's own size.
-    const iconInset = 6 + skin.iconBox / 2;
+    const iconInset = 6 + iconBox / 2;
     const iconMidY = textBelow
       ? // A wrapped card's chip heads the card beside its title, and the
         // description runs on underneath (`.as-node__below`): centred on that
         // header line, at the top of the card, whatever the alignment says.
-        ty((7 + DESC_DY - 8.5 + titleOverflow) / 2)
+        ty(headH ? 6 + headH / 2 : (7 + DESC_DY - 8.5 + titleOverflow) / 2)
       : node.fields?.length || node.textVAlign === "top"
         ? box.y + cTop + iconInset
         : node.textVAlign === "bottom"
@@ -2775,16 +2785,16 @@ export function emitTemplate(
           : contentMidY;
     if (icon) {
       const chipX = box.x + room.inline + chipInset;
-      const chipY = iconMidY - skin.iconBox / 2;
-      const glyph = skin.iconBox * (17 / 28);
+      const chipY = iconMidY - iconBox / 2;
+      const glyph = iconBox * (17 / 28);
       cmds.push({
         op: "path",
-        d: roundedRectPath(chipX, chipY, skin.iconBox, skin.iconBox, skin.iconRadius),
-        ...skin.iconChip(accent, chipX, chipY, skin.iconBox),
+        d: roundedRectPath(chipX, chipY, iconBox, iconBox, skin.iconRadius),
+        ...skin.iconChip(accent, chipX, chipY, iconBox),
         ...(skin.marketing ? { strokeWidth: 1 } : {}),
       });
       if (icon.image) {
-        cmds.push({ op: "image", href: icon.image, x: chipX + (skin.iconBox - glyph) / 2, y: chipY + (skin.iconBox - glyph) / 2, w: glyph, h: glyph });
+        cmds.push({ op: "image", href: icon.image, x: chipX + (iconBox - glyph) / 2, y: chipY + (iconBox - glyph) / 2, w: glyph, h: glyph });
       }
       for (const d of icon.paths ?? []) {
         cmds.push({
@@ -2794,8 +2804,8 @@ export function emitTemplate(
           strokeWidth: 1.8,
           round: true,
           transform: {
-            tx: chipX + (skin.iconBox - glyph) / 2,
-            ty: chipY + (skin.iconBox - glyph) / 2,
+            tx: chipX + (iconBox - glyph) / 2,
+            ty: chipY + (iconBox - glyph) / 2,
             scale: glyph / 24,
           },
         });

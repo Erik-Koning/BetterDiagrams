@@ -15,7 +15,7 @@
     }
   },
   "nodes": [
-    { "id": "desk", "kind": "frontend", "label": "Store Operations Desk", "w": 420 },
+    { "id": "desk", "kind": "client", "label": "Store Operations Desk", "w": 420 },
     { "id": "sources", "kind": "text", "label": "MAJOR SOURCES", "w": 170, "h": 32 },
     { "id": "interfaces", "kind": "text", "label": "MAJOR INTERFACES", "w": 200, "h": 32 },
     { "id": "identity", "kind": "service", "label": "Identity & Access" },

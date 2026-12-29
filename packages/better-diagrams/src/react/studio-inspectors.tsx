@@ -812,6 +812,8 @@ const TASK_PRIORITY_OPTIONS = [
   ...TASK_PRIORITIES.map((p) => ({ value: p, label: p.toUpperCase() })),
 ];
 const FONT_SIZE_OPTIONS = [11, 13, 16, 20, 26].map((size) => ({ value: String(size), label: `${size}px` }));
+/** What a trust boundary is drawn in when its group has no colour of its own: the threat model's red dashes. */
+const TRUST_COLOR = "#fb7185";
 const FIELD_KEY_OPTIONS = [
   { value: "", label: "—", keywords: "none" },
   ...FIELD_KEYS.map((key) => ({ value: key, label: key })),
@@ -1073,6 +1075,7 @@ export function NodeInspector({
   const wrap = read((d) => !!d.wrap);
   const outline = read((d) => d.outline ?? "dashed");
   const fill = read((d) => d.fill !== false);
+  const trust = read((d) => !!d.trustBoundary);
   const color = read((d) => d.color ?? "");
   // The background — a box's, or a frame's fill — and how strong it is: a
   // colour's own opacity (solid when unset), a frame's tint's, or nothing to
@@ -1565,6 +1568,23 @@ export function NodeInspector({
             >
               Auto
             </button>
+          ) : null}
+          {/* Only where the check that reads it has something to say: a threat model is drawn as a data flow. */}
+          {relevantMethods?.has("dfd") || datas.some((d) => d.trustBoundary) ? (
+            <SharedCheck
+              checked={trust.value}
+              mixed={trust.mixed}
+              label="Trust boundary"
+              title="What crosses this edge has to say how it is protected. Once one group is marked, Checks counts only the marked ones"
+              onChange={(checked) =>
+                patch((d) =>
+                  checked
+                    ? { trustBoundary: true, ...(d.color || d.fillColor ? {} : { color: TRUST_COLOR, fill: false }) }
+                    : // It takes back only the look it gave.
+                      { trustBoundary: undefined, ...(d.color === TRUST_COLOR && d.fill === false ? { color: undefined, fill: undefined } : {}) },
+                )
+              }
+            />
           ) : null}
         </InspectorSection>
       ) : null}

@@ -138,9 +138,15 @@ plus the diagram's **Checks**.
   - `#betterDiagramsArrange`: lays a `file` out with the editor's own arrangements, as one edit
     Undo takes back. `scope: "all"` arranges the whole diagram: Best fit, which keeps a
     placement that already measures well, or the `mode` named (`flow`, `untangle`, `directed`,
-    `roadmap`, `context-map`), which is recorded so Tidy keeps it. `scope: "new"` places only the boxes in `ids`,
+    `roadmap`, `context-map`), which is recorded so Tidy keeps it. With `rows` it is arranged as the
+    agent says: which boxes stand beside which, row by row, and the editor works out the rest. `scope: "new"` places only the boxes in `ids`,
     and any with no position, beside what they're wired to; nothing else moves. `scope: "polish"`
     keeps the arrangement and fixes it by the smallest moves.
+  - `#betterDiagramsRender`: a picture of a `file` for the agent to look at, or of the inside of one
+    box (`level`), light or dark. It needs Chrome, Edge, Chromium or Brave on the machine, and a VS Code
+    and a model that take pictures; without them the agent is told to go by `#betterDiagramsValidate` instead.
+  - `#betterDiagramsCompare`: the same `file` arranged up to four ways on one sheet, the agent's own
+    `rows` first, for it to choose by eye. It changes nothing.
   - `#betterDiagramsBuild`: builds up a `file`'s hierarchy by box id, the way the hierarchy view
     does: add a box beside another or below it, move a box under another, reorder siblings,
     connect two boxes, group some, or add an indented outline under a box. Each new or moved box
@@ -153,6 +159,10 @@ plus the diagram's **Checks**.
   editor, or it is committed to git, the arrangement is yours: the agent places what it added,
   and before it lays out the whole diagram again, VS Code asks you. The extension remembers your
   edits per workspace; edits made on another machine count once they're committed.
+- **Claude Code in VS Code's terminal or panel** works on the same files with the
+  [Better Diagrams skill](https://github.com/Erik-Koning/BetterDiagrams#with-claude-or-another-agent), and opens
+  what it drew in a tab here: `npx @mosphere/better-diagrams <file> --vscode`. The link behind it,
+  `vscode://mosphere.better-diagrams-vscode/open?path=<full path>`, opens a `.json` file and does nothing else.
 - **Agents that read files** (Claude Code, Codex, Cursor): **Better Diagrams: Add Agent
   Instructions…** writes the format into the repo (`docs/better-diagrams.md` to begin with,
   with the clouds you pick) and adds a short pointer to it to `AGENTS.md`, `CLAUDE.md` or

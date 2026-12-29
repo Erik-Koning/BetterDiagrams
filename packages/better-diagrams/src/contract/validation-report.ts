@@ -287,6 +287,7 @@ export function validateTemplateReport(raw: unknown, opts: ValidateOptions = {})
       ["fill", node.fill === false],
       ["outline", given(node.outline)],
       ["capacity", given(node.capacity)],
+      ["trustBoundary", node.trustBoundary === true],
     ];
     if (!isContainer) {
       for (const [key, set] of frameOnly) {

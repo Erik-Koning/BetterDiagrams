@@ -28,9 +28,9 @@ const doc = (edge: Record<string, unknown>): DiagramTemplate =>
 describe("the vocabulary", () => {
   it("draws an identifying relationship solid and the rest dashed or dotted, each in its own colour", () => {
     expect(RELATION_KIND_ORDER).toEqual(["composition", "aggregation", "reference", "hierarchy", "polymorphic", "generalization", "dependency"]);
-    // UML's glyphs: a filled diamond owns, a hollow one shares, a hollow triangle points at the type extended.
-    expect(RELATION_KINDS.composition).toMatchObject({ style: "solid", color: "rose", startHead: "diamond-filled", startLabel: "*", endLabel: "1" });
-    expect(RELATION_KINDS.aggregation).toMatchObject({ style: "solid", color: "sky", startHead: "diamond", startLabel: "*", endLabel: "0..1" });
+    // UML's glyphs, at the whole: a filled diamond owns, a hollow one shares, a hollow triangle points at the type extended.
+    expect(RELATION_KINDS.composition).toMatchObject({ style: "solid", color: "rose", endHead: "diamond-filled", startLabel: "*", endLabel: "1" });
+    expect(RELATION_KINDS.aggregation).toMatchObject({ style: "solid", color: "sky", endHead: "diamond", startLabel: "*", endLabel: "0..1" });
     expect(RELATION_KINDS.generalization).toMatchObject({ style: "solid", color: "emerald", endHead: "triangle" });
     expect(RELATION_KINDS.generalization!.startLabel).toBeUndefined();
     expect(RELATION_KINDS.generalization!.endLabel).toBeUndefined();
@@ -49,10 +49,26 @@ describe("the vocabulary", () => {
   });
 
   it("dresses a line with exactly the fields the kind sets", () => {
-    expect(relationDressing(RELATION_KINDS.composition!)).toEqual({ style: "solid", color: "rose", startHead: "diamond-filled", startLabel: "*", endLabel: "1" });
-    // No glyph on a reference: the key must not say `startHead: undefined`.
+    expect(relationDressing(RELATION_KINDS.composition!)).toEqual({ style: "solid", color: "rose", endHead: "diamond-filled", startLabel: "*", endLabel: "1" });
+    // No glyph on a reference: the key must not say `endHead: undefined`.
     expect(relationDressing(RELATION_KINDS.reference!)).toEqual({ style: "dashed", color: "slate", startLabel: "*", endLabel: "0..1" });
     expect(relationDressing(FALLBACK_RELATION)).toEqual({ style: "dashed", color: "slate" });
+  });
+});
+
+describe("a diamond saved at the part", () => {
+  it("is put at the whole as the document is read, and only where that is certain", () => {
+    const heads = (edge: Record<string, unknown>) => {
+      const { startHead, endHead } = doc({ startHead: "diamond-filled", ...edge }).edges[0]!;
+      return [startHead, endHead];
+    };
+    expect(heads({ relation: "composition", startLabel: "*", endLabel: "1" })).toEqual([undefined, "diamond-filled"]);
+    expect(heads({ relation: "composition", startLabel: "1..*" })).toEqual([undefined, "diamond-filled"]);
+    expect(heads({ relation: "aggregation", startHead: "diamond", startLabel: "0..*", endLabel: "0..1" })).toEqual([undefined, "diamond"]);
+    // Drawn from the whole, given a glyph of its own, or of no such kind: as it was.
+    expect(heads({ relation: "composition", startLabel: "1", endLabel: "*" })).toEqual(["diamond-filled", undefined]);
+    expect(heads({ relation: "composition", startLabel: "*", endLabel: "1", endHead: "open" })).toEqual(["diamond-filled", "open"]);
+    expect(heads({ relation: "reference", startLabel: "*", endLabel: "1" })).toEqual(["diamond-filled", undefined]);
   });
 });
 
@@ -63,7 +79,7 @@ describe("resolveRelationKinds", () => {
       ownership: { label: "Ownership", color: "emerald" },
       polymorphic: null,
     });
-    expect(kinds.composition).toMatchObject({ label: "Master-detail", style: "solid", color: "rose", startHead: "diamond-filled" });
+    expect(kinds.composition).toMatchObject({ label: "Master-detail", style: "solid", color: "rose", endHead: "diamond-filled" });
     expect(kinds.ownership).toMatchObject({ label: "Ownership", style: "dashed", color: "emerald" });
     expect(kinds.polymorphic).toBeUndefined();
     // Built-ins keep their order; additions follow.

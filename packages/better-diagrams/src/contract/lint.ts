@@ -78,6 +78,8 @@ const isAnnotation = (n: DiagramNode) => n.kind === "text";
 const isContainer = (n: DiagramNode) => n.kind === "group" || n.kind === "lane";
 /** The bare dot at the end of a dangling arrow — notation, not a component. */
 const isPoint = (n: DiagramNode) => n.kind === "point";
+/** A number about the step it is in: nothing calls it, and no team runs it. */
+const isMetric = (n: DiagramNode) => n.kind === "metric";
 /**
  * Flow-chart notation: a decision diamond, a start/end stadium, an I/O
  * parallelogram. They are steps in a procedure, not systems anyone owns or
@@ -103,7 +105,7 @@ const isOtherMethod = (n: DiagramNode) => {
   return !!method && !method.software;
 };
 
-const isLeaf = (n: DiagramNode) => !isAnnotation(n) && !isContainer(n) && !isPoint(n) && !isLoose(n);
+const isLeaf = (n: DiagramNode) => !isAnnotation(n) && !isContainer(n) && !isPoint(n) && !isMetric(n) && !isLoose(n);
 /** A real architecture element: something a team could own and operate. */
 const isComponent = (n: DiagramNode) => isLeaf(n) && !isFlowchart(n) && !isTask(n) && !isOtherMethod(n);
 const isSunset = (n: DiagramNode) => n.status === "deprecated" || n.status === "retired";
@@ -128,7 +130,14 @@ const ARCHITECTURE_RULES: Record<string, LintRuleDef> = {
     description: "A component nothing talks to is usually a mistake or leftover.",
     severity: "warning",
     check(t) {
+      // Boxes in boxes and no lines at all (a capability map, an inventory) say what is part of what, not what talks to what.
+      const nested = !t.edges.length;
       const connected = new Set(t.edges.flatMap((e) => [e.source, e.target, e.sourcePart, e.targetPart]));
+      // Where a column comes from joins two tables as surely as a key does.
+      for (const link of t.lineage ?? []) {
+        connected.add(link.from.nodeId);
+        connected.add(link.to.nodeId);
+      }
       const parents = new Set(t.nodes.map((n) => n.parentId).filter(Boolean));
       return t.nodes
         .filter(
@@ -137,6 +146,7 @@ const ARCHITECTURE_RULES: Record<string, LintRuleDef> = {
             !isTask(n) &&
             !connected.has(n.id) &&
             !parents.has(n.id) &&
+            !(nested && n.parentId) &&
             !lintIgnored(n, "no-orphans"),
         )
         .map((n) => ({ message: `"${n.label}" has no connections`, nodeIds: [n.id] }));
@@ -175,6 +185,10 @@ const ARCHITECTURE_RULES: Record<string, LintRuleDef> = {
         // Nor is a loop a fault in a method that is drawn with loops: data
         // that comes back, a cause that feeds itself, an agent that tries again.
         if ([e.source, e.target].some((id) => methodOfKind(byId.get(id)?.kind as string))) continue;
+        // Or in a process: a way back to an earlier step, a state returned to.
+        if ([e.source, e.target].some((id) => FLOWCHART_KINDS.has(byId.get(id)?.kind as string))) continue;
+        // Numbered lines tell a story in order (C4's dynamic diagram): the reply comes after the request it answers.
+        if (e.seq !== undefined) continue;
         if (byId.get(e.source) && lintIgnored(byId.get(e.source)!, "no-cycles")) continue;
         if (!adjacency.has(e.source)) adjacency.set(e.source, []);
         adjacency.get(e.source)!.push(e.target);
@@ -247,8 +261,9 @@ const ARCHITECTURE_RULES: Record<string, LintRuleDef> = {
       if (!t.nodes.some((n) => n.team)) return [];
       const unowned = t.nodes.filter(
         // An actor uses the system, and a truck or a building is not software:
-        // no team owns or operates either.
-        (n) => isComponent(n) && !NOT_SOFTWARE.has(n.kind as string) && !n.team && !lintIgnored(n, "missing-owner"),
+        // no team owns or operates either. Nor does a team here own a system
+        // that is somebody else's.
+        (n) => isComponent(n) && !NOT_SOFTWARE.has(n.kind as string) && n.kind !== "external" && !n.team && !lintIgnored(n, "missing-owner"),
       );
       if (!unowned.length) return [];
       const names = unowned.map((n) => `"${n.label}"`).join(", ");

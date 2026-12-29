@@ -8,6 +8,7 @@ import { arrangeBest, polishLayout } from "../contract/arrange";
 import { autoLayout } from "../contract/layout";
 import { LAYOUT_RULES, type LayoutReport } from "../contract/layout-lint";
 import { placeAdded } from "../contract/place-added";
+import { SketchError, parseSketch, sketchLayout } from "../contract/sketch";
 import { ARRANGE_MODES, LAYOUT_DIRECTIONS, type ArrangeMode, type DiagramTemplate, type LayoutDirection } from "../contract/schema";
 import { ownVocabulary, type OwnVocabulary } from "../contract/schema";
 import { plainJson } from "../disk/format";
@@ -28,6 +29,8 @@ export interface ArrangeRequest {
   mode?: ArrangeMode;
   /** For "all": the way the picture reads. */
   direction?: LayoutDirection;
+  /** For "all": who stands beside whom, as rows of box ids (contract/sketch.ts), in place of a mode. */
+  rows?: string;
   /** For "new": the boxes to place. Any box the file gives no position is placed too. */
   ids?: readonly string[];
   /** What has happened to the file. Unset: nothing known, so new. */
@@ -70,7 +73,7 @@ function scopeOf(request: ArrangeRequest, { unplaced, none }: Read): ArrangeScop
   // Nothing placed is nothing to keep: the whole picture is laid out, as the editor would on opening it.
   if (none) return "all";
   if (request.scope) return request.scope;
-  if (chosen(request.mode) || chosen(request.direction)) return "all";
+  if (request.rows || chosen(request.mode) || chosen(request.direction)) return "all";
   if (standingOf(request.history) === "new") return "all";
   return request.ids?.length || unplaced.length ? "new" : "polish";
 }
@@ -155,11 +158,23 @@ function errorChanges(before: LayoutReport, after: LayoutReport): string[] {
   return [...rules].map((rule) => `${LAYOUT_RULES[rule].label.toLowerCase()} ${before.counts[rule] ?? 0} → ${after.counts[rule] ?? 0}`);
 }
 
+export interface ArrangeResult {
+  /** The file's new text, when anything changed. */
+  text?: string;
+  report: string;
+  /** What was arranged, when anything was. */
+  scope?: ArrangeScope;
+  /** Best fit kept the arrangement that was there, at most polished. */
+  kept?: boolean;
+  /** Boxes the rows leave out, placed beside what they're wired to. */
+  left?: string[];
+}
+
 /**
  * The diagram in `text`, the file `name`, laid out as `request` asks, and
  * written in the repo's formatting (`format`). Answers what was done and how
  * the layout measures before and after, and the new text when anything
- * changed. `scope` is what was arranged, when anything was.
+ * changed.
  */
 export async function arrangeDiagram(
   host: AgentHost,
@@ -167,7 +182,7 @@ export async function arrangeDiagram(
   text: string,
   request: ArrangeRequest = {},
   format: (doc: unknown) => string | Promise<string> = plainJson,
-): Promise<{ text?: string; report: string; scope?: ArrangeScope }> {
+): Promise<ArrangeResult> {
   if (request.mode !== undefined && !ARRANGE_MODES.includes(request.mode)) {
     return { report: `mode is one of ${ARRANGE_MODES.join(", ")}, not ${request.mode}.` };
   }
@@ -184,12 +199,36 @@ export async function arrangeDiagram(
   if (scope !== "all" && (chosen(request.mode) || chosen(request.direction))) {
     return { report: `mode and direction lay out the whole diagram: they go with scope "all", not "${scope}".` };
   }
+  if (request.rows && scope !== "all") return { report: `rows lay out the whole diagram: they go with scope "all", not "${scope}".` };
+  if (request.rows && (chosen(request.mode) || chosen(request.direction))) return { report: "rows say where everything goes, so they take no mode and no direction." };
   const gaps = modeLayoutOptions(request.presentation);
   const options = { containerKinds: containerKinds(host, read.own), frames: "all" as const, ...gaps };
 
   let result: DiagramTemplate;
   let done: string;
-  if (scope === "all") {
+  let more: Pick<ArrangeResult, "kept" | "left"> = {};
+  if (request.rows) {
+    try {
+      const laid = sketchLayout(doc, parseSketch(request.rows), options);
+      result = laid.template;
+      more = { left: laid.left };
+      done = [
+        `Arranged ${name} in the rows you gave`,
+        laid.left.length ? `. Placed ${listed(laid.left)}, which the rows leave out, beside what ${laid.left.length === 1 ? "it's" : "they're"} wired to` : "",
+        laid.locked.length ? `. Left the locked ${listed(laid.locked)} where ${laid.locked.length === 1 ? "it is" : "they are"}` : "",
+      ].join("");
+    } catch (error) {
+      if (!(error instanceof SketchError)) throw error;
+      const { problems } = error;
+      return {
+        report: [
+          `${name} wasn't arranged: ${problems.length === 1 ? "one thing in the rows doesn't" : `${problems.length} things in the rows don't`} fit it.`,
+          ...problems.slice(0, 12).map((problem) => `- ${problem}`),
+          ...(problems.length > 12 ? [`- …and ${problems.length - 12} more`] : []),
+        ].join("\n"),
+      };
+    }
+  } else if (scope === "all") {
     // "auto" changes something only where the document is set otherwise: back to Best fit, or to no set direction.
     const own = doc.settings?.arrange ?? "auto";
     const direction = chosen(request.direction) ?? (request.direction && doc.settings?.layout?.direction ? request.direction : undefined);
@@ -203,6 +242,7 @@ export async function arrangeDiagram(
     } else {
       const best = arrangeBest(doc, options);
       result = best.template;
+      more = { kept: best.source !== "placed" };
       done =
         best.source === "placed"
           ? `Arranged all of ${name}: ${MODE_NOTES.auto}`
@@ -268,7 +308,7 @@ export async function arrangeDiagram(
     for (const finding of left.slice(0, 6)) lines.push(`- ${finding.message}`);
     if (left.length > 6) lines.push(`- …and ${left.length - 6} more`);
   }
-  if (fixed === text) return { report: lines.join("\n"), scope };
+  if (fixed === text) return { report: lines.join("\n"), scope, ...more };
   if (host.says.undo) lines.push("The person can take it back with Undo.");
-  return { text: fixed, report: lines.join("\n"), scope };
+  return { text: fixed, report: lines.join("\n"), scope, ...more };
 }

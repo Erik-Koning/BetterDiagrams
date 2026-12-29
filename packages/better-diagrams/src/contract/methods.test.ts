@@ -66,6 +66,27 @@ describe("a pack's lines", () => {
     expect(own!.endHead).toBeUndefined();
   });
 
+  it("keep the one thing said of them, and take the rest from their kind", () => {
+    const nodes = [node("a", "uml-class"), node("b", "uml-class")];
+    const [coloured, dotted] = doc(nodes, [
+      { source: "a", target: "b", relation: "uml-realization", color: "rose" },
+      { source: "a", target: "b", relation: "uml-realization", style: "dotted" },
+    ]).edges;
+    expect(coloured).toMatchObject({ color: "rose", style: "dashed", endHead: "triangle" });
+    expect(dotted).toMatchObject({ style: "dotted", endHead: "triangle" });
+  });
+
+  it("say their word beside the words they are given, once", () => {
+    const words = packs.flatMap((p) => p.relations).filter((r) => r.keyword);
+    expect(words.length).toBeGreaterThan(0);
+    const { id, keyword } = words[0]!;
+    const line = (label: string) => doc([node("a", "service"), node("b", "service")], [{ source: "a", target: "b", relation: id, label }]);
+    expect(line("").edges[0]!.label).toBe(keyword);
+    expect(line("[overdue]").edges[0]!.label).toBe(`${keyword} [overdue]`);
+    expect(line(`${keyword} twice`).edges[0]!.label).toBe(`${keyword} twice`);
+    expect(validateTemplate(line("[overdue]")).edges[0]!.label).toBe(`${keyword} [overdue]`);
+  });
+
   it("enter an IDEF0 function on the side that says what they are", () => {
     const nodes = [node("a", "idef0-function"), node("b", "idef0-function")];
     const side = (relation: string) => doc(nodes, [{ source: "a", target: "b", relation }]).edges[0]!.end?.side;
@@ -196,6 +217,23 @@ describe("the checks", () => {
     expect(found(t, "dfd-flow")).toHaveLength(1);
     expect(found(t, "dfd-process-balance").map((f) => f.message)).toEqual(['"p" takes data in and gives none out']);
     expect(found(t, "dfd-boundary").map((f) => f.message)).toEqual(['"e" → "p" crosses "z", and doesn\'t say how it is protected']);
+  });
+
+  it("counts every frame as a trust boundary until one is marked, then only those", () => {
+    const nodes = (marked: object) => [
+      node("e", "dfd-entity"),
+      node("office", "group"),
+      node("p", "dfd-process", { parentId: "office" }),
+      node("vault", "group", marked),
+      node("s", "dfd-store", { parentId: "vault" }),
+    ];
+    const lines = [{ source: "e", target: "p", label: "y" }, { source: "p", target: "s", label: "z" }];
+    const said = (marked: object) => found(doc(nodes(marked), lines), "dfd-boundary").map((f) => f.message.split(",")[0]);
+    expect(said({})).toEqual(['"e" → "p" crosses "office"', '"p" → "s" crosses "office" and "vault"']);
+    expect(said({ trustBoundary: true })).toEqual(['"p" → "s" crosses "vault"']);
+    // Only a frame can be one, and it survives a save.
+    const kept = validateTemplate(doc([node("a", "service", { trustBoundary: true }), node("g", "group", { trustBoundary: true })]));
+    expect(kept.nodes.map((n) => n.trustBoundary)).toEqual([undefined, true]);
   });
 
   it("GSN and fault trees: evidence under a claim, causes under a gate", () => {

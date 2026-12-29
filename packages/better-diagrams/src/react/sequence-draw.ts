@@ -43,7 +43,7 @@ import {
   lifelineX,
   slotX,
 } from "../contract/sequence-layout";
-import { sequenceRows } from "../contract/sequence-rows";
+import { dividerY, sequenceRows } from "../contract/sequence-rows";
 import { endGlyphInset } from "../contract/geometry";
 import { dateToDay, formatDiagramDate, isOverdue, laterDate } from "../contract/timeline";
 
@@ -83,7 +83,6 @@ export function emitSequence(
   const accents = { ...SEQ_KIND_ACCENT, ...paletteRecord(palette.seqAccents) };
   const t = template;
   const order = participantOrder(t);
-  const msgIndex = new Map(t.messages.map((m, i) => [m.id, i]));
   const columns = Math.max(1, t.participants.length);
   const rows = sequenceRows(t);
   const lifeEnd = rows.end;
@@ -101,11 +100,15 @@ export function emitSequence(
     return { note, nx, ny, w, lines, h: 14 + lines.length * 13 };
   });
 
-  const minX = Math.min(MARGIN_X, ...noteBoxes.map((n) => n.nx - 10)) - PAD;
+  // Nor does a frame round other frames, which each make it a little wider.
+  const frameBoxes = (t.fragments ?? []).map((frag) => fragmentBox(t, frag, rows));
+
+  const minX = Math.min(MARGIN_X, ...noteBoxes.map((n) => n.nx - 10), ...frameBoxes.map((b) => b.x)) - PAD;
   const maxX =
     Math.max(
       slotX(columns - 1) + HEADER_W + SELF_LOOP_W,
       ...noteBoxes.map((n) => n.nx + n.w + 10),
+      ...frameBoxes.map((b) => b.x + b.w),
     ) + PAD;
   const width = maxX - minX;
   const height = lifeEnd + PAD * 2;
@@ -322,9 +325,8 @@ export function emitSequence(
     if (frag.label) guard(box.x + tabW + 8, box.y + 14, frag.label);
     // Branch dividers.
     for (const branch of frag.elses ?? []) {
-      const idx = msgIndex.get(branch.at);
-      if (idx === undefined) continue;
-      const y = rows.y[idx]! - 20;
+      const y = dividerY(t, branch.at, rows);
+      if (y === null) continue;
       cmds.push({ op: "path", d: `M ${box.x} ${y} h ${box.w}`, stroke: palette.border, strokeWidth: 1, dash: [5, 4] });
       guard(box.x + 8, y + 13, branch.label || "else");
     }

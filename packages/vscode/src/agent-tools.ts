@@ -17,23 +17,33 @@ import {
   DIAGRAM_KINDS,
   INSTRUCTIONS_MARK,
   METHODS,
+  NoRaster,
+  PICTURE_LOOKS,
+  PICTURE_THEMES,
   arrangeDiagram,
   arrangePlan,
   buildDiagram,
   checkDiagram,
   committedAt,
+  compareLayouts,
+  drawDiagram,
+  fittedScale,
   instructionsMarkdown,
   instructionsPrint,
+  optionLines,
   pointedAt,
   promptKindOf,
   refreshedInstructions,
   schemaAnswer,
   schemaPrompt,
+  svgToPng,
   withPointer,
   type ArrangeRequest,
   type ArrangeScope,
   type DiagramHistory,
   type DiagramKind,
+  type LayoutOption,
+  type PictureRequest,
   type SchemaRequest,
   updateDiagramState,
   fixDiagram,
@@ -48,6 +58,8 @@ export const VALIDATE_TOOL = "validate_better_diagram";
 export const STATE_TOOL = "update_better_diagram_state";
 export const ARRANGE_TOOL = "arrange_better_diagram";
 export const BUILD_TOOL = "build_better_diagram";
+export const RENDER_TOOL = "render_better_diagram";
+export const COMPARE_TOOL = "compare_better_diagram_layouts";
 
 /** The files agents read on their own, where the command can leave a pointer. */
 const AGENT_FILES = ["AGENTS.md", "CLAUDE.md", ".github/copilot-instructions.md"];
@@ -79,6 +91,17 @@ interface ArrangeInput {
   ids?: unknown;
   mode?: ArrangeMode;
   direction?: LayoutDirection;
+  /** Who stands beside whom, a row a line: text, or a list of lines. */
+  rows?: unknown;
+}
+
+interface RenderInput extends Pick<PictureRequest, "level" | "theme" | "look"> {
+  file?: string;
+}
+
+interface CompareInput extends Pick<PictureRequest, "theme"> {
+  file?: string;
+  rows?: unknown;
 }
 
 interface BuildInput {
@@ -284,6 +307,85 @@ const idsOf = (ids: unknown): string[] | undefined =>
       ? ids.split(",").map((id) => id.trim()).filter(Boolean)
       : undefined;
 
+/** The rows an agent gave: text, or a list of lines. */
+const rowsOf = (rows: unknown): string | undefined => {
+  if (rows === undefined || rows === null || rows === "") return undefined;
+  const text = Array.isArray(rows) ? rows.join("\n") : rows;
+  if (typeof text !== "string") throw new Error("rows is text: box ids, a row a line.");
+  return text;
+};
+
+/**
+ * A picture as a part of a tool's answer. VS Code 1.95, the oldest this runs
+ * in, has no such part, and its types here are 1.95's.
+ */
+const pictures = (vscode as unknown as { LanguageModelDataPart?: { image(data: Uint8Array, mime: string): unknown } }).LanguageModelDataPart;
+
+/** The longer side of a picture handed to a model, in pixels, as the MCP server has it. */
+const PICTURE_SIDE = 2000;
+
+/** `picture` and `lines` as a tool's answer; the lines alone, and why, where there can be no picture. */
+async function pictured(picture: { svg: string; width: number; height: number }, lines: string[]): Promise<vscode.LanguageModelToolResult> {
+  if (!pictures) return answer([...lines, "This version of VS Code can't hand an agent a picture: go by validate_better_diagram's layout score and what it lists as wrong."].join("\n"));
+  try {
+    const png = await svgToPng(picture.svg, { width: picture.width, height: picture.height, scale: fittedScale(picture, 2, PICTURE_SIDE) });
+    return new vscode.LanguageModelToolResult([pictures.image(png, "image/png"), ...(lines.length ? [new vscode.LanguageModelTextPart(lines.join("\n"))] : [])] as vscode.LanguageModelTextPart[]);
+  } catch (error) {
+    if (!(error instanceof NoRaster)) throw error;
+    return answer([...lines, error.message, "Without a picture, go by validate_better_diagram's layout score and what it lists as wrong."].join("\n"));
+  }
+}
+
+function allowed<T extends string>(value: T | undefined, list: readonly T[], name: string): T | undefined {
+  if (value !== undefined && !list.includes(value)) throw new Error(`${name} is one of ${list.join(", ")}, not ${value}.`);
+  return value;
+}
+
+/** The picture of a diagram, for an agent to look at what it made. */
+class RenderTool implements vscode.LanguageModelTool<RenderInput> {
+  prepareInvocation(options: vscode.LanguageModelToolInvocationPrepareOptions<RenderInput>) {
+    const { file } = options.input;
+    return { invocationMessage: `Looking at ${file ? vscode.workspace.asRelativePath(file) : "the diagram"}`, ...askToReadOutside(file) };
+  }
+
+  async invoke(options: vscode.LanguageModelToolInvocationOptions<RenderInput>) {
+    const { file, level, theme, look } = options.input;
+    if (!file) throw new Error("Give the diagram's path as file.");
+    const uri = await resolveFile(file);
+    const picture = drawDiagram(vscode.workspace.asRelativePath(uri), await textOf(uri), {
+      ...(level ? { level } : {}),
+      theme: allowed(theme, PICTURE_THEMES, "theme"),
+      look: allowed(look, PICTURE_LOOKS, "look"),
+    });
+    if ("report" in picture) throw new Error(picture.report);
+    return pictured(picture, picture.notes);
+  }
+}
+
+/** What to ask the arrange tool for to get an option. */
+const askFor = ({ pick }: LayoutOption) =>
+  !pick ? "Leave it as it is." : pick.rows ? `${ARRANGE_TOOL} with these rows.` : `${ARRANGE_TOOL} with ${Object.entries(pick).map(([key, value]) => `${key} "${value}"`).join(", ")}.`;
+
+/** One diagram arranged several ways, side by side, for an agent to choose between by looking. */
+class CompareTool implements vscode.LanguageModelTool<CompareInput> {
+  prepareInvocation(options: vscode.LanguageModelToolInvocationPrepareOptions<CompareInput>) {
+    const { file } = options.input;
+    return { invocationMessage: `Comparing arrangements of ${file ? vscode.workspace.asRelativePath(file) : "the diagram"}`, ...askToReadOutside(file) };
+  }
+
+  async invoke(options: vscode.LanguageModelToolInvocationOptions<CompareInput>) {
+    const { file, theme } = options.input;
+    if (!file) throw new Error("Give the diagram's path as file.");
+    const uri = await resolveFile(file);
+    const rows = rowsOf(options.input.rows);
+    // In the presentation the person has the editor in: the arrange tool lays out for that one.
+    const look = readView().presentation;
+    const sheet = await compareLayouts(vscode.workspace.asRelativePath(uri), await textOf(uri), { ...(rows ? { rows } : {}), theme: allowed(theme, PICTURE_THEMES, "theme"), look });
+    if ("report" in sheet) throw new Error(sheet.report);
+    return pictured(sheet, optionLines(sheet.options, askFor));
+  }
+}
+
 /**
  * Lay out a diagram with the editor's own arrangements, written back as one
  * edit (one Undo): all of it, only the boxes an agent added, or a polish.
@@ -297,11 +399,13 @@ class ArrangeTool implements vscode.LanguageModelTool<ArrangeInput> {
   private async request(uri: vscode.Uri, input: ArrangeInput): Promise<ArrangeRequest> {
     const { scope, mode, direction } = input;
     const ids = idsOf(input.ids);
+    const rows = rowsOf(input.rows);
     return {
       ...(scope ? { scope } : {}),
       ...(mode ? { mode } : {}),
       ...(direction ? { direction } : {}),
       ...(ids ? { ids } : {}),
+      ...(rows ? { rows } : {}),
       history: await historyOf(this.records, uri),
       presentation: readView().presentation,
     };
@@ -613,6 +717,8 @@ export function registerAgentTools(records: FileRecords, version: string): vscod
     vscode.lm.registerTool(STATE_TOOL, new StateTool()),
     vscode.lm.registerTool(ARRANGE_TOOL, new ArrangeTool(records)),
     vscode.lm.registerTool(BUILD_TOOL, new BuildTool()),
+    vscode.lm.registerTool(RENDER_TOOL, new RenderTool()),
+    vscode.lm.registerTool(COMPARE_TOOL, new CompareTool()),
     vscode.commands.registerCommand("betterDiagrams.addAgentInstructions", (choices?: InstructionsChoices) => addAgentInstructions(version, choices)),
   );
 }

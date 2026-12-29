@@ -1605,7 +1605,7 @@
       "style": "solid",
       "color": "rose",
       "relation": "composition",
-      "startHead": "diamond-filled",
+      "endHead": "diamond-filled",
       "startLabel": "*",
       "endLabel": "1",
       "startField": "recipe_id",

@@ -184,6 +184,11 @@ writeFileSync(stray, JSON.stringify({ version: 1, nodes: [{ id: "a", label: "A",
 const named = [agent("check", stray), agent("check", stray, "--kinds", "enclave")];
 if (`${named.map((run) => run.status)}` !== "1,0" || !named[0].stderr.includes("--kinds enclave")) fail("better-diagrams check should pass a frame of your own once it is named", named.map((run) => run.stdout + run.stderr).join("\n"));
 
+// It says what the editor's Checks would, which fails nothing: the file is sound.
+writeFileSync(stray, JSON.stringify({ version: 1, nodes: [{ id: "a", label: "A", kind: "service" }, { id: "b", label: "B", kind: "service" }], edges: [{ id: "x", source: "a", target: "b" }, { id: "y", source: "b", target: "a" }] }));
+const checked = [agent("check", stray), agent("check", stray, "--json")];
+if (`${checked.map((run) => run.status)}` !== "0,0" || !checked[0].stdout.includes("no-cycles") || !checked[1].stdout.includes('"no-cycles"')) fail("better-diagrams check should say what the Checks find, and pass the file", checked.map((run) => run.stdout + run.stderr).join("\n"));
+
 // A picture: an SVG needs nothing, a PNG a browser. A machine with none is told what to install.
 const svg = agent("render", "smoke.json", "--out", "smoke.svg");
 if (svg.status !== 0 || !readFileSync(join(work, "smoke.svg"), "utf8").includes("Smoke")) fail("better-diagrams render should draw an SVG", svg.stdout + svg.stderr);
@@ -191,6 +196,17 @@ const png = agent("render", "smoke.json");
 const noBrowser = png.status === 1 && png.stderr.includes("Making a PNG needs") && !png.stderr.includes("No browser here could draw it");
 if (noBrowser) console.log("smoke-cli: no browser on this machine, so no PNG was tried");
 else if (png.status !== 0 || readFileSync(join(work, "smoke.png")).subarray(1, 4).toString() !== "PNG") fail("better-diagrams render should draw a PNG", png.stdout + png.stderr);
+
+// Its arrangements side by side, one of them the rows it is given, and the file written as the one picked.
+writeFileSync(join(work, "rows.txt"), "b a\n");
+const sheet = agent("compare", "rough.json", "--rows", "rows.txt", "--out", "sheet.svg");
+if (sheet.status !== 0 || !readFileSync(join(work, "sheet.svg"), "utf8").includes("Your rows") || !sheet.stderr.includes("A. Your rows")) fail("better-diagrams compare should draw the arrangements", sheet.stdout + sheet.stderr);
+const picked = agent("compare", "rough.json", "--rows", "rows.txt", "--pick", "a");
+const [first, second] = JSON.parse(readFileSync(rough, "utf8")).nodes;
+if (picked.status !== 0 || !(second.x + 170 <= first.x) || second.y !== first.y) fail("better-diagrams compare --pick should write the rows", `${JSON.stringify([first, second])}\n${picked.stderr}`);
+writeFileSync(join(work, "rows.txt"), "a\nb nobody\n");
+const misfit = layout("place", rough, "--rows", "rows.txt", "--write");
+if (misfit.status !== 2 || !misfit.stderr.includes("There's no box nobody")) fail("bd-layout place --rows should say what doesn't fit", misfit.stdout + misfit.stderr);
 
 // The MCP server, from the same tarball, in both of the protocol's ways of opening.
 const lines = (messages) => messages.map((message) => `${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`).join("");

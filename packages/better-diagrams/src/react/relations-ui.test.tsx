@@ -61,7 +61,7 @@ describe("registry", () => {
     expect(relationDef(plain, "composition").label).toBe("Composition");
     // A source's own words for the same line.
     const crm = createRegistry({ relationKinds: { composition: { label: "Master-detail" }, reference: { label: "Lookup" }, ownership: { label: "Ownership", color: "emerald" } } });
-    expect(relationDef(crm, "composition")).toMatchObject({ label: "Master-detail", style: "solid", color: "rose", startHead: "diamond-filled" });
+    expect(relationDef(crm, "composition")).toMatchObject({ label: "Master-detail", style: "solid", color: "rose", endHead: "diamond-filled" });
     expect(relationDef(crm, "reference").label).toBe("Lookup");
     expect(crm.relationOrder).toEqual(["composition", "aggregation", "reference", "hierarchy", "polymorphic", "generalization", "dependency", "ownership"]);
     // Unregistered: named after its id, drawn as the plain reference line.
@@ -78,8 +78,8 @@ describe("canvas legend", () => {
     // The sample is the line itself: a diamond drawn for the composition, none for the reference.
     expect(rows[0].querySelectorAll("svg.as-legend__line path")).toHaveLength(2);
     expect(rows[1].querySelectorAll("svg.as-legend__line path")).toHaveLength(1);
-    // As on the canvas, the sample's stroke starts inside the filled diamond, not at its nose.
-    expect(rows[0].querySelector("svg.as-legend__line path")!.getAttribute("d")).toBe("M 7 6 H 31");
+    // As on the canvas, the sample's stroke stops inside the filled diamond, not at its nose.
+    expect(rows[0].querySelector("svg.as-legend__line path")!.getAttribute("d")).toBe("M 1 6 H 25");
     expect(rows[1].querySelector("svg.as-legend__line path")!.getAttribute("d")).toBe("M 1 6 H 31");
     expect(rows[0].getAttribute("title")).toBe(RELATION_KINDS.composition!.description);
     // Nothing else claims the key: no zones, no lit paths.
@@ -165,7 +165,7 @@ describe("inspector", () => {
     fireEvent.click(screen.getByRole("option", { name: "Composition" }));
     await waitFor(() => {
       const edge = (onChange.mock.calls.at(-1)?.[0] as DiagramTemplate).edges.find((e) => e.id === "coupons")!;
-      expect(edge).toMatchObject({ relation: "composition", style: "solid", color: "rose", startHead: "diamond-filled", startLabel: "*", endLabel: "1" });
+      expect(edge).toMatchObject({ relation: "composition", style: "solid", color: "rose", endHead: "diamond-filled", startLabel: "*", endLabel: "1" });
     });
 
     fireEvent.click(picker);
@@ -174,7 +174,7 @@ describe("inspector", () => {
       const edge = (onChange.mock.calls.at(-1)?.[0] as DiagramTemplate).edges.find((e) => e.id === "coupons")!;
       expect(edge.relation).toBeUndefined();
       // The line looks as it did — "none" is a statement about meaning, not a restyle.
-      expect(edge).toMatchObject({ style: "solid", color: "rose", startHead: "diamond-filled" });
+      expect(edge).toMatchObject({ style: "solid", color: "rose", endHead: "diamond-filled" });
     });
   });
 });

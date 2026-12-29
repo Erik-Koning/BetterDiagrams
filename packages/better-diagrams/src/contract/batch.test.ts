@@ -81,14 +81,13 @@ describe("new node fields", () => {
     expect("team" in validateTemplate({ nodes: [node({ team: 7 })] }).nodes[0]).toBe(false);
   });
 
-  it("keeps a valid status and strips the default 'active'", () => {
+  it("keeps a valid status, the default one too where it is written", () => {
     expect(validateTemplate({ nodes: [node({ status: "deprecated" })] }).nodes[0].status).toBe(
       "deprecated",
     );
-    // `active` is the default — never stored, so old docs stay byte-identical.
-    expect("status" in validateTemplate({ nodes: [node({ status: "active" })] }).nodes[0]).toBe(
-      false,
-    );
+    // `active` is the default and never added, but it is how a document marks the ones it means.
+    expect(validateTemplate({ nodes: [node({ status: "active" })] }).nodes[0].status).toBe("active");
+    expect("status" in validateTemplate({ nodes: [node({})] }).nodes[0]).toBe(false);
     expect("status" in validateTemplate({ nodes: [node({ status: "zombie" })] }).nodes[0]).toBe(
       false,
     );

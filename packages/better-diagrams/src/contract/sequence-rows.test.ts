@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { EXAMPLE_SEQUENCE, toSequenceFlow, validateSequence, type SeqNote, type SequenceTemplate } from "./sequence";
-import { FIRST_MSG_Y, ROW_HEIGHT, lifelineX, rowY } from "./sequence-layout";
-import { fragmentBox, fragmentRowsAt, sequenceRows } from "./sequence-rows";
+import { FIRST_MSG_Y, FRAG_HEAD_H, ROW_HEIGHT, lifelineX, rowY } from "./sequence-layout";
+import { dividerY, fragmentBox, fragmentRowsAt, headsUnder, sequenceRows } from "./sequence-rows";
 
 const doc = (notes: Array<Partial<SeqNote>>, over: Partial<SequenceTemplate> = {}): SequenceTemplate =>
   validateSequence({
@@ -104,5 +104,40 @@ describe("a frame around rows with notes", () => {
         }
       }
     }
+  });
+});
+
+describe("frames that start at one message", () => {
+  const frame = (id: string, from: number, to: number, elses?: Array<{ label: string; at: string }>) => ({ id, kind: "alt" as const, label: id, from: `m${from}`, to: `m${to}`, ...(elses ? { elses } : {}) });
+  const boxes = (t: SequenceTemplate) => {
+    const rows = sequenceRows(t);
+    return { rows, box: Object.fromEntries((t.fragments ?? []).map((f) => [f.id, fragmentBox(t, f, rows)])) };
+  };
+
+  it("have a line each for their words, the outer one's on top", () => {
+    const { rows, box } = boxes(doc([], { fragments: [frame("inner", 2, 3), frame("outer", 2, 4), frame("same", 2, 4)] }));
+    expect(box.outer!.y + FRAG_HEAD_H).toBe(box.same!.y);
+    expect(box.same!.y + FRAG_HEAD_H).toBe(box.inner!.y);
+    expect(box.inner!.y + FRAG_HEAD_H).toBe(rows.y[1]);
+    // The message they start at moved down for them, and the one before it is clear of the outermost.
+    expect(rows.y[1]).toBe(rowY(1) + 2 * FRAG_HEAD_H);
+    expect(box.outer!.y).toBeGreaterThan(rows.y[0]!);
+  });
+
+  it("leave a branch's divider a line of its own over a frame that opens it", () => {
+    const t = doc([], { fragments: [frame("outer", 1, 4, [{ label: "else", at: "m3" }]), frame("inner", 3, 4)] });
+    const { rows, box } = boxes(t);
+    const divider = dividerY(t, "m3", rows)!;
+    expect(divider).toBeLessThan(box.inner!.y);
+    expect(divider).toBeGreaterThan(rows.y[1]!);
+    // With no frame there it runs where it always has.
+    const plain = doc([], { fragments: [frame("outer", 1, 4, [{ label: "else", at: "m3" }])] });
+    expect(dividerY(plain, "m3", sequenceRows(plain))).toBe(rowY(2) - 20);
+  });
+
+  it("read back as the rows they are over", () => {
+    const t = doc([], { fragments: [frame("a", 2, 4), frame("b", 2, 3), frame("c", 2, 2)] });
+    const { rows, box } = boxes(t);
+    for (const f of t.fragments!) expect(fragmentRowsAt(box[f.id]!, rows, headsUnder(t, f)), f.id).toEqual({ from: 1, to: Number(f.to.slice(1)) - 1 });
   });
 });

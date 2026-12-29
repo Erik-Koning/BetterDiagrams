@@ -173,6 +173,25 @@ describe("arrange_better_diagram", () => {
     await guarded("a.json", "It's committed to git");
   });
 
+  it("arranges in rows, given as text or as lines, asking first as for any other arrangement", async () => {
+    put("a.json", shop());
+    const call = session();
+    expect(await call("arrange_better_diagram", { file: "a.json", rows: ["api", "web"] })).toContain("in the rows you gave");
+    expect(spots("a.json").api![1]).toBeLessThan(spots("a.json").web![1]!);
+    expect(await call("arrange_better_diagram", { file: "a.json", rows: "web nowhere" })).toContain("There's no box nowhere");
+    leaveNote(home, "edited", join(root, "a.json"));
+    expect(await call("arrange_better_diagram", { file: "a.json", rows: "web api" })).toContain("confirmed: true");
+  });
+
+  it("compares arrangements without choosing one, and says what to ask for to get each", async () => {
+    put("a.json", placed());
+    const was = readFileSync(join(root, "a.json"), "utf8");
+    const said = await session()("compare_better_diagram_layouts", { file: "a.json", rows: "web\napi" });
+    expect(said).toMatch(/A\. Your rows: .* arrange_better_diagram with these rows\.\nB\. As it is now: .* Leave it as it is\./);
+    expect(said).toMatch(/arrange_better_diagram with mode "\w+"/);
+    expect(readFileSync(join(root, "a.json"), "utf8")).toBe(was);
+  }, 40_000);
+
   it("says no to a scope or a mode there isn't", async () => {
     put("a.json", placed());
     await expect(session()("arrange_better_diagram", { file: "a.json", scope: "everything" })).rejects.toThrow("scope is one of all, new, polish");

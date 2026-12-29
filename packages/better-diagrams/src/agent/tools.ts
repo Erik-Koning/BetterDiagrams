@@ -18,6 +18,7 @@ import { ARRANGE_MODES, LAYOUT_DIRECTIONS } from "../contract/schema";
 import { ARRANGE_SCOPES, arrangeDiagram, arrangePlan, type ArrangeRequest } from "./arrange";
 import { BUILD_OPS, buildDiagram } from "./build";
 import { checkDiagram, fixDiagram, updateDiagramState } from "./check";
+import { compareLayouts, optionLines, type LayoutOption } from "./compare";
 import { committedAt, type DiagramHistory } from "./history";
 import { listed, type AgentDocuments, type AgentHost } from "./host";
 import type { McpContent, McpTool } from "./mcp";
@@ -39,12 +40,16 @@ const PICTURE_SIDE = 2000;
 /** A diagram is never megabytes: as the disk store has it. */
 const MAX_BYTES = 5_000_000;
 
+const ROWS =
+  "Where everything goes, said as rows of box ids, like CSS grid-template-areas: boxes on one line stand side by side, a name repeated spans, a dot is an empty cell. Lines before any [frame] are the top level, where a group or zone is one name; [groupId] starts the rows inside that one. Example: \"web api\\ncore core\\n[core]\\norders billing\\n. ledger\". The sizes, gaps and lines are worked out for you. A frame without rows keeps its arrangement; a swimlane takes none (its pool's rows say the order of the lanes); a box left out goes beside what it's wired to. Put what is joined next to each other: a line between two boxes in one row runs behind any box between them. Aim for five or six boxes across the whole picture, counting those side by side inside groups.";
 const FILE = { type: "string", description: "The diagram's path in the folder: docs/architecture.json" };
 const text = (said: string): McpContent[] => [{ type: "text", text: said }];
 
 export const MCP_INSTRUCTIONS = `Better Diagrams: architecture diagrams, data models, task flows and sequence diagrams, each a JSON file that people open and edit in the Better Diagrams editor.
 
 To make one: get_better_diagrams_schema for the format, write_better_diagram (leave positions out), arrange_better_diagram, validate_better_diagram and fix what it reports, then render_better_diagram and look at the picture before you say it's done.
+
+Where it has groups, or more than about a dozen boxes, you know better than a layout does what belongs together and what a reader should meet first. Say it as rows, and look at that beside the editor's own arrangements with compare_better_diagram_layouts; then arrange with the one that reads best.
 
 To change one that is there: read_better_diagram first, since the person may have changed it. Add to it with build_better_diagram, or write it back with every id kept. Its arrangement is theirs: place only what you added.
 
@@ -127,6 +132,26 @@ export function folderTools({ root: folder, home, documents }: FolderToolsOption
     if (value === undefined || value === null) return undefined;
     if (!allowed.includes(value as T)) throw new Error(`${name} is one of ${allowed.join(", ")}, not ${JSON.stringify(value)}.`);
     return value as T;
+  };
+
+  const rowsOf = (value: unknown): { rows?: string } => {
+    if (value === undefined || value === null || value === "") return {};
+    // A model asked for rows may well send them as a list of lines.
+    const said = Array.isArray(value) && value.every((line) => typeof line === "string") ? value.join("\n") : value;
+    if (typeof said !== "string") throw new Error("rows is text: box ids, a row a line.");
+    return { rows: said };
+  };
+
+  /** What to ask arrange_better_diagram for to get an option. */
+  const askFor = ({ pick }: LayoutOption) => {
+    if (!pick) return "Leave it as it is.";
+    if (pick.rows) return "arrange_better_diagram with these rows.";
+    return `arrange_better_diagram with ${Object.entries(pick).map(([key, value]) => `${key} "${value}"`).join(", ")}.`;
+  };
+
+  const pngOf = async (picture: { svg: string; width: number; height: number }, scale: number): Promise<McpContent> => {
+    const png = await svgToPng(picture.svg, { width: picture.width, height: picture.height, scale });
+    return { type: "image", data: Buffer.from(png).toString("base64"), mimeType: "image/png" };
   };
 
   /**
@@ -318,9 +343,9 @@ export function folderTools({ root: folder, home, documents }: FolderToolsOption
         if ("report" in picture) throw new Error(picture.report);
         const scale = fittedScale(picture, 2, PICTURE_SIDE);
         try {
-          const png = await svgToPng(picture.svg, { width: picture.width, height: picture.height, scale });
+          const image = await pngOf(picture, scale);
           const small = scale < 0.75 ? ["It is large, so its smaller words may not read at this size: draw one level at a time, and go by validate_better_diagram for the rest."] : [];
-          return [{ type: "image", data: Buffer.from(png).toString("base64"), mimeType: "image/png" }, ...(picture.notes.length || small.length ? text([...picture.notes, ...small].join("\n")) : [])];
+          return [image, ...(picture.notes.length || small.length ? text([...picture.notes, ...small].join("\n")) : [])];
         } catch (error) {
           if (!(error instanceof NoRaster)) throw error;
           throw new Error(`${error.message}\nWithout a picture, go by validate_better_diagram: its layout score and what it lists as wrong.`);
@@ -331,7 +356,7 @@ export function folderTools({ root: folder, home, documents }: FolderToolsOption
       name: "arrange_better_diagram",
       title: "Arrange a diagram",
       description:
-        'Lays out an architecture diagram or task flow with the editor\'s own arrangements and writes it back; answers with what moved and the layout score before and after. scope "all" lays out the whole diagram (Best fit, which keeps the placement it has where that already measures well, or the arrangement mode names). scope "new" places only the boxes in ids, and any the file gives no position, beside what they\'re wired to; nothing else moves. scope "polish" keeps the arrangement and fixes it by the smallest moves. Without scope, it chooses by how new the diagram is. Arrange only as far as the arrangement is yours: "all" for a diagram you made for this request, "new" or "polish" for one that was there before. Not for sequence diagrams.',
+        'Lays out an architecture diagram or task flow with the editor\'s own arrangements and writes it back; answers with what moved and the layout score before and after. scope "all" lays out the whole diagram (Best fit, which keeps the placement it has where that already measures well, or the arrangement mode names, or the rows you give). scope "new" places only the boxes in ids, and any the file gives no position, beside what they\'re wired to; nothing else moves. scope "polish" keeps the arrangement and fixes it by the smallest moves. Without scope, it chooses by how new the diagram is. Arrange only as far as the arrangement is yours: "all" for a diagram you made for this request, "new" or "polish" for one that was there before. Not for sequence diagrams.',
       inputSchema: {
         type: "object",
         properties: {
@@ -344,6 +369,7 @@ export function folderTools({ root: folder, home, documents }: FolderToolsOption
             description: "For scope all: auto (Best fit), flow (left to right), untangle (fewest crossings), directed (a process or pipeline, running one way), roadmap (tasks by date) or context-map (one box in the middle, its sources left, its interfaces right). It's recorded in the diagram. Default: the diagram's own, else Best fit.",
           },
           direction: { type: "string", enum: LAYOUT_DIRECTIONS, description: "For scope all: the way the picture reads." },
+          rows: { type: "string", description: ROWS },
           confirmed: { type: "boolean", description: "true once the person has said yes to having all of their diagram arranged again. Only after you have asked them." },
         },
         required: ["file"],
@@ -357,6 +383,7 @@ export function folderTools({ root: folder, home, documents }: FolderToolsOption
           scope: oneOf(args.scope, ARRANGE_SCOPES, "scope"),
           mode: oneOf(args.mode, ARRANGE_MODES, "mode"),
           direction: oneOf(args.direction, LAYOUT_DIRECTIONS, "direction"),
+          ...rowsOf(args.rows),
           ...(ids ? { ids } : {}),
           history: await historyOf(path),
           presentation: "marketing",
@@ -374,6 +401,30 @@ export function folderTools({ root: folder, home, documents }: FolderToolsOption
           leaveNote(home, "arranged", path);
         }
         return text(result.report);
+      },
+    },
+    {
+      name: "compare_better_diagram_layouts",
+      title: "Compare arrangements of a diagram",
+      description:
+        "Returns one picture of an architecture diagram or task flow arranged up to four ways, lettered, with how each measures and what to ask arrange_better_diagram for to get it: the rows you give, the diagram as it stands, and the best of the editor's own arrangements. Changes nothing. Look at it and choose by eye: which one shows what belongs together, reads in order, and keeps its words clear. The score finds what is wrong with a picture, not which one says it best.",
+      inputSchema: {
+        type: "object",
+        properties: { file: FILE, rows: { type: "string", description: ROWS }, theme: { type: "string", enum: PICTURE_THEMES, description: "Default light." } },
+        required: ["file"],
+      },
+      annotations: { readOnlyHint: true, openWorldHint: false },
+      async run(args) {
+        const { path, name } = locate(args.file);
+        const sheet = await compareLayouts(host, name, read(path, name), { ...rowsOf(args.rows), theme: oneOf(args.theme, PICTURE_THEMES, "theme") });
+        if ("report" in sheet) throw new Error(sheet.report);
+        const lines = text(optionLines(sheet.options, askFor).join("\n"));
+        try {
+          return [await pngOf(sheet, fittedScale(sheet, 2, PICTURE_SIDE)), ...lines];
+        } catch (error) {
+          if (!(error instanceof NoRaster)) throw error;
+          return [...lines, ...text(`${error.message}\nWithout a picture, go by the scores above.`)];
+        }
       },
     },
     {

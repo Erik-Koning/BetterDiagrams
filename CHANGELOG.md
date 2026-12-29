@@ -3,16 +3,29 @@
 All notable changes to `@mosphere/better-diagrams`. The public API is pinned in
 `packages/better-diagrams/etc/*.api.md`; a change there is listed here.
 
-## Unreleased
+## 0.10.0 — 2026-12-29
 
-- **Fixed: every AI request failed with version 1 of `@anthropic-ai/sdk` when `ANTHROPIC_API_KEY` and
-  `ANTHROPIC_AUTH_TOKEN` were both set.** The route passed both, and that version takes one. It passes the key
-  now, and the token when there is no key. A key still goes to a gateway on `ANTHROPIC_BASE_URL` as `X-Api-Key`
-  with either version.
+### Added
+
+- **Rows: say how a diagram is arranged in words.** A few lines of box ids, one line to a row, with a section for
+  the inside of each group. Sizes, gaps and lines are worked out from them: `sketchLayout`, `parseSketch` and
+  `SketchError` in the contract, `bd-layout place --rows`, and `rows` on the agents' arrange tool.
+- **`better-diagrams compare <file>`** draws a diagram arranged up to four ways on one sheet, your rows among
+  them, and `--pick B` writes the one you want. For agents without a terminal it is the tool
+  `compare_better_diagram_layouts`. The Claude Code skill uses it for anything with groups or more than a dozen boxes.
+- **`better-diagrams <file> --vscode`** opens the file in the VS Code extension rather than the browser.
+- **An offer to arrange**, in one line, when a diagram opens with its names covered by lines or boxes. Nothing
+  moves unless you take it, and one Undo takes it back. Close it and it isn't made again for that arrangement.
+- **Trust boundary**, a switch on a group in a data flow diagram (`trustBoundary` in the document). Once one
+  group is marked, the check for unprotected flows counts only the marked ones.
+- The Layout panel says when the names would be too small to read in a window that shows the whole diagram. The
+  score is not affected.
 - The AI panel's **Model** picker offers Claude Fable 5.2, Opus 5.6 and Sonnet 5.6 too. The default is still
   Opus 5.5: Opus 5.6 can refuse accounts with zero data retention. `ANTHROPIC_MODEL=claude-opus-5-6` makes it yours.
-- A box added while the canvas has no size (an editor in a tab that is put away) and a fit is being animated no
-  longer lands at 0, 0, on top of the one before it.
+
+- **UML classes export to Mermaid as a `classDiagram`**, with members, multiplicities and each kind of line.
+- **`better-diagrams check` also prints what the editor's Checks find**, and lists it in `--json`. The exit code
+  still says only whether the file would survive a save.
 
 ### Changed
 
@@ -24,6 +37,51 @@ All notable changes to `@mosphere/better-diagrams`. The public API is pinned in
   only, so `require("@mosphere/better-diagrams")` in Node takes 22.12 or later, and a test runner that loads
   CommonJS has to transform `@xyflow/react`. And if your app uses React Flow 12 itself, your package manager
   installs both.
+- **Best fit picks the more compact of two arrangements that measure alike**, when the first would be too small to
+  read. `arrangeBest`, which agents and `bd-layout best` use, now considers everything the editor's Best fit does.
+- **A composition's and an aggregation's diamond is drawn at the whole**, as UML has it, and no longer at the part.
+  It shows on a data model set to UML numbers. A document saved with it at the part is put right as it opens. If
+  you read `RELATION_KINDS`, the glyph is now `endHead`.
+- Tables and classes widen to show their whole name, up to 320px, as other boxes do. The boxes beside one move
+  over when a document with a cut-off name is next opened.
+- Checks no longer calls these faults: a way back in a process, a state machine or numbered lines; a box with no
+  lines in a picture that has none, when it is inside another; a table joined only by lineage; an external system
+  with no owning team; a metric.
+- The Boundary map's **Focus** is called **Compact**. Documents that chose it are unchanged.
+- The first double-click that opens an empty box says how to rename one instead (`F2`).
+- `"status": "active"` is kept when a file says it. It still draws as no status, and compares as equal to none.
+
+### Fixed
+
+- **Every AI request failed with version 1 of `@anthropic-ai/sdk` when `ANTHROPIC_API_KEY` and
+  `ANTHROPIC_AUTH_TOKEN` were both set.** The route passed both, and that version takes one. It passes the key
+  now, and the token when there is no key. A key still goes to a gateway on `ANTHROPIC_BASE_URL` as `X-Api-Key`
+  with either version.
+- **Exported pictures cut off a line that swung out past the outermost box.** The page now holds every line and
+  its words.
+- A wrapped box is exported as the canvas draws it in the plain look: the icon beside the name instead of over the
+  first words of the description. A single word too long for its box breaks, there and when the box is measured,
+  so a box that holds one grows taller when it is next opened.
+- An exported name that just fits is no longer shortened to make room for a "…" it doesn't need.
+- **A file edited by another program in the moment after it was linked or made** ("New file on disk…") now reloads
+  in the editor. The file watcher took that edit for how the file had always been, and said nothing.
+- A box added while the canvas has no size (an editor in a tab that is put away) and a fit is being animated no
+  longer lands at 0, 0, on top of the one before it.
+- **A pool with no lanes, beside one that has them,** was left where it was, under the other or far off. Every way
+  of arranging now sets it out in the stack, with its steps in order, and an empty one is drawn as long as the rest.
+- **Rows on a diagram with swimlanes** pulled the lanes apart. A pool now moves whole, and its rows say the order
+  of its lanes.
+- **Sequence frames that start at the same message** (a loop round an alternative) wrote their words over each
+  other. Each has a line of its own now, and so has a branch that opens with a frame. The picture no longer cuts
+  off the outermost frame.
+- **A line from a method pack that was given a colour or a style lost its arrowheads and marks.** It keeps what
+  it was given and takes the rest from its kind. «extend» and «include» stay when the line has words of its own.
+- An end event with an icon shows the icon, not the dot over it. A wrapped input or output is centred like the
+  steps round it.
+- **Mermaid:** an entity whose name has a space or a symbol exports; a line with no arrow, or one at both ends,
+  exports so; a numbered line keeps its number.
+- The user a Wardley map is drawn from is no longer nearly invisible on a light background.
+- The README said you could import DBML and Prisma. It is SQL scripts and dbt projects.
 
 ## 0.9.0 — 2026-12-27
 

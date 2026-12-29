@@ -114,7 +114,7 @@ export interface StudioContextValue {
    */
   focus: { id: string; depth: number } | null;
   /** Step one level into a node — the drill badge and double-click land here. */
-  drillInto: (id: string) => void;
+  drillInto: (id: string, tip?: boolean) => void;
   /** Jump to the level that shows a node — a ghost's "go to definition". */
   navigateToNode: (id: string) => void;
   /**

@@ -127,17 +127,19 @@ export function methodLintRules(): Record<string, LintRuleDef> {
 
     "dfd-boundary": {
       label: "Flow across a trust boundary",
-      description: "Threat models: data that crosses a trust boundary is where an attack starts. Say in the line's technology how it is protected (\"mTLS\", \"signed\").",
+      description: "Threat models: data that crosses a trust boundary is where an attack starts. Say in the line's technology how it is protected (\"mTLS\", \"signed\"). Every group counts until one is marked as a trust boundary; then only those that are.",
       severity: "info",
       check(t) {
         if (!t.nodes.some((n) => DFD_KINDS.has(n.kind as string))) return [];
         const byId = new Map(t.nodes.map((n) => [n.id, n]));
+        const marked = t.nodes.some((n) => n.trustBoundary);
+        const boundary = (id: string) => !marked || !!byId.get(id)?.trustBoundary;
         return t.edges.flatMap((e) => {
           const [from, to] = [byId.get(e.source), byId.get(e.target)];
           if (!from || !to || e.tech?.trim() || !DFD_KINDS.has(from.kind as string) || !DFD_KINDS.has(to.kind as string)) return [];
           if (lintIgnored(from, "dfd-boundary") || lintIgnored(to, "dfd-boundary")) return [];
           const [a, b] = [framesOf(from.id, byId), framesOf(to.id, byId)];
-          const crossed = [...a].filter((id) => !b.has(id)).concat([...b].filter((id) => !a.has(id)));
+          const crossed = [...a].filter((id) => !b.has(id)).concat([...b].filter((id) => !a.has(id))).filter(boundary);
           if (!crossed.length) return [];
           return [{ message: `${nameOf(from)} → ${nameOf(to)} crosses ${crossed.map((id) => nameOf(byId.get(id)!)).join(" and ")}, and doesn't say how it is protected`, nodeIds: [from.id, to.id], edgeIds: [e.id] }];
         });

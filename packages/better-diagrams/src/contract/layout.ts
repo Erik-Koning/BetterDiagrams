@@ -995,6 +995,16 @@ const CLEARLY_BETTER = 0.6;
  * are the ones no way of ranking has yet drawn well enough to be worth it.
  */
 const COMPARE_PAST = 100;
+/**
+ * Fitted to a window at less than this, a picture's names are hard to read, and
+ * how compact it is starts to count between pictures that measure alike.
+ */
+const HARD_TO_READ = 0.6;
+/** How much larger another picture has to come out to be the more compact one. */
+const MORE_COMPACT = 1.2;
+/** At less than this nobody reads it at all: worth the wait to compare, on a document of up to `COMPARE_ANYWAY`. */
+const UNREADABLE = 0.3;
+const COMPARE_ANYWAY = 250;
 
 /**
  * Best fit: the auto-placer's own choice, unless ranking the document as a
@@ -1029,32 +1039,40 @@ export function bestFit(template: DiagramTemplate, options: ArrangeOptions = {})
   }
   const alone =
     chose(asked.algorithm, "auto") || chose(asked.direction, "auto") || chose(asked.shape, "any") || chose((asked as { inner?: string }).inner, "auto") ||
-    template.nodes.length + template.edges.length > COMPARE_PAST || template.edges.length < 3;
+    template.nodes.length + template.edges.length > COMPARE_ANYWAY || template.edges.length < 3;
   if (alone) return autoPlace(template, options);
   // Three pictures to compare, so each is a draft, and the one kept is finished.
   const drafts = options.draft === true || draftsWorthIt(template);
   const drafting = drafts ? { ...options, draft: true } : options;
   const own = autoPlace(template, drafting);
   const lintOptions = { containerKinds: options.containerKinds, frames: options.frames ?? ("root" as const) };
-  const costOf = (t: DiagramTemplate) => lintLayout(t, lintOptions).cost;
-  let best = own;
-  let bestCost = costOf(own) * CLEARLY_BETTER;
+  const measured = (template: DiagramTemplate) => {
+    const { cost, metrics } = lintLayout(template, lintOptions);
+    return { template, cost, zoom: metrics.zoom };
+  };
+  const mine = measured(own);
+  const large = template.nodes.length + template.edges.length > COMPARE_PAST;
   const others: Array<() => DiagramTemplate> = [
     () => directedLayout(template, drafting),
-    () =>
-      settleLines(
-        facingEndsOf(template, { ...options, mode: "untangle" }),
-        { containerKinds: options.containerKinds, frames: options.frames, ...(drafts ? { draft: true } : {}) },
-      ),
+    // On a large document untangling is never the picture, and costs as much as the rest.
+    ...(large
+      ? []
+      : [
+          () =>
+            settleLines(
+              facingEndsOf(template, { ...options, mode: "untangle" }),
+              { containerKinds: options.containerKinds, frames: options.frames, ...(drafts ? { draft: true } : {}) },
+            ),
+        ]),
   ];
-  for (const arrange of others) {
-    const candidate = arrange();
-    const cost = costOf(candidate);
-    if (cost < bestCost) {
-      best = candidate;
-      bestCost = cost;
-    }
-  }
+  const compared = large && mine.zoom >= UNREADABLE ? [] : others.map((arrange) => measured(arrange()));
+  const better = compared.filter((c) => c.cost < mine.cost * CLEARLY_BETTER).sort((a, b) => a.cost - b.cost)[0];
+  // None is plainly better, and this one is hard to read: as good a picture that reads larger will do.
+  const larger =
+    mine.zoom < HARD_TO_READ
+      ? compared.filter((c) => c.cost <= mine.cost && c.zoom >= mine.zoom * MORE_COMPACT).sort((a, b) => b.zoom - a.zoom)[0]
+      : undefined;
+  const best = (better ?? larger ?? mine).template;
   // Whichever drew it, the document still says Best fit: the next Tidy compares again.
   const kept = best === own ? own : { ...best, ...(template.settings ? { settings: template.settings } : {}) };
   return options.draft || !drafts ? kept : finishLines(kept, options);

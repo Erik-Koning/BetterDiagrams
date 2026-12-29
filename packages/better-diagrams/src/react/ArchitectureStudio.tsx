@@ -236,6 +236,7 @@ import { KeyUsagePanel } from "./KeyUsagePanel";
 import { AiModelSelect, pickedAiModel } from "./ai-model-select";
 import { useAnalysisSidebar, type AnalysisMask, type AnalysisState } from "./analysis-sidebar";
 import { ContextMapControls, DirectedControls, type LayoutPatch } from "./LayoutPanel";
+import { arrangeOffer, rememberAnswer, wasAnswered, type ArrangeOffer } from "./arrange-offer";
 import { routeSql } from "../contract/route-sql";
 import {
   DEPENDENCY_RELATION,
@@ -1317,6 +1318,21 @@ const TYPED_FIELDS = new Set([
   "capacity",
 ]);
 
+const TIPS_KEY = "better-diagrams:tips";
+const toldTips = new Set<string>();
+/** Whether a tip has yet to be shown in this browser, which it then has been. Without storage, once a page. */
+function firstTime(tip: string): boolean {
+  let told = [...toldTips];
+  try {
+    told = told.concat((localStorage.getItem(TIPS_KEY) ?? "").split(" "));
+    localStorage.setItem(TIPS_KEY, [...new Set([...told.filter(Boolean), tip])].join(" "));
+  } catch {
+    // Storage can be blocked, or missing: the page remembers instead.
+  }
+  toldTips.add(tip);
+  return !told.includes(tip);
+}
+
 /** What the View menu's task filter can keep: each a set of tasks, the rest receding. */
 type TaskFilterKind = "open" | "ready" | "started" | "blocked" | "overdue";
 const TASK_FILTERS: ReadonlyArray<[TaskFilterKind, string, string]> = [
@@ -2120,7 +2136,7 @@ function StudioInner({
    * notice saying it didn't.
    */
   const refusalHold = useRef(false);
-  const showToast = useCallback((message: string, color?: string) => {
+  const showToast = useCallback((message: string, color?: string, stay = 2200) => {
     if (refusalHold.current) return;
     if (toastTimer.current !== null) window.clearTimeout(toastTimer.current);
     // A toast that says how to undo what it reports has an Undo button in
@@ -2132,7 +2148,7 @@ function StudioInner({
         toastTimer.current = null;
         setToast(null);
       },
-      undo ? 6000 : 2200,
+      undo ? 6000 : stay,
     );
   }, []);
   useEffect(
@@ -4997,6 +5013,45 @@ function StudioInner({
     showToast(`Polished · score ${before} → ${after} · ${mod}Z to undo`);
   }, [readOnly, applyTemplate, showToast, levelLayoutOptions]);
 
+  /**
+   * Said once, as a diagram opens with names covered: an offer, never an
+   * arrangement made unasked. Any edit is an answer to it, and so is closing it.
+   */
+  const [offer, setOffer] = useState<ArrangeOffer | null>(null);
+  const offers = !readOnly && ui.arrange;
+  useEffect(() => {
+    if (!offers) return;
+    // Once the names have been measured and the boxes grown to hold them.
+    const timer = window.setTimeout(() => {
+      const current = templateRef.current;
+      if (!wasAnswered(current)) setOffer(arrangeOffer(current, { containerKinds: registry.containerKinds, frames: "root" }));
+    }, 600);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the document as it opened, not each one after
+  }, []);
+  const takeOffer = useCallback(() => {
+    setOffer(null);
+    if (offer?.piled) {
+      tidy();
+      rememberAnswer(templateRef.current);
+      return;
+    }
+    // Lines over names in an arrangement somebody made: keep it if clearing them is enough.
+    const { template: next, source } = arrangeBest(templateRef.current, { ...levelLayoutOptions(), frames: "all" });
+    rememberAnswer(next);
+    if (source === "kept") {
+      showToast("No arrangement found that reads better than this one");
+      return;
+    }
+    applyTemplate(next, { fit: true });
+    showToast(source === "polished" ? "Kept the arrangement and cleared what covered it" : "Arranged");
+  }, [offer, tidy, applyTemplate, showToast, levelLayoutOptions]);
+
+  const leaveOffer = useCallback(() => {
+    setOffer(null);
+    rememberAnswer(templateRef.current);
+  }, []);
+
   /** Use an arrangement from the Layout panel's gallery, and remember how it was made. */
   const useLayoutCandidate = useCallback(
     (candidate: LayoutCandidate) => {
@@ -5627,6 +5682,7 @@ function StudioInner({
             "states",
             "priority",
             "capacity",
+            "trustBoundary",
             "status",
             "plain",
             "data",
@@ -6350,9 +6406,12 @@ function StudioInner({
    * Step one level into a node. Zoom toward its box first when motion is
    * welcome; the swap itself is timer-driven so correctness never depends on
    * the tween (jsdom, reduced-motion, node off-canvas all skip it).
+   *
+   * `tip`: a double-click opened a box with nothing in it. Elsewhere that
+   * gesture names a thing, so whoever tried it is told once what does here.
    */
   const drillInto = useCallback(
-    (id: string) => {
+    (id: string, tip = false) => {
       if (activeDiffBase) return; // compare mode owns the canvas
       // A reader can add nothing to an empty level, so there has to be something on it.
       const doc = templateRef.current;
@@ -6370,6 +6429,7 @@ function StudioInner({
         // first lands; the rest would stack the focus on itself.
         if (focusStackRef.current[focusStackRef.current.length - 1] === id) return;
         drillTo([...focusStackRef.current, id]);
+        if (tip && !readOnly && firstTime("rename")) showToast("This is the inside of the box. To rename a box, select it and press F2", undefined, 6000);
         canvasRef.current?.classList.remove("as-canvas--refocus");
         window.setTimeout(
           () => flow.fitView({ padding: fitPaddingRef.current, maxZoom: FIT_MAX_ZOOM, duration: reduced ? 0 : 250 }),
@@ -6393,7 +6453,7 @@ function StudioInner({
         swap();
       }
     },
-    [activeDiffBase, flow, drillTo, readOnly, levelOptions],
+    [activeDiffBase, flow, drillTo, readOnly, levelOptions, showToast],
   );
 
   /** Step one level out. Esc's "clean" press and the breadcrumbs share this. */
@@ -13293,6 +13353,17 @@ function StudioInner({
               onClose={() => setCoverageOpen(false)}
               {...(!readOnly && coverageKeys.length ? { onSave: () => saveAnalysis("coverage") } : {})}
             />
+          ) : null}
+          {offer && offers && !history.canUndo && !focusId && !hierarchyOn && !importNotes.length && !activeDiffBase ? (
+            <div className="as-errorbar as-errorbar--notes as-errorbar--offer" role="status">
+              <span className="as-errorbar__text">{offer.why} Arrange it?</span>
+              <button type="button" className="as-errorbar__do" onClick={takeOffer} title="Move the boxes so everything can be read. One Undo takes it back">
+                Arrange
+              </button>
+              <button type="button" className="as-btn as-btn--icon" onClick={leaveOffer} aria-label="Leave the arrangement as it is" title="Leave it">
+                <UiIcon name="close" size={13} />
+              </button>
+            </div>
           ) : null}
           {importNotes.length ? (
             <div className="as-errorbar as-errorbar--notes" role="status">

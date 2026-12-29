@@ -785,3 +785,73 @@ describe("a card's top row keeps the canvas's order and alignment", () => {
     expect(pill.x - 5).toBeGreaterThanOrEqual(run.x + "3 PTS".length * 9 * 0.72);
   });
 });
+
+// ─── A class diagram, and lines that say which ends they have ────────────────
+
+describe("Mermaid says what kind of diagram it is", () => {
+  const box = (id: string, label: string, kind: string, over: Record<string, unknown> = {}) => ({ id, label, kind, x: 0, y: 0, w: 200, h: 96, ...over });
+  const make = (nodes: unknown[], edges: unknown[], over: Record<string, unknown> = {}) =>
+    validateTemplate({ version: 1, nodes, edges, ...over } as unknown as DiagramTemplate);
+
+  const classes = make(
+    [
+      box("card", "Card", "uml-class", { fields: [{ id: "t", name: "- token", type: "Map<string, Key>" }, { id: "c", name: "+ charge(amount)", type: "Receipt" }] }),
+      box("wallet", "Mobile \"wallet\"", "uml-class"),
+      box("method", "Payment method", "uml-interface", { fields: [{ id: "a", name: "authorise()" }] }),
+      box("order", "Order", "uml-class", { parentId: "sales" }),
+      box("line", "Order line", "uml-class", { parentId: "sales" }),
+      box("sales", "Sales", "group", { w: 600, h: 300 }),
+      box("why", "Tokens only", "uml-note", { description: "never the number" }),
+    ],
+    [
+      { id: "1", source: "wallet", target: "card", relation: "uml-generalization" },
+      { id: "2", source: "card", target: "method", relation: "uml-realization" },
+      { id: "3", source: "order", target: "line", relation: "uml-composition", startLabel: "1", endLabel: "1..*", label: "holds: many" },
+      { id: "4", source: "order", target: "card", relation: "uml-association" },
+      { id: "5", source: "order", target: "method", relation: "uml-dependency" },
+      { id: "6", source: "why", target: "card", relation: "uml-anchor" },
+    ],
+  );
+
+  it("a class diagram keeps its inheritance, its operations and its names", () => {
+    const out = renderTemplateToMermaid(classes);
+    expect(out.startsWith("classDiagram")).toBe(true);
+    expect(out).toContain(`class wallet["Mobile 'wallet'"]`);
+    expect(out).toContain("-Map~string, Key~ token");
+    expect(out).toContain("+charge(amount) Receipt");
+    expect(out).toContain("<<interface>>");
+    expect(out).toContain("wallet --|> card");
+    expect(out).toContain("card ..|> method");
+    expect(out).toContain('order "1" *-- "1..*" line : holds, many');
+    expect(out).toMatch(/order -- card$/m);
+    expect(out).toContain("order ..> method");
+    expect(out).toContain(`note for card "Tokens only. never the number"`);
+    expect(out).toMatch(/namespace Sales \{\n {4}class order\["Order"\]/);
+    expect(out).not.toContain("why ");
+  });
+
+  it("another method's records are not entities", () => {
+    const out = renderTemplateToMermaid(make([box("drone", "Drone", "sysml-block", { fields: [{ id: "m", name: "mass", type: "kg" }] })], []));
+    expect(out.startsWith("flowchart")).toBe(true);
+  });
+
+  it("an entity goes by its name, not its id", () => {
+    const out = renderTemplateToMermaid(make([box("t1", "Order line", "table", { fields: [{ id: "id", name: "id", type: "uuid", key: "pk" }] })], []));
+    expect(out).toContain('t1["Order line"] {');
+  });
+
+  it("a line with no arrowhead has none, one with two has two, and a numbered one keeps its number", () => {
+    const ends = make(
+      [box("a", "A", "service"), box("b", "B", "service")],
+      [
+        { id: "1", source: "a", target: "b", direction: "none" },
+        { id: "2", source: "a", target: "b", direction: "none", style: "dashed" },
+        { id: "3", source: "a", target: "b", direction: "both" },
+        { id: "4", source: "a", target: "b", direction: "both", style: "dotted", label: "sync" },
+        { id: "5", source: "a", target: "b", label: "asks", seq: 2 },
+      ],
+    );
+    const lines = renderTemplateToMermaid(ends).split("\n").slice(-5);
+    expect(lines).toEqual(["  a --- b", "  a -.- b", "  a <--> b", '  a <-.->|"sync"| b', '  a -->|"2: asks"| b']);
+  });
+});

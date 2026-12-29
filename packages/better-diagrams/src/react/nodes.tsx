@@ -62,6 +62,7 @@ import {
   NODE_MIN_SIZE,
   STEP_KINDS,
   defaultTextAlign,
+  saidStatus,
   fieldTagBadge,
   ghostSourceId,
   isBoundaryNodeId,
@@ -443,7 +444,7 @@ export const ShapeNode = memo(function ShapeNode({
   const onDoubleClick = scopeGhost
     ? () => navigateToNode(ghostSourceId(id))
     : childCount > 0 || !glyph
-      ? () => drillInto(id)
+      ? () => drillInto(id, childCount === 0)
       : !readOnly
         ? () => setRenamingId(id)
         : undefined;
@@ -471,7 +472,7 @@ export const ShapeNode = memo(function ShapeNode({
   // move everything beside it along.
   const minWidth = useMemo(() => {
     if (glyph) return NODE_MIN_SIZE.glyph.w;
-    if (fitNames === false || data.wrap || data.locked || data.fields?.length) return NODE_MIN_SIZE.shape.w;
+    if (fitNames === false || (data.wrap && !data.fields?.length) || data.locked) return NODE_MIN_SIZE.shape.w;
     const need = titleFitWidth({ ...data, h }, shape, isProcessKind(data.kind));
     return Math.max(NODE_MIN_SIZE.shape.w, need ?? 0);
   }, [glyph, fitNames, data, h, shape]);
@@ -491,7 +492,7 @@ export const ShapeNode = memo(function ShapeNode({
     wrappedRoom ?? (sil ? { top: sil.contentTop, bottom: sil.contentBottom, inline: sil.contentInlinePad, centred: false } : null);
   // A step's wrapped name sits in the middle of its box, as its one line
   // does: there is nothing under it to read on to.
-  const stepCentred = !!data.wrap && STEP_KINDS.includes(data.kind) && !data.description && !data.date;
+  const stepCentred = !!data.wrap && (STEP_KINDS.includes(data.kind) || data.kind === "io") && !data.description && !data.date;
 
   // The document node this card stands for — a ghost's rows and its place
   // in a reachable set belong to the real thing.
@@ -662,7 +663,8 @@ export const ShapeNode = memo(function ShapeNode({
               style={sil.weight ? { strokeWidth: sil.weight } : undefined}
             />
             {sil.detail ? <path className="as-node__silhouette-detail" d={sil.detail} /> : null}
-            {sil.mark ? (
+            {/* An end's dot gives way to an icon that says how it ends (a message, an error). */}
+            {sil.mark && !(glyph && art && sil.mark.fill) ? (
               <path
                 className={`as-node__silhouette-mark${sil.mark.fill ? " as-node__silhouette-mark--fill" : ""}`}
                 d={sil.mark.d}
@@ -722,7 +724,7 @@ export const ShapeNode = memo(function ShapeNode({
                 drill badge beside it stay. */}
             {numbers?.get(id) ? <span className="as-node__number">{numbers.get(id)}{" "}</span> : null}
             <span className="as-node__kindname">{def.label}</span>
-            {data.status ? (
+            {saidStatus(data.status) ? (
               <span className="as-node__status">
                 <span className="as-node__statussep"> · </span>
                 {data.status}
@@ -1270,7 +1272,7 @@ export const GroupNode = memo(function GroupNode({ id, data, selected, draggable
       : undefined
     : scopeGhost
       ? () => navigateToNode(ghostSourceId(id))
-      : () => drillInto(id);
+      : () => drillInto(id, childCount === 0);
   const drillBadge =
     childCount > 0 ? (
       <button

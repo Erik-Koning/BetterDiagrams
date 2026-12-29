@@ -292,6 +292,46 @@ describe("Checks", () => {
     expect(linted(t)).not.toContain("no-cycles");
   });
 
+  it("does not call a way back in a process, or a numbered reply, a cycle of calls", () => {
+    const pair = (kind: string, more = {}) =>
+      doc({
+        nodes: [{ id: "a", label: "A", kind }, { id: "b", label: "B", kind }],
+        edges: [{ id: "x", source: "a", target: "b", style: "solid", ...more }, { id: "y", source: "b", target: "a", style: "solid", ...more }],
+      });
+    expect(linted(pair("service"))).toContain("no-cycles");
+    for (const kind of ["process", "state", "io"]) expect(linted(pair(kind)), kind).not.toContain("no-cycles");
+    expect(linted(pair("service", { seq: 1 }))).not.toContain("no-cycles");
+  });
+
+  it("does not call a part of a map, or a table joined by lineage, left over", () => {
+    const boxes = [{ id: "g", label: "Sales", kind: "group" }, { id: "a", label: "Pricing", kind: "service", parentId: "g" }, { id: "b", label: "Quotes", kind: "service", parentId: "g" }];
+    expect(linted(doc({ nodes: boxes }))).not.toContain("no-orphans");
+    // Beside lines, one with none is a leftover again; and so is a loose one with nothing round it.
+    const third = { id: "c", label: "Orders", kind: "service", parentId: "g" };
+    expect(linted(doc({ nodes: [...boxes, third], edges: [{ id: "e", source: "a", target: "b" }] }))).toContain("no-orphans");
+    expect(linted(doc({ nodes: [{ id: "a", label: "A", kind: "service" }] }))).toContain("no-orphans");
+    const table = (id: string) => ({ id, label: id, kind: "table", fields: [{ id: "k", name: "k", key: "pk" }] });
+    const joined = doc({ nodes: [table("raw"), table("clean")], lineage: [{ id: "l", from: { nodeId: "raw", fieldId: "k" }, to: { nodeId: "clean", fieldId: "k" } }] } as never);
+    expect(joined.lineage).toHaveLength(1);
+    expect(linted(joined)).not.toContain("no-orphans");
+  });
+
+  it("does not ask what calls a metric, or who runs it", () => {
+    const t = doc({
+      nodes: [{ id: "s", label: "S", kind: "service", team: "Platform" }, { id: "t", label: "T", kind: "service", team: "Platform" }, { id: "m", label: "Cost", kind: "metric", data: { value: 12 } }],
+      edges: [{ id: "e", source: "s", target: "t" }],
+    });
+    expect(linted(t)).toEqual([]);
+  });
+
+  it("does not ask which team owns somebody else's system", () => {
+    const t = doc({
+      nodes: [{ id: "s", label: "S", kind: "service", team: "Platform" }, { id: "x", label: "Card network", kind: "external" }],
+      edges: [{ id: "e", source: "s", target: "x" }],
+    });
+    expect(linted(t)).not.toContain("missing-owner");
+  });
+
   it("does not ask who owns a decision diamond", () => {
     const t = doc({
       nodes: [
