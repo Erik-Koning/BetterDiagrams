@@ -2867,9 +2867,12 @@ function StudioInner({
       // window — this component is often embedded in a panel, so the viewport
       // centre is usually somewhere else entirely.
       const rect = canvasRef.current?.getBoundingClientRect();
-      const center = rect
+      const middle = rect
         ? flow.screenToFlowPosition({ x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 })
         : { x: 0, y: 0 };
+      // On a canvas with no size (an editor in a tab that is put away) the view is not a number while a
+      // fit is animated, and a box placed by it would be saved at 0, 0 with the next one on top of it.
+      const center = Number.isFinite(middle.x) && Number.isFinite(middle.y) ? middle : { x: 0, y: 0 };
       const wanted = { x: center.x - w / 2, y: center.y - h / 2, w, h };
       const taken = flow.getNodes().flatMap((n) => {
         if (n.hidden || isZoneNodeId(n.id) || isBoundaryNodeId(n.id) || kindDef(registry, (n.data as DiagramNodeData).kind).container) return [];
