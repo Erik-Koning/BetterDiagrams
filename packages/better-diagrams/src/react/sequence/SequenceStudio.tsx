@@ -28,6 +28,8 @@ import {
   BackgroundVariant,
   ConnectionMode,
   Controls,
+  EdgeChangeset,
+  NodeChangeset,
   Panel,
   ReactFlow,
   ReactFlowProvider,
@@ -36,9 +38,7 @@ import {
   useReactFlow,
   type Connection,
   type Edge,
-  type EdgeChange,
   type Node,
-  type NodeChange,
 } from "@xyflow/react";
 import {
   ACT_ID_PREFIX,
@@ -148,7 +148,7 @@ import {
 import { SequenceContext, type SequenceContextValue, type SequenceMenuTarget } from "./context";
 import { bringIntoView } from "./into-view";
 import { SequenceMenu, type SequenceMenuActions, type SequenceMenuState } from "./SequenceMenu";
-import { clampMenu } from "../studio-utils";
+import { CONTROLS_FIT, FIT_MARGIN, clampMenu } from "../studio-utils";
 import { SEQUENCE_NODE_TYPES } from "./SequenceNodes";
 import { SEQUENCE_EDGE_TYPES } from "./MessageEdge";
 import {
@@ -483,11 +483,13 @@ function SequenceInner({
    */
   const missedPick = useRef(false);
   const onNodesChange = useCallback(
-    (changes: NodeChange<Node>[]) => changeNodes(missedPick.current ? changes.map((c) => (c.type === "select" ? { ...c, selected: true } : c)) : changes),
+    (changes: NodeChangeset<Node>) =>
+      changeNodes(missedPick.current ? new NodeChangeset(changes.toArray().map((c) => (c.type === "select" ? { ...c, selected: true } : c))) : changes),
     [changeNodes],
   );
   const onEdgesChange = useCallback(
-    (changes: EdgeChange<Edge>[]) => changeEdges(missedPick.current ? changes.map((c) => (c.type === "select" ? { ...c, selected: true } : c)) : changes),
+    (changes: EdgeChangeset<Edge>) =>
+      changeEdges(missedPick.current ? new EdgeChangeset(changes.toArray().map((c) => (c.type === "select" ? { ...c, selected: true } : c))) : changes),
     [changeEdges],
   );
   const [selectedNodeIds, setSelectedNodeIds] = useState<string[]>([]);
@@ -666,7 +668,7 @@ function SequenceInner({
       if (!shown.length) return;
       const box = flow.getNodesBounds(shown);
       const bottom = Math.max(box.y + box.height, sequenceRows(templateRef.current).end);
-      void flow.fitBounds({ ...box, height: bottom - box.y }, { padding: 0.15, ...(duration ? { duration } : {}) });
+      void flow.fitBounds({ ...box, height: bottom - box.y }, { padding: FIT_MARGIN, ...(duration ? { duration } : {}) });
     },
     [flow],
   );
@@ -2660,6 +2662,8 @@ function SequenceInner({
             nodesDraggable={!readOnly}
             nodesConnectable={!readOnly}
             elementsSelectable
+            // A picked arrow stays at the depth it was drawn at.
+            elevateEdgesOnSelect={false}
             // ⇧+click adds to the selection, as in the architecture editor; on
             // the bare canvas ⇧+drag still draws a band.
             multiSelectionKeyCode={["Meta", "Control", "Shift"]}
@@ -2683,7 +2687,7 @@ function SequenceInner({
             zoomOnDoubleClick={false}
           >
             <Background variant={BackgroundVariant.Dots} gap={24} size={1.2} color="var(--as-grid-dot)" />
-            {ui.canvasControls ? <Controls showInteractive={false} /> : null}
+            {ui.canvasControls ? <Controls showInteractive={false} fitViewOptions={CONTROLS_FIT} /> : null}
             {versionTag ? (
               <Panel position={versionTagPosition} className="as-version-panel">
                 <VersionTagChip

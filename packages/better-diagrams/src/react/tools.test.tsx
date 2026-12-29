@@ -12,7 +12,7 @@ import { useRef, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ReactFlowProvider, useStoreApi, type Edge, type Node } from "@xyflow/react";
+import { ReactFlowProvider, useReactFlowStoreApi, type Edge, type Node } from "@xyflow/react";
 import { ArchitectureStudio } from "./ArchitectureStudio";
 import { clearWelcomeSuppression } from "./WelcomeModal";
 import {
@@ -520,15 +520,16 @@ describe("the Select tool's band", () => {
 });
 
 describe("the Cursor tool's band, over a region", () => {
-  let store: ReturnType<typeof useStoreApi> | null = null;
+  let stores: ReturnType<typeof useReactFlowStoreApi> | null = null;
 
   /**
-   * React Flow's store, with the band written into it by hand — its pane
-   * writes one rectangle per pointer step, and jsdom could not lay out the
+   * React Flow's stores, with the band written into them by hand, in the
+   * order its pane writes them: one rectangle per pointer step, and with the
+   * first of them the word that it is a band. jsdom could not lay out the
    * pane that would.
    */
   function CursorBoard({ kept = [] as string[] }) {
-    store = useStoreApi();
+    stores = useReactFlowStoreApi();
     // As React Flow leaves it: the band touches the region, so it is caught.
     const [nodes, setNodes] = useState<Node[]>(() => [{ ...ZONE, selected: true }, ...BOXES]);
     const live = useRef(nodes);
@@ -550,10 +551,8 @@ describe("the Cursor tool's band, over a region", () => {
 
   const step = (x: number, y: number, width: number, height: number) =>
     act(() => {
-      store!.setState({
-        userSelectionActive: true,
-        userSelectionRect: { startX: x, startY: y, x, y, width, height },
-      });
+      stores!.selectionStore.setState({ userSelectionRect: { startX: x, startY: y, x, y, width, height } });
+      stores!.optionsStore.setState({ userSelectionActive: true });
     });
 
   it("lets go of a region it only touches, and takes one it encloses", () => {
@@ -591,7 +590,7 @@ describe("the Cursor tool's band, over a region", () => {
       </ReactFlowProvider>,
     );
     // At half zoom, panned 100px right: the region spans screen x 80–270.
-    act(() => store!.setState({ transform: [100, 0, 0.5] }));
+    act(() => stores!.viewportStore.setState({ transform: [100, 0, 0.5] }));
     step(70, -30, 210, 100);
     expect(screen.getByTestId("nodes")).toHaveTextContent("zone");
     step(90, -30, 190, 100);
@@ -604,7 +603,10 @@ describe("the Cursor tool's band, over a region", () => {
         <CursorBoard />
       </ReactFlowProvider>,
     );
-    act(() => store!.setState({ userSelectionActive: false, userSelectionRect: null }));
+    act(() => {
+      stores!.optionsStore.setState({ userSelectionActive: false });
+      stores!.selectionStore.setState({ userSelectionRect: null });
+    });
     expect(screen.getByTestId("nodes")).toHaveTextContent("zone");
   });
 });

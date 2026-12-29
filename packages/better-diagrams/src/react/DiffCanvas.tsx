@@ -37,6 +37,7 @@ import type { DiffState, TemplateDiff } from "../contract/diff";
 import { NODE_TYPES } from "./nodes";
 import { EDGE_TYPES } from "./edges";
 import { StudioContext, useStudio } from "./context";
+import { CONTROLS_FIT, FIT_MARGIN } from "./studio-utils";
 
 // Stable identity — React Flow stores this object. Same layering as the
 // editor's canvas: edges under every node (see EDGE_Z_INDEX).
@@ -174,7 +175,7 @@ export const DiffCanvas = memo(function DiffCanvas({
           // edge against and renders no connections at all.
           connectionMode={ConnectionMode.Loose}
           fitView
-          fitViewOptions={{ padding: 0.15 }}
+          fitViewOptions={{ padding: FIT_MARGIN }}
           minZoom={0.1}
           nodesDraggable={false}
           nodesConnectable={false}
@@ -182,7 +183,7 @@ export const DiffCanvas = memo(function DiffCanvas({
           proOptions={{ hideAttribution: false }}
         >
           <Background variant={BackgroundVariant.Dots} gap={24} size={1.2} color="var(--as-grid-dot)" />
-          {controls ? <Controls showInteractive={false} /> : null}
+          {controls ? <Controls showInteractive={false} fitViewOptions={CONTROLS_FIT} /> : null}
         </ReactFlow>
       </ReactFlowProvider>
       </StudioContext.Provider>

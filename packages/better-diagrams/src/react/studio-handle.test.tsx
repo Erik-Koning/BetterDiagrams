@@ -189,6 +189,20 @@ describe("StudioHandle: editing the document", () => {
   }, 30_000);
 });
 
+describe("a canvas with no size", () => {
+  // An editor in a tab that is put away: jsdom gives every element that size.
+  it("stands while it is asked to move, its minimap with it", async () => {
+    const ref = createRef<StudioHandle>();
+    const { container } = mount(<ArchitectureStudio ref={ref} defaultValue={EXAMPLE_TEMPLATE} welcome={false} minimap />);
+    await waitFor(() => expect(transformOf(container)).toMatch(/scale/));
+    const from = transformOf(container);
+    act(() => ref.current!.setViewport({ x: 40, y: 60, zoom: 0.5 }, { duration: 100 }));
+    await waitFor(() => expect(transformOf(container)).toMatch(/^translate\(40px, ?60px\) scale\(0\.5\)$/));
+    expect(transformOf(container)).not.toBe(from);
+    expect(container.querySelector(".react-flow__minimap")).toBeInTheDocument();
+  });
+});
+
 describe("controlled value: the host's edits and the person's history", () => {
   const withCdn = addNode(validateTemplate(EXAMPLE_TEMPLATE), { id: "cdn", label: "Edge CDN", kind: "gateway", x: 0, y: 0 });
 

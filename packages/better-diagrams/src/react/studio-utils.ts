@@ -64,6 +64,17 @@ export function documentSelection(nodeIds: readonly string[], edgeIds: readonly 
   };
 }
 
+/**
+ * The margin a fit leaves on each side, as a share of the canvas: what is over
+ * of one 15% larger than the picture in it. Rounded up in the last place, so
+ * the whole pixels it comes to are the ones that sum gives.
+ */
+export const FIT_MARGIN = "6.5218%";
+/** The same of a canvas 30% larger: a box or a few, framed with what is round them. */
+export const FIT_MARGIN_WIDE = "11.5385%";
+/** And of one 10% larger: the Fit among React Flow's own zoom buttons. */
+export const CONTROLS_FIT = { padding: "4.5455%" } as const;
+
 /** The document with its title set — the write half of the title↔name sync. */
 export function withMetaTitle<T extends { meta?: Record<string, unknown> }>(doc: T, title: string): T {
   return { ...doc, meta: { ...doc.meta, title } };

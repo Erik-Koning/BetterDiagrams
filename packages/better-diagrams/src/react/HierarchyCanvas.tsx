@@ -43,11 +43,10 @@ import {
   ReactFlowProvider,
   ViewportPortal,
   useReactFlow,
-  useStore,
+  useViewportStore,
   type FitViewOptions,
   type Node,
   type NodeProps,
-  type ReactFlowState,
 } from "@xyflow/react";
 import type { HierarchyCell, HierarchyLink, HierarchyView } from "../contract/hierarchy";
 import { StudioContext, useStudio } from "./context";
@@ -55,6 +54,7 @@ import { SvgIcon } from "./icons";
 import { InlineName } from "./nodes";
 import { actorKindsOf, hierarchyCellLines, hierarchyLeftOut, hierarchyLinkPath } from "./hierarchy-picture";
 import { iconArt, kindDef } from "./registry-types";
+import { CONTROLS_FIT } from "./studio-utils";
 
 // Drawn the same way in the interactive HTML page, which cannot load this module.
 export { actorKindsOf, hierarchyCellLines, hierarchyLeftOut, hierarchyLinkPath };
@@ -361,7 +361,7 @@ function InsertSpots({
   /** A press on the line itself, away from its "+": pick it, so Delete removes it. */
   onSelectLine?: ((edgeIds: string[]) => void) | undefined;
 }) {
-  const zoom = useStore((s: ReactFlowState) => s.transform[2]);
+  const zoom = useViewportStore((s) => s.transform[2]);
   const takes = (link: HierarchyLink) => !!onInsert && insertable(link, canInsert);
   const spots = view.links.filter((link) => takes(link) || (onSelectLine && link.kind !== "context" && link.edgeIds.length > 0));
   if (!spots.length) return null;
@@ -764,7 +764,7 @@ function DragController({
   picks?: ReadonlySet<string>;
 }) {
   const flow = useReactFlow();
-  const zoom = useStore((s: ReactFlowState) => s.transform[2]);
+  const zoom = useViewportStore((s) => s.transform[2]);
   const [drag, setDrag] = useState<DragState | null>(null);
   const ended = useRef(0);
   const viewRef = useRef(view);
@@ -972,8 +972,8 @@ function Pane({
   paneRef?: MutableRefObject<HierarchyPane | null> | undefined;
 }) {
   const flow = useReactFlow();
-  const paneWidth = useStore((s: ReactFlowState) => s.width);
-  const paneHeight = useStore((s: ReactFlowState) => s.height);
+  const paneWidth = useViewportStore((s) => s.width);
+  const paneHeight = useViewportStore((s) => s.height);
   const followed = useRef<string | null>(null);
   useEffect(() => {
     if (!followId || followId === followed.current) {
@@ -1345,7 +1345,7 @@ export const HierarchyCanvas = memo(function HierarchyCanvas({
           {handlesFor(picked)}
           {handlesFor(hovered)}
           <Pane fitKey={fitKey} markedId={markedId} followId={picked?.id ?? null} paneRef={paneRef} />
-          {controls ? <Controls showInteractive={false} /> : null}
+          {controls ? <Controls showInteractive={false} fitViewOptions={CONTROLS_FIT} /> : null}
           {!view.cells.length && !onAddFirst ? (
             <Panel position="top-center" className="as-hier__empty">
               Nothing on this level to lay out.

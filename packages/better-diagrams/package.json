@@ -172,7 +172,7 @@
     "@codemirror/view": "^6.44.5",
     "@lezer/common": "^1.5.7",
     "@lezer/highlight": "^1.2.5",
-    "@xyflow/react": "^12.12.1"
+    "@xyflow/react": "^13.1.0"
   },
   "devDependencies": {
     "@anthropic-ai/sdk": "^1.12.0",
