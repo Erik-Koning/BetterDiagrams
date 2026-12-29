@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.10.0 — 2026-12-29
 
 - **Agents can look at a diagram.** `#betterDiagramsRender` gives the agent a picture of a file, and
   `#betterDiagramsCompare` the file arranged several ways to choose from by eye. Both need a Chromium browser on

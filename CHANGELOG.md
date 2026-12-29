@@ -3,7 +3,7 @@
 All notable changes to `@mosphere/better-diagrams`. The public API is pinned in
 `packages/better-diagrams/etc/*.api.md`; a change there is listed here.
 
-## Unreleased
+## 0.10.0 — 2026-12-29
 
 ### Added
 
