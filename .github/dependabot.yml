@@ -8,6 +8,10 @@ updates:
       interval: "weekly"
       day: "monday"
     open-pull-requests-limit: 10
+    # A range that already takes the new version is left as it is. Raising every
+    # range also narrows the peer range hosts install against (`prettier: ">=2"`
+    # became "^3.10.1" that way).
+    versioning-strategy: increase-if-necessary
     # One PR for the routine bumps, so a week's minors and patches arrive
     # together and the test suites run once. Majors still get their own PR.
     groups:
