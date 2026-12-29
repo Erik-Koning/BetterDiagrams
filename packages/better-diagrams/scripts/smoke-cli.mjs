@@ -184,6 +184,11 @@ writeFileSync(stray, JSON.stringify({ version: 1, nodes: [{ id: "a", label: "A",
 const named = [agent("check", stray), agent("check", stray, "--kinds", "enclave")];
 if (`${named.map((run) => run.status)}` !== "1,0" || !named[0].stderr.includes("--kinds enclave")) fail("better-diagrams check should pass a frame of your own once it is named", named.map((run) => run.stdout + run.stderr).join("\n"));
 
+// It says what the editor's Checks would, which fails nothing: the file is sound.
+writeFileSync(stray, JSON.stringify({ version: 1, nodes: [{ id: "a", label: "A", kind: "service" }, { id: "b", label: "B", kind: "service" }], edges: [{ id: "x", source: "a", target: "b" }, { id: "y", source: "b", target: "a" }] }));
+const checked = [agent("check", stray), agent("check", stray, "--json")];
+if (`${checked.map((run) => run.status)}` !== "0,0" || !checked[0].stdout.includes("no-cycles") || !checked[1].stdout.includes('"no-cycles"')) fail("better-diagrams check should say what the Checks find, and pass the file", checked.map((run) => run.stdout + run.stderr).join("\n"));
+
 // A picture: an SVG needs nothing, a PNG a browser. A machine with none is told what to install.
 const svg = agent("render", "smoke.json", "--out", "smoke.svg");
 if (svg.status !== 0 || !readFileSync(join(work, "smoke.svg"), "utf8").includes("Smoke")) fail("better-diagrams render should draw an SVG", svg.stdout + svg.stderr);

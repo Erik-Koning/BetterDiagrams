@@ -491,6 +491,49 @@ describe("swimlanes", () => {
   });
 });
 
+describe("pools beside a laned one", () => {
+  const ORDERING = (more: Row[] = []) =>
+    doc(
+      [
+        ["customer", "Customer", "group"], ["place", "Place order", "process", "customer"], ["receive", "Receive goods", "process", "customer"],
+        ["shop", "Shop", "group"], ["sales", "Sales", "lane", "shop"], ["stock", "Stock", "lane", "shop"],
+        ["take", "Take order", "process", "sales"], ["ship", "Pick and ship", "process", "stock"],
+        ["bank", "Bank", "group"],
+        ...more,
+      ],
+      [["place", "take"], ["take", "ship"], ["ship", "receive"], ["place", "receive"], ["take", "bank"]],
+    );
+  const under = (t: DiagramTemplate, above: string, below: string) => expect(placed(t, below).y, `${below} under ${above}`).toBeGreaterThanOrEqual(placed(t, above).y + placed(t, above).h);
+
+  it("stand in a stack with it, steps inside them, an empty one as long as the rest", () => {
+    const laid = laneLayout(ORDERING());
+    under(laid, "customer", "shop");
+    under(laid, "shop", "bank");
+    for (const [id, pool] of [["place", "customer"], ["receive", "customer"], ["take", "shop"], ["ship", "shop"]] as const) {
+      const [b, p] = [placed(laid, id), placed(laid, pool)];
+      expect(b.x >= p.x && b.y >= p.y && b.x + b.w <= p.x + p.w && b.y + b.h <= p.y + p.h, id).toBe(true);
+    }
+    expect(placed(laid, "bank").w).toBe(Math.max(placed(laid, "customer").w, placed(laid, "shop").w));
+    expect(centre(laid, "place").x).toBeLessThan(centre(laid, "receive").x);
+    expect(lintLayout(laid).counts["box-overlap"] ?? 0).toBe(0);
+    // Said again it is said the same.
+    expect(laneLayout(laid).nodes.map((n) => [n.id, n.x, n.y, n.w, n.h])).toEqual(laid.nodes.map((n) => [n.id, n.x, n.y, n.w, n.h]));
+  });
+
+  it("move a loose box only when something would stand on it", () => {
+    const covered = laneLayout(ORDERING([["note", "Prepaid only", "text", null, { x: 40, y: 40 }]]));
+    under(covered, "bank", "note");
+    expect(lintLayout(covered).counts["box-overlap"] ?? 0).toBe(0);
+    const clear = laneLayout(ORDERING([["note", "Prepaid only", "text", null, { x: 5000, y: 40 }]]));
+    expect(node(clear, "note")).toMatchObject({ x: 5000, y: 40 });
+  });
+
+  it("stand their lanes in the order asked for, and the rest as the document has them", () => {
+    under(laneLayout(ORDERING()), "sales", "stock");
+    under(laneLayout(ORDERING(), { order: ["stock"] }), "stock", "sales");
+  });
+});
+
 describe("what the arrangers were given for it", () => {
   it("Directed flow has a method that only reads: every line forward but the one that closes a loop", () => {
     // Told to count crossings and length alone, a search is free to turn the

@@ -23,6 +23,10 @@ All notable changes to `@mosphere/better-diagrams`. The public API is pinned in
 - The AI panel's **Model** picker offers Claude Fable 5.2, Opus 5.6 and Sonnet 5.6 too. The default is still
   Opus 5.5: Opus 5.6 can refuse accounts with zero data retention. `ANTHROPIC_MODEL=claude-opus-5-6` makes it yours.
 
+- **UML classes export to Mermaid as a `classDiagram`**, with members, multiplicities and each kind of line.
+- **`better-diagrams check` also prints what the editor's Checks find**, and lists it in `--json`. The exit code
+  still says only whether the file would survive a save.
+
 ### Changed
 
 - **React Flow 13.** The editors now draw with `@xyflow/react` 13, which comes with this package; their props,
@@ -35,6 +39,14 @@ All notable changes to `@mosphere/better-diagrams`. The public API is pinned in
   installs both.
 - **Best fit picks the more compact of two arrangements that measure alike**, when the first would be too small to
   read. `arrangeBest`, which agents and `bd-layout best` use, now considers everything the editor's Best fit does.
+- **A composition's and an aggregation's diamond is drawn at the whole**, as UML has it, and no longer at the part.
+  It shows on a data model set to UML numbers. A document saved with it at the part is put right as it opens. If
+  you read `RELATION_KINDS`, the glyph is now `endHead`.
+- Tables and classes widen to show their whole name, up to 320px, as other boxes do. The boxes beside one move
+  over when a document with a cut-off name is next opened.
+- Checks no longer calls these faults: a way back in a process, a state machine or numbered lines; a box with no
+  lines in a picture that has none, when it is inside another; a table joined only by lineage; an external system
+  with no owning team; a metric.
 - The Boundary map's **Focus** is called **Compact**. Documents that chose it are unchanged.
 - The first double-click that opens an empty box says how to rename one instead (`F2`).
 - `"status": "active"` is kept when a file says it. It still draws as no status, and compares as equal to none.
@@ -55,6 +67,21 @@ All notable changes to `@mosphere/better-diagrams`. The public API is pinned in
   in the editor. The file watcher took that edit for how the file had always been, and said nothing.
 - A box added while the canvas has no size (an editor in a tab that is put away) and a fit is being animated no
   longer lands at 0, 0, on top of the one before it.
+- **A pool with no lanes, beside one that has them,** was left where it was, under the other or far off. Every way
+  of arranging now sets it out in the stack, with its steps in order, and an empty one is drawn as long as the rest.
+- **Rows on a diagram with swimlanes** pulled the lanes apart. A pool now moves whole, and its rows say the order
+  of its lanes.
+- **Sequence frames that start at the same message** (a loop round an alternative) wrote their words over each
+  other. Each has a line of its own now, and so has a branch that opens with a frame. The picture no longer cuts
+  off the outermost frame.
+- **A line from a method pack that was given a colour or a style lost its arrowheads and marks.** It keeps what
+  it was given and takes the rest from its kind. «extend» and «include» stay when the line has words of its own.
+- An end event with an icon shows the icon, not the dot over it. A wrapped input or output is centred like the
+  steps round it.
+- **Mermaid:** an entity whose name has a space or a symbol exports; a line with no arrow, or one at both ends,
+  exports so; a numbered line keeps its number.
+- The user a Wardley map is drawn from is no longer nearly invisible on a light background.
+- The README said you could import DBML and Prisma. It is SQL scripts and dbt projects.
 
 ## 0.9.0 — 2026-12-27
 

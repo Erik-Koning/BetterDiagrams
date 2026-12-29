@@ -2545,7 +2545,9 @@ export function emitTemplate(
     if (sil.detail) cmds.push({ op: "path", d: sil.detail, stroke: accent, strokeAlpha: (glyph ? 0.7 : 0.35) * dim, strokeWidth: 1.2 });
     // A shape's own mark, in its ink at full strength: a gateway's cross,
     // plus or ring, the dot of an end (`.as-node__silhouette-mark`).
-    if (sil.mark) {
+    // The dot gives way to an icon that says how it ends (a message, an error).
+    const ownIcon = glyph ? ((rule?.icon ? iconArt(registry, rule.icon) : undefined) ?? iconArt(registry, node.icon)) : undefined;
+    if (sil.mark && !(ownIcon && sil.mark.fill)) {
       cmds.push(
         sil.mark.fill
           ? { op: "path", d: sil.mark.d, fill: skin.iconInk(accent), fillAlpha: dim }
@@ -2559,10 +2561,7 @@ export function emitTemplate(
       // On its own (`bare`) the icon is as large as the box, in the kind's
       // colour at full strength, and never missing: a node with no icon of
       // its own wears its kind's (`ShapeNode` on the canvas does the same).
-      const glyphIcon =
-        (rule?.icon ? iconArt(registry, rule.icon) : undefined) ??
-        iconArt(registry, node.icon) ??
-        (bare ? iconArt(registry, def.icon) : undefined);
+      const glyphIcon = ownIcon ?? (bare ? iconArt(registry, def.icon) : undefined);
       if (glyphIcon) {
         const size = Math.round(Math.min(box.width, box.height) * (bare ? ICON_SHAPE_FILL : 0.5));
         const tx = box.x + (box.width - size) / 2;
@@ -2755,7 +2754,7 @@ export function emitTemplate(
     const slack = Math.max(0, box.height - cTop - cBottom - blockH);
     // Wrapped text reads from the top, as a document does — except in a
     // diamond, which only has room for it in the middle.
-    const stepCentred = !!node.wrap && STEP_KINDS.includes(node.kind as string) && !node.description && !node.date;
+    const stepCentred = !!node.wrap && (STEP_KINDS.includes(node.kind as string) || node.kind === "io") && !node.description && !node.date;
     const vShift = room.centred || stepCentred
       ? slack / 2
       : rows.length || textBelow

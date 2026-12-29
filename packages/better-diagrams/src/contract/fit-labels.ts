@@ -12,6 +12,8 @@
  *     never under-measures the way a mean character width does. Past a
  *     widest width the name wraps instead (`wrap`), and the box grows down.
  *     A diamond grows about its middle; everything else grows right and down.
+ *     A box with rows (a table, a class) only widens: its rows are under its
+ *     name, so a name past the widest width is cut.
  *
  *  2. MAKE ROOM. What a grown box would now cover moves along: everything
  *     wholly to its right moves right by as much as the boxes to its left
@@ -50,7 +52,7 @@ interface Box {
 export interface FitContext {
   /** The silhouette a kind draws (`kindShapes`, else "card"). */
   shapeOf(kind: string): NodeShape;
-  /** A kind with a name the fit doesn't size by: a frame (it grows from what it holds), a note, a glyph, a point, a record. */
+  /** A kind with a name the fit doesn't size by: a frame (it grows from what it holds), a note, a glyph, a point. */
   skips(node: DiagramNode): boolean;
   /** A frame kind: its children are drawn inside it. */
   isContainer(kind: string): boolean;
@@ -178,7 +180,8 @@ export function fittedBox(node: DiagramNode, ctx: FitContext): (Box & { wrap?: t
     }
     return box;
   };
-  if (node.wrap) {
+  const rows = !!node.fields?.length;
+  if (node.wrap && !rows) {
     // Already wrapping, as its author asked: grown only if a word would break.
     const box = wrappedFrom(boxOf(node));
     return sameBox(box, boxOf(node)) ? null : box;
@@ -194,6 +197,7 @@ export function fittedBox(node: DiagramNode, ctx: FitContext): (Box & { wrap?: t
     const dx = diamond ? -Math.round((w - node.w) / 2) : 0;
     return { x: node.x + dx, y: node.y, w, h: node.h };
   }
+  if (rows) return w > node.w ? { x: node.x, y: node.y, w, h: node.h } : null;
   // Too long for one line at the widest a box should go: show it all by
   // wrapping, which grows the box down (a diamond in proportion, about its
   // middle).

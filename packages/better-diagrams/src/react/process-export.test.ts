@@ -164,6 +164,19 @@ describe("the picture of a process", () => {
   });
 });
 
+describe("an end that says how it ends", () => {
+  it("draws its icon in place of the dot, and the dot without one", () => {
+    // Its surface and its wash are filled, and so is the dot. An icon is strokes.
+    const drawn = (icon: string) => {
+      const all = paths(emitTemplate(doc({ nodes: [{ id: "e", label: "Refused", kind: "end", icon, x: 0, y: 0 }] }), registry).cmds);
+      return { filled: all.filter((p) => p.fill).length, icon: all.some((p) => p.transform) };
+    };
+    const [plain, mail] = [drawn("none"), drawn("mail")];
+    expect(plain.icon).toBe(false);
+    expect(mail).toEqual({ filled: plain.filled - 1, icon: true });
+  });
+});
+
 describe("a process in a text format", () => {
   const FLOW = doc({
     nodes: [

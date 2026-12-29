@@ -136,7 +136,7 @@ export function nodeSizeFloor(
   // A glyph holds no text: its floor is the mark's own, not a card's.
   if (isGlyphShape(shape)) return { ...NODE_MIN_SIZE.glyph };
   const nameWidth =
-    fitNames && !data.wrap && !data.locked && !data.fields?.length && !isGlyphShape(shape)
+    fitNames && (!data.wrap || !!data.fields?.length) && !data.locked && !isGlyphShape(shape)
       ? (titleFitWidth({ ...data, h: node.height ?? node.measured?.height ?? 76 }, shape, isProcessKind(data.kind)) ?? 0)
       : 0;
   const floorW = Math.max(NODE_MIN_SIZE.shape.w, nameWidth);

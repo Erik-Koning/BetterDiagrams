@@ -2845,6 +2845,7 @@ export interface LaneOptions {
     draft?: boolean;
     fitText?: boolean;
     nodeGap?: number;
+    order?: readonly string[];
     rankGap?: number;
     spacing?: LayoutSpacing;
 }

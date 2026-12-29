@@ -166,3 +166,36 @@ describe("sketchLayout", () => {
     expect([counts["box-overlap"] ?? 0, counts["outside-container"] ?? 0]).toEqual([0, 0]);
   });
 });
+
+describe("rows on a diagram with swimlanes", () => {
+  const box = (id: string, kind: string, parentId: string | null = null) => ({ id, label: id, kind, parentId });
+  const pools = () =>
+    doc(
+      [box("customer", "group"), box("order", "process", "customer"), box("shop", "group"), box("sales", "lane", "shop"), box("stock", "lane", "shop"), box("take", "process", "sales"), box("ship", "process", "stock")],
+      [line("order", "take"), line("take", "ship")],
+    );
+
+  it("moves a pool whole, and stands its lanes in the order written", () => {
+    const { template } = sketchLayout(pools(), parseSketch("shop\ncustomer\n\n[shop]\nstock\nsales\n"));
+    const at = spots(template);
+    expect(at.get("shop")!.bottom).toBeLessThanOrEqual(at.get("customer")!.top);
+    expect(at.get("stock")!.bottom).toBeLessThanOrEqual(at.get("sales")!.top);
+    // The lanes still meet, and hold their steps.
+    expect(at.get("sales")!.top - at.get("stock")!.bottom).toBeLessThanOrEqual(1);
+    for (const [step, lane] of [["take", "sales"], ["ship", "stock"]] as const) {
+      expect(at.get(step)!.top).toBeGreaterThanOrEqual(at.get(lane)!.top);
+      expect(at.get(step)!.bottom).toBeLessThanOrEqual(at.get(lane)!.bottom);
+    }
+    expect(lintLayout(template).counts["box-overlap"] ?? 0).toBe(0);
+  });
+
+  it("says a lane takes no rows", () => {
+    expect(problems(pools(), "customer\nshop\n\n[sales]\ntake\n").join()).toMatch(/\[sales\] is a lane, and a lane takes no rows/);
+  });
+
+  it("orders lanes that stand on the canvas itself", () => {
+    const loose = doc([box("a", "lane"), box("b", "lane"), box("one", "process", "a"), box("two", "process", "b")], [line("one", "two")]);
+    const at = spots(sketchLayout(loose, parseSketch("b\na\n")).template);
+    expect(at.get("b")!.bottom).toBeLessThanOrEqual(at.get("a")!.top);
+  });
+});

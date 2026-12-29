@@ -41,7 +41,7 @@ const PICTURE_SIDE = 2000;
 const MAX_BYTES = 5_000_000;
 
 const ROWS =
-  "Where everything goes, said as rows of box ids, like CSS grid-template-areas: boxes on one line stand side by side, a name repeated spans, a dot is an empty cell. Lines before any [frame] are the top level, where a group or zone is one name; [groupId] starts the rows inside that one. Example: \"web api\\ncore core\\n[core]\\norders billing\\n. ledger\". The sizes, gaps and lines are worked out for you. A frame without rows keeps its arrangement; a box left out goes beside what it's wired to. Put what is joined next to each other: a line between two boxes in one row runs behind any box between them. Aim for five or six boxes across the whole picture, counting those side by side inside groups.";
+  "Where everything goes, said as rows of box ids, like CSS grid-template-areas: boxes on one line stand side by side, a name repeated spans, a dot is an empty cell. Lines before any [frame] are the top level, where a group or zone is one name; [groupId] starts the rows inside that one. Example: \"web api\\ncore core\\n[core]\\norders billing\\n. ledger\". The sizes, gaps and lines are worked out for you. A frame without rows keeps its arrangement; a swimlane takes none (its pool's rows say the order of the lanes); a box left out goes beside what it's wired to. Put what is joined next to each other: a line between two boxes in one row runs behind any box between them. Aim for five or six boxes across the whole picture, counting those side by side inside groups.";
 const FILE = { type: "string", description: "The diagram's path in the folder: docs/architecture.json" };
 const text = (said: string): McpContent[] => [{ type: "text", text: said }];
 

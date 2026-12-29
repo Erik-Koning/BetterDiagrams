@@ -7,6 +7,10 @@
  * after it move down by what is missing, and no more: a document whose notes
  * clash with nothing is laid out exactly as if it had none.
  *
+ * Frames that start at one message, one round another, need a line each for
+ * their operator and guard, and so does a branch that opens with a frame. The
+ * message moves down to make room for them.
+ *
  * The canvas, the picture and the PowerPoint all read their rows from here, so
  * a message is at the same height everywhere. Pure: types are all it takes
  * from sequence.ts, which re-exports the boxes.
@@ -64,6 +68,8 @@ const NOTE_AIR = 4;
 const LOST_STUB = 90;
 /** A frame ends this far under its last row, and the row after it is this far under that. */
 const FRAME_FOOT = ROW_HEIGHT / 2;
+/** How far above its first message a branch's divider runs. */
+const DIVIDER_RISE = 20;
 
 type Span = readonly [from: number, to: number];
 
@@ -108,6 +114,53 @@ export function fragmentNestLevel(t: SequenceTemplate, frag: SeqFragment): numbe
     if (olo === lo && ohi === hi ? i > mine : true) level += 1;
   }
   return level;
+}
+
+/** The first and last row of each fragment that has any. */
+function fragmentRows(t: SequenceTemplate, index: Map<string, number>): Map<string, { from: number; to: number }> {
+  const out = new Map<string, { from: number; to: number }>();
+  for (const f of t.fragments ?? []) {
+    const a = index.get(f.from);
+    const b = index.get(f.to);
+    if (a !== undefined && b !== undefined) out.set(f.id, { from: Math.min(a, b), to: Math.max(a, b) });
+  }
+  return out;
+}
+
+/**
+ * How many frames inside this one start at its first message too. Their
+ * operators stand under its own, a line each.
+ */
+export function headsUnder(t: SequenceTemplate, frag: SeqFragment): number {
+  const rows = fragmentRows(t, indexOf(t));
+  const own = rows.get(frag.id);
+  if (!own) return 0;
+  const all = t.fragments ?? [];
+  const mine = all.findIndex((f) => f.id === frag.id);
+  return all.filter((other, i) => {
+    const o = rows.get(other.id);
+    // One over the same rows is inside when it is declared later, as in `fragmentNestLevel`.
+    return other.id !== frag.id && !!o && o.from === own.from && (o.to < own.to || (o.to === own.to && i > mine));
+  }).length;
+}
+
+/** The line a branch's divider runs along: over its first message, and over the heads of the frames that start there. */
+export function dividerY(t: SequenceTemplate, at: string, rows: SequenceRows): number | null {
+  const index = indexOf(t);
+  const row = index.get(at);
+  if (row === undefined) return null;
+  const starting = [...fragmentRows(t, index).values()].filter((f) => f.from === row).length;
+  return rows.y[row]! - DIVIDER_RISE - starting * FRAG_HEAD_H;
+}
+
+/** What each row needs over the even grid, for the heads that stand above it. */
+function headRoom(t: SequenceTemplate, index: Map<string, number>): number[] {
+  const frames = [...fragmentRows(t, index).values()];
+  const branches = new Set((t.fragments ?? []).flatMap((f) => (f.elses ?? []).map((e) => index.get(e.at))));
+  return t.messages.map((_, i) => {
+    const starting = frames.filter((f) => f.from === i).length;
+    return starting ? (starting - 1 + (branches.has(i) ? 1 : 0)) * FRAG_HEAD_H : 0;
+  });
 }
 
 /** How far each nesting level grows a fragment's frame sideways, in px. */
@@ -231,9 +284,10 @@ export function sequenceRows(t: SequenceTemplate): SequenceRows {
   for (const note of notesOf.get(-1) ?? []) put(note, -1, HEADER_H + NOTE_RISE);
 
   const autonumber = t.meta?.autonumber === true;
+  const room = headRoom(t, index);
   let above: ReturnType<typeof messageInk> | undefined;
   t.messages.forEach((m, i) => {
-    let at = i ? y[i - 1]! + ROW_HEIGHT : FIRST_MSG_Y;
+    let at = (i ? y[i - 1]! + ROW_HEIGHT : FIRST_MSG_Y) + room[i]!;
     // Without a note there is nothing to make room for, and the grid is the answer.
     if (!notesOf.size) {
       y.push(at);
@@ -245,9 +299,9 @@ export function sequenceRows(t: SequenceTemplate): SequenceRows {
     }
     for (const frame of frames) {
       if (frame.heads.has(i)) {
-        for (const note of placed.values()) if (meet(spanOf(frame), spanOf(note))) at = Math.max(at, bottomOf(note) + NOTE_AIR + FRAG_HEAD_H);
+        for (const note of placed.values()) if (meet(spanOf(frame), spanOf(note))) at = Math.max(at, bottomOf(note) + NOTE_AIR + FRAG_HEAD_H + room[i]!);
       }
-      if (frame.to === i - 1) at = Math.max(at, frameFoot(frame, y, placed.values()) + FRAME_FOOT);
+      if (frame.to === i - 1) at = Math.max(at, frameFoot(frame, y, placed.values()) + FRAME_FOOT + room[i]!);
     }
     y.push(at);
 
@@ -269,16 +323,17 @@ export function sequenceRows(t: SequenceTemplate): SequenceRows {
 /** A fragment's frame box: the columns its messages touch, its message rows and the label tab above them. */
 export function fragmentBox(t: SequenceTemplate, frag: SeqFragment, rows: SequenceRows = sequenceRows(t)): SeqBox {
   const frame = frameSpan(t, frag, participantOrder(t), indexOf(t));
-  const y = (rows.y[frame.from] ?? FIRST_MSG_Y) - FRAG_HEAD_H;
+  const y = (rows.y[frame.from] ?? FIRST_MSG_Y) - FRAG_HEAD_H * (1 + headsUnder(t, frag));
   return { x: frame.x, y, w: frame.w, h: frameFoot(frame, rows.y, rows.notes.values()) - y };
 }
 
 /**
  * The rows a frame let go at `box` is over: the exact inverse of
- * {@link fragmentBox}, so letting one go where it was changes nothing.
+ * {@link fragmentBox}, so letting one go where it was changes nothing. `under`
+ * is how many heads stood under its own ({@link headsUnder}).
  */
-export function fragmentRowsAt(box: SeqBox, rows: SequenceRows): { from: number; to: number } {
-  const from = messageRowAt(box.y + FRAG_HEAD_H, rows.y);
+export function fragmentRowsAt(box: SeqBox, rows: SequenceRows, under = 0): { from: number; to: number } {
+  const from = messageRowAt(box.y + FRAG_HEAD_H * (1 + under), rows.y);
   const feet = rows.y.slice(from).map((_y, i) => frameFoot({ x: box.x, w: box.w, from, to: from + i }, rows.y, rows.notes.values()));
   return { from, to: from + messageRowAt(bottomOf(box), feet) };
 }

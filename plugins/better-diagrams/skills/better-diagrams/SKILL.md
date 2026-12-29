@@ -66,6 +66,8 @@ orders billing .
 - The first rows are the top level, where a group or zone is one name. `[id]` starts the rows of what is
   inside that one: a zone's groups and loose boxes under the zone, a group's boxes under the group. Give
   every group its own, and name every box once.
+- A lane (`"kind": "lane"`) takes no rows: its steps stand in the order of the process. The rows of the group
+  round the lanes say the order the lanes stand in.
 - Put what is joined next to each other, side by side or one above the other. A line between two boxes
   in one row runs behind any box between them, so give those a row each, or move the one between.
 - Where the diagram is a flow, let it run one way: right, or down. Where most lines meet at one box, put
@@ -108,12 +110,14 @@ diagram sets out its own layout: skip `bd-layout` and `compare` for one, here an
 ## 4. Check it
 
 ```bash
-bd check docs/<name>.json        # what the editor would drop or change
+bd check docs/<name>.json        # what the editor would drop or change, and what its Checks find
 bd-layout lint docs/<name>.json  # what is wrong with the picture
 ```
 
-Fix the file and run both again until `check` says it is fine and `lint` lists no `error`. Of the rest,
-mind a line through words, and words that could belong to another line; leave the others.
+Fix the file and run both again until `check` says the editor keeps all of it and neither lists an `error`.
+A warning from the Checks may be meant: fix it where the source says it is a mistake, and tell the person
+about one that is true of what you drew. Of the rest of `lint`, mind a line through words, and words that
+could belong to another line; leave the others.
 
 ## 5. Look at it
 

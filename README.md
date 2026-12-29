@@ -127,7 +127,7 @@ each. **Not covered** says where a notation goes further than this package does.
 | **Deployment and cloud architecture** | What runs where | Zones, provider switching and the AWS, Azure and GCP packs · [example](templates/examples/multi-cloud-deployment.json) |  |
 | **UML sequence diagram** | Who calls whom, and when | The sequence editor: lifelines, activations, alt, opt, loop, par and break frames · [example](templates/examples/order-flow.json) | Not every UML fragment: no `critical`, `neg` or `ref` |
 | **UML class and object diagrams** | Types, what they hold and how they relate | `uml-class`, `uml-interface`; `settings.notation: "uml"` · [example](templates/examples/methods/uml-class.json) | Attributes and operations share one list, with no line between them |
-| **UML use case, component, package and deployment diagrams** | What a system does for whom, and how it is packaged and deployed | `uml-usecase`, `uml-component`, `uml-package`, `uml-node` · [example](templates/examples/methods/uml-use-cases.json) |  |
+| **UML use case, component, package and deployment diagrams** | What a system does for whom, and how it is packaged and deployed | `uml-usecase`, `uml-component`, `uml-package`, `uml-node` · [example](templates/examples/methods/uml-use-cases.json) | A box can't be drawn inside a `uml-node`, a `uml-package` or a `uml-component`: put what it holds one drill in, or use a `group` |
 | **State machines (UML, Harel)** | The states a thing can be in, and what moves it | `state`, `start`, `end`; a state's own machine is one drill in · [example](templates/examples/state-machine-turnstile.json) | No orthogonal regions or history states |
 | **AI agent architecture** | How agents, tools, memory, guardrails and people fit together | `ai-*` kinds beside the language-model kinds. There is no standard notation for this yet: the pack follows the workflow patterns practitioners name · [example](templates/examples/methods/ai-agents.json) |  |
 
@@ -136,17 +136,17 @@ each. **Not covered** says where a notation goes further than this package does.
 | Method | What it shows | How it is drawn here | Not covered |
 |---|---|---|---|
 | **Flow chart (ISO 5807)** | The steps and decisions of a procedure | `terminator`, `process`, `decision`, `io`, `document`, `subprocess` · [example](templates/examples/flowchart-euclid.json) |  |
-| **Business process models (BPMN 2.0)** | A business process, with its events and gateways | `start`, `end`, `event`, the three gateways, pools and lanes · [example](templates/examples/bpmn-shipment.json) | The commonest elements, not the whole standard: no choreographies or compensation, and no BPMN XML |
+| **Business process models (BPMN 2.0)** | A business process, with its events and gateways | `start`, `end`, `event`, the three gateways, pools and lanes · [example](templates/examples/bpmn-shipment.json) | The commonest elements, not the whole standard: no event attached to a task's edge, no event-based gateway, no choreographies or compensation, and no BPMN XML |
 | **Swimlane, cross-functional flow chart** | Who does which step | `lane` containers, across the page or down it · [example](templates/examples/swimlane-approvals.json) |  |
 | **IDEF0 function model** | What an operation does, and what feeds, governs and performs each function | `idef0-*` kinds; inputs left, controls top, outputs right, mechanisms below; numbered boxes on the diagonal; decomposition by drilling in · [example](templates/examples/methods/idef0-order-fulfilment.json) | No call arrows and no tunnel parentheses |
-| **Data flow diagram (Yourdon–DeMarco)** | Where data comes from, what changes it and where it rests | `dfd-*` kinds, numbered processes, context to level n by drilling in · [example](templates/examples/methods/dfd-threat-model.json) |  |
+| **Data flow diagram (Yourdon–DeMarco)** | Where data comes from, what changes it and where it rests | `dfd-*` kinds, numbered processes, context to level n by drilling in · [example](templates/examples/methods/dfd-threat-model.json) | A process's flows aren't checked against the level inside it |
 
 #### Data
 
 | Method | What it shows | How it is drawn here | Not covered |
 |---|---|---|---|
-| **Entity–relationship diagram (crow's foot, UML)** | Entities, keys and cardinality | `table`, `enum` and `fields`; `settings.notation`; import from SQL, DBML, Prisma… · [example](templates/examples/bakery-data-model.json) |  |
-| **Data lineage** | Which column a column comes from | The document's `lineage`, traced field to field |  |
+| **Entity–relationship diagram (crow's foot, UML)** | Entities, keys and cardinality | `table`, `enum` and `fields`; `settings.notation`; import from a SQL script or a dbt project · [example](templates/examples/bakery-data-model.json) |  |
+| **Data lineage** | Which column a column comes from | The document's `lineage`, traced field to field | It is traced on the screen, and isn't drawn in an exported picture |
 
 #### Domain-driven design
 
@@ -169,7 +169,7 @@ each. **Not covered** says where a notation goes further than this package does.
 | Method | What it shows | How it is drawn here | Not covered |
 |---|---|---|---|
 | **SysML requirement and block diagrams** | Hardware and software as one system, traced to its requirements | `sysml-*` kinds; satisfy, verify, derive, refine, trace · [example](templates/examples/methods/sysml-requirements.json) | The diagrams, not the SysML 2 language: no textual notation or parametrics |
-| **Threat model (STRIDE)** | Where a system can be attacked | A data flow diagram with trust boundaries (a `group` with **Trust boundary** on) and threats as tags; the checks point at flows that cross one · [example](templates/examples/methods/dfd-threat-model.json) |  |
+| **Threat model (STRIDE)** | Where a system can be attacked | A data flow diagram with trust boundaries (a `group` with **Trust boundary** on) and threats as tags; the checks point at flows that cross one · [example](templates/examples/methods/dfd-threat-model.json) | A picture doesn't show the threats, or which are dealt with |
 | **Fault tree, attack tree** | What combination of causes leads to a failure, or to a breach | `ft-*` kinds with AND and OR gates · [example](templates/examples/methods/attack-tree.json) | Probabilities are written, not computed |
 | **Assurance case (GSN)** | Why a system, or an AI model, is safe enough: claims down to evidence | `gsn-*` kinds; the checks find a claim with no evidence · [example](templates/examples/methods/gsn-assurance-case.json) | No modules or patterns |
 | **Causal loop diagram** | The feedback that makes a system behave as it does | `cl-*` kinds; + and − at the lines' ends · [example](templates/examples/methods/causal-loop.json) |  |
@@ -186,8 +186,8 @@ each. **Not covered** says where a notation goes further than this package does.
 
 | Method | What it shows | How it is drawn here | Not covered |
 |---|---|---|---|
-| **Task graph (PERT, critical path)** | What has to be done before what | `task` and `milestone`; the critical path is lit · [example](templates/examples/task-flow.json) |  |
-| **Roadmap (Gantt)** | What happens when | Dates and `settings.arrange: "roadmap"` · [example](templates/examples/roadmap.json) |  |
+| **Task graph (PERT, critical path)** | What has to be done before what | `task` and `milestone`; the critical path is lit · [example](templates/examples/task-flow.json) | The critical path is worked out from points, not from dates; no slack |
+| **Roadmap (Gantt)** | What happens when | Dates and `settings.arrange: "roadmap"` · [example](templates/examples/roadmap.json) | No baseline, and no percent complete |
 | **Software factory, agent work** | What agents are working on, and what waits for a person | Tasks with states, gates and events · [example](templates/examples/software-factory/agent-factory.json) |  |
 
 Whole frameworks such as TOGAF and Zachman are not notations: draw their diagrams with ArchiMate, BPMN
@@ -1016,7 +1016,8 @@ VS Code all agree:
 - **Past a widest width it wraps** (`wrap` is set): a card at 320px (a flowchart step at 240)
   grows down, a diamond past 1.6× its height grows in proportion, about its middle, until the
   column its name is set in holds every word whole — a name its author wrapped is held to that
-  too, so no word is ever broken in two.
+  too, so no word is ever broken in two. A box with rows (a table, a class) widens to its name up to
+  the same 320px and doesn't wrap: its rows start right under the name.
 - **The layout opens out round what grew.** Everything wholly right of a grown box moves right
   by as much as the boxes to its left grew, and everything wholly below it moves down the same
   way: every gap the author left stays, and rows and columns stay lined up. Growth in one column
@@ -1864,7 +1865,7 @@ The text still renders alongside the symbol, pushed clear of it, for readers who
 crow's foot. *View ▸ notation* chooses between the two — **symbols and numbers** (the default),
 **crow's-foot symbols** alone, or **UML numbers** alone — stored as `settings.notation` and
 honoured by the canvas and every picture export alike. Under UML the end glyphs get their point
-back: a composition's filled diamond and an aggregation's hollow one draw at the part, where a
+back: a composition's filled diamond and an aggregation's hollow one draw at the whole, where a
 symbol would otherwise stand in for them.
 
 `startField`/`endField` are **semantic, not geometric**: the line re-aims itself when rows are
@@ -1883,9 +1884,9 @@ line it was trading with returns to its own row.
 
 A relationship can also say what **kind** it is — `"relation"` on the edge, in a vocabulary the
 editor owns rather than any one source's: **`composition`** (owned — the child can't exist
-without its parent and goes with it: solid rose, a filled diamond at the child, `*` → `1`),
+without its parent and goes with it: solid rose, a filled diamond at the parent, `*` → `1`),
 **`aggregation`** (shared — the part belongs to a whole for now but outlives it: solid sky, a
-hollow diamond at the part, `*` → `0..1`), **`reference`** (an ordinary foreign key; either side
+hollow diamond at the whole, `*` → `0..1`), **`reference`** (an ordinary foreign key; either side
 can exist alone: dashed slate, `*` → `0..1`, or `*` → `1` when the key is required),
 **`hierarchy`** (a table pointing at itself: dashed violet), **`polymorphic`** (a target that
 varies per row: dotted amber) and **`generalization`** (is-a — a subtype or record type extending
@@ -1916,7 +1917,8 @@ the same inspector. **Insert ▸ Table** starts one with its `id` primary key al
 
 The Mermaid export follows the document: when every visible box carries rows it emits an
 `erDiagram` with the columns, their `PK`/`FK` markers, and crow's-foot cardinality — read
-through the *same parser* the canvas draws its symbols from, so the two can't disagree. A mixed
+through the *same parser* the canvas draws its symbols from, so the two can't disagree. UML
+classes, interfaces and objects become a `classDiagram`, with their members and lines. A mixed
 document stays a `flowchart`, because half the entities having no columns would make an ER
 diagram claim something false about them.
 
@@ -3021,7 +3023,9 @@ once. A gateway's branches leave by the point that faces where each is going. La
 `settings.layout.direction` is `right` and columns when it is `down`; with no direction asked for
 they stay the way they already lie, and a new lane is a row. A lane says which it is by its own
 box, wider than tall or taller than wide (`laneRuns`), and draws its name up the left band or along
-the top one. `laneLayout(doc, options)` is the same thing as a function.
+the top one. A group beside the pools that has no lanes (a customer, a bank) is set out as a pool of one,
+in the stack with the others. `laneLayout(doc, options)` is the same thing as a function; `order` says
+which lane stands first.
 
 A diagram that has just arrived is set out the same way. `arrangeBest` (what a generated diagram
 goes through, and `bd-layout best`) does not weigh the placement a swimlane came with: polishing it
@@ -3260,7 +3264,7 @@ reopens as a roadmap and its exports draw one.
 ```
 
 - **Bars.** A task with a `startDate` runs from the start of that day to the end of its due
-  day, never narrower than its name needs (it then keeps its due edge). A task with only a due
+  day, never narrower than 120px (it then keeps its due edge; a name too long for its bar is cut). A task with only a due
   date is a standard card ending on its due day; a milestone sits centred on its day.
 - **Unscheduled.** Work with no date waits in a column of its own, left of the first date.
   Drag a card out of it onto the calendar and it takes the date it lands on.
@@ -3531,7 +3535,7 @@ npx @mosphere/better-diagrams prompt                               # the format:
 npx @mosphere/better-diagrams prompt tasks                         # or for a task flow; sequence for a sequence diagram
 npx @mosphere/better-diagrams prompt --clouds aws --methods idef0  # with a cloud's components, or a method's
 npx @mosphere/better-diagrams prompt --out /tmp/format.md          # into a file, for an agent to read
-npx @mosphere/better-diagrams check docs/*.json                    # what the editor would drop or change as it saves each
+npx @mosphere/better-diagrams check docs/*.json                    # what the editor would drop or change, and what its Checks find
 npx @mosphere/better-diagrams render docs/Context.json             # a picture of it: docs/Context.png
 npx @mosphere/better-diagrams compare docs/Context.json            # it arranged up to four ways, side by side
 npx @mosphere/better-diagrams docs/Context.json --vscode           # open it in VS Code, not the browser
@@ -3540,8 +3544,8 @@ npx @mosphere/better-diagrams mcp docs                             # the same an
 
 `check` exits 1 when a file has a line to a box that isn't there, a misspelt key, a kind that isn't
 built in (`--kinds` names your own), or anything else that wouldn't survive a save, and 2 for a file
-that isn't a diagram; `--json` answers as JSON. It says nothing about how the picture looks: that is
-`bd-layout lint`. A folder that is really called `check` or `prompt` opens as `./check`.
+that isn't a diagram; `--json` answers as JSON. It also prints what the editor's **Checks** would find,
+which doesn't change the exit code. It says nothing about how the picture looks: that is `bd-layout lint`. A folder that is really called `check` or `prompt` opens as `./check`.
 
 `render` draws a file as the editor does and prints where it put the picture. `--out` names it, a `.png`
 or an `.svg`; `--level <id>` draws the inside of a box; `--theme dark`, `--look technical` and `--scale`
@@ -4051,6 +4055,9 @@ those cells, and a dot is an empty one. The first rows are the top level, where 
 `[core]` starts the rows of what is inside `core`. `#` starts a comment. A frame with no rows of its own
 keeps what it holds as it was, and a box the rows leave out is placed beside what it's wired to. A name that
 isn't in the diagram, or that covers cells which don't make a rectangle, is an error that says which.
+
+Swimlanes are set out by their process, so a lane takes no rows. Rows say where a pool stands, and the rows
+of the pool say the order of its lanes.
 
 `sketchLayout(doc, rows)` does it from code (`parseSketch` reads the text, `SketchError.problems` lists what
 doesn't fit), `bd-layout place --rows` and `better-diagrams compare --rows` from a terminal, and an agent's

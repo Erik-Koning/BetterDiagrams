@@ -27,16 +27,21 @@
  *
  * A sketch may be partial. A frame it doesn't draw keeps the arrangement it
  * had, and a box it leaves out is placed beside what it's wired to.
+ *
+ * Swimlanes are set out by their process: each as long as it, each against the
+ * next, the steps in its order (`laneLayout`). A sketch says the order the
+ * lanes of a pool stand in, and where the pool stands, and gives a lane no rows.
  */
 import { separateBoxes, type PlacedBox } from "./autoplace";
 import { arrangeBest, canvasModel, hasPlacement, layoutGaps, polishLayout, roomForWords, type ArrangeOptions, type CanvasModel, type Cluster, type Member } from "./arrange";
+import { hasLanes, laneLayout } from "./lanes";
 import { cardParentIdsOf, variantGroups } from "./layout-frames";
 import { lineWordsRoom } from "./line-ends";
 import { besideOutside } from "./outside";
 import { placeAdded } from "./place-added";
 import { withHeldSides } from "./relations";
 import { settleLines } from "./route-lines";
-import { COLLAPSED_SIZE, CONTAINER_KINDS, DEFAULT_FONT_SIZE, captionReach, hangAbove, hangBelow, type DiagramTemplate } from "./schema";
+import { COLLAPSED_SIZE, CONTAINER_KINDS, DEFAULT_FONT_SIZE, LANE_KINDS, captionReach, hangAbove, hangBelow, type DiagramTemplate } from "./schema";
 import { approxTextWidth } from "./text";
 
 /** One frame's grid: rows of cells, each a box's id or null for an empty one. */
@@ -84,6 +89,10 @@ export function parseSketch(text: string): LayoutSketch {
   if (problems.length) throw new SketchError(problems);
   return out;
 }
+
+const isLane = (cluster: Cluster | undefined) => !!cluster?.node && LANE_KINDS.includes(cluster.node.kind as string);
+/** Whether what a frame holds is lanes: a pool. */
+const isPool = (cluster: Cluster) => cluster.members.some((m) => isLane(m.cluster));
 
 /** The cells an item covers. */
 interface Area {
@@ -180,6 +189,7 @@ class Canvas {
   private sizeOf(m: Member, child: Laid | undefined): Size {
     if (this.folded(m)) return { ...COLLAPSED_SIZE };
     if (child) return child;
+    if (m.node && m.cluster) return { w: m.node.w, h: m.node.h };
     if (!m.node) return { w: m.cluster!.zone!.w, h: m.cluster!.zone!.h };
     const reach = captionReach(m.node);
     return { w: m.node.w + reach.left + reach.right, h: m.node.h + hangAbove(m.node) + hangBelow(m.node) };
@@ -189,7 +199,8 @@ class Canvas {
     const children = new Map<string, Laid>();
     const sizes = new Map<string, Size>();
     for (const m of cluster.members) {
-      if (m.cluster && m.cluster.members.length) children.set(m.id, this.lay(m.cluster));
+      // A pool stands as its process set it out: it is moved whole.
+      if (m.cluster && m.cluster.members.length && !isPool(m.cluster) && !isLane(m.cluster)) children.set(m.id, this.lay(m.cluster));
       sizes.set(m.id, this.sizeOf(m, children.get(m.id)));
     }
     const rows = this.sketch[this.keyOf(cluster)];
@@ -372,6 +383,10 @@ function problemsIn(template: DiagramTemplate, sketch: LayoutSketch, models: Rea
       problems.push(byId.has(key) ? `[${key}] is a box with nothing inside it, so it takes no rows.` : `There's no frame ${key}: [ ] takes the id of a group, a zone, or a box with an inside.`);
       continue;
     }
+    if (isLane(cluster)) {
+      problems.push(`[${key}] is a lane, and a lane takes no rows: its steps stand in the order of the process. Leave it out.`);
+      continue;
+    }
     for (const id of areasOf(rows, where, problems).keys()) {
       const plain = id.replace(/^zone:/, "");
       if (cluster.members.some((m) => m.id === id || m.id === `zone:${plain}`)) continue;
@@ -410,7 +425,17 @@ function sketched(template: DiagramTemplate, sketch: LayoutSketch, options: Arra
   if (problems.length) throw new SketchError(problems);
 
   // What the sketch doesn't draw has to stand somewhere to begin with.
-  const placed = hasPlacement(template) ? template : arrangeBest(template, everywhere).template;
+  let placed = hasPlacement(template) ? template : arrangeBest(template, everywhere).template;
+  const pooled = hasLanes(template);
+  const root = pooled ? canvasModel(template, null, containerKinds).root : null;
+  if (root) {
+    const clusters = [root, ...modelsOf(template).get(null)!.clusters.values()];
+    const named = (cluster: Cluster) => sketch[cluster.kind === "root" ? "" : (cluster.node?.id ?? "")]?.flat() ?? [];
+    const order = clusters.filter(isPool).flatMap(named).filter((id): id is string => id !== null);
+    if (order.length || placed !== template) placed = laneLayout(placed, { ...options, order });
+    // Lanes on the canvas itself are its one pool, and there is nothing to move whole.
+    if (isPool(root)) return { template: placed, left: [], locked: [] };
+  }
   const sized = roomForWords(placed, everywhere);
   const { nodeGap } = layoutGaps(sized, options);
   const { padding = PADDING, headerGap = HEADER } = options;
@@ -468,6 +493,6 @@ function sketched(template: DiagramTemplate, sketch: LayoutSketch, options: Arra
   const out = left.filter((id) => kinds.has(id));
   if (out.length) doc = placeAdded(doc, out, { containerKinds, ...(options.rankGap ? { rankGap: options.rankGap } : {}), nodeGap }).template;
   if (doc.nodes.some((n) => n.locked) || doc.zones?.some((z) => z.locked)) return { template: polishLayout(doc, everywhere), left: out, locked };
-  for (const frame of drawn) doc = settleLines(doc, { containerKinds, frames: frame === null ? "root" : { drill: frame } });
+  for (const frame of drawn) doc = settleLines(doc, { containerKinds, frames: frame === null ? "root" : { drill: frame }, ...(pooled && frame === null ? { keepSides: true } : {}) });
   return { template: doc, left: out, locked };
 }

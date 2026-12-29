@@ -21,6 +21,7 @@ import {
   toReactFlow,
   visibleAnchor,
   visibleElements,
+  type DiagramEdge,
   type DiagramNode,
   type DiagramTemplate,
 } from "../contract/schema";
@@ -160,6 +161,9 @@ function uniqueAliases(ids: readonly string[], reserved?: ReadonlySet<string>): 
 
 /** Fold a label onto one line — both formats emit line-oriented statements. */
 const oneLine = (text: string) => String(text).replace(/\s+/g, " ").trim();
+
+/** The same, to stand inside a pair of double quotes. */
+const quoted = (text: string) => oneLine(text).replace(/"/g, "'");
 
 export function renderTemplateToC4Puml(rawTemplate: DiagramTemplate): string {
   const template = rootLevelProjection(rawTemplate);
@@ -316,7 +320,16 @@ const isFrameKind = (kind: string) => kind === "group" || LANE_KINDS.includes(ki
 
 // ─── Mermaid ─────────────────────────────────────────────────────────────────
 
-const ARROW: Record<string, string> = { solid: "-->", dashed: "-.->", dotted: "-.->" };
+/** A flow chart's line, by whether it is broken and which ends have an arrowhead. */
+const flowArrow = (edge: DiagramEdge): string => {
+  const broken = edge.style === "dashed" || edge.style === "dotted";
+  if (edge.direction === "none") return broken ? "-.-" : "---";
+  if (edge.direction === "both") return broken ? "<-.->" : "<-->";
+  return broken ? "-.->" : "-->";
+};
+
+/** What a line says: its place in the order the story is told in, then its words. */
+const lineWords = (edge: DiagramEdge): string => [edge.seq ? `${edge.seq}:` : "", edge.label].filter(Boolean).join(" ");
 
 /** What a gateway's diamond holds when it has no name of its own. */
 const GATEWAY_MARK: Record<string, string> = { exclusive: "X", parallel: "+", inclusive: "O" };
@@ -371,7 +384,8 @@ function renderTemplateToMermaidEr(template: DiagramTemplate, safe: (id: string)
 
   for (const n of template.nodes) {
     if (!visible.nodes.has(n.id) || !n.fields?.length) continue;
-    lines.push(`  ${safe(n.id)} {`);
+    const name = quoted(n.label);
+    lines.push(`  ${safe(n.id)}${name && name !== safe(n.id) ? `["${name}"]` : ""} {`);
     for (const field of n.fields) {
       // Mermaid wants `type name KEYS "comment"`: a comma list of PK, FK,
       // UK — so a `pfk` is "PK, FK" and a unique column adds UK — and one
@@ -413,6 +427,92 @@ function renderTemplateToMermaidEr(template: DiagramTemplate, safe: (id: string)
   return lines.join("\n");
 }
 
+/** The kinds a class diagram is made of, and what stands over the name of each that isn't a class. */
+const CLASS_KINDS: Readonly<Record<string, string>> = { "uml-class": "", "uml-interface": "interface", "uml-object": "object" };
+
+/** UML's relationships as Mermaid writes them, from a line's source to its target. The built-in ones run from the part to the whole, as a key does. */
+const CLASS_LINES: Readonly<Record<string, string>> = {
+  "uml-composition": "*--",
+  composition: "--*",
+  aggregation: "--o",
+  generalization: "--|>",
+  "uml-aggregation": "o--",
+  "uml-association": "--",
+  "uml-generalization": "--|>",
+  "uml-realization": "..|>",
+  "uml-dependency": "..>",
+  "uml-anchor": "..",
+};
+
+const classLine = (edge: DiagramEdge): string => {
+  const known = CLASS_LINES[edge.relation ?? ""];
+  if (known) return known;
+  const line = edge.style === "dashed" || edge.style === "dotted" ? ".." : "--";
+  return `${edge.direction === "both" ? "<" : ""}${line}${edge.direction === "none" ? "" : ">"}`;
+};
+
+/**
+ * A class diagram, when the document is one: every box a class, an interface,
+ * an object, or a note on one. Its rows look like a table's, but an
+ * `erDiagram` has no inheritance and no operations, so it would say that a
+ * wallet "relates" to the card it is a kind of.
+ */
+function renderTemplateToMermaidClasses(template: DiagramTemplate, reads: string | undefined): string {
+  const visible = visibleElements(template);
+  const boxes = template.nodes.filter((n) => visible.nodes.has(n.id));
+  const frames = boxes.filter((n) => isFrameKind(n.kind as string));
+  // A frame is a namespace, which Mermaid shows by its id: name it by its label.
+  const names = uniqueAliases([...boxes.map((n) => n.id), ...frames.map((n) => n.label || n.id)], MERMAID_KEYWORDS);
+  const alias = new Map(boxes.map((n, i) => [n.id, names[i]!]));
+  const lines = ["classDiagram", `  direction ${reads === "down" ? "TB" : "LR"}`];
+  // Braces end the class's own block, and Mermaid writes a generic as List~T~.
+  const member = (text: string) => oneLine(text).replace(/[{}]/g, "").replace(/[<>]/g, "~");
+
+  const emitClass = (n: DiagramNode, indent: string) => {
+    lines.push(`${indent}class ${alias.get(n.id)}["${quoted(n.label)}"] {`);
+    const over = CLASS_KINDS[n.kind as string];
+    if (over) lines.push(`${indent}  <<${over}>>`);
+    for (const field of n.fields ?? []) {
+      const [, sign = "", name = ""] = /^\s*([+\-#~]?)\s*(.*)$/s.exec(field.name) ?? [];
+      const type = field.type ? member(field.type) : "";
+      // "+total() Money" and "-Money price", the order Mermaid gives each.
+      lines.push(`${indent}  ${sign}${name.includes("(") ? [member(name), type].filter(Boolean).join(" ") : [type, member(name)].filter(Boolean).join(" ")}`);
+    }
+    lines.push(`${indent}}`);
+  };
+  const isClass = (n: DiagramNode) => (n.kind as string) in CLASS_KINDS;
+  frames.forEach((frame, i) => {
+    const inside = boxes.filter((n) => n.parentId === frame.id && isClass(n));
+    if (!inside.length) return;
+    lines.push(`  namespace ${names[boxes.length + i]} {`);
+    for (const n of inside) emitClass(n, "    ");
+    lines.push("  }");
+  });
+  const framed = new Set(frames.map((n) => n.id));
+  for (const n of boxes) if (isClass(n) && !(n.parentId && framed.has(n.parentId))) emitClass(n, "  ");
+
+  const notes = new Map(boxes.filter((n) => n.kind === "uml-note").map((n) => [n.id, n]));
+  const pinned = new Set<string>();
+  const classes = new Set(boxes.filter(isClass).map((n) => n.id));
+  const noteText = (n: DiagramNode) => quoted([n.label, n.description].filter(Boolean).join(". "));
+  for (const e of template.edges) {
+    if (!visible.edges.has(e.id)) continue;
+    const note = notes.get(e.source) ?? notes.get(e.target);
+    const about = note && (note.id === e.source ? e.target : e.source);
+    if (note && about && classes.has(about) && !pinned.has(note.id)) {
+      pinned.add(note.id);
+      lines.push(`  note for ${alias.get(about)} "${noteText(note)}"`);
+    }
+    if (!classes.has(e.source) || !classes.has(e.target)) continue;
+    const many = (text: string | undefined) => (text ? ` "${quoted(text)}"` : "");
+    // A second colon, or a semicolon, would end the label.
+    const words = quoted(lineWords(e)).replace(/[:;]/g, ",");
+    lines.push(`  ${alias.get(e.source)}${many(e.startLabel)} ${classLine(e)}${many(e.endLabel)} ${alias.get(e.target)}${words ? ` : ${words}` : ""}`);
+  }
+  for (const [id, n] of notes) if (!pinned.has(id)) lines.push(`  note "${noteText(n)}"`);
+  return lines.join("\n");
+}
+
 /** Text export — pastes straight into a Markdown ```mermaid fence. */
 export function renderTemplateToMermaid(rawTemplate: DiagramTemplate): string {
   const template = rootLevelProjection(rawTemplate);
@@ -432,7 +532,12 @@ export function renderTemplateToMermaid(rawTemplate: DiagramTemplate): string {
       !isFrameKind(n.kind as string) &&
       !POINT_KINDS.includes(n.kind as string),
   );
-  if (boxes.length && boxes.every((n) => n.fields?.length)) {
+  const reads = template.settings?.layout?.direction ?? processReads(template);
+  if (boxes.some((n) => (n.kind as string) in CLASS_KINDS) && boxes.every((n) => (n.kind as string) in CLASS_KINDS || n.kind === "uml-note")) {
+    return renderTemplateToMermaidClasses(template, reads);
+  }
+  // A method's own records (a SysML block, a requirement) aren't entities.
+  if (boxes.length && boxes.every((n) => n.fields?.length && !METHOD_NODE_KINDS[n.kind as string])) {
     return renderTemplateToMermaidEr(template, safe);
   }
 
@@ -448,7 +553,6 @@ export function renderTemplateToMermaid(rawTemplate: DiagramTemplate): string {
   }
   // A flow chart reads down the page, and so does anything asked to; the rest
   // reads across, as it always has.
-  const reads = template.settings?.layout?.direction ?? processReads(template);
   lines.push(reads === "down" ? "flowchart TD" : "flowchart LR");
 
   const children = new Map<string | null, DiagramNode[]>();
@@ -514,17 +618,15 @@ export function renderTemplateToMermaid(rawTemplate: DiagramTemplate): string {
 
   for (const e of template.edges) {
     if (!visible.edges.has(e.id)) continue;
-    const arrow = ARROW[e.style] ?? "-->";
+    const words = lineWords(e);
     // QUOTED, on one line. Bare edge text only survives if it happens to
     // contain nothing Mermaid punctuates with, so a label as ordinary as
     // `read (cached)` used to break the whole file.
     // A pipe closes the `|…|` delimiter even inside the quotes, so it has to
     // go whatever else is escaped — the quoting is what saves brackets and
     // parentheses, not this.
-    const label = e.label
-      ? `|"${oneLine(e.label).replace(/"/g, "'").replace(/\|/g, "/")}"|`
-      : "";
-    lines.push(`  ${safe(e.source)} ${arrow}${label} ${safe(e.target)}`);
+    const label = words ? `|"${quoted(words).replace(/\|/g, "/")}"|` : "";
+    lines.push(`  ${safe(e.source)} ${flowArrow(e)}${label} ${safe(e.target)}`);
   }
   return lines.join("\n");
 }

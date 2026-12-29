@@ -78,7 +78,7 @@ import {
   type EndMarks,
   type LabelAlign,
 } from "./line-ends";
-import { RELATION_KIND_ORDER, heldSide, knownRelation, relationDressing } from "./relations";
+import { RELATION_KIND_ORDER, heldSide, knownRelation, relationDressing, wholeHeads } from "./relations";
 export type { EndSlots } from "./geometry";
 
 // ─── Vocabulary ──────────────────────────────────────────────────────────────
@@ -2187,7 +2187,7 @@ Rules:
 - STATE MACHINES: one "state" per state, "start" (label "") for the initial pseudo-state and "end" (label "") for a final one, and one edge per transition labelled "event [guard] / action". A transition from a state to itself is an edge with "source"==="target"; two states that go back and forth get two edges, one each way.
 - LANGUAGE MODELS: "lm-small" (on-device or a few B params), "lm-medium" (self-hosted mid-size), "llm" (frontier, typically hosted) — pick by the weight class the design depends on, and name the actual model in the description ("Phi-3 mini", "Llama 3 8B", "Claude Opus 5"). When the box is the cloud SERVICE hosting a model rather than the model itself, prefer that provider's own model kind where one is listed below.
 - TASKS: "task" = a unit of work, like a ticket. label = the summary; description = the detail (may span lines); "storyPoints" = the estimate as a number; "assignees" = the people's names as written ("Ana","Ravi"); "done":true only for finished work; "stage":"in-progress"|"in-review" for open work that has started; "priority":"p0"…"p3" when the user ranks urgency; ONLY when the user names their own workflow states, list them in order in settings.taskStates (["todo","doing","review","shipped"]: the first is where a task starts, the last counts as done), then a task in a state between says "stage":"review" and a task in the last says "done":true; "date" is a task's due date. "milestone" = a checkpoint (a release, a sign-off) that is reached when everything feeding it is done; give it a "date" and no assignees. A "group" of tasks is a phase or sprint; "capacity" on it caps its story points, and settings.capacity {"Name": points} caps each person's open points. An ordinary edge A→B means A is a PREREQUISITE of B (the arrow points at the next task); "relation":"dependency" marks a dependency on a task elsewhere in the plan, drawn only when either end is hovered. Use "task" only for work planning, and omit storyPoints/assignees/done when the user gives none.
-- Edge "startHead"/"endHead" (${EDGE_HEADS.join("|")}) override the glyph at each end when the user asks for UML-style notation (hollow "diamond" at the source = aggregation, "diamond-filled" at the source = composition, hollow "triangle" at the target = generalization/inheritance, "open" arrow = dependency); omit for normal arrows.
+- Edge "startHead"/"endHead" (${EDGE_HEADS.join("|")}) override the glyph at each end when the user asks for UML-style notation (a hollow "diamond" at the whole's end = aggregation, "diamond-filled" at the whole's end = composition, hollow "triangle" at the target = generalization/inheritance, "open" arrow = dependency); omit for normal arrows.
 - Edge "startBadge"/"endBadge" put a small shape with a short word in it where the line meets its source/target box, in place of the arrowhead: "text" (1-4 characters is best), "shape" (${END_BADGE_SHAPES.join("|")}; default squircle) and "fill" (default outline). Use them when the user wants marks, roles or codes at the ends of lines; omit them otherwise. Say what each word stands for in settings.legend.badges ({"S":"Supplier"}) with "symbols":"show".
 - CONTEXT MAPS (one bounded context or system and everything round it, in the domain-driven design sense): one node or "group" for the subject, an edge from each SOURCE into it, an edge from it to each interface, API or consumer it serves, and an edge from it to each supporting technology ("database", "queue"…). Set settings.arrange "context-map" with settings.contextMap {"hub":"<the subject's id>"}: sources are then laid out on its left, interfaces on its right and technologies below${geo ? ", so leave x/y/w/h off" : ""}. Mark the relationship patterns the user names with badges: {"text":"S","shape":"circle","fill":"solid"} at the supplier's end, {"text":"CF"} (conformist) or {"text":"ACL"} (anti-corruption layer) at the consumer's end, with their meanings in settings.legend.badges.
 - ${geo ? "Regular nodes: w 160-200, h 64-84. Pick" : "Pick"} a fitting icon. description is an optional one-line tech detail (C4 style, e.g. "Node.js / Express").
@@ -2208,7 +2208,7 @@ Rules:
 - parentId may reference ANY existing node. A child of a "group" or a "lane" renders inside its frame. A child of any other node is that component's INTERNAL decomposition (the next C4 level) — shown only when the user drills into that component, never on the parent's own diagram. There the parent is drawn as an open frame with those children in it and whatever it is connected to round it: what leads into it on the left, what it leads to on the right, databases and queues below. A child with "outside":"left"|"right"|"bottom" stands beside that frame instead of in it, on that level only: use it for a source, an API or a technology that matters only to that component's inside and is on no other diagram (it needs no edge). Do NOT decompose a component into children unless the user explicitly asks for its internal detail. Never create a parent cycle.
 - ${iconRule(geo)}
 - ${C4_RULE}
-- DATA MODELS: an entity/table is a node of kind "table" whose columns are "fields" — {id, name, type, key:"pk"/"fk"/"pfk", required, unique, derived, description, tags}; "unique" marks a unique column, "derived" a computed/formula one; omit both when false. "description" is one short sentence saying what the column means (not drawn on the row); omit it when there is nothing to add to the name. "tags" is an optional list of short labels on the row ("ro" = read-only, "hidden" = not readable by the reader, or anything the user asks for such as "pii"); omit when none. An enumeration or picklist is a node of kind "enum" whose "fields" are its values (name only). Field ids are unique within their node.${geo ? " Give a table w 200-260; the editor grows its height to fit the rows, so h is only a hint." : ""} A relationship is an ordinary edge between the two tables: name the columns it joins with "startField"/"endField" (field ids on the source and target), and put cardinality in "startLabel"/"endLabel" ("1", "0..1", "0..*", "1..*") — these render as crow's-foot symbols, so write real cardinalities there rather than prose. Say what KIND of relationship it is with "relation": "composition" when the child cannot exist without the parent (owned, cascade delete), "reference" for an ordinary foreign key, "hierarchy" when a table points at itself, "polymorphic" when the target varies per row — "aggregation" for shared ownership (the part outlives the whole), "generalization" from a subtype to the type it extends (record types, table inheritance) — and dress the line to match (composition: solid rose with "startHead":"diamond-filled", "*" → "1"; aggregation: solid sky with "startHead":"diamond", "*" → "0..1"; reference: dashed slate, "*" → "0..1", or "*" → "1" when the foreign key is required; hierarchy: dashed violet; polymorphic: dotted amber; generalization: solid emerald with "endHead":"triangle" and no cardinality). Omit "relation" on an architecture edge. Use "fields" ONLY for data modelling — an ordinary architecture node omits the key entirely. Subject areas are "group" parents, exactly as elsewhere.
+- DATA MODELS: an entity/table is a node of kind "table" whose columns are "fields" — {id, name, type, key:"pk"/"fk"/"pfk", required, unique, derived, description, tags}; "unique" marks a unique column, "derived" a computed/formula one; omit both when false. "description" is one short sentence saying what the column means (not drawn on the row); omit it when there is nothing to add to the name. "tags" is an optional list of short labels on the row ("ro" = read-only, "hidden" = not readable by the reader, or anything the user asks for such as "pii"); omit when none. An enumeration or picklist is a node of kind "enum" whose "fields" are its values (name only). Field ids are unique within their node.${geo ? " Give a table w 200-260; the editor grows its height to fit the rows, so h is only a hint." : ""} A relationship is an ordinary edge between the two tables: name the columns it joins with "startField"/"endField" (field ids on the source and target), and put cardinality in "startLabel"/"endLabel" ("1", "0..1", "0..*", "1..*") — these render as crow's-foot symbols, so write real cardinalities there rather than prose. Say what KIND of relationship it is with "relation": "composition" when the child cannot exist without the parent (owned, cascade delete), "reference" for an ordinary foreign key, "hierarchy" when a table points at itself, "polymorphic" when the target varies per row — "aggregation" for shared ownership (the part outlives the whole), "generalization" from a subtype to the type it extends (record types, table inheritance) — and dress the line to match (composition: solid rose with "endHead":"diamond-filled", "*" → "1"; aggregation: solid sky with "endHead":"diamond", "*" → "0..1"; reference: dashed slate, "*" → "0..1", or "*" → "1" when the foreign key is required; hierarchy: dashed violet; polymorphic: dotted amber; generalization: solid emerald with "endHead":"triangle" and no cardinality). Omit "relation" on an architecture edge. Use "fields" ONLY for data modelling — an ordinary architecture node omits the key entirely. Subject areas are "group" parents, exactly as elsewhere.
 - ZONES are infra backgrounds, drawn behind everything, in ABSOLUTE canvas coordinates (never relative). Provider ids: ${providers}. Omit the "zones" key entirely unless the request actually involves infrastructure or hosting.
 - Zone "color" (optional) is the OUTLINE hex; the background derives from it automatically. It may carry "/NN" percent alpha for fill strength ("#38bdf8/22"). Omit for the provider's default colour. Zone "outline" (optional): dashed for logical/planned boundaries, dotted for soft groupings, none for a pure background wash; omit for solid.
 - A zone's "providers" lists every provider it could run on; "provider" is the one shown. Use a higher "z" for a small zone that sits on top of a bigger one (e.g. a third-party SaaS island inside a cloud region).
@@ -2624,6 +2624,7 @@ export function validateTemplate(raw: unknown, opts: ValidateOptions = {}): Diag
       const startField = fieldIdOn(byId.get(String(e.source)), e.startField);
       const endField = fieldIdOn(byId.get(String(e.target)), e.endField);
       const data = validateDataBag(e.data);
+      const head = (raw: unknown) => EDGE_HEADS.find((h) => h === raw);
       const startBadge = validateEndBadge(e.startBadge);
       const endBadge = validateEndBadge(e.endBadge);
       const from = settleEnd(String(e.source), e.sourcePart, byId, containerSet);
@@ -2647,12 +2648,7 @@ export function validateTemplate(raw: unknown, opts: ValidateOptions = {}): Diag
         ...(date ? { date } : {}),
         // Defaults are stripped so an old document round-trips byte-identical.
         ...(e.direction === "both" || e.direction === "none" ? { direction: e.direction } : {}),
-        ...((EDGE_HEADS as readonly string[]).includes(e.startHead as string)
-          ? { startHead: e.startHead }
-          : {}),
-        ...((EDGE_HEADS as readonly string[]).includes(e.endHead as string)
-          ? { endHead: e.endHead }
-          : {}),
+        ...wholeHeads({ relation, startHead: head(e.startHead), endHead: head(e.endHead), startLabel, endLabel }),
         ...(startBadge ? { startBadge } : {}),
         ...(endBadge ? { endBadge } : {}),
         ...(seq > 0 ? { seq } : {}),
@@ -2737,8 +2733,7 @@ export function validateTemplate(raw: unknown, opts: ValidateOptions = {}): Diag
         containerSet.has(n.kind as string) ||
         annotationSet.has(n.kind as string) ||
         POINT_KINDS.includes(n.kind as string) ||
-        isGlyphKind(n.kind as string, kindShapes) ||
-        !!n.fields?.length,
+        isGlyphKind(n.kind as string, kindShapes),
       isContainer: (kind) => containerSet.has(kind),
       isProcess: isProcessKind,
       wrapped: (n, box, hasIcon, shape) => {
@@ -3519,16 +3514,21 @@ function validateAnchor(raw: unknown): EdgeAnchor | undefined {
 /**
  * A line that says which kind of a pack's it is (methods.ts) and nothing about
  * how it looks, drawn as that kind is: what a model or a person writing the
- * JSON leaves out. Only a line with neither a style nor a colour, which a
- * validated one always has, so what somebody changed by hand is never undone.
+ * JSON leaves out. A validated line always has both a style and a colour, so a
+ * line with both is left as it is, and what somebody changed by hand is never
+ * undone. One with only one of them was written that way: it keeps that, and
+ * its kind gives it the rest.
  */
 function dressed(edge: DiagramEdge, byId: ReadonlyMap<string, DiagramNode>): DiagramEdge {
   const relation = typeof edge.relation === "string" ? edge.relation.trim() : "";
-  if (edge.style !== undefined || edge.color !== undefined || !methodOfRelation(relation)) return edge;
+  if ((edge.style !== undefined && edge.color !== undefined) || !methodOfRelation(relation)) return edge;
   const def = knownRelation(relation)!;
   const ends = { source: byId.get(String(edge.source))!.kind as string, target: byId.get(String(edge.target))!.kind as string };
   const said = Object.fromEntries(Object.entries(edge).filter(([, value]) => value !== undefined && value !== null));
-  return { ...relationDressing(def, ends), ...said, label: edge.label || def.keyword || "" } as DiagramEdge;
+  // «extend» and «include» are drawn alike, so the word stays beside a condition: "«extend» [overdue]".
+  const words = typeof edge.label === "string" ? edge.label.trim() : "";
+  const label = def.keyword && !words.includes(def.keyword) ? `${def.keyword} ${words}`.trim() : words;
+  return { ...relationDressing(def, ends), ...said, label } as DiagramEdge;
 }
 
 /**

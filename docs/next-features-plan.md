@@ -1,7 +1,8 @@
 # Next features: plan
 
-Written 2026-12-25, after going through the sessions since 0.8.0, and brought up to date 2026-12-28. It
-lists what to build next, in order, with the choice made for each open question. Change any default.
+Written 2026-12-25, after going through the sessions since 0.8.0, and brought up to date 2026-12-29, after
+every diagram type was drawn, checked and exported. It lists what to build next, in order, with the choice
+made for each open question. Change any default.
 
 ## Decided 2026-12-28
 
@@ -23,37 +24,54 @@ lists what to build next, in order, with the choice made for each open question.
 among them the four large grouped systems every arrangement here scores worst on. Two reviewers then saw
 each beside Best fit, unlabelled and with the sides swapped between them: **all 16 choices went to the
 rows**, 11 of them strongly. The reviewers were models, not people. Knowing what a diagram means beats
-searching for a better placement of boxes nobody has explained, and that changes the order below: item 2
+searching for a better placement of boxes nobody has explained, and that changes the plan below: item 6
 now starts with asking whoever does know.
 
 Sizes are relative: **S** touches one or two files, **M** one area with its tests, **L** several areas
 or a new layout.
 
+## How each diagram type stands
+
+Checked 2026-12-29: every example that ships, and realistic documents written for each type, were arranged,
+drawn in both looks, put through the checks, and exported to Mermaid (read back by Mermaid itself), PlantUML
+and PowerPoint. What was small and certain is fixed in 0.10.0. The rest is in the list below.
+
+| State | Types |
+|---|---|
+| Ready | Swimlanes, IDEF0, data flow, C4 context, landscape and deployment, UML object, crow's-foot data models, event storming, Team Topologies, opportunity trees |
+| Good, with gaps | Flow charts, state machines, sequence, STRIDE, C4 container, component and dynamic, cloud, UML class, use case, component and package, AI agents, ArchiMate, context maps, GSN, fault trees, causal loops, capability maps, organisation charts, task graphs, roadmaps, SysML blocks |
+| Weak | BPMN, UML deployment, data models in UML notation, lineage, SysML requirements, Wardley maps |
+
 ## Order
 
 | # | What | Why now | Size |
 |---|---|---|---|
-| 0 | Release what is built | Rows, the comparison and the export fixes are waiting | S |
+| 0 | Release what is built | 0.10.0: rows, the comparison, and the faults the check of every type found | S |
 | 1 | The editor keeps kinds it doesn't know | The last place a document can lose something by being opened | M |
-| 2 | Best fit for large grouped systems | The lowest-scoring pictures, and the most common kind of real document | L |
-| 3 | Lanes and process charts keep their shape under every arrangement | Known crossings and collapses in swimlanes | M |
-| 4 | Hotspots, second round | New view, with one gap people will meet at once | M |
-| 5 | Agents: the diagram inside the chat, a smaller schema, and insert on a line | The MCP server, `render` and the Claude Code skill shipped in 0.9.0; rows and `compare` are built | M |
-| 6 | Methods: exchange files and checks | Makes ArchiMate and BPMN usable beside other tools | L |
-| 7 | Small editor work | Each stands alone; pick up between the others | S each |
+| 2 | Checks that know each notation | A wrong diagram passes today, and agents now read what the checks say | M |
+| 3 | Mermaid in, and the right Mermaid out | Most diagrams in repositories are Mermaid, and none can be opened here | L |
+| 4 | BPMN, the parts people reach for | The weakest of the common types | L |
+| 5 | Boxes inside boxes, in every notation | UML deployment and ArchiMate can't be drawn as their readers know them | M |
+| 6 | Best fit for large grouped systems | The lowest-scoring pictures, and the most common kind of real document | L |
+| 7 | Lanes and process charts keep their shape under every arrangement | Known crossings and collapses in swimlanes | M |
+| 8 | Four new types: journey map, mind map, quadrant chart, fishbone | What other tools offer and this one can't draw | L |
+| 9 | Plans: dates, progress and slack | A roadmap can't answer "are we late?" | M |
+| 10 | Hotspots, second round | New view, with one gap people will meet at once | M |
+| 11 | Agents: the diagram inside the chat, a smaller schema, and insert on a line | The rest of the agent work is out | M |
+| 12 | Methods: exchange files | ArchiMate and BPMN beside other tools | L |
+| 13 | Small work on single types, and in the editor | Each stands alone; pick up between the others | S each |
 
 ## 0. Release what is built
 
-- 0.9.0 is out. Next: the AI panel's fix (#51), then rows and the comparison. The Claude Code skill is read
-  from `main`, so it lands together with the release that has the commands it names, never before.
-- Before it: open one exported deck in PowerPoint and one in Keynote. Every part passes the file
-  format's own checks, but no deck has been opened in either.
-- The routine updates are one pull request (#52, in place of #50, #41 and #43), and React Flow 13 another on
-  top of it (#53, in place of #44). Merge in order: #51, #52, #53.
+- 0.10.0 has #51 (the AI panel's credentials), #52 (routine updates), #53 (React Flow 13), and rows, the
+  comparison and the fixes from the check of every type (#54). The Claude Code skill is read from `main`, so
+  it lands together with the release that has the commands it names, never before.
+- Still to do: open one exported deck in PowerPoint and one in Keynote. Every part passes the file format's own
+  checks, but no deck has been opened in either.
 - Then Anything Factory moves to that release, and drops its own way of marking active boxes. Its own tests
   were run against a build of all of this on 2026-12-29.
 
-**Done when:** the release is out, the decks open without a repair prompt, and CI is green on each update.
+**Done when:** the release is out, and the decks open without a repair prompt.
 
 ## 1. The editor keeps kinds it doesn't know
 
@@ -78,7 +96,67 @@ fares differently depending on what opened it.
 the web app, VS Code and an embedding host. Every export draws it, and `better-diagrams check` agrees
 with the editor about what would be lost.
 
-## 2. Best fit for large grouped systems
+## 2. Checks that know each notation
+
+**Problem.** Checks knows software and data models. Deliberately broken documents in most other notations came
+back clean. An agent that draws a flow out of an end event is told the file is fine.
+
+**Build**, one rule set a notation, each with the box or line it means and what to do about it:
+
+1. **Flow charts and state machines:** a decision with one way out or an unlabelled one; a step nothing leads
+   to; a step that leads nowhere and isn't an end; a state with no way out.
+2. **BPMN and swimlanes:** a flow across two pools, into a start or out of an end; a step in no lane.
+3. **Sequence:** a call that is never answered, where others are; frames that cross.
+4. **SysML and GSN:** a requirement nothing satisfies or verifies, and two with one id.
+5. **UML:** inheritance that goes in a circle; a multiplicity such as `5..2`.
+6. **ArchiMate:** which relationship may join which elements, with the ones that may.
+7. **Data flow:** a process whose flows don't match the level inside it.
+
+**Default:** warnings, never errors: a sketch is allowed to be unfinished. Each can be turned off, as now.
+
+**Done when:** the broken documents written for this check are each caught, and every example that ships is clean.
+
+## 3. Mermaid in, and the right Mermaid out
+
+**Problem.** Mermaid can be exported and not opened. On the way out a state machine and a roadmap become flow
+charts, and what is inside a box is left out without a word: 10 of the 38 examples with boxes lose names.
+
+**Build.**
+
+1. **Open a `.mmd` file or a pasted block:** flow chart, sequence, class, ER and state first. Say what was left
+   out. The same for an agent, as one command.
+2. A state machine exports as `stateDiagram-v2`, a roadmap as `gantt`.
+3. The export says when it left out what is inside boxes, and offers one file a level.
+4. Then DBML and Prisma in, and SQL out, for data models.
+
+**Done when:** each of our Mermaid exports opens again as the same diagram, and so do Mermaid's own examples of
+those five types.
+
+## 4. BPMN, the parts people reach for
+
+**Build.**
+
+1. An event **on a task's edge** (a timer, an error), which moves with the task and has a flow of its own.
+2. A **message flow** as a kind of line: dashed, an open circle at one end and a hollow arrow at the other.
+3. The event-based gateway; events that throw as well as catch; a plain end and a terminating one, which are
+   drawn alike today.
+4. Data objects and stores, and the marks for a loop, several at once, and a subprocess that opens.
+
+Only then BPMN XML (item 12): without these, most real files would lose something on the way in.
+
+**Done when:** the first process in three published BPMN guides can be drawn without a stand-in.
+
+## 5. Boxes inside boxes, in every notation
+
+**Problem.** Only a group, a lane and a zone draw what they hold. A UML node, package or component, and an
+ArchiMate element, show it one level down, where their notations draw it inside.
+
+**Build.** Any kind whose notation nests can be **opened in place**: it draws as a frame in its own shape, and
+closes again to a card. The document says which. Then ArchiMate's junctions, and SysML blocks with their parts.
+
+**Done when:** a UML deployment diagram and an ArchiMate layered view read as their specifications draw them.
+
+## 6. Best fit for large grouped systems
 
 **Problem.** Reviewers score most arrangements 6 to 7 out of 10, and the grouped systems 2 to 4:
 `stress-groups`, `real-platform`, `largeSystem`, `real-services`. The author's own drawing of
@@ -106,7 +184,7 @@ loses none of the others. `real-platform` crosses fewer than 90 times.
 
 **Decided:** the score doesn't count size (see above).
 
-## 3. Lanes and process charts
+## 7. Lanes and process charts
 
 **Problem.** A few rules hold in one arrangement and not in the next.
 
@@ -121,7 +199,28 @@ loses none of the others. `real-platform` crosses fewer than 90 times.
 **Done when:** `swimlane-approvals` has no crossings, and lanes come out even after every command in the
 Arrange menu and every `bd-layout` command.
 
-## 4. Hotspots, second round
+## 8. Four new types
+
+In the order people seem to want them, going by what Mermaid, draw.io and Miro offer: that is evidence of
+supply, not of demand from anyone using this.
+
+1. **User journey map and service blueprint:** stages across, rows for what someone does, thinks and feels, and
+   what happens behind it. Close to lanes with a second axis.
+2. **Mind map:** one root, branches on both sides. The tree layout is most of it.
+3. **Quadrant chart** and other places-by-value: two named axes, and a box stands where its two numbers say. The
+   same axes give a Wardley map its stage and its visibility, which today are set by hand.
+4. **Fishbone:** an effect, and its causes by category.
+
+Later, if asked: value stream maps, entity timelines. Not worth it here: Sankey, Venn, Petri nets, rack plans.
+
+## 9. Plans: dates, progress and slack
+
+1. The critical path is worked out from dates where there are any, and from points where there aren't.
+2. Percent complete, on the bar and on the card.
+3. A baseline: the dates as they were agreed, drawn faintly behind the ones that hold now.
+4. Slack, and a lag on a dependency ("two weeks after").
+
+## 10. Hotspots, second round
 
 **Problem.** A level whose boxes have no number of their own shows nothing, though their parts have them.
 
@@ -138,7 +237,7 @@ Arrange menu and every `bd-layout` command.
 **Done when:** the example has numbers only on its innermost boxes and still says where to start at the
 top, and a 200-row CSV comes in as one undo step.
 
-## 5. Agents
+## 11. Agents
 
 **Built, in 0.9.0:** the MCP server (`better-diagrams mcp`), `better-diagrams render`, `bd-layout add`, the
 Claude Code plugin in `plugins/`, and the tools' code in one place (`packages/better-diagrams/src/agent`)
@@ -163,22 +262,35 @@ laying out a diagram a person has arranged.
 **Done when:** an agent with only the MCP server draws, checks, arranges and edits a diagram, and the
 result passes `check` with nothing dropped.
 
-## 6. Methods
+## 12. Methods: exchange files
 
 **Build, in this order.**
 
-1. **ArchiMate relationship checks:** which relationship may join which elements, as a warning with the
-   ones that may.
-2. **ArchiMate Open Exchange**, in and out, for version 3.2, and for version 4 if the exchange format
+1. **ArchiMate Open Exchange**, in and out, for version 3.2, and for version 4 if the exchange format
    covers it by then.
-3. **BPMN XML**, in and out, for the kinds there already are. Say what was left out on the way in.
-4. Two-axis charts (quadrants, radars), value stream maps and fishbone, only if someone asks. They need
-   a layout of their own.
+2. **BPMN XML**, in and out, after item 4. Say what was left out on the way in.
 
 **Done when:** a model exported to Archi and one exported to a BPMN tool open there, and come back with
 nothing changed but position.
 
-## 7. Small editor work
+## 13. Small work on single types, and in the editor
+
+**On single types.**
+
+- **Threats** in pictures: a mark on each threatened box or flow, and which are dealt with.
+- **Lineage** in an exported picture, and in what a model is told of the format.
+- **UML classes:** a long operation is cut short, and on a short line the numbers at its ends cover its words.
+  The layout check doesn't see that. Attributes and operations need the line between them.
+- **Use cases and organisation charts** get an arrangement of their own: actors at the sides, managers over reports.
+- **SysML:** a requirement's text is cut to one line. **C4:** a line hidden because more detailed ones exist says so.
+- **Kinds that look alike.** AWS and ArchiMate boxes with no icon in the file look the same. Draw the kind's own.
+- **More cloud kinds:** AWS load balancer, ECS, VPC, EventBridge, and what the other two clouds call them.
+- **Sequence:** a participant made or ended part way, `ref` and `critical` frames; two frames one after the other
+  still touch.
+- A legend covers boxes when some diagrams open. A short dashed line looks solid.
+- `render` and the MCP server draw the marketing look, which leaves out types and stereotypes. See the questions.
+
+**In the editor.**
 
 - **Focus view with many neighbours.** Past about two dozen on a side it becomes one long column. Wrap
   it into two, or fold the rest into "and 12 more".
@@ -186,6 +298,14 @@ nothing changed but position.
 - **VS Code:** the editor takes the window's theme colours, not only light or dark.
 - **A folded or summarised group** that says "too much for one view" and offers to fold the busiest one
   (phase 6 of [visual-quality-plan.md](visual-quality-plan.md)).
+
+## Questions for whoever decides
+
+| Question | Until it is answered |
+|---|---|
+| An asynchronous message in a sequence diagram is drawn dashed. UML draws it solid with an open head, and keeps dashes for replies. Change it? It changes how existing diagrams look | Stays dashed |
+| One pair of start and end marks serves BPMN and UML. In BPMN our end reads as "terminate", and UML's start is a filled dot. Follow the diagram's notation? | One pair |
+| Should a picture made for an agent use the technical look, which shows types and stereotypes? | The marketing look, as the editor opens |
 
 ## Not planned
 

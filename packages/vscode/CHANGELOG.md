@@ -11,6 +11,9 @@
 - When a diagram opens with names covered by lines or boxes, the editor offers once to arrange it.
 - A **Trust boundary** switch on a group in a data flow diagram.
 - The Layout panel says when names would be too small to read in a window that shows the whole diagram.
+- **Fixed:** a pool with no lanes is arranged in the stack with the pools beside it; sequence frames that start at
+  the same message no longer write over each other; a method's line keeps its arrowheads when it is given a colour.
+- Tables and classes widen to show their whole name. A composition's diamond is at the whole, as UML has it.
 
 ## 0.9.0 — 2026-12-27
 

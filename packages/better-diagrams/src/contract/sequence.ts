@@ -32,7 +32,7 @@ import {
   rowY,
   slotX,
 } from "./sequence-layout";
-import { activationBox, fragmentBox, participantOrder, sequenceRows } from "./sequence-rows";
+import { activationBox, dividerY, fragmentBox, participantOrder, sequenceRows } from "./sequence-rows";
 
 // ─── Vocabulary ──────────────────────────────────────────────────────────────
 
@@ -755,15 +755,13 @@ export function toSequenceFlow(t: SequenceTemplate): { nodes: SeqRFNode[]; edges
   const rows = sequenceRows(t);
   const nodes: SeqRFNode[] = [];
 
-  const msgIdx = new Map(t.messages.map((m, i) => [m.id, i]));
-
   // Fragments first — they must paint behind everything.
   for (const frag of t.fragments ?? []) {
     const box = fragmentBox(t, frag, rows);
     // Divider positions for the renderer, relative to the frame's top.
     const elseOffsets = (frag.elses ?? []).flatMap((branch) => {
-      const idx = msgIdx.get(branch.at);
-      return idx === undefined ? [] : [{ label: branch.label, at: branch.at, dy: rows.y[idx]! - 20 - box.y }];
+      const y = dividerY(t, branch.at, rows);
+      return y === null ? [] : [{ label: branch.label, at: branch.at, dy: y - box.y }];
     });
     nodes.push({
       id: `${FRAG_ID_PREFIX}${frag.id}`,

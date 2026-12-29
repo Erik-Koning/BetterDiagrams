@@ -59,9 +59,9 @@ export interface RelationKindDef {
  * the colours keep the kinds apart at a glance — the owning kind loudest,
  * the ordinary reference in the neutral edge colour.
  *
- * The end glyphs are UML's: a filled diamond at the part for composition, a
- * hollow one for aggregation, a hollow triangle at the parent for
- * generalization. Under crow's-foot notation an end that states a
+ * The end glyphs are UML's, and a line runs from the part to the whole, as a
+ * foreign key does: a filled diamond at the whole for composition, a hollow
+ * one for aggregation, a hollow triangle at the parent for generalization. Under crow's-foot notation an end that states a
  * cardinality draws its symbol instead of the glyph, so the diamonds show
  * in the legend and under UML notation; the triangle, whose ends carry no
  * cardinality, shows everywhere.
@@ -72,7 +72,7 @@ export const RELATION_KINDS: Record<string, RelationKindDef> = {
     description: "Owned: the child can't exist without its parent, and goes with it",
     style: "solid",
     color: "rose",
-    startHead: "diamond-filled",
+    endHead: "diamond-filled",
     startLabel: "*",
     endLabel: "1",
   },
@@ -81,7 +81,7 @@ export const RELATION_KINDS: Record<string, RelationKindDef> = {
     description: "Shared: the part belongs to a whole for now, but outlives it",
     style: "solid",
     color: "sky",
-    startHead: "diamond",
+    endHead: "diamond",
     startLabel: "*",
     endLabel: "0..1",
   },
@@ -156,6 +156,21 @@ export const FALLBACK_RELATION: RelationKindDef = {
 /** The edge fields a kind can dress a line with. */
 export type RelationDressing = Pick<DiagramEdge, "style" | "color"> &
   Partial<Pick<DiagramEdge, "startHead" | "endHead" | "startLabel" | "endLabel" | "direction" | "startBadge" | "endBadge" | "start" | "end">>;
+
+const MANY = /^(?:\d+\s*\.\.\s*)?[*nm]$/i;
+
+/**
+ * The glyphs of a line whose diamond stands at the part, put at the whole.
+ * Until 0.10 a composition or an aggregation was dressed with it at the part,
+ * and documents were saved so. Only one whose diamond is at an end that says
+ * "many", which a whole never is, so a line drawn from the whole is left alone.
+ */
+export function wholeHeads(edge: Pick<DiagramEdge, "relation" | "startHead" | "endHead" | "startLabel" | "endLabel">): Pick<DiagramEdge, "startHead" | "endHead"> {
+  const { startHead, endHead } = edge;
+  const own = edge.relation === "composition" || edge.relation === "aggregation" ? RELATION_KINDS[edge.relation]!.endHead : undefined;
+  const turned = own !== undefined && startHead === own && !endHead && MANY.test(edge.startLabel?.trim() ?? "") && !MANY.test(edge.endLabel?.trim() ?? "");
+  return turned ? { endHead: own } : { ...(startHead ? { startHead } : {}), ...(endHead ? { endHead } : {}) };
+}
 
 /** The kinds of the two boxes a line joins: a side only means something on a box of the pack that gives it a meaning. */
 export interface RelationEnds {

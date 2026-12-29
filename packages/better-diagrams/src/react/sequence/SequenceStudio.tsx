@@ -91,7 +91,7 @@ import {
   columnAt,
   messageRowAt,
 } from "../../contract/sequence-layout";
-import { fragmentRowsAt, sequenceRows } from "../../contract/sequence-rows";
+import { fragmentRowsAt, headsUnder, sequenceRows } from "../../contract/sequence-rows";
 import {
   DIAGRAM_SYSTEM_PROMPT,
   NODE_STATUSES,
@@ -692,7 +692,7 @@ function SequenceInner({
       const at = sequenceRows(templateRef.current);
       const span = isBar
         ? { from: messageRowAt(y + BAR_OVERHANG, at.y), to: messageRowAt(y + h - BAR_OVERHANG, at.y) }
-        : fragmentRowsAt({ x, y, w: node.width ?? 0, h }, at);
+        : fragmentRowsAt({ x, y, w: node.width ?? 0, h }, at, headsUnder(templateRef.current, (node.data as { fragment: SeqFragment }).fragment));
       const fromIdx = Math.min(rows.length - 1, span.from);
       const toIdx = Math.max(fromIdx, Math.min(rows.length - 1, span.to));
       const fromId = (rows[fromIdx].data as { message: SeqMessage }).message.id;

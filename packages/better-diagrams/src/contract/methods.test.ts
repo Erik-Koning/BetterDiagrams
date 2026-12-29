@@ -66,6 +66,27 @@ describe("a pack's lines", () => {
     expect(own!.endHead).toBeUndefined();
   });
 
+  it("keep the one thing said of them, and take the rest from their kind", () => {
+    const nodes = [node("a", "uml-class"), node("b", "uml-class")];
+    const [coloured, dotted] = doc(nodes, [
+      { source: "a", target: "b", relation: "uml-realization", color: "rose" },
+      { source: "a", target: "b", relation: "uml-realization", style: "dotted" },
+    ]).edges;
+    expect(coloured).toMatchObject({ color: "rose", style: "dashed", endHead: "triangle" });
+    expect(dotted).toMatchObject({ style: "dotted", endHead: "triangle" });
+  });
+
+  it("say their word beside the words they are given, once", () => {
+    const words = packs.flatMap((p) => p.relations).filter((r) => r.keyword);
+    expect(words.length).toBeGreaterThan(0);
+    const { id, keyword } = words[0]!;
+    const line = (label: string) => doc([node("a", "service"), node("b", "service")], [{ source: "a", target: "b", relation: id, label }]);
+    expect(line("").edges[0]!.label).toBe(keyword);
+    expect(line("[overdue]").edges[0]!.label).toBe(`${keyword} [overdue]`);
+    expect(line(`${keyword} twice`).edges[0]!.label).toBe(`${keyword} twice`);
+    expect(validateTemplate(line("[overdue]")).edges[0]!.label).toBe(`${keyword} [overdue]`);
+  });
+
   it("enter an IDEF0 function on the side that says what they are", () => {
     const nodes = [node("a", "idef0-function"), node("b", "idef0-function")];
     const side = (relation: string) => doc(nodes, [{ source: "a", target: "b", relation }]).edges[0]!.end?.side;

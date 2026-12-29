@@ -285,7 +285,7 @@ describe("edges", () => {
       relation: "composition",
       style: "solid",
       color: "rose",
-      startHead: "diamond-filled",
+      endHead: "diamond-filled",
       startLabel: "*",
       endLabel: "1",
       startField: "account_id",
@@ -294,7 +294,7 @@ describe("edges", () => {
     expect(composition.data!.model).toMatchObject({ cascadeDelete: true, deleteConstraint: "Cascade", business: true, targetField: "id" });
     const reference = template.edges.find((e) => e.id === "core/contact::account_id::core/account")!;
     expect(reference).toMatchObject({ relation: "reference", style: "dashed", color: "slate", endLabel: "0..1", startField: "account_id", endField: "id" });
-    expect(reference.startHead).toBeUndefined();
+    expect(reference.endHead).toBeUndefined();
     const hierarchy = template.edges.find((e) => e.id === "core/account::parent_id::core/account")!;
     expect(hierarchy).toMatchObject({ color: "violet", relation: "hierarchy", label: "child_accounts" });
     // A key the row must hold points at exactly one parent: `1`, not the kind's default `0..1`.

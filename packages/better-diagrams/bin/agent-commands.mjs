@@ -158,24 +158,39 @@ async function look(contract, file, known) {
     if (Array.isArray(raw?.participants)) return { file, type: "sequence", issues: contract.validateSequenceReport(raw).issues, unknown: { kinds: [], icons: [] } };
     if (!Array.isArray(raw?.nodes)) return { file, error: 'isn\'t a diagram: one has a "nodes" list, or a "participants" list for a sequence' };
     const { kinds, icons, options } = contract.ownVocabulary(raw, known);
-    return { file, type: "architecture", issues: contract.validateTemplateReport(raw, options).issues, unknown: { kinds, icons } };
+    const { template, issues } = contract.validateTemplateReport(raw, options);
+    return { file, type: "architecture", issues, unknown: { kinds, icons }, checks: contract.lintTemplate(template) };
   } catch (error) {
     return { file, error: `can't be read as a diagram: ${error.message}` };
   }
 }
 
-function lines({ file, error, issues, unknown }) {
+/** What the editor's Checks menu lists: how the diagram reads, not what a save would lose, so it fails nothing. */
+function checkLines(checks = []) {
+  if (!checks.length) return [];
+  return [
+    `  Checks found ${checks.length === 1 ? "one thing" : `${checks.length} things`} to look at (fix an error; a warning may be meant):`,
+    ...checks.slice(0, MOST).map(({ severity, rule, message, nodeIds = [], edgeIds = [] }) => {
+      const ids = [...nodeIds, ...edgeIds];
+      return `  ${severity} ${rule}: ${message}${ids.length ? ` (${ids.slice(0, 8).join(", ")}${ids.length > 8 ? ", …" : ""})` : ""}`;
+    }),
+    ...(checks.length > MOST ? [`  …and ${checks.length - MOST} more (--json lists them all)`] : []),
+  ];
+}
+
+function lines({ file, error, issues, unknown, checks }) {
   if (error) return [`${file} ${error.replace(/\.$/, "")}.`];
   const found = [
     ...issues.map(({ path, message }) => `${path || "/"}: ${message}`),
     ...unknown.kinds.map((kind) => `Kind "${kind}" isn't one of Better Diagrams' own: an editor that wasn't given it saves a plain service in its place.`),
     ...unknown.icons.map((icon) => `Icon "${icon}" isn't one of Better Diagrams' own: an editor that wasn't given it drops it.`),
   ];
-  if (!found.length) return [`${file}: fine. The editor keeps all of it.`];
+  if (!found.length) return [`${file}: ${checks?.length ? "the" : "fine. The"} editor keeps all of it.`, ...checkLines(checks)];
   return [
     `${file}: the editor would drop or change ${found.length === 1 ? "one thing" : `${found.length} things`}:`,
     ...found.slice(0, MOST).map((line) => `  ${line}`),
     ...(found.length > MOST ? [`  …and ${found.length - MOST} more (--json lists them all)`] : []),
+    ...checkLines(checks),
   ];
 }
 

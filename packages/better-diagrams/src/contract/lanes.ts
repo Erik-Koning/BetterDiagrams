@@ -53,6 +53,8 @@ export interface LaneOptions {
   fitText?: boolean;
   /** One of several pictures being compared: see `SettleOptions.draft`. */
   draft?: boolean;
+  /** Lane ids in the order they are to stand in their pool. One it leaves out follows, as the document has them. */
+  order?: readonly string[];
 }
 
 const GAPS: Record<LayoutSpacing, { rank: number; node: number }> = {
@@ -71,6 +73,10 @@ const POOL_HEAD = 30;
 const POOL_INSET = 10;
 /** Between one pool and the next: where the messages between them run. */
 const POOL_GAP = 72;
+/** A pool with nothing in it, where no other says how long to be. */
+const EMPTY_POOL = 320;
+/** Between the remarks set out past the pools. */
+const LOOSE_GAP = 24;
 /** Between the names under two glyphs standing side by side. */
 const CAPTION_CLEAR = 12;
 /** Room a line's words need between two ranks, beyond the words themselves. */
@@ -132,11 +138,15 @@ interface Sides {
 interface Pool {
   parent: string | null;
   lanes: DiagramNode[];
+  /** A group beside the pools with no lanes of its own: a customer, a bank. It is its own one lane, its name along the top. */
+  plain?: boolean;
 }
 
 /**
  * Arrange a document's swimlanes, and settle its lines. Pure: the document is
- * not changed. What is in no lane stays where it is.
+ * not changed. A group beside the pools that has no lanes is set out as a pool
+ * with one, and takes its turn among them. Any other box in no lane stays where
+ * it is, unless a pool or another box is there: then it stands past the pools.
  */
 export function laneLayout(template: DiagramTemplate, options: LaneOptions = {}): DiagramTemplate {
   if (!hasLanes(template)) return template;
@@ -151,23 +161,37 @@ export function laneLayout(template: DiagramTemplate, options: LaneOptions = {})
   const isLane = (n: DiagramNode | undefined) => !!n && LANE_KINDS.includes(n.kind as string);
   // Lanes that share a parent are one pool, in the order the document has them.
   const pools: Pool[] = [];
+  const laned = new Set(sized.nodes.filter(isLane).map((n) => n.parentId ?? null));
   for (const n of sized.nodes) {
-    if (!isLane(n)) continue;
+    if (!isLane(n)) {
+      if (!n.parentId && !n.locked && !n.collapsed && containerKinds.includes(n.kind as string) && !holdsLanes(n.id, laned, byId)) pools.push({ parent: null, lanes: [n], plain: true });
+      continue;
+    }
     const parent = n.parentId ?? null;
     // A lane in a card's own canvas is that level's to arrange, not this one's.
     if (parent !== null && !containerKinds.includes(byId.get(parent)?.kind as string)) continue;
-    const pool = pools.find((p) => p.parent === parent);
+    const pool = pools.find((p) => p.parent === parent && !p.plain);
     if (pool) pool.lanes.push(n);
     else pools.push({ parent, lanes: [n] });
   }
-  if (!pools.length) return template;
+  if (pools.every((pool) => pool.plain)) return template;
+  if (options.order?.length) {
+    const turn = new Map(options.order.map((id, i) => [id, i]));
+    for (const pool of pools) pool.lanes.sort((a, b) => (turn.get(a.id) ?? Infinity) - (turn.get(b.id) ?? Infinity) || 0);
+  }
 
   const moved = new Map<string, Partial<DiagramNode>>();
   const sides = new Map<string, Sides>();
   const ranked = new Set<string>();
   let cursor = 0;
+  /** The longest pool with something in it, and the ones with nothing, which are drawn as long. */
+  let longest = 0;
+  const empty: string[] = [];
   for (const pool of pools) {
     const placed = arrangePool(sized, pool, { runs, rankGap, nodeGap });
+    if (pool.plain) headed(placed, pool.lanes[0]!, runs);
+    if (pool.plain && !placed.held) empty.push(pool.lanes[0]!.id);
+    else longest = Math.max(longest, (runs === "across" ? placed.size.w : placed.size.h) + (pool.parent === null ? 0 : runs === "across" ? POOL_INSET * 2 : POOL_HEAD + POOL_INSET));
     for (const [id, at] of placed.nodes) moved.set(id, at);
     for (const [id, pair] of placed.sides) sides.set(id, pair);
     for (const id of placed.ranked) ranked.add(id);
@@ -196,6 +220,9 @@ export function laneLayout(template: DiagramTemplate, options: LaneOptions = {})
     }
   }
 
+  for (const id of empty) moved.set(id, { ...moved.get(id)!, ...(runs === "across" ? { w: longest || EMPTY_POOL } : { h: longest || EMPTY_POOL }) });
+  standLoose(sized.nodes, moved, { containerKinds, runs, from: Math.max(0, cursor - POOL_GAP) + LOOSE_GAP });
+
   const anchored = (a: DiagramEdge["start"]) => !!a && !a.auto;
   const doc: DiagramTemplate = {
     ...sized,
@@ -215,16 +242,65 @@ export function laneLayout(template: DiagramTemplate, options: LaneOptions = {})
   return settleLines(doc, { containerKinds, frames: "root", keepSides: true, ...(options.draft ? { draft: true } : {}) });
 }
 
-function arrangePool(
-  template: DiagramTemplate,
-  pool: Pool,
-  at: { runs: "across" | "down"; rankGap: number; nodeGap: number },
-): {
+/** Whether a group has a lane anywhere in it. */
+function holdsLanes(id: string, laned: ReadonlySet<string | null>, byId: ReadonlyMap<string, DiagramNode>): boolean {
+  for (let parent of laned) {
+    const seen = new Set<string>();
+    while (parent && !seen.has(parent)) {
+      if (parent === id) return true;
+      seen.add(parent);
+      parent = byId.get(parent)?.parentId ?? null;
+    }
+  }
+  return false;
+}
+
+interface PlacedPool {
   nodes: Map<string, Partial<DiagramNode>>;
   sides: Map<string, Sides>;
   ranked: Set<string>;
   size: { w: number; h: number };
-} {
+  /** Whether anything stands in it. */
+  held: boolean;
+}
+
+/** A group arranged as one lane, given a group's name along its top in place of a lane's band at its end. */
+function headed(placed: PlacedPool, group: DiagramNode, runs: "across" | "down"): void {
+  const across = runs === "across";
+  const less = { x: across ? LANE_BAND : 0, y: (across ? 0 : LANE_BAND) - POOL_HEAD };
+  for (const [id, at] of placed.nodes) {
+    if (id === group.id) continue;
+    placed.nodes.set(id, { ...at, ...(at.x === undefined ? {} : { x: at.x - less.x }), ...(at.y === undefined ? {} : { y: at.y - less.y }) });
+  }
+  placed.size = { w: placed.size.w - less.x, h: placed.size.h - less.y };
+  placed.nodes.set(group.id, { ...placed.nodes.get(group.id), w: placed.size.w, h: placed.size.h });
+}
+
+/** The boxes on the canvas in no pool that something now stands on, in a row past the pools. */
+function standLoose(
+  nodes: readonly DiagramNode[],
+  moved: Map<string, Partial<DiagramNode>>,
+  at: { containerKinds: readonly string[]; runs: "across" | "down"; from: number },
+): void {
+  const top = nodes.filter((n) => !n.parentId && !n.outside).map((n) => ({ ...n, ...moved.get(n.id) }));
+  const meets = (a: DiagramNode, b: DiagramNode) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+  const stands = top.filter((n) => moved.has(n.id) || n.locked || at.containerKinds.includes(n.kind as string));
+  let along = 0;
+  for (const n of top) {
+    if (stands.includes(n)) continue;
+    if (stands.some((other) => meets(n, other))) {
+      const across = at.runs === "across";
+      // What rises over a glyph's box, and what hangs beside it, are in the row too.
+      n.x = across ? along + captionReach(n).left : at.from;
+      n.y = across ? at.from + hangAbove(n) : along + hangAbove(n);
+      along = (across ? n.x + n.w + captionReach(n).right : n.y + n.h + hangBelow(n)) + LOOSE_GAP;
+      moved.set(n.id, { x: n.x, y: n.y });
+    }
+    stands.push(n);
+  }
+}
+
+function arrangePool(template: DiagramTemplate, pool: Pool, at: { runs: "across" | "down"; rankGap: number; nodeGap: number }): PlacedPool {
   const across = at.runs === "across";
   const byId = new Map(template.nodes.map((n) => [n.id, n]));
   const laneIndex = new Map(pool.lanes.map((lane, i) => [lane.id, i]));
@@ -394,7 +470,8 @@ function arrangePool(
   const depthOf = laneRows.map((rows, lane) =>
     Math.max(
       MIN_ACROSS,
-      Math.ceil(approxTextWidth(pool.lanes[lane]!.label, NAME_FONT, "sans") * NAME_BOLD) + NAME_ROOM,
+      // A group's name lies along its top, and asks for no depth.
+      pool.plain ? 0 : Math.ceil(approxTextWidth(pool.lanes[lane]!.label, NAME_FONT, "sans") * NAME_BOLD) + NAME_ROOM,
       PAD_ACROSS * 2 + rows.reduce((sum, r) => sum + r.before + r.after, 0) + at.nodeGap * (rows.length - 1),
     ),
   );
@@ -558,6 +635,7 @@ function arrangePool(
     nodes,
     sides,
     ranked: new Set(steps),
+    held: members.size > 0,
     size: across ? { w: Math.round(run), h: offset } : { w: offset, h: Math.round(run) },
   };
 }

@@ -779,8 +779,8 @@ describe("a lit path", () => {
 });
 
 describe("notation", () => {
-  // A composition: filled diamond at the part, `*` → `1`.
-  const composition = () => edgeData({ startHead: "diamond-filled", startLabel: "*", endLabel: "1" });
+  // A composition: filled diamond at the whole, `*` → `1`.
+  const composition = () => edgeData({ endHead: "diamond-filled", startLabel: "*", endLabel: "1" });
 
   it("draws both the symbol and the number by default, and the symbol takes the glyph's place", async () => {
     const { container } = mountEdge(composition());
@@ -791,8 +791,8 @@ describe("notation", () => {
 
   it("UML: no symbols, the numbers stay, and the end glyphs get their point back", async () => {
     const { container } = mountEdge(composition(), { ctx: { notation: "uml" } });
-    // The filled diamond at the source and the default arrow at the target — both filled shapes.
-    await waitFor(() => expect(container.querySelectorAll(".as-edge__arrow")).toHaveLength(2));
+    // The filled diamond at the target, in place of the arrow, and nothing at the part.
+    await waitFor(() => expect(container.querySelectorAll(".as-edge__arrow")).toHaveLength(1));
     expect(container.querySelectorAll(".as-edge__crow")).toHaveLength(0);
     expect([...container.querySelectorAll(".as-edge__endlabel")].map((t) => t.textContent)).toEqual(["*", "1"]);
   });
