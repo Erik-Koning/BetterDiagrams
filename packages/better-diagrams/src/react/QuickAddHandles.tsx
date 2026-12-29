@@ -12,7 +12,7 @@
  * of every pan.
  */
 import { useCallback, type CSSProperties, type SyntheticEvent } from "react";
-import { NodeToolbar, Position, useStore, type ReactFlowState } from "@xyflow/react";
+import { NodeToolbar, Position, useConnectionStore, useNodesStore, useViewportStore, type NodesStore } from "@xyflow/react";
 import type { QuickAddSide } from "./quick-add";
 
 const SIDES: ReadonlyArray<[QuickAddSide, Position, string]> = [
@@ -48,17 +48,18 @@ export function QuickAddHandles({
 }) {
   // Out of the way while the card is moved or resized, or while an arrow is
   // being drawn: either way they would trail the gesture across the canvas.
-  const busy = useStore(
+  const moving = useNodesStore(
     useCallback(
-      (s: ReactFlowState) => {
+      (s: NodesStore) => {
         const node = s.nodeLookup.get(nodeId);
-        return !!node?.dragging || !!node?.resizing || s.connection.inProgress;
+        return !!node?.dragging || !!node?.resizing;
       },
       [nodeId],
     ),
   );
-  const zoom = useStore((s: ReactFlowState) => s.transform[2]);
-  if (busy) return null;
+  const wiring = useConnectionStore((s) => s.connection.inProgress);
+  const zoom = useViewportStore((s) => s.transform[2]);
+  if (moving || wiring) return null;
 
   return (
     <>

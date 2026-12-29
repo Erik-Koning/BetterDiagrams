@@ -14,6 +14,17 @@ All notable changes to `@mosphere/better-diagrams`. The public API is pinned in
 - A box added while the canvas has no size (an editor in a tab that is put away) and a fit is being animated no
   longer lands at 0, 0, on top of the one before it.
 
+### Changed
+
+- **React Flow 13.** The editors now draw with `@xyflow/react` 13, which comes with this package; their props,
+  the documents and the exports are as they were, and a large diagram drags, pans and zooms more smoothly.
+  Three things to know if you embed them. React Flow's own styles are now in a cascade layer (`xyflow`), so any
+  rule of yours on a `.react-flow__*` class that is outside a layer now beats them, where a more specific one
+  of theirs used to win; the editor's own rules are outside it, as they were. React Flow 13 is an ES module
+  only, so `require("@mosphere/better-diagrams")` in Node takes 22.12 or later, and a test runner that loads
+  CommonJS has to transform `@xyflow/react`. And if your app uses React Flow 12 itself, your package manager
+  installs both.
+
 ## 0.9.0 — 2026-12-27
 
 ### Added

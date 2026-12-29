@@ -30,25 +30,25 @@ import {
   ConnectionMode,
   ControlButton,
   Controls,
+  NodeChangeset,
   SelectionMode,
   MiniMap,
   Panel,
   ReactFlow,
   ReactFlowProvider,
   ViewportPortal,
-  applyEdgeChanges,
-  applyNodeChanges,
   getViewportForBounds,
   useEdgesState,
   useNodesState,
   useReactFlow,
-  useStoreApi,
+  useReactFlowStoreApi,
+  useViewportStore,
   type Connection,
   type FitViewOptions,
   type Edge,
-  type EdgeChange,
+  type EdgeChangeset,
+  type MiniMapProps,
   type Node,
-  type NodeChange,
   type OnConnectEnd,
   type OnSelectionChangeParams,
 } from "@xyflow/react";
@@ -350,6 +350,8 @@ import {
   documentSelection,
   withMetaTitle,
   registryKinds,
+  FIT_MARGIN,
+  FIT_MARGIN_WIDE,
   viewSignatureOf,
   documentNodeOf,
   prunePins,
@@ -394,10 +396,9 @@ const SELECTED_EDGE_ELEVATION = SELECT_ELEVATION * 2;
  * rather than a diagram, and each one fitted at a different scale from the last.
  */
 const FIT_MAX_ZOOM = 1.25;
-/** The margin a fit leaves, as a share of the view; and the same with one side given in pixels. */
-const FIT_PADDING = 0.15;
 /** No folds stepped into: one array, so a level without any keeps its identity. */
 const NO_FOLDS: readonly string[] = [];
+/** The margin a fit leaves: a share of the view, or that with one side given in pixels. */
 type FitPadding = NonNullable<FitViewOptions["padding"]>;
 /** A canvas narrower than this has no room to give the legend; the fit ignores it. */
 const KEY_RESERVE_MIN_CANVAS = 720;
@@ -1094,6 +1095,18 @@ type SearchMatch =
       field: { fieldId: string; name: string; row: boolean; nodeLabel: string };
     };
 
+/**
+ * React Flow's minimap, away while the view is not a number. A pan or a zoom
+ * animated on a canvas with no size — an editor in a tab that is put away —
+ * passes through NaN on its way. The minimap (13.1.0) compares what it draws
+ * with `===`, and NaN is never equal to itself: it would render until React
+ * gives up, and take the whole editor down with it.
+ */
+function SafeMiniMap(props: MiniMapProps) {
+  const numeric = useViewportStore((s) => s.transform.every(Number.isFinite));
+  return numeric ? <MiniMap {...props} /> : null;
+}
+
 /** First usable number among React Flow's three places a size can live. */
 function firstNumber(...values: unknown[]): number | undefined {
   for (const v of values) if (typeof v === "number" && Number.isFinite(v) && v > 0) return v;
@@ -1579,14 +1592,14 @@ function StudioInner({
   /** Whether the document fits names (`settings.nodeLabels`), for the resize fan-out — set where it is read off the document. */
   const fitNamesRef = useRef(true);
   const onNodesChange = useCallback(
-    (changes: NodeChange<Node>[]) => {
+    (changes: NodeChangeset<Node>) => {
       // A resize of one selected node is repeated for the rest of the
       // selection, so they follow the handle together (see resize.ts).
-      flowNodesChange(fanOutResize(changes, flow.getNodes(), registry, fitNamesRef.current) as NodeChange<Node>[]);
-      if (!changes.some((change) => change.type === "select")) return;
+      flowNodesChange(new NodeChangeset(fanOutResize(changes.toArray(), flow.getNodes(), registry, fitNamesRef.current)));
+      if (!changes.getByType("select").length) return;
       // The selection this click (or key) just made, taken NOW — see
       // `setSelection` for why the canvas's own report is too late.
-      const next = applyNodeChanges(changes, flow.getNodes());
+      const next = changes.applyTo(flow.getNodes());
       const base = mergeBase.current;
       // With what a ⇧/⌘ band — or a ⇧/⌘+click on bare canvas — keeps counted
       // in: it is put back just below, and React Flow never sees it leave, so
@@ -1604,10 +1617,10 @@ function StudioInner({
   );
 
   const onEdgesChange = useCallback(
-    (changes: EdgeChange<Edge>[]) => {
+    (changes: EdgeChangeset<Edge>) => {
       flowEdgesChange(changes);
-      if (!changes.some((change) => change.type === "select")) return;
-      const next = applyEdgeChanges(changes, flow.getEdges());
+      if (!changes.getByType("select").length) return;
+      const next = changes.applyTo(flow.getEdges());
       const base = mergeBase.current;
       setSelection(selectionRef.current.nodes, next.filter((e) => e.selected || base?.edges.has(e.id)).map((e) => e.id));
       if (!base?.edges.size) return;
@@ -1956,7 +1969,7 @@ function StudioInner({
    * the legend's width free on that side instead. Without the key this is
    * the fit it always was: the legend's few rows sit over the margin.
    */
-  const fitPaddingRef = useRef<FitPadding>(FIT_PADDING);
+  const fitPaddingRef = useRef<FitPadding>(FIT_MARGIN);
   /** The legend's width when last drawn with its key, and the canvas's: what the reserve is worked out from. */
   const keyedLegendWidth = useRef(0);
   const canvasWidth = useRef(0);
@@ -4205,15 +4218,15 @@ function StudioInner({
   // straight line from the last click to this one crosses (line-sweep.ts).
   // Not over Compare's canvas or the hierarchy: neither is this flow.
   const sweepOn = !activeDiffBase && !canvasAway;
-  const flowStore = useStoreApi();
+  const { optionsStore } = useReactFlowStoreApi();
   // React Flow's ⇧ band starts on the first pixel moved, so a ⇧+click whose
   // pointer drifted is a band to it — the sweep settles that as the click.
   const flowBand = useMemo(
     () => ({
-      active: () => flowStore.getState().userSelectionActive,
-      dismiss: () => flowStore.setState({ nodesSelectionActive: false }),
+      active: () => optionsStore.getState().userSelectionActive,
+      dismiss: () => optionsStore.setState({ nodesSelectionActive: false }),
     }),
-    [flowStore],
+    [optionsStore],
   );
   const sweep = useLineSweep({
     enabled: sweepOn,
@@ -4491,8 +4504,8 @@ function StudioInner({
   // so the next fit knows the legend's real width.
   fitPaddingRef.current =
     symbols && (canvasWidth.current === 0 || canvasWidth.current >= KEY_RESERVE_MIN_CANVAS)
-      ? { top: FIT_PADDING, bottom: FIT_PADDING, left: FIT_PADDING, right: `${(keyedLegendWidth.current || 200) + 32}px` }
-      : FIT_PADDING;
+      ? { top: FIT_MARGIN, bottom: FIT_MARGIN, left: FIT_MARGIN, right: `${(keyedLegendWidth.current || 200) + 32}px` }
+      : FIT_MARGIN;
   useEffect(() => {
     // Only while the key is up, the one time these are read: measuring after
     // every render would be a reflow on every frame of a drag.
@@ -5307,9 +5320,8 @@ function StudioInner({
       const from = connectionState.fromNode;
       if (!from) return;
       if (isZoneNodeId(from.id)) return;
-      // From the EVENT, not connectionState.to — `to` is container-relative
-      // screen coordinates unless a handle resolved it, and this branch is
-      // exactly the no-handle case.
+      // From the EVENT, not connectionState.to — `to` is where the last move
+      // left the line, and the release is what says where it was dropped.
       const touch = "changedTouches" in event ? event.changedTouches[0] : undefined;
       const clientX = touch?.clientX ?? (event as MouseEvent).clientX;
       const clientY = touch?.clientY ?? (event as MouseEvent).clientY;
@@ -6374,7 +6386,7 @@ function StudioInner({
             width: (internal.measured?.width as number) ?? 170,
             height: (internal.measured?.height as number) ?? 76,
           },
-          { duration: 200, padding: 0.3 },
+          { duration: 200, padding: FIT_MARGIN_WIDE },
         );
         window.setTimeout(swap, 210);
       } else {
@@ -7276,7 +7288,7 @@ function StudioInner({
           maxX = Math.max(maxX, abs.x + w);
           maxY = Math.max(maxY, abs.y + h);
         }
-        void flow.fitBounds({ x: minX, y: minY, width: maxX - minX, height: maxY - minY }, { padding: 0.3, duration: 300 });
+        void flow.fitBounds({ x: minX, y: minY, width: maxX - minX, height: maxY - minY }, { padding: FIT_MARGIN_WIDE, duration: 300 });
       };
       if (standIns().every((id) => id !== undefined)) {
         frame();
@@ -7382,8 +7394,9 @@ function StudioInner({
       getSelection: () => documentSelection(selectionRef.current.nodes, selectionRef.current.edges),
       select: selectElements,
       fitView: (nodeIds?: readonly string[]) => {
-        // React Flow fits an empty match to the origin at full zoom, so the
-        // ids are narrowed first to boxes it can frame — drawn, shown, measured.
+        // React Flow frames what it can of a list and leaves the view alone
+        // for none of it. Narrowed here first, so that rule is ours: boxes
+        // that are drawn, shown and measured.
         const drawn = nodeIds?.length
           ? nodeIds.filter((id) => {
               const node = flow.getInternalNode(id);
@@ -7392,7 +7405,7 @@ function StudioInner({
           : null;
         if (drawn && !drawn.length) return;
         void flow.fitView({
-          padding: 0.15,
+          padding: FIT_MARGIN,
           duration: 250,
           ...(drawn ? { nodes: drawn.map((id) => ({ id })) } : {}),
         });
@@ -9768,7 +9781,7 @@ function StudioInner({
       if (event.shiftKey && !mod && event.code === "Digit2") {
         event.preventDefault();
         const nodes = selectedNodeIds.map((id) => ({ id }));
-        if (nodes.length) void flow.fitView({ nodes, padding: 0.3, duration: 300 });
+        if (nodes.length) void flow.fitView({ nodes, padding: FIT_MARGIN_WIDE, duration: 300 });
         return;
       }
       if (event.key === "?" && ui.hints) {
@@ -12480,6 +12493,7 @@ function StudioInner({
             // inherits that node's z (1000+), so splines ride over other
             // nodes — they must always travel under them (see EDGE_Z_INDEX).
             zIndexMode="manual"
+            elevateEdgesOnSelect={false}
             defaultEdgeOptions={DEFAULT_EDGE_OPTIONS}
             connectionMode={ConnectionMode.Loose}
             // Only the Cursor tool moves and wires things. Under Select a drag
@@ -12535,12 +12549,11 @@ function StudioInner({
             // A press that stays within a few pixels of where it landed is a
             // click, on a box and on bare canvas alike — the same reach the
             // Select tool's band and the ⇧+click run already allow. React
-            // Flow's own limits are 0 and 1 pixel: a hand on a trackpad moves
-            // that far while it clicks, so the click was taken for a drag
-            // that went nowhere, and a ⌘+click picked nothing at all.
-            nodeClickDistance={DRAG_THRESHOLD}
+            // Flow's own limit is 1 pixel: a hand on a trackpad moves that
+            // far while it clicks, so the click was taken for a drag that
+            // went nowhere, and a ⌘+click picked nothing at all.
             nodeDragThreshold={DRAG_THRESHOLD}
-            paneClickDistance={DRAG_THRESHOLD}
+            paneDragThreshold={DRAG_THRESHOLD}
             fitView
             fitViewOptions={{ padding: fitPaddingRef.current, maxZoom: FIT_MAX_ZOOM }}
             minZoom={FIT_MIN_ZOOM}
@@ -12681,7 +12694,7 @@ function StudioInner({
             </Controls>
             ) : null}
             {minimap ? (
-              <MiniMap
+              <SafeMiniMap
                 pannable
                 zoomable
                 bgColor="var(--as-surface)"

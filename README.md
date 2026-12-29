@@ -4227,7 +4227,8 @@ See `packages/vscode/README.md`.
 Three commands come with it: `better-diagrams` (the editor for a repo's diagrams, and `prompt`, `check`,
 `render` and `mcp` for agents, above),
 `bd-layout` (arrange and check a diagram from a shell, above) and `bd-folder` (the folder format
-from a shell). Each entry is ESM and CommonJS with its own types. The build keeps one file per source module, so a
+from a shell). Each entry is ESM and CommonJS with its own types (in Node, `require` of the editors takes 22.12
+or later: React Flow is an ES module). The build keeps one file per source module, so a
 host's bundler drops what it never imports — a host using only the architecture editor doesn't
 ship the sequence editor — and two heavy, occasional pieces load on first use: the interactive
 HTML page builder and the JSON code editor (CodeMirror, which the welcome modal uses). React,

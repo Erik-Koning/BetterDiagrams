@@ -28,11 +28,11 @@ import {
   BaseEdge,
   EdgeLabelRenderer,
   useInternalNode,
+  useNodesStore,
   useReactFlow,
-  useStore,
   type Edge,
   type EdgeProps,
-  type ReactFlowState,
+  type NodesStore,
 } from "@xyflow/react";
 import type { PointerEvent as ReactPointerEvent } from "react";
 import { useSequence } from "./context";
@@ -59,8 +59,8 @@ const DRAG_THRESHOLD = 4;
  * canvas has it now: a bar being dragged or stretched counts where it is, so
  * the arrows that meet it follow the gesture.
  */
-const onBarAt = (state: ReactFlowState, participant: string, y: number): boolean =>
-  state.nodes.some(
+const onBarAt = ({ nodes }: NodesStore, participant: string, y: number): boolean =>
+  nodes.some(
     (node) =>
       node.type === "activation" &&
       node.parentId === participant &&
@@ -82,8 +82,8 @@ export const MessageEdge = memo(function MessageEdge({
   const s = useInternalNode(source);
   const t = useInternalNode(target);
   const rowY = data?.y ?? 0;
-  const fromBar = useStore((state) => onBarAt(state, source, rowY));
-  const toBar = useStore((state) => onBarAt(state, target, rowY));
+  const fromBar = useNodesStore((state) => onBarAt(state, source, rowY));
+  const toBar = useNodesStore((state) => onBarAt(state, target, rowY));
 
   const startDrag = useCallback(
     (event: ReactPointerEvent<HTMLDivElement>) => {
