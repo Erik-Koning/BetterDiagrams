@@ -107,8 +107,11 @@ export interface DiagramRouteOptions {
  */
 const CATALOG: Record<AiProviderName, Array<{ id: string; label: string }>> = {
   anthropic: [
+    { id: "claude-fable-5-2", label: "Claude Fable 5.2" },
     { id: "claude-fable-5-1", label: "Claude Fable 5.1" },
+    { id: "claude-opus-5-6", label: "Claude Opus 5.6" },
     { id: "claude-opus-5-5", label: "Claude Opus 5.5" },
+    { id: "claude-sonnet-5-6", label: "Claude Sonnet 5.6" },
     { id: "claude-sonnet-5-5", label: "Claude Sonnet 5.5" },
     { id: "claude-haiku-5-5", label: "Claude Haiku 5.5" },
   ],
@@ -120,13 +123,25 @@ const CATALOG: Record<AiProviderName, Array<{ id: string; label: string }>> = {
   ],
 };
 
-/** Who answers when neither the request nor the environment names a model. */
+/**
+ * Who answers when neither the request nor the environment names a model. Not
+ * Claude Opus 5.6: it asks for 30 days of data retention, and refuses an
+ * account that keeps none, so moving to it is a choice for whoever holds the key.
+ */
 const DEFAULT_MODEL: Record<AiProviderName, string> = { anthropic: "claude-opus-5-5", openai: "gpt-6-astra" };
 
 const PROVIDER_LABEL: Record<AiProviderName, string> = { anthropic: "Anthropic", openai: "OpenAI" };
 
 /** The Claude models a refusal can fall back from on the server. Haiku has no fallback at all. */
-const SERVER_FALLBACK = new Set(["claude-fable-5-1", "claude-opus-5-5", "claude-opus-5", "claude-sonnet-5-5"]);
+const SERVER_FALLBACK = new Set([
+  "claude-fable-5-2",
+  "claude-fable-5-1",
+  "claude-opus-5-6",
+  "claude-opus-5-5",
+  "claude-opus-5",
+  "claude-sonnet-5-6",
+  "claude-sonnet-5-5",
+]);
 
 /** How many earlier chat turns go to the model — the editor sends at most this many too. */
 const MAX_TURNS = 16;
@@ -231,18 +246,26 @@ function translate(err: unknown, sdk: SdkErrors, provider: AiProvider): unknown 
   return err;
 }
 
+/**
+ * The one credential the client is given: the key, else the token (the order
+ * `keyVar` names them in). SDK 1.0 refuses two, and `null` keeps an older one
+ * from reading the other out of `process.env`. With neither in `env`, the SDK
+ * looks for one itself, down to an `ant auth login` profile.
+ */
+function anthropicCredential(env: AiEnv, baseURL: string | null) {
+  const { ANTHROPIC_API_KEY: apiKey, ANTHROPIC_AUTH_TOKEN: authToken } = env;
+  if (!apiKey) return authToken ? { apiKey: null, authToken } : {};
+  // SDK 1.0 sends a key as a bearer token, which Claude's API takes as well.
+  // A gateway may read only X-Api-Key, where a key has always gone.
+  return { apiKey, authToken: null, ...(baseURL ? { defaultHeaders: { "X-Api-Key": apiKey, Authorization: null } } : {}) };
+}
+
 function anthropicCompleter(provider: AiProvider, env: AiEnv): Completer {
   const { model, baseURL } = provider;
   let client: import("@anthropic-ai/sdk").default | undefined;
   return async ({ system, messages, signal }) => {
     const { default: Anthropic } = await loadSdk("@anthropic-ai/sdk", () => import("@anthropic-ai/sdk"));
-    // What the environment holds goes in explicitly; whatever it lacks, the
-    // SDK looks up itself — down to an `ant auth login` profile.
-    client ??= new Anthropic({
-      ...(env.ANTHROPIC_API_KEY ? { apiKey: env.ANTHROPIC_API_KEY } : {}),
-      ...(env.ANTHROPIC_AUTH_TOKEN ? { authToken: env.ANTHROPIC_AUTH_TOKEN } : {}),
-      ...(baseURL ? { baseURL } : {}),
-    });
+    client ??= new Anthropic({ ...anthropicCredential(env, baseURL), ...(baseURL ? { baseURL } : {}) });
     let message;
     try {
       const stream = client.beta.messages.stream(
@@ -271,7 +294,8 @@ function anthropicCompleter(provider: AiProvider, env: AiEnv): Completer {
     }
     // Check stop_reason before reading content: a refusal can leave it empty.
     if (message.stop_reason === "refusal") {
-      const category = message.stop_details?.category;
+      const details = message.stop_details;
+      const category = details && "category" in details ? details.category : null;
       throw new RouteError(422, `The model declined this request${category ? ` (${category})` : ""}.`);
     }
     if (message.stop_reason === "max_tokens") {
