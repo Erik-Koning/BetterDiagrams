@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- **Agents can look at a diagram.** `#betterDiagramsRender` gives the agent a picture of a file, and
+  `#betterDiagramsCompare` the file arranged several ways to choose from by eye. Both need a Chromium browser on
+  the machine and a model that takes pictures.
+- **Agents can say how to arrange a diagram**, in rows: which boxes stand beside which. The editor works out
+  sizes, gaps and lines.
+- **Claude Code can open a diagram in a tab here**: `npx @mosphere/better-diagrams <file> --vscode`.
+- When a diagram opens with names covered by lines or boxes, the editor offers once to arrange it.
+- A **Trust boundary** switch on a group in a data flow diagram.
+- The Layout panel says when names would be too small to read in a window that shows the whole diagram.
+
 ## 0.9.0 — 2026-12-27
 
 - **Add Agent Instructions…** now also tells an agent how to look at a picture of what it drew, and how to

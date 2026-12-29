@@ -1,7 +1,30 @@
 # Next features: plan
 
-Written 2026-12-25, after going through the sessions since 0.8.0. It lists what to build next, in
-order, with the choice made for each open question. Change any default; nothing here has been started.
+Written 2026-12-25, after going through the sessions since 0.8.0, and brought up to date 2026-12-28. It
+lists what to build next, in order, with the choice made for each open question. Change any default.
+
+## Decided 2026-12-28
+
+| Question | Decision | Why |
+|---|---|---|
+| The AI panel fails when an API key and a token are both set | Pass one, the key first; support both major versions of the SDK. A pull request, so the Linux checks run before a version changes | The newer SDK refuses two credentials; a host may have either version |
+| Newer Claude models | Offer them; Opus 5.5 stays the default | Opus 5.6 can refuse an account that keeps no data |
+| Should the layout score count size? | No. The Layout panel says when names would be too small to read, and Best fit takes the more compact of two pictures that measure alike | It would agree with readers more often, but works against "don't force a shape or size" |
+| Dependency updates | The routine ones together, then React Flow 13 on its own before the next canvas feature | Everything on the canvas rests on React Flow |
+| The Boundary map's "Focus" | Called **Compact**; the stored value stays | "Focus" already means opening a box |
+| Double-click on a box | Still opens it. The first time, a tip says `F2` renames | Opening is used more, and the tip costs one line, once |
+| A trust boundary of its own | A switch on a group. With none marked, every group counts, as before | Old threat models read the same |
+| Exported decks | Open one in PowerPoint and one in Keynote before calling them done | No deck had been opened in either |
+| People drawing with Claude | The agent says the arrangement in **rows**, compares it with the editor's own on one sheet, and picks by eye. The same tools in VS Code, the MCP server and the command line | See below |
+| A diagram that opens with names covered | Offer once, in one line, to arrange it. Never automatic | An arrangement belongs to whoever made it |
+| `"status": "active"` | Kept when a file says it, drawn as nothing | A host that wrote it couldn't find it again |
+
+**What the rows showed.** Two agents that had read only the skill wrote rows for eight unplaced diagrams,
+among them the four large grouped systems every arrangement here scores worst on. Two reviewers then saw
+each beside Best fit, unlabelled and with the sides swapped between them: **all 16 choices went to the
+rows**, 11 of them strongly. The reviewers were models, not people. Knowing what a diagram means beats
+searching for a better placement of boxes nobody has explained, and that changes the order below: item 2
+now starts with asking whoever does know.
 
 Sizes are relative: **S** touches one or two files, **M** one area with its tests, **L** several areas
 or a new layout.
@@ -10,24 +33,25 @@ or a new layout.
 
 | # | What | Why now | Size |
 |---|---|---|---|
-| 0 | Release what is built | Everything since 0.8.0 is waiting, and a bug fix can't go out without it | S |
+| 0 | Release what is built | Rows, the comparison and the export fixes are waiting | S |
 | 1 | The editor keeps kinds it doesn't know | The last place a document can lose something by being opened | M |
 | 2 | Best fit for large grouped systems | The lowest-scoring pictures, and the most common kind of real document | L |
 | 3 | Lanes and process charts keep their shape under every arrangement | Known crossings and collapses in swimlanes | M |
 | 4 | Hotspots, second round | New view, with one gap people will meet at once | M |
-| 5 | Agents: a smaller schema, and insert on a line | The MCP server, `render` and the Claude Code skill shipped in 0.9.0 | S |
+| 5 | Agents: the diagram inside the chat, a smaller schema, and insert on a line | The MCP server, `render` and the Claude Code skill shipped in 0.9.0; rows and `compare` are built | M |
 | 6 | Methods: exchange files and checks | Makes ArchiMate and BPMN usable beside other tools | L |
 | 7 | Small editor work | Each stands alone; pick up between the others | S each |
 
 ## 0. Release what is built
 
-- One release, 0.9.0, with everything in *Unreleased*. Splitting the bug fixes out as 0.8.1 would mean
-  untangling them from the same files.
+- 0.9.0 is out. Next: the AI panel's fix (#51), then rows and the comparison. The Claude Code skill is read
+  from `main`, so it lands together with the release that has the commands it names, never before.
 - Before it: open one exported deck in PowerPoint and one in Keynote. Every part passes the file
   format's own checks, but no deck has been opened in either.
-- After it: the grouped minor updates (#50), then one pull request each for the major ones: jest-dom 8
-  (#41), jsdom 31 (#43), the Anthropic SDK (#42) and React Flow 13 (#44). React Flow is last and on its
-  own, because the canvas, the sequence editor and several fixes depend on how version 12 behaves.
+- The routine updates are one pull request (#52, in place of #50, #41 and #43), and React Flow 13 another on
+  top of it (#53, in place of #44). Merge in order: #51, #52, #53.
+- Then Anything Factory moves to that release, and drops its own way of marking active boxes. Its own tests
+  were run against a build of all of this on 2026-12-29.
 
 **Done when:** the release is out, the decks open without a repair prompt, and CI is green on each update.
 
@@ -63,8 +87,12 @@ Earlier rounds showed that routing can't rescue it. The groups are in the wrong 
 
 **Build.**
 
+0. **Rows from the editor's own AI.** The AI panel's model writes rows with the diagram, and **Arrange → Ask
+   the AI** has it write them for one that is there. The same rows, the same comparison, one undo step. Where
+   there is no AI, the rest of this list is what helps.
 1. A **Tiers** arrangement: outer groups become rows that wrap, ordered by what feeds what, and a group of
-   groups flows like the page. Each group's inside is laid out as it is now.
+   groups flows like the page. Each group's inside is laid out as it is now. `sketchLayout` already draws
+   rows: this only has to choose them.
 2. Best fit tries it on documents with groups, and takes it only where its cost is clearly lower, as it
    does with Directed and Untangle.
 3. A cost for a line that passes through a group neither end is in. The linter has none, so the search
@@ -76,8 +104,7 @@ Earlier rounds showed that routing can't rescue it. The groups are in the wrong 
 **Done when:** in blind pairs against today's Best fit it wins at least 70% on the grouped documents and
 loses none of the others. `real-platform` crosses fewer than 90 times.
 
-**Decision it needs:** whether the score should count size. It would agree with readers more often (79%
-against 71%), but works against "don't force a shape or size". **Default: leave it out.**
+**Decided:** the score doesn't count size (see above).
 
 ## 3. Lanes and process charts
 
@@ -117,8 +144,15 @@ top, and a 200-row CSV comes in as one undo step.
 Claude Code plugin in `plugins/`, and the tools' code in one place (`packages/better-diagrams/src/agent`)
 for VS Code and the server both.
 
+**Built since:** rows (`sketchLayout`, `bd-layout place --rows`, `rows` on the arrange tool), `better-diagrams
+compare`, pictures and comparisons for agents in VS Code, and `--vscode`, which opens a file in the extension.
+
 **Still to build.**
 
+0. **The diagram inside the chat**, for Claude Desktop, VS Code's chat and Cursor, which show a tool's own page
+   (MCP Apps, specification 2026-01-26): the read-only explorer in one HTML file, with a button that opens the
+   editor. Then the server as a `.mcpb` file, installed by opening it, with a folder picker. A terminal shows
+   neither, so the picture and the link stay the way in there.
 1. **Insert on a line** as one of the build tool's steps.
 2. **A smaller schema** that fits a model's structured output limits, for one diagram type at a time. The
    full one is too large for that and says so.
@@ -138,9 +172,7 @@ result passes `check` with nothing dropped.
 2. **ArchiMate Open Exchange**, in and out, for version 3.2, and for version 4 if the exchange format
    covers it by then.
 3. **BPMN XML**, in and out, for the kinds there already are. Say what was left out on the way in.
-4. A **trust boundary** of its own for data flow diagrams. Today every group counts as one, which stays
-   the default: **a diagram with no explicit boundary is read as it is now.**
-5. Two-axis charts (quadrants, radars), value stream maps and fishbone, only if someone asks. They need
+4. Two-axis charts (quadrants, radars), value stream maps and fishbone, only if someone asks. They need
    a layout of their own.
 
 **Done when:** a model exported to Archi and one exported to a BPMN tool open there, and come back with

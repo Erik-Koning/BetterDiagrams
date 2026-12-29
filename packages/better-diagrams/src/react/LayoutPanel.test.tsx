@@ -4,7 +4,7 @@
  * choices and the gallery, each one undoable, and all of it gone in a read-only
  * document, where it can still report but not change anything.
  */
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ReactFlowProvider } from "@xyflow/react";
 import { describe, expect, it, vi } from "vitest";
@@ -59,6 +59,21 @@ describe("LayoutPanel", () => {
     await user.click(screen.getByText("Boxes overlap"));
     await user.click(screen.getByRole("button", { name: /"Alpha" and "Bravo" overlap/ }));
     expect(onJump).toHaveBeenCalledWith(expect.objectContaining({ rule: "box-overlap", nodeIds: ["a", "b"] }));
+  });
+
+  it("says when a window that shows it all makes the names too small to read, and marks nothing down for it", () => {
+    const wide = (count: number) =>
+      validateTemplate({
+        version: 1,
+        nodes: Array.from({ length: count }, (_, i) => ({ id: `n${i}`, label: `N${i}`, kind: "service", x: i * 300, y: 0, w: 170, h: 76 })),
+        edges: Array.from({ length: count - 1 }, (_, i) => ({ id: `e${i}`, source: `n${i}`, target: `n${i + 1}`, label: "" })),
+      });
+    panel({ template: wide(16) });
+    expect(screen.getByRole("status")).toHaveTextContent(/Names are about 4px tall in a window that shows it all, too small to read/);
+    expect(screen.getByRole("status", { name: /Layout score (9\d|100) out of 100/ })).toBeInTheDocument();
+    cleanup();
+    panel({ template: wide(4) });
+    expect(screen.getByRole("status")).not.toHaveTextContent(/too small to read/);
   });
 
   it("shows a finding on the canvas while it's pointed at", async () => {

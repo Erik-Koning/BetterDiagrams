@@ -8,7 +8,9 @@
 export { ARRANGE_SCOPES, arrangeDiagram, arrangePlan, type ArrangePlan, type ArrangeRequest, type ArrangeScope } from "./arrange";
 export { BUILD_OPS, buildDiagram, type BuildRefusal, type BuildRequest, type BuildResult } from "./build";
 export { checkDiagram, fixDiagram, unplacedIds, updateDiagramState } from "./check";
+export { compareLayouts, optionLines, type LayoutComparison, type LayoutOption, type LayoutPick } from "./compare";
 export { committedAt, standingOf, type DiagramHistory, type DiagramStanding } from "./history";
+export { formatDiagram } from "../disk/format";
 export type { AgentDocuments, AgentHost } from "./host";
 export { createMcpServer, serveStdio, type McpContent, type McpServer, type McpServerOptions, type McpTool } from "./mcp";
 export { CLOUDS, DIAGRAM_KINDS, methodsOf, promptKindOf, schemaAnswer, schemaPrompt, type DiagramKind, type SchemaRequest } from "./prompt";

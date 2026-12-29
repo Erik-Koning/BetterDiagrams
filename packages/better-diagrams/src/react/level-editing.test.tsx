@@ -300,14 +300,14 @@ describe("the ways to see a boundary map", () => {
     open();
     fireEvent.click(screen.getByRole("button", { name: /^View/ }));
     const radios = within(await screen.findByRole("group", { name: "Boundary map" })).getAllByRole<HTMLInputElement>("radio");
-    expect(radios.map((r) => [r.closest("label")!.querySelector(".as-menu__label")!.textContent, r.checked])).toEqual([["Map", true], ["Focus", false], ["Summary", false]]);
+    expect(radios.map((r) => [r.closest("label")!.querySelector(".as-menu__label")!.textContent, r.checked])).toEqual([["Map", true], ["Compact", false], ["Summary", false]]);
   });
 
   it("is the document's setting, one undo step, and gone again for the map", async () => {
     const { into, latest, shown, container } = open();
     await into("orders");
     expect(container.querySelector(".as-brief")).toBeNull();
-    await choose("Focus");
+    await choose("Compact");
     await waitFor(() => expect(shown("ghost:crm")!.querySelector(".as-brief")).toBeTruthy());
     expect(latest().settings).toEqual({ boundaryView: "focus", inferBoundary: true });
     // What the line said is under the name of what it goes to.
@@ -625,7 +625,7 @@ describe("a level and the one above it", () => {
     const before = JSON.stringify(api!.getTemplate());
     fireEvent.click(await viewMenu());
     await waitFor(() => expect(shown("ghost:crm")).toBeTruthy());
-    for (const name of ["Focus", "Summary", "Map"]) {
+    for (const name of ["Compact", "Summary", "Map"]) {
       fireEvent.click(within(screen.getByRole("group", { name: "Boundary map" })).getByRole("radio", { name: new RegExp(`^${name}`) }));
       await waitFor(() => expect(!!shown("boundary::left")).toBe(name === "Summary"));
       expect(JSON.stringify(api!.getTemplate())).toBe(before);

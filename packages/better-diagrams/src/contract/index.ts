@@ -506,6 +506,8 @@ export {
   type LayoutCandidate,
   type PolishOptions,
 } from "./arrange";
+// An arrangement said in rows of box ids, for whoever knows what belongs beside what.
+export { SketchError, parseSketch, sketchLayout, type LayoutSketch, type SketchResult, type SketchRows } from "./sketch";
 export {
   buildScene,
   LAYOUT_LINT_RULES,

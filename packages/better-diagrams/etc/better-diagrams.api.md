@@ -1135,6 +1135,7 @@ export interface DiagramNode {
     team?: string;
     textAlign?: NodeTextAlign;
     textVAlign?: NodeTextVAlign;
+    trustBoundary?: boolean;
     url?: string;
     // (undocumented)
     w: number;
@@ -1174,6 +1175,7 @@ export type DiagramNodeData = {
     plain?: boolean;
     locked?: boolean;
     collapsed?: boolean;
+    trustBoundary?: boolean;
     date?: DiagramDate;
     startDate?: DiagramDate;
     textAlign?: NodeTextAlign;
@@ -3482,6 +3484,9 @@ export type LayoutRuleId = (typeof LAYOUT_RULE_IDS)[number];
 // @public (undocumented)
 export type LayoutShape = (typeof LAYOUT_SHAPES)[number];
 
+// @public
+export type LayoutSketch = Readonly<Record<string, SketchRows>>;
+
 // @public (undocumented)
 export type LayoutSpacing = (typeof LAYOUT_SPACINGS)[number];
 
@@ -4421,6 +4426,9 @@ export function parseOpenLineageEvents(input: string | unknown): unknown[];
 
 // @public
 export function parseOutline(text: string): OutlineItem[];
+
+// @public
+export function parseSketch(text: string): LayoutSketch;
 
 // @public
 export function parseSqlDdl(sql: string): ParsedDdl;
@@ -5635,6 +5643,27 @@ export function silhouettePath(shape: NodeShape, x: number, y: number, w: number
 opts?: {
     radius?: number;
 }): Silhouette;
+
+// @public
+export class SketchError extends Error {
+    constructor(problems: readonly string[]);
+    // (undocumented)
+    readonly problems: readonly string[];
+}
+
+// @public
+export function sketchLayout(template: DiagramTemplate, sketch: LayoutSketch, options?: ArrangeOptions): SketchResult;
+
+// @public (undocumented)
+export interface SketchResult {
+    left: string[];
+    locked: string[];
+    // (undocumented)
+    template: DiagramTemplate;
+}
+
+// @public
+export type SketchRows = ReadonlyArray<ReadonlyArray<string | null>>;
 
 // @public
 export function snapNodesIntoZones(template: DiagramTemplate, opts?: {

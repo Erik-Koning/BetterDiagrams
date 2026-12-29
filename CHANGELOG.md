@@ -3,6 +3,43 @@
 All notable changes to `@mosphere/better-diagrams`. The public API is pinned in
 `packages/better-diagrams/etc/*.api.md`; a change there is listed here.
 
+## Unreleased
+
+### Added
+
+- **Rows: say how a diagram is arranged in words.** A few lines of box ids, one line to a row, with a section for
+  the inside of each group. Sizes, gaps and lines are worked out from them: `sketchLayout`, `parseSketch` and
+  `SketchError` in the contract, `bd-layout place --rows`, and `rows` on the agents' arrange tool.
+- **`better-diagrams compare <file>`** draws a diagram arranged up to four ways on one sheet, your rows among
+  them, and `--pick B` writes the one you want. For agents without a terminal it is the tool
+  `compare_better_diagram_layouts`. The Claude Code skill uses it for anything with groups or more than a dozen boxes.
+- **`better-diagrams <file> --vscode`** opens the file in the VS Code extension rather than the browser.
+- **An offer to arrange**, in one line, when a diagram opens with its names covered by lines or boxes. Nothing
+  moves unless you take it, and one Undo takes it back. Close it and it isn't made again for that arrangement.
+- **Trust boundary**, a switch on a group in a data flow diagram (`trustBoundary` in the document). Once one
+  group is marked, the check for unprotected flows counts only the marked ones.
+- The Layout panel says when the names would be too small to read in a window that shows the whole diagram. The
+  score is not affected.
+
+### Changed
+
+- **Best fit picks the more compact of two arrangements that measure alike**, when the first would be too small to
+  read. `arrangeBest`, which agents and `bd-layout best` use, now considers everything the editor's Best fit does.
+- The Boundary map's **Focus** is called **Compact**. Documents that chose it are unchanged.
+- The first double-click that opens an empty box says how to rename one instead (`F2`).
+- `"status": "active"` is kept when a file says it. It still draws as no status, and compares as equal to none.
+
+### Fixed
+
+- **Exported pictures cut off a line that swung out past the outermost box.** The page now holds every line and
+  its words.
+- A wrapped box is exported as the canvas draws it in the plain look: the icon beside the name instead of over the
+  first words of the description. A single word too long for its box breaks, there and when the box is measured,
+  so a box that holds one grows taller when it is next opened.
+- An exported name that just fits is no longer shortened to make room for a "…" it doesn't need.
+- **A file edited by another program in the moment after it was linked or made** ("New file on disk…") now reloads
+  in the editor. The file watcher took that edit for how the file had always been, and said nothing.
+
 ## 0.9.0 — 2026-12-27
 
 ### Added

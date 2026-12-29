@@ -32,7 +32,7 @@ export const levelSideText = (side: LevelSide, functions: boolean) => (functions
 /** The ways to see a boundary map, as the View menu offers them. */
 export const BOUNDARY_VIEW_TEXT: Record<BoundaryView, { name: string; hint: string; title: string }> = {
   map: { name: "Map", hint: "boxes, words on the lines", title: "Everything round the box as a box of its own, with what each line says on it: how it all relates" },
-  focus: { name: "Focus", hint: "icons and names, close in", title: "Everything round the box as an icon and a name close to it, with what its line says underneath: the room goes to what is inside" },
+  focus: { name: "Compact", hint: "icons and names, close in", title: "Everything round the box as an icon and a name close to it, with what its line says underneath: the room goes to what is inside" },
   summary: { name: "Summary", hint: "one card a side", title: "Everything round the box listed on a card a side, joined by one arrow: point at a name, or at a box inside, to see its own lines, and click it to keep them" },
 };
 

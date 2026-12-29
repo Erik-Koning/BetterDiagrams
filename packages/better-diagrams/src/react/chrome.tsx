@@ -986,7 +986,7 @@ export const SHORTCUT_GROUPS: Record<"architecture" | "sequence", ReadonlyArray<
         ["⇧+mod+S", "Save as… (when the host offers it)"],
         ["mod+A", "Select all"],
         ["F2 / Enter", "Rename the selection"],
-        ["Double-click", "Name a box · open one with ⊞ inside"],
+        ["Double-click", "Open a box or group · edit a note, a line's words or a small icon's name"],
         ["Delete", "Delete selection (cascades into groups)"],
         ["Esc", "Close a panel · drop the selection · clear highlighting · leave a level"],
         ["?", "This sheet"],

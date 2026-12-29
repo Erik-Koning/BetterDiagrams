@@ -332,6 +332,10 @@ const CONTRACT_EXPORTS = [
   "hasPlacement",
   "layoutCandidates",
   "polishLayout",
+  // an arrangement said in rows
+  "SketchError",
+  "parseSketch",
+  "sketchLayout",
   "settleLines",
   "restyleLines",
   "rerouteAfterMove",

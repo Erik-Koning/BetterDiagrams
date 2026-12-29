@@ -83,8 +83,9 @@ to each other"):
 /plugin install better-diagrams@better-diagrams
 ```
 
-It has Claude read the format, find out what is true in your code, write the file, check it, look at a
-picture of it, and open it in your browser. The page follows the file as Claude changes it, and what you
+It has Claude read the format, find out what is true in your code, write the file, check it, say in
+[rows](#rows-an-arrangement-in-words) how it should be arranged and compare that with the editor's own
+arrangements, look at a picture of it, and open it in your browser, or in a tab when you are in VS Code. The page follows the file as Claude changes it, and what you
 move is saved to the file. The skill is one file, `plugins/better-diagrams/skills/better-diagrams/SKILL.md`,
 for any agent that reads skills: `npx skills add Erik-Koning/BetterDiagrams` installs it in the others.
 
@@ -166,7 +167,7 @@ each. **Not covered** says where a notation goes further than this package does.
 | Method | What it shows | How it is drawn here | Not covered |
 |---|---|---|---|
 | **SysML requirement and block diagrams** | Hardware and software as one system, traced to its requirements | `sysml-*` kinds; satisfy, verify, derive, refine, trace · [example](templates/examples/methods/sysml-requirements.json) | The diagrams, not the SysML 2 language: no textual notation or parametrics |
-| **Threat model (STRIDE)** | Where a system can be attacked | A data flow diagram with trust boundaries (`group`) and threats as tags; the checks point at flows that cross one · [example](templates/examples/methods/dfd-threat-model.json) |  |
+| **Threat model (STRIDE)** | Where a system can be attacked | A data flow diagram with trust boundaries (a `group` with **Trust boundary** on) and threats as tags; the checks point at flows that cross one · [example](templates/examples/methods/dfd-threat-model.json) |  |
 | **Fault tree, attack tree** | What combination of causes leads to a failure, or to a breach | `ft-*` kinds with AND and OR gates · [example](templates/examples/methods/attack-tree.json) | Probabilities are written, not computed |
 | **Assurance case (GSN)** | Why a system, or an AI model, is safe enough: claims down to evidence | `gsn-*` kinds; the checks find a claim with no evidence · [example](templates/examples/methods/gsn-assurance-case.json) | No modules or patterns |
 | **Causal loop diagram** | The feedback that makes a system behave as it does | `cl-*` kinds; + and − at the lines' ends · [example](templates/examples/methods/causal-loop.json) |  |
@@ -1116,7 +1117,7 @@ that one; *Tidy* lets it all go again.
 
 - **Map** (the default): every neighbour a box, with what each line says on it. *How does this relate
   to what is round it?*
-- **Focus**: every neighbour an icon and a name, close to the frame, with what its line says underneath.
+- **Compact** (`"focus"` in a document): every neighbour an icon and a name, close to the frame, with what its line says underneath.
   The room goes to the middle. *What is in here?*
 - **Summary**: one card a side, listing what stands there, and one arrow for all of its lines. Point at a
   name, or at a box inside, to see its own lines, and press the arrow for all of that side's. *What does
@@ -2954,7 +2955,7 @@ The schema and editor cover C4's notational essentials:
 | **Tags + filter** | `node.tags` and `field.tags`; the View tag filter dims non-matching nodes — a table whose row carries the tag is kept, and its other rows dim — dim only, never hide, so the filter can't touch what persists |
 | **Doc links** | `node.url` renders an ↗ affix (a real link in read-only); View → Show link buttons hides the affixes without touching the document, and a multi-selection's inspector offers **Clear links** to drop them from every selected node at once |
 | **Team ownership** | `node.team` renders a tag riding the node's edge, coloured stably per team name (same hue on screen and in image exports); View → Show team badges toggles them while editing |
-| **Lifecycle status** | `node.status`: `proposed` (dotted) / `planned` (dashed) / `stubbed` (heavy construction dashes + faint hatch — scaffolding with no implementation) / `dark` (black/white hazard-tape outline — built and shipped but not yet enabled) / `active` (default, never stored) / `deprecated` (dimmed, salmon status text sharpening to red on hover/selection) / `retired` (dimmed + struck through). Every dulled stage brightens to full strength under the cursor so its label stays readable. Same conventions in image exports; C4-PlantUML gets `$tags` |
+| **Lifecycle status** | `node.status`: `proposed` (dotted) / `planned` (dashed) / `stubbed` (heavy construction dashes + faint hatch — scaffolding with no implementation) / `dark` (black/white hazard-tape outline — built and shipped but not yet enabled) / `active` (the default; kept when a file says it, never drawn) / `deprecated` (dimmed, salmon status text sharpening to red on hover/selection) / `retired` (dimmed + struck through). Every dulled stage brightens to full strength under the cursor so its label stays readable. Same conventions in image exports; C4-PlantUML gets `$tags` |
 | **Version tag** | `meta.versionTag` ("v2.1", "2026-Q3 draft") renders as a corner notice — `meta.versionTagPosition` picks the corner; click it to edit, View → Set version tag… to create one. Stamped into image exports |
 | **Lock** | `node.locked` / zone lock pins an element against drags and resizes |
 | **Search** | ⌘K, matches id/label/description/kind/tags, Enter cycles and centres |
@@ -3521,7 +3522,7 @@ docs/BetterDiagram.json` from any folder.
 
 #### For an agent, or a CI job
 
-`prompt`, `check` and `render` don't open the editor or change a diagram.
+`prompt`, `check` and `render` don't open the editor or change a diagram; `compare` changes one only with `--pick`.
 
 ```bash
 npx @mosphere/better-diagrams prompt                               # the format: the prompt the editor gives its own AI
@@ -3530,6 +3531,8 @@ npx @mosphere/better-diagrams prompt --clouds aws --methods idef0  # with a clou
 npx @mosphere/better-diagrams prompt --out /tmp/format.md          # into a file, for an agent to read
 npx @mosphere/better-diagrams check docs/*.json                    # what the editor would drop or change as it saves each
 npx @mosphere/better-diagrams render docs/Context.json             # a picture of it: docs/Context.png
+npx @mosphere/better-diagrams compare docs/Context.json            # it arranged up to four ways, side by side
+npx @mosphere/better-diagrams docs/Context.json --vscode           # open it in VS Code, not the browser
 npx @mosphere/better-diagrams mcp docs                             # the same and more as an MCP server, for one folder
 ```
 
@@ -3544,6 +3547,14 @@ dress it. A file with no positions is drawn as Best fit would lay it out. A PNG 
 browser on the machine (Chrome, Edge, Chromium or Brave, or the one `BD_BROWSER` names), started without
 a window and with nothing to load, or by `@resvg/resvg-js` when that is installed. With neither, it
 says so and exits 1; an SVG needs neither.
+
+`compare` draws one diagram arranged several ways on one sheet, each with a letter: your
+[rows](#rows-an-arrangement-in-words) if you give some (`--rows <rows.txt>`), the diagram as it is now, and
+the best of the editor's own arrangements, four at most. Look at the sheet, then run it again with
+`--pick B` to write the file as the one you want.
+
+`--vscode` opens the file in the extension's editor, in VS Code, VS Code Insiders or Cursor. Where the
+extension isn't installed, or is too old to answer, it says so and exits 1.
 
 `mcp` speaks the Model Context Protocol on stdin and stdout. Its tools read, write, check, draw, arrange
 and build on the diagrams in the folder it is given, and refuse anything outside it. It opens no port and
@@ -3931,13 +3942,20 @@ pushed on top of each other, and a picture too dense to read on one screen (repo
 in the cost, but taking nothing off the score, since it depends on how big the picture is). Its cost (what an
 arrangement is chosen by) counts how small the words come out when the picture is fitted to a
 window, since readers named size more than anything else when choosing between two pictures; the
-score doesn't, so a long or tall picture is never marked down for its shape. See `LAYOUT_RULES`
+score doesn't, so a long or tall picture is never marked down for its shape. The Layout panel says instead
+when the names would be too small to read in a window that shows the whole diagram, and Best fit takes the
+more compact of two pictures that measure alike when the first would be. See `LAYOUT_RULES`
 for each rule. A box can opt out with the tag `lint-ignore:<rule>`. `LAYOUT_LINT_RULES` puts them
 in the Checks menu, if a host wants that.
 
 The score is 100 less what's found, down to 40; below that it keeps falling ever more slowly, so a
 picture with 30 problems and one with 300 read differently instead of both saying 0. No one rule can
 take it below about 20 on its own. The Layout panel shows the counts beside it.
+
+A diagram that opens with a low score and its names covered gets one line over the canvas offering to
+arrange it: mostly one an AI wrote with positions of its own. Nothing moves unless it is taken, one Undo puts
+it back, and closed, it isn't made again for that arrangement in that browser. It isn't made to a viewer, on
+a roadmap, or by a host that hides the Arrange menu (`controls`).
 
 **Directed flow** (`settings.arrange: "directed"`, `directedLayout`) is the arrangement for a
 flow. Every other one decides which lines run backward before it counts a crossing; this one prices
@@ -4011,6 +4029,31 @@ needs is copied (geometry, kinds, icons, line styles and anchors, and how the do
 every word, in any script, becomes a pseudo-word of the same shape; ids, fields and providers are
 renumbered; and everything else (tags, links, teams, people, dates, host data) is left behind.
 
+#### Rows: an arrangement in words
+
+Someone who knows what a diagram means knows what belongs beside what, and so does a model that has read
+the code; neither wants to work out coordinates. Rows say it in text, and the sizes, gaps and lines are
+worked out from them:
+
+```text
+web  api  mail
+core core core
+
+[core]
+orders billing .
+.      ledger  audit
+```
+
+Each line is a row and each word a box's id. Boxes on a line stand side by side, a name repeated covers
+those cells, and a dot is an empty one. The first rows are the top level, where a group or zone is one name;
+`[core]` starts the rows of what is inside `core`. `#` starts a comment. A frame with no rows of its own
+keeps what it holds as it was, and a box the rows leave out is placed beside what it's wired to. A name that
+isn't in the diagram, or that covers cells which don't make a rectangle, is an error that says which.
+
+`sketchLayout(doc, rows)` does it from code (`parseSketch` reads the text, `SketchError.problems` lists what
+doesn't fit), `bd-layout place --rows` and `better-diagrams compare --rows` from a terminal, and an agent's
+arrange tool takes them as `rows`. The next Tidy arranges over them, as it does over any placement by hand.
+
 **A model that places well keeps what it placed.** After a generation, `arrangeBest` measures both:
 the model's arrangement is polished and kept unless the auto-placer's scores clearly better, so a
 model that gets better at this keeps more of its choices, with no setting to flip, and one that
@@ -4026,6 +4069,7 @@ bd-layout add diagram.json --write           # Place only the boxes with no posi
 bd-layout place diagram.json --direction down --algorithm tree --out placed.json
 bd-layout place diagram.json --mode directed --priority balanced --write
 bd-layout place diagram.json --mode context-map --hub orders --write
+bd-layout place diagram.json --rows rows.txt --write   # In the rows you wrote.
 bd-layout best diagram.json --write          # What to run after a model writes a diagram.
 ```
 
@@ -4109,12 +4153,11 @@ Four places the conventions could not be copied verbatim, and why:
 
 - **`⌘K` is search, not link.** It predates this, is advertised in the search field, and works
   from inside any input. Links take `⌘⇧K`.
-- **Double-click names an empty box, and opens a full one.** On a box with something inside
-  (its `⊞ n` badge) double-click is the drill gesture; on an empty one it opens the name in
-  place, as in any editor. It used to drill into every box, and an empty level ringed with ghost
-  stand-ins for the neighbours read as a zoomed-in copy of the diagram, not the start of a
-  breakdown — that level is now *Open its level* on the right-click menu. `F2` (or `Enter` on a
-  single selection) renames any box; a text note and an edge label edit on double-click.
+- **Double-click opens a box, and doesn't rename it.** That is the way into a level, empty or
+  not, so an empty box opens on an empty level to build in. `F2` (or `Enter` on a single
+  selection) renames any box, which a line at the foot of the canvas says the first time a
+  double-click opens an empty one. A text note, an edge label and a small icon's name edit on
+  double-click.
 - **Arrow keys move the selection, not the focused node.** React Flow's built-in nudge only
   moves the one node with DOM focus and can't move a multi-selection, so `disableKeyboardA11y`
   turns it off and the editor owns all four arrows. With nothing selected they fall through to
@@ -4192,8 +4235,10 @@ file), `#betterDiagramsPrompt` (the same prompt handed to the person instead, in
 and on the clipboard, since the chat never shows an extension tool's answer) and
 `#betterDiagramsValidate` (what the editor would repair or drop in a file, its Checks, how its
 layout measures and how new it is) and `#betterDiagramsArrange` (the editor's arrangements,
-applied to the file: all of a diagram the agent has just made, only the boxes it added to one a
-person has edited or committed, with `placeAdded`). They are the tools `better-diagrams mcp` serves, from one source
+applied to the file, or the agent's own [rows](#rows-an-arrangement-in-words): all of a diagram the agent has
+just made, only the boxes it added to one a person has edited or committed, with `placeAdded`).
+`#betterDiagramsRender` and `#betterDiagramsCompare` show it a picture of a file, and the file arranged
+several ways, where VS Code and the model can take pictures. They are the tools `better-diagrams mcp` serves, from one source
 (`packages/better-diagrams/src/agent`). For agents that read files instead, **Better Diagrams: Add Agent Instructions…** writes
 the same format into the repo and points `AGENTS.md`, `CLAUDE.md` or
 `.github/copilot-instructions.md` at it, and the extension offers to refresh that file when a later

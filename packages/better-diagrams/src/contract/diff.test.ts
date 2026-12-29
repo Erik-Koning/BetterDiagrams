@@ -51,6 +51,12 @@ describe("diffTemplates", () => {
     expect(d.summary).toEqual({ added: 1, removed: 1, changed: 1 });
   });
 
+  it("reads a status written out as active as no change from none", () => {
+    const [plain, active, dark] = [{}, { status: "active" }, { status: "dark" }].map((more) => ({ version: 1, nodes: [node(more)], edges: [] }) as DiagramTemplate);
+    expect(diffTemplates(plain!, active!).nodes.changed).toEqual([]);
+    expect(diffTemplates(active!, dark!).nodes.changed).toEqual([{ id: "n", fields: ["status"] }]);
+  });
+
   it("ignores pure moves and resizes", () => {
     const base = doc([node({ id: "a", x: 0, y: 0, w: 170 })]);
     const current = doc([node({ id: "a", x: 500, y: 300, w: 220 })]);

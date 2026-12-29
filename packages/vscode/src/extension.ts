@@ -15,9 +15,11 @@
  *   Better Diagrams: Toggle Light/Dark                          (the editor's theme)
  *   Better Diagrams: Add Agent Instructions…                    (for agents that read files)
  *   #betterDiagramsSchema, #betterDiagramsValidate               (tools for agents in VS Code's chat)
+ *   vscode://mosphere.better-diagrams-vscode/open?path=…          (a file, from `better-diagrams <file> --vscode`)
  *   #betterDiagramsPrompt                                        (the prompt from the chat, in a tab and copied, for a person)
  */
 import { homedir } from "node:os";
+import { isAbsolute } from "node:path";
 import * as vscode from "vscode";
 import {
   EXAMPLE_SEQUENCE,
@@ -255,6 +257,20 @@ async function newDiagram(): Promise<void> {
   await vscode.commands.executeCommand("vscode.openWith", target, VIEW_TYPE);
 }
 
+/**
+ * A link to a diagram on this computer, which `better-diagrams <file>
+ * --vscode` opens. VS Code has asked the person whether to follow it. It
+ * opens a file and does nothing else, whoever wrote the link.
+ */
+async function openLinked(uri: vscode.Uri): Promise<void> {
+  const path = new URLSearchParams(uri.query).get("path") ?? "";
+  if (uri.path !== "/open" || !isAbsolute(path) || !/\.json$/i.test(path)) {
+    void vscode.window.showErrorMessage("That link doesn't name a diagram: it wants the full path of a .json file.");
+    return;
+  }
+  await openFromFile(vscode.Uri.file(path));
+}
+
 /** `betterDiagrams.activeIsDiagram`: the active text editor holds a diagram, so the title bar offers to open it. */
 function trackActiveDiagram(): vscode.Disposable {
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -313,6 +329,7 @@ export function activate(context: vscode.ExtensionContext): void {
       saveAsCommand((uri) => provider.settled(uri)),
     ),
     followSaveAs(log),
+    vscode.window.registerUriHandler({ handleUri: openLinked }),
     vscode.commands.registerCommand("betterDiagrams.new", newDiagram),
     vscode.commands.registerCommand("betterDiagrams.newFromExample", newFromExample),
     vscode.commands.registerCommand("betterDiagrams.deriveSequence", deriveSequence),
@@ -348,6 +365,8 @@ export function activate(context: vscode.ExtensionContext): void {
         });
         return asked;
       }),
+      // Nor can a link: VS Code asks before it hands one over.
+      vscode.commands.registerCommand("betterDiagrams.test.link", openLinked),
     );
   } else {
     offerFreshInstructions(context.workspaceState, version).catch((error) => log.error(`Couldn't look at the agent instructions: ${error}`));

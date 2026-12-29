@@ -1,8 +1,8 @@
 /**
- * `better-diagrams prompt`, `check`, `render` and `mcp` — for an agent, or a CI
+ * `better-diagrams prompt`, `check`, `render`, `compare` and `mcp` — for an agent, or a CI
  * job, that writes diagrams without the editor: the format to write, what the
  * editor would make of a file once it is written, and the picture it shows.
- * None of the three changes a diagram. `mcp` offers the same, and the tools
+ * None of them changes a diagram but `compare --pick`. `mcp` offers the same, and the tools
  * that do change one, to an agent that has no shell to run these in.
  *
  *   better-diagrams prompt [architecture | tasks | sequence]
@@ -29,6 +29,15 @@
  *         --scale <n>                  pixels to a CSS pixel in a .png, default 2
  *       A .png takes a Chromium browser or @resvg/resvg-js; an .svg takes neither.
  *
+ *   better-diagrams compare <file.json>
+ *       Its arrangements side by side in one picture, lettered, beside the file as
+ *       -layouts.png: as it stands, and the best of the editor's own.
+ *         --rows <rows.txt>            and one of yours: who stands beside whom, a row a
+ *                                      line (README, Rows). First on the sheet
+ *         --pick <letter>              write the file as that one, and draw nothing
+ *         --out <picture.png | .svg>   somewhere else, or as an SVG
+ *         --theme light|dark           default light
+ *
  *   better-diagrams mcp [folder]
  *       A Model Context Protocol server on stdin and stdout, whose tools read,
  *       write, check, arrange and draw the diagrams in that folder (this one).
@@ -38,12 +47,13 @@ import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { extname, join, resolve } from "node:path";
 
-export const COMMANDS = ["prompt", "check", "render", "mcp"];
+export const COMMANDS = ["prompt", "check", "render", "compare", "mcp"];
 
 export const COMMAND_USAGE = [
   "better-diagrams prompt [architecture | tasks | sequence] [--clouds aws,azure,gcp] [--methods <a,b>] [--kinds <a,b>] [--no-geometry] [--out <format.md>]",
   "better-diagrams check <file.json>... [--kinds <a,b>] [--icons <a,b>] [--json]",
   "better-diagrams render <file.json> [--out <picture.png | picture.svg>] [--level <id>] [--theme light|dark] [--look marketing|technical] [--scale <n>]",
+  "better-diagrams compare <file.json> [--rows <rows.txt>] [--pick <letter>] [--out <picture.png | picture.svg>] [--theme light|dark]",
   "better-diagrams mcp [folder]",
 ];
 
@@ -54,6 +64,7 @@ const FLAGS = {
   prompt: { lists: ["clouds", "methods", "kinds"], values: ["out"], switches: ["no-geometry", "help"] },
   check: { lists: ["kinds", "icons"], values: [], switches: ["json", "help"] },
   render: { lists: [], values: ["out", "level", "theme", "look", "scale"], switches: ["help"] },
+  compare: { lists: [], values: ["rows", "pick", "out", "theme"], switches: ["help"] },
   mcp: { lists: [], values: [], switches: ["help"] },
 };
 
@@ -202,6 +213,20 @@ async function agentTools() {
   return { tools, documents };
 }
 
+const pictureKind = (out) => {
+  const kind = extname(out).toLowerCase();
+  if (kind !== ".png" && kind !== ".svg") throw new Misuse(`--out is a .png or an .svg, not ${out}`);
+  return kind;
+};
+
+const textOf = async (file) => {
+  try {
+    return await readFile(file, "utf8");
+  } catch (error) {
+    throw new Misuse(`${file} can't be read: ${error.message}`);
+  }
+};
+
 async function render(words, flags) {
   if (words.length !== 1) throw new Misuse("render wants one diagram file");
   const { tools, documents } = await agentTools();
@@ -211,14 +236,8 @@ async function render(words, flags) {
   const scale = flags.scale === undefined ? 2 : Number(flags.scale);
   if (!(scale > 0 && scale <= 8)) throw new Misuse(`--scale is a number up to 8, not ${flags.scale}`);
   const out = flags.out ?? `${file.replace(/\.json$/i, "")}${flags.level ? `-${flags.level.replace(/[^\w.-]+/g, "-")}` : ""}.png`;
-  const kind = extname(out).toLowerCase();
-  if (kind !== ".png" && kind !== ".svg") throw new Misuse(`--out is a .png or an .svg, not ${out}`);
-  let text;
-  try {
-    text = await readFile(file, "utf8");
-  } catch (error) {
-    throw new Misuse(`${file} can't be read: ${error.message}`);
-  }
+  const kind = pictureKind(out);
+  const text = await textOf(file);
   const host = { ...documents, says: { confirm: "", undo: false } };
   const picture = tools.drawDiagram(host, file, text, { theme, look, level: flags.level });
   if (picture.report) return { code: 2, out: "", note: picture.report };
@@ -236,6 +255,41 @@ async function render(words, flags) {
   }
   save(out, drawn);
   return { code: 0, out: `${resolve(out)}\n`, note: notes.join("\n") };
+}
+
+async function compare(words, flags) {
+  if (words.length !== 1) throw new Misuse("compare wants one diagram file");
+  const { tools, documents } = await agentTools();
+  const [file] = words;
+  const theme = oneOf(flags, "theme", tools.PICTURE_THEMES);
+  const out = flags.out ?? `${file.replace(/\.json$/i, "")}-layouts.png`;
+  const kind = pictureKind(out);
+  if (flags.pick !== undefined && flags.out !== undefined) throw new Misuse("--pick writes the diagram and draws nothing, so it takes no --out");
+  const text = await textOf(file);
+  const rows = flags.rows === undefined ? undefined : await textOf(flags.rows);
+  if (rows !== undefined && !rows.trim()) throw new Misuse(`${flags.rows} has no rows in it`);
+  const host = { ...documents, says: { confirm: "", undo: false } };
+  const sheet = await tools.compareLayouts(host, file, text, { rows, theme, format: (doc) => tools.formatDiagram(resolve(file), doc) });
+  if (sheet.report) return { code: 2, out: "", note: sheet.report };
+  const given = flags.rows === undefined ? "" : ` --rows ${flags.rows}`;
+  const lines = tools.optionLines(sheet.options, (option) => (option.pick ? `--pick ${option.letter} writes it.` : "Nothing to write."));
+  if (flags.pick !== undefined) {
+    const option = sheet.options.find((o) => o.letter === flags.pick.toUpperCase());
+    if (!option) throw new Misuse(`--pick is ${sheet.options.map((o) => o.letter).join(", ")}, not ${flags.pick}`);
+    if (option.text !== text) save(file, option.text);
+    return { code: 0, out: `${resolve(file)}\n`, note: `${option.text === text ? "Left as it is" : "Written as"}: ${option.name}, ${option.width} × ${option.height}, score ${option.score}` };
+  }
+  let drawn = sheet.svg;
+  if (kind === ".png") {
+    try {
+      drawn = await tools.svgToPng(sheet.svg, { width: sheet.width, height: sheet.height, scale: 1 });
+    } catch (error) {
+      if (!(error instanceof tools.NoRaster)) throw error;
+      return { code: 1, out: "", note: [`better-diagrams: ${error.message}`, ...lines].join("\n") };
+    }
+  }
+  save(out, drawn);
+  return { code: 0, out: `${resolve(out)}\n`, note: [...lines, `To keep one: better-diagrams compare ${file}${given} --pick <letter>`].join("\n") };
 }
 
 async function mcp(words) {
@@ -269,7 +323,7 @@ export async function runCommand(command, argv) {
       await write(process.stderr, `usage: ${COMMAND_USAGE[COMMANDS.indexOf(command)]}\n`);
       return 0;
     }
-    const { code, out, note } = await { prompt, check, render, mcp }[command](words, flags);
+    const { code, out, note } = await { prompt, check, render, compare, mcp }[command](words, flags);
     await write(process.stdout, out);
     if (note) await write(process.stderr, `${note}\n`);
     return code;

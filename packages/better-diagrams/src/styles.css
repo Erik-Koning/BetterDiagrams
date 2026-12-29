@@ -7362,6 +7362,31 @@ input.as-lane__name {
 .as-errorbar--notes .as-errorbar__text {
   color: var(--as-text);
 }
+.as-errorbar--offer {
+  align-items: center;
+}
+/* Nothing has failed: the close button isn't a warning. */
+.as-errorbar.as-errorbar--notes .as-btn {
+  color: var(--as-text-dim);
+}
+.as-errorbar.as-errorbar--notes .as-btn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--as-accent) 18%, transparent);
+  color: var(--as-text);
+}
+.as-errorbar__do {
+  flex: none;
+  padding: 3px 10px;
+  border: 1px solid color-mix(in srgb, var(--as-accent) 55%, transparent);
+  border-radius: var(--as-radius-sm);
+  background: transparent;
+  color: var(--as-text);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.as-errorbar__do:hover {
+  background: color-mix(in srgb, var(--as-accent) 18%, transparent);
+}
 .as-errorbar__list {
   max-height: 160px;
   margin: 6px 0 0;

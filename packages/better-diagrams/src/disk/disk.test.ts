@@ -22,7 +22,7 @@ import {
 import { createServer, request, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { displayOf, writeFileAtomic } from "./files";
 import { formatDiagram, plainJson } from "./format";
@@ -261,6 +261,39 @@ describe("linked files", () => {
       expect(JSON.parse(readFileSync(b, "utf8")).meta.title).toBe("B, edited");
     } finally {
       await close();
+    }
+  });
+
+  it("are heard from when edited before the watcher has begun, and told of once", async () => {
+    // A watcher takes an edit made while it starts for how the file always was, and says nothing.
+    const listeners: Record<string, (path: string) => void> = {};
+    const events: unknown[] = [];
+    const store = createDiskStore({
+      dirs: { scratch: join(home, "scratch"), symlinks: join(home, "symlinks") },
+      logger: quiet,
+      watcher: { add: () => {}, on: (event, listener) => (listeners[event] = listener) },
+      notify: (event, data) => events.push({ event, data }),
+    });
+    try {
+      const [deaf, heard, still] = ["deaf", "heard", "still"].map((name) => {
+        const path = join(outside, `${name}.json`);
+        writeFileSync(path, JSON.stringify(plan(name)));
+        expect(store.linkFile(path)).toMatchObject({ entry: { file: `${name}.json` } });
+        return path;
+      });
+      writeFileSync(deaf, JSON.stringify(plan("deaf, edited at once")));
+      writeFileSync(heard, JSON.stringify(plan("heard, edited at once")));
+      listeners.change(heard);
+      const about = (path: string) => events.filter((e) => (e as { data: { file?: string } }).data.file === basename(path));
+      await expect.poll(() => about(deaf), { timeout: 4000 }).toHaveLength(1);
+      // Longer than the second look, so neither look says again what has been said.
+      await new Promise((done) => setTimeout(done, 3600));
+      for (const path of [deaf, heard]) {
+        expect(about(path)).toEqual([{ event: "better-diagrams:template", data: { folder: "symlinks", file: basename(path) } }]);
+      }
+      expect(about(still)).toEqual([]);
+    } finally {
+      store.close();
     }
   });
 });

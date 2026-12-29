@@ -17,6 +17,7 @@ import {
   rollUpLines,
   POINT_KINDS,
   processReads,
+  saidStatus,
   toReactFlow,
   visibleAnchor,
   visibleElements,
@@ -246,7 +247,7 @@ export function renderTemplateToC4Puml(rawTemplate: DiagramTemplate): string {
     const tech = n.description ? `, "${q(n.description)}"` : "";
     // Non-default lifecycle stages travel as C4 tags, so a host stylesheet
     // (AddElementTag) can restyle them; harmless when undefined there.
-    const tag = n.status ? `, $tags="${n.status}"` : "";
+    const tag = saidStatus(n.status) ? `, $tags="${n.status}"` : "";
     lines.push(`${indent}${macro}(${safe(n.id)}, "${q(n.label)}"${tech}${tag})`);
   };
 

@@ -163,12 +163,20 @@ export function wrapText(
   return lines.slice(0, maxLines);
 }
 
+/**
+ * How much of a line a broken word's piece takes. The widths here are a mean,
+ * which a line of several words comes close to; a dozen letters of one name
+ * can draw a tenth wider.
+ */
+const PIECE_FILL = 0.88;
+const pieceLength = (maxWidth: number, unit: number) => Math.max(1, Math.floor((maxWidth * PIECE_FILL) / unit));
+
 /** A word cut into pieces no wider than `maxWidth`, at least a character each. */
 function breakWord(word: string, size: number, font: TextFont, maxWidth: number): string[] {
   const pieces: string[] = [];
   let rest = word;
   while (approxTextWidth(rest, size, font) > maxWidth) {
-    const fit = Math.max(1, Math.floor(maxWidth / approxTextWidth("m", size, font)));
+    const fit = pieceLength(maxWidth, approxTextWidth("m", size, font));
     pieces.push(rest.slice(0, fit));
     rest = rest.slice(fit);
   }
@@ -177,6 +185,8 @@ function breakWord(word: string, size: number, font: TextFont, maxWidth: number)
 }
 
 export function ellipsise(text: string, size: number, font: TextFont, maxWidth: number): string {
+  // Room for the "…" is only wanted by text that needs one.
+  if (approxTextWidth(text, size, font) <= maxWidth) return text;
   let s = text;
   while (s.length > 1 && approxTextWidth(`${s}…`, size, font) > maxWidth) s = s.slice(0, -1);
   return s === text ? text : `${s}…`;
@@ -209,7 +219,7 @@ export function wrappedLineCount(
  */
 function countWrappedLines(text: string, size: number, font: TextFont, maxWidth: number, breakWords: boolean): number {
   const unit = size * CHAR_FACTOR[font];
-  const perPiece = Math.max(1, Math.floor(maxWidth / unit));
+  const perPiece = pieceLength(maxWidth, unit);
   let lines = 0;
   let line = 0;
   for (const [p, paragraph] of String(text).split(/\r\n|\r|\n/).entries()) {

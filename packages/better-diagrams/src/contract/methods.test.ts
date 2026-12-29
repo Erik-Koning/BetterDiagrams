@@ -198,6 +198,23 @@ describe("the checks", () => {
     expect(found(t, "dfd-boundary").map((f) => f.message)).toEqual(['"e" → "p" crosses "z", and doesn\'t say how it is protected']);
   });
 
+  it("counts every frame as a trust boundary until one is marked, then only those", () => {
+    const nodes = (marked: object) => [
+      node("e", "dfd-entity"),
+      node("office", "group"),
+      node("p", "dfd-process", { parentId: "office" }),
+      node("vault", "group", marked),
+      node("s", "dfd-store", { parentId: "vault" }),
+    ];
+    const lines = [{ source: "e", target: "p", label: "y" }, { source: "p", target: "s", label: "z" }];
+    const said = (marked: object) => found(doc(nodes(marked), lines), "dfd-boundary").map((f) => f.message.split(",")[0]);
+    expect(said({})).toEqual(['"e" → "p" crosses "office"', '"p" → "s" crosses "office" and "vault"']);
+    expect(said({ trustBoundary: true })).toEqual(['"p" → "s" crosses "vault"']);
+    // Only a frame can be one, and it survives a save.
+    const kept = validateTemplate(doc([node("a", "service", { trustBoundary: true }), node("g", "group", { trustBoundary: true })]));
+    expect(kept.nodes.map((n) => n.trustBoundary)).toEqual([undefined, true]);
+  });
+
   it("GSN and fault trees: evidence under a claim, causes under a gate", () => {
     const t = doc([node("g", "gsn-goal"), node("later", "gsn-goal", { tags: ["undeveloped"] }), node("or", "ft-or"), node("c", "ft-basic")], [{ source: "or", target: "c" }]);
     expect(found(t, "gsn-unsupported").map((f) => f.nodeIds)).toEqual([["g"]]);

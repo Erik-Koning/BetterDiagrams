@@ -220,7 +220,7 @@ test.describe("the inside of a box", () => {
     };
     const before = await share();
 
-    await choose("Focus");
+    await choose("Compact");
     await expect(crm).toContainText("Customers");
     expect(await share()).toBeGreaterThan(before);
     await expect(line).not.toHaveClass(/as-edge--dormant/);

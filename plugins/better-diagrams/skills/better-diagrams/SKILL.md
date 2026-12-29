@@ -22,7 +22,7 @@ its own, with no redirect or shell variable, so that the person is asked about i
 ## 1. Learn the format
 
 ```bash
-bd prompt --out <tmp>/bd-format.md
+bd prompt --no-geometry --out <tmp>/bd-format.md
 ```
 
 Then read that file to its end. Where it says
@@ -42,11 +42,57 @@ stands for something you found there, and you can say where. Ask about what the 
 ## 3. Write it
 
 **A new diagram** goes in `docs/<name>.json`, or where the repo keeps its others. Leave out `x`, `y`,
-`w` and `h`, then lay it out:
+`w` and `h`. With no groups and up to about a dozen boxes, lay it out from its lines:
 
 ```bash
 bd-layout best docs/<name>.json --write
 ```
+
+With groups or zones, or more boxes than that, you know better than its lines do what belongs
+together and what a reader should meet first. Write that as rows, in `<tmp>/<name>-rows.txt`:
+
+```text
+web  api  mail
+core core core
+
+[core]
+orders billing .
+.      ledger  audit
+```
+
+- One line is one row, and each word a box's id. Boxes on a line stand side by side, and a dot is an
+  empty cell. A name repeated, across or down, covers those cells: a group fills them, a box stands in
+  the middle of them at its own size.
+- The first rows are the top level, where a group or zone is one name. `[id]` starts the rows of what is
+  inside that one: a zone's groups and loose boxes under the zone, a group's boxes under the group. Give
+  every group its own, and name every box once.
+- Put what is joined next to each other, side by side or one above the other. A line between two boxes
+  in one row runs behind any box between them, so give those a row each, or move the one between.
+- Where the diagram is a flow, let it run one way: right, or down. Where most lines meet at one box, put
+  that in the middle and what it talks to round it, or at the edge facing them when they are all one side.
+- Aim for five or six boxes across the whole picture, counting those side by side inside groups: a group
+  three wide is three. Stack a wide group's boxes in two rows. Sizes, gaps and lines are worked out for you.
+
+Then see it beside the editor's own arrangements, and look at the picture:
+
+```bash
+bd compare docs/<name>.json --rows <tmp>/<name>-rows.txt --out <tmp>/<name>-layouts.png
+```
+
+It also says what is plainly wrong with your rows, what they leave out, and how tall names come out in a
+window: under 7px nobody can read them, so go narrower, or give a box an inside of its own to open.
+Judge the rest by eye. The score finds faults; it doesn't know what the diagram is for. Write the one
+that reads best by its letter:
+
+```bash
+bd compare docs/<name>.json --rows <tmp>/<name>-rows.txt --pick <letter>
+```
+
+A large diagram is too small to judge on that sheet: pick the likeliest and look at it whole (step 5).
+
+Where yours is close but something is in the wrong place, pick it, move that in the rows and compare
+again: the one you picked is on the new picture as *As it is now*. Two or three rounds is plenty. Picking
+sets the lines and their words afresh, so settle the wording first and nudge a label (`labelT`) last.
 
 **An existing diagram** may have changed in the person's browser since you last saw it, so read the
 file again now. Edit it in place and keep every id and every position. Give new boxes no `x` or `y`,
@@ -56,8 +102,8 @@ then place just those, beside what they are wired to:
 bd-layout add docs/<name>.json --write
 ```
 
-Use `best` on an existing diagram when the person asks for a new arrangement. A sequence diagram sets
-out its own layout: skip `bd-layout` for one, here and below.
+Once a person has it, `best` and `compare --pick` are for when they ask for a new arrangement. A sequence
+diagram sets out its own layout: skip `bd-layout` and `compare` for one, here and below.
 
 ## 4. Check it
 
@@ -66,7 +112,8 @@ bd check docs/<name>.json        # what the editor would drop or change
 bd-layout lint docs/<name>.json  # what is wrong with the picture
 ```
 
-Fix the file and run both again until `check` says it is fine and `lint` lists no `error`.
+Fix the file and run both again until `check` says it is fine and `lint` lists no `error`. Of the rest,
+mind a line through words, and words that could belong to another line; leave the others.
 
 ## 5. Look at it
 
@@ -76,8 +123,8 @@ bd render docs/<name>.json --out <tmp>/<name>.png
 
 Read the picture and hold it against what the person asked for: does it answer their question, does
 each line say what happens along it, can every name be read? `render` names the boxes that have an
-inside; draw each one you wrote with `--level <id>`. Change what is wrong, and go back to step 4.
-Done when you have looked at a picture made after your last change. If `render` says it can't make a
+inside; draw each one you wrote with `--level <id>`. Change what is wrong, in the rows (step 3) when it is
+where something stands, and go back to step 4. Done when you have looked at a picture made after your last change. If `render` says it can't make a
 PNG here, tell the person the diagram was checked but not looked at.
 
 ## 6. Hand it over
@@ -87,6 +134,13 @@ file as you change it. One is enough, so leave it if it is already serving this 
 
 ```bash
 bd docs/<name>.json
+```
+
+When you are running inside VS Code (`printenv TERM_PROGRAM` says `vscode`), open it as a tab there instead.
+It says so when the person hasn't the extension, or an old one: tell them, and use the browser.
+
+```bash
+bd docs/<name>.json --vscode
 ```
 
 Tell the person the link it prints and the file's path, that they can drag, rename and connect boxes

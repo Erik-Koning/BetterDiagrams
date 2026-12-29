@@ -67,6 +67,12 @@ export const VIEW_FIELDS = ["collapsed"] as const;
 /** What a diff ignores unless the caller replaces the list. */
 export const DEFAULT_DIFF_IGNORE: readonly string[] = [...POSITIONAL_FIELDS, ...VIEW_FIELDS];
 
+/** A field as a diff reads it: `active` written out is the status every element has anyway. */
+const meantBy = (item: object, key: string): unknown => {
+  const value = (item as Record<string, unknown>)[key];
+  return key === "status" && value === "active" ? undefined : value;
+};
+
 function diffCollection<T extends { id: string }>(
   base: T[],
   current: T[],
@@ -87,8 +93,7 @@ function diffCollection<T extends { id: string }>(
       .filter((key) => !ignore.has(key))
       .filter(
         (key) =>
-          JSON.stringify((before as Record<string, unknown>)[key]) !==
-          JSON.stringify((after as Record<string, unknown>)[key]),
+          JSON.stringify(meantBy(before, key)) !== JSON.stringify(meantBy(after, key)),
       )
       .sort();
     if (fields.length) changed.push({ id, fields });

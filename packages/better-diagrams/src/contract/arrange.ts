@@ -2258,7 +2258,8 @@ export function arrangeBest(template: DiagramTemplate, options: ArrangeOptions =
     const mapped = autoLayout(template, options);
     return { template: mapped, source: "placed", report: lintLayout(mapped, lintOptions) };
   }
-  const placed = autoPlace(template, options);
+  // What Tidy would draw, which compares the other ways of ranking too.
+  const placed = bestFit(template, options);
   const placedReport = lintLayout(placed, lintOptions);
   if (!hasPlacement(template)) return { template: placed, source: "placed", report: placedReport };
 

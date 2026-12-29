@@ -15,9 +15,15 @@ export {
   ARRANGE_SCOPES,
   BUILD_OPS,
   CLOUDS,
+  NoRaster,
+  PICTURE_LOOKS,
+  PICTURE_THEMES,
   DIAGRAM_KINDS,
   committedAt,
+  fittedScale,
+  optionLines,
   standingOf,
+  svgToPng,
   unplacedIds,
   updateDiagramState,
   type ArrangePlan,
@@ -28,6 +34,8 @@ export {
   type DiagramHistory,
   type DiagramKind,
   type DiagramStanding,
+  type LayoutOption,
+  type PictureRequest,
   type SchemaRequest,
 } from "@mosphere/better-diagrams/agent";
 
@@ -56,6 +64,8 @@ export const fixDiagram = here(tools.fixDiagram);
 export const arrangePlan = here(tools.arrangePlan);
 export const arrangeDiagram = here(tools.arrangeDiagram);
 export const buildDiagram = here(tools.buildDiagram);
+export const drawDiagram = here(tools.drawDiagram);
+export const compareLayouts = here(tools.compareLayouts);
 
 /**
  * The one stretch of text `longer` adds to `base`: the task-flow prompt is

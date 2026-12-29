@@ -192,6 +192,17 @@ const noBrowser = png.status === 1 && png.stderr.includes("Making a PNG needs") 
 if (noBrowser) console.log("smoke-cli: no browser on this machine, so no PNG was tried");
 else if (png.status !== 0 || readFileSync(join(work, "smoke.png")).subarray(1, 4).toString() !== "PNG") fail("better-diagrams render should draw a PNG", png.stdout + png.stderr);
 
+// Its arrangements side by side, one of them the rows it is given, and the file written as the one picked.
+writeFileSync(join(work, "rows.txt"), "b a\n");
+const sheet = agent("compare", "rough.json", "--rows", "rows.txt", "--out", "sheet.svg");
+if (sheet.status !== 0 || !readFileSync(join(work, "sheet.svg"), "utf8").includes("Your rows") || !sheet.stderr.includes("A. Your rows")) fail("better-diagrams compare should draw the arrangements", sheet.stdout + sheet.stderr);
+const picked = agent("compare", "rough.json", "--rows", "rows.txt", "--pick", "a");
+const [first, second] = JSON.parse(readFileSync(rough, "utf8")).nodes;
+if (picked.status !== 0 || !(second.x + 170 <= first.x) || second.y !== first.y) fail("better-diagrams compare --pick should write the rows", `${JSON.stringify([first, second])}\n${picked.stderr}`);
+writeFileSync(join(work, "rows.txt"), "a\nb nobody\n");
+const misfit = layout("place", rough, "--rows", "rows.txt", "--write");
+if (misfit.status !== 2 || !misfit.stderr.includes("There's no box nobody")) fail("bd-layout place --rows should say what doesn't fit", misfit.stdout + misfit.stderr);
+
 // The MCP server, from the same tarball, in both of the protocol's ways of opening.
 const lines = (messages) => messages.map((message) => `${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`).join("");
 const mcp = spawnSync("npx", [...command, "mcp", "."], {

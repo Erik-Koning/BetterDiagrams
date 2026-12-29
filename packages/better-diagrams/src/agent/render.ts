@@ -32,6 +32,8 @@ export interface PictureRequest {
   look?: StudioMode;
   /** The id of a box to draw the inside of. Default: the top level. */
   level?: string;
+  /** What this picture's own ids start with, for one that shares a page with others. */
+  idPrefix?: string;
 }
 
 export interface Picture {
@@ -58,12 +60,13 @@ export function drawDiagram(host: AgentHost, name: string, text: string, request
   if (!isDiagram(raw)) return { report: checkDiagram(host, name, text) };
   const kind = host.kindOf(raw);
   const notes: string[] = [];
+  const ids = request.idPrefix ? { gridId: request.idPrefix } : {};
   try {
     if (kind === "sequence") {
       if (request.level) return { report: `${name} is a sequence diagram: it has no levels to draw.` };
       const seq: SequenceTemplate = host.validateDoc("sequence", raw);
       const drawn = emitSequence(seq, palette, emitOptions(dress));
-      return { svg: emittedToSvg(drawn), width: drawn.width, height: drawn.height, notes };
+      return { svg: emittedToSvg(drawn, ids), width: drawn.width, height: drawn.height, notes };
     }
     const own = ownVocabulary(raw, host.VALIDATE);
     const registry = resolveRegistry(host.registry);
@@ -91,7 +94,7 @@ export function drawDiagram(host: AgentHost, name: string, text: string, request
     }
     // Style rules and the key are judged on the whole document, as on screen.
     const picture = emitTemplate(drawn, registry, palette, emitOptions({ ...dress, ...(drawn === whole ? {} : { wholeDocument: whole }) }));
-    return { svg: emittedToSvg(picture), width: picture.width, height: picture.height, notes };
+    return { svg: emittedToSvg(picture, ids), width: picture.width, height: picture.height, notes };
   } catch (error) {
     return { report: `${name} couldn't be drawn: ${(error as Error).message}` };
   }

@@ -628,7 +628,7 @@ export function wrappedTitleHeight(
   w: number,
   hasIcon: boolean,
 ): number {
-  const lines = wrappedLineCount(label, fontSize, "sans", nodeTextWidth(w, hasIcon));
+  const lines = wrappedLineCount(label, fontSize, "sans", nodeTextWidth(w, hasIcon), true);
   return Math.round(lines * fontSize * TITLE_LINE_HEIGHT) + WRAP_BOX_PADDING;
 }
 
@@ -702,9 +702,9 @@ export function wrappedNodeHeight(
 function cardTextHeight(node: WrappedText, w: number, hasIcon: boolean): number {
   const fontSize = node.fontSize ?? DEFAULT_FONT_SIZE;
   const titleW = nodeTextWidth(w, hasIcon) - (node.kind === TASK_KIND ? TASK_CHECK_ROOM : 0);
-  const titleLines = wrappedLineCount(node.label, fontSize, "sans", Math.max(24, titleW));
+  const titleLines = wrappedLineCount(node.label, fontSize, "sans", Math.max(24, titleW), true);
   const descLines = node.description
-    ? wrappedLineCount(node.description, DESC_FONT_SIZE, "sans", wrappedDescWidth(w))
+    ? wrappedLineCount(node.description, DESC_FONT_SIZE, "sans", wrappedDescWidth(w), true)
     : 0;
   return (
     Math.round(titleLines * fontSize * TITLE_LINE_HEIGHT) +
@@ -926,7 +926,8 @@ function longestWordWidth(text: string, size: number): number {
  *              construction dashes over a faint diagonal hatch
  *   dark       built and shipped but not yet switched on ("shipped dark") —
  *              black/white hazard-tape outline
- *   active     the default; never stored
+ *   active     the default: never drawn, and kept only where a document
+ *              writes it, so a style rule or a host can tell the ones it names
  *   deprecated being sunset — dimmed
  *   retired    gone — heavily dimmed, struck through
  *
@@ -935,6 +936,9 @@ function longestWordWidth(text: string, size: number): number {
  */
 export const NODE_STATUSES = ["proposed", "planned", "stubbed", "dark", "active", "deprecated", "retired"] as const;
 export type NodeStatus = (typeof NODE_STATUSES)[number];
+
+/** The status a picture says: every one but `active`, which goes without saying. */
+export const saidStatus = (status: NodeStatus | undefined): NodeStatus | undefined => (status === "active" ? undefined : status);
 
 /** Corner the version-tag notice sits in. */
 export const VERSION_TAG_POSITIONS = ["top-left", "top-right", "bottom-left", "bottom-right"] as const;
@@ -1492,6 +1496,12 @@ export interface DiagramNode {
    * size and survive collapse — expanding restores the layout exactly.
    */
   collapsed?: boolean;
+  /**
+   * Container kinds only: what is inside is trusted alike, and what crosses
+   * its edge has to say how it is protected. Once one group says so, the
+   * threat-model check counts only those that do; until then, every group.
+   */
+  trustBoundary?: boolean;
 
   /**
    * Container frame styling — the same four knobs a zone has, with the same
@@ -1965,6 +1975,7 @@ const NODE_KEY_MAP: Record<keyof DiagramNode, true> = {
   locked: true,
   plain: true,
   collapsed: true,
+  trustBoundary: true,
   data: true,
 };
 export const NODE_KEYS: readonly string[] = Object.keys(NODE_KEY_MAP);
@@ -2308,7 +2319,7 @@ export function ownVocabulary(raw: unknown, opts: ValidateOptions = {}): OwnVoca
     const own = !known.has(n.kind);
     if (own) kinds.add(n.kind);
     if ((own || !opts.annotationKinds) && n.plain === true) notes.add(n.kind);
-    if ((own || !opts.containerKinds) && (n.collapsed === true || n.fill === false || n.outline || n.capacity || (n.opacity !== undefined && !n.fillColor))) frames.add(n.kind);
+    if ((own || !opts.containerKinds) && (n.collapsed === true || n.fill === false || n.outline || n.capacity || n.trustBoundary === true || (n.opacity !== undefined && !n.fillColor))) frames.add(n.kind);
   }
   return {
     kinds: [...kinds],
@@ -2510,15 +2521,14 @@ export function validateTemplate(raw: unknown, opts: ValidateOptions = {}): Diag
         ...(containerSet.has(kind) && storyPointsOf(n.capacity) ? { capacity: storyPointsOf(n.capacity) } : {}),
         ...(date ? { date } : {}),
         ...(startDate ? { startDate } : {}),
-        // `active` is the default — stripping it keeps old documents
-        // byte-identical through a load/save round-trip.
-        ...(NODE_STATUSES.includes(n.status as NodeStatus) && n.status !== "active"
-          ? { status: n.status as NodeStatus }
-          : {}),
+        // `active` is the default and never added, but a document that writes
+        // it keeps it: it is the one way to tell these from the rest.
+        ...(NODE_STATUSES.includes(n.status as NodeStatus) ? { status: n.status as NodeStatus } : {}),
         ...(n.locked === true ? { locked: true } : {}),
         // Collapse is a container concept; on anything else it is meaningless
         // and would still hide "descendants" if a later edit made it one.
         ...(n.collapsed === true && containerSet.has(kind) ? { collapsed: true } : {}),
+        ...(n.trustBoundary === true && containerSet.has(kind) ? { trustBoundary: true } : {}),
         // `plain` opts a text note OUT of its box. Boxed is the default, so
         // the field is stored only when true, and only where it means
         // something — every other kind draws its own shape.
@@ -4688,6 +4698,7 @@ export type DiagramNodeData = {
   plain?: boolean;
   locked?: boolean;
   collapsed?: boolean;
+  trustBoundary?: boolean;
   date?: DiagramDate;
   startDate?: DiagramDate;
   textAlign?: NodeTextAlign;
@@ -5168,6 +5179,7 @@ export function toReactFlow(
           ...(n.plain ? { plain: true } : {}),
           ...(n.locked ? { locked: true } : {}),
           ...(n.collapsed ? { collapsed: true } : {}),
+          ...(n.trustBoundary ? { trustBoundary: true } : {}),
           ...(folded.has(n.id) ? { folded: true } : {}),
           ...(n.textAlign ? { textAlign: n.textAlign } : {}),
           ...(n.textVAlign ? { textVAlign: n.textVAlign } : {}),
@@ -5474,6 +5486,7 @@ export function fromReactFlow(
       status: n.data?.status,
       date: n.data?.date,
       startDate: n.data?.startDate,
+      trustBoundary: n.data?.trustBoundary,
       plain: n.data?.plain,
       locked: n.data?.locked,
       collapsed,

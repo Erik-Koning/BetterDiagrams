@@ -400,13 +400,11 @@ describe("lifecycle stages: stubbed and dark", () => {
     h: 76,
   });
 
-  it("persists the new stages and still strips active", () => {
-    for (const status of ["stubbed", "dark"]) {
+  it("persists every stage that is written, active too", () => {
+    for (const status of ["stubbed", "dark", "active"]) {
       const t = validateTemplate({ version: 1, nodes: [node(status)], edges: [] });
       expect(t.nodes[0].status).toBe(status);
     }
-    const active = validateTemplate({ version: 1, nodes: [node("active")], edges: [] });
-    expect("status" in active.nodes[0]).toBe(false);
   });
 
   it("advertises the full vocabulary in both generated prompts", () => {

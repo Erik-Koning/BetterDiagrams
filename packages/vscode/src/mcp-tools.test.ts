@@ -25,13 +25,13 @@ const shape = (schema: any): any => ({
 describe("the MCP server's tools and the extension's", () => {
   it("are the same but for what only one place needs", () => {
     const only = (a: Map<string, any>, b: Map<string, any>) => [...a.keys()].filter((name) => !b.has(name)).sort();
-    // In VS Code the agent has its own ways to read, write and see a file; the prompt tab is for the person.
-    expect(only(mcp, extension)).toEqual(["read_better_diagram", "render_better_diagram", "write_better_diagram"]);
+    // In VS Code the agent has its own ways to read and write a file; the prompt tab is for the person.
+    expect(only(mcp, extension)).toEqual(["read_better_diagram", "write_better_diagram"]);
     expect(only(extension, mcp)).toEqual(["show_better_diagrams_prompt"]);
   });
 
   it("take the same arguments", () => {
-    for (const name of ["get_better_diagrams_schema", "update_better_diagram_state", "arrange_better_diagram", "build_better_diagram"]) {
+    for (const name of ["get_better_diagrams_schema", "update_better_diagram_state", "arrange_better_diagram", "build_better_diagram", "render_better_diagram", "compare_better_diagram_layouts"]) {
       const [ours, theirs] = [shape(extension.get(name)), shape(mcp.get(name))];
       // VS Code asks the person itself; over MCP the agent asks, and says that it has.
       delete theirs.properties.confirmed;

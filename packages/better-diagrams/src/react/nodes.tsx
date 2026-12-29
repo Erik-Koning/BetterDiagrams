@@ -62,6 +62,7 @@ import {
   NODE_MIN_SIZE,
   STEP_KINDS,
   defaultTextAlign,
+  saidStatus,
   fieldTagBadge,
   ghostSourceId,
   isBoundaryNodeId,
@@ -443,7 +444,7 @@ export const ShapeNode = memo(function ShapeNode({
   const onDoubleClick = scopeGhost
     ? () => navigateToNode(ghostSourceId(id))
     : childCount > 0 || !glyph
-      ? () => drillInto(id)
+      ? () => drillInto(id, childCount === 0)
       : !readOnly
         ? () => setRenamingId(id)
         : undefined;
@@ -722,7 +723,7 @@ export const ShapeNode = memo(function ShapeNode({
                 drill badge beside it stay. */}
             {numbers?.get(id) ? <span className="as-node__number">{numbers.get(id)}{" "}</span> : null}
             <span className="as-node__kindname">{def.label}</span>
-            {data.status ? (
+            {saidStatus(data.status) ? (
               <span className="as-node__status">
                 <span className="as-node__statussep"> · </span>
                 {data.status}
@@ -1270,7 +1271,7 @@ export const GroupNode = memo(function GroupNode({ id, data, selected, draggable
       : undefined
     : scopeGhost
       ? () => navigateToNode(ghostSourceId(id))
-      : () => drillInto(id);
+      : () => drillInto(id, childCount === 0);
   const drillBadge =
     childCount > 0 ? (
       <button

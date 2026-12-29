@@ -8,12 +8,15 @@
  *     --new        start a .json path that isn't there yet as an empty diagram
  *     --port <n>   the port to try first (default 5199; the next free one is taken)
  *     --no-open    don't open the browser
+ *     --vscode     as a tab in VS Code, with its Better Diagrams extension, and
+ *                  not in a browser: nothing is left running
  *   better-diagrams prompt                   # the format, for an agent to write one
  *   better-diagrams check docs/arch.json     # what the editor would drop or change in it
  *   better-diagrams render docs/arch.json    # the picture of it, docs/arch.png
+ *   better-diagrams compare docs/arch.json   # its arrangements side by side, to pick one
  *   better-diagrams mcp docs                 # tools for an agent, on that folder's diagrams
  *
- * Those four are agent-commands.mjs. A folder of one of those names opens as ./check.
+ * Those five are agent-commands.mjs. A folder of one of those names opens as ./check.
  *
  * Serves the built editor on 127.0.0.1 with the disk store behind it: files
  * open live — edits save back to them, formatted the way their repo formats
@@ -28,8 +31,9 @@ import { homedir, platform } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { COMMANDS, COMMAND_USAGE, runCommand } from "./agent-commands.mjs";
+import { openLink, vscodeLink } from "./open-in-vscode.mjs";
 
-const USAGE = ["usage: better-diagrams [file.json | folder]... [--new] [--port <n>] [--no-open]", ...COMMAND_USAGE.map((line) => `       ${line}`)].join("\n");
+const USAGE = ["usage: better-diagrams [file.json | folder]... [--new] [--port <n>] [--no-open] [--vscode]", ...COMMAND_USAGE.map((line) => `       ${line}`)].join("\n");
 
 function parseArgs(argv) {
   const positional = [];
@@ -61,6 +65,21 @@ if (!Number.isInteger(port) || port < 0 || port > 65535) {
   console.error(flags.port ? `better-diagrams: --port wants a port number, not ${flags.port}` : "better-diagrams: --port wants a port number");
   console.error(USAGE);
   process.exit(2);
+}
+
+if (flags.vscode) {
+  const path = positional.length === 1 ? resolve(positional[0]) : "";
+  if (!path.endsWith(".json") || !existsSync(path)) {
+    console.error(`better-diagrams: --vscode opens one diagram file${path && !existsSync(path) ? `, and ${positional[0]} isn't there` : ""}`);
+    process.exit(2);
+  }
+  const link = vscodeLink(path);
+  if (link.error || !(await openLink(link.url))) {
+    console.error(`better-diagrams: ${link.error ?? `couldn't open ${link.url}`}. Without --vscode it opens in a browser.`);
+    process.exit(1);
+  }
+  console.error(`Opened ${positional[0]} in ${link.editor}. The first time, it asks whether Better Diagrams may open the link.`);
+  process.exit(0);
 }
 
 const disk = await import(new URL("../dist/disk.js", import.meta.url).href).catch(() => null);

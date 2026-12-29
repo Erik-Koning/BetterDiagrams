@@ -45,7 +45,10 @@
     "onLanguageModelTool:validate_better_diagram",
     "onLanguageModelTool:update_better_diagram_state",
     "onLanguageModelTool:arrange_better_diagram",
-    "onLanguageModelTool:build_better_diagram"
+    "onLanguageModelTool:build_better_diagram",
+    "onLanguageModelTool:render_better_diagram",
+    "onLanguageModelTool:compare_better_diagram_layouts",
+    "onUri"
   ],
   "extensionKind": [
     "workspace"
@@ -285,7 +288,7 @@
           "diagrams"
         ],
         "userDescription": "Lay out a Better Diagrams diagram with the editor's arrangements, or place just the boxes an agent added.",
-        "modelDescription": "Lays out a Better Diagrams architecture diagram or task flow with the editor's own arrangements and writes it back (one Undo); answers with what moved and the layout score before and after, not the file. scope \"all\" lays out the whole diagram: Best fit, which keeps the placement it has where that already measures well, or the arrangement mode names. scope \"new\" places only the boxes in ids, and any the file gives no position, beside what they're wired to; nothing else moves. scope \"polish\" keeps the arrangement and fixes it by the smallest moves. Arrange only as far as the arrangement is yours: a diagram you created for this request takes \"all\" (it may be written without positions and sizes: this lays it out); in one that was there before, above all one a person has edited or committed, use \"new\" with the ids you added, or \"polish\", and \"all\" only when the person asks: VS Code asks them to confirm. validate_better_diagram says how new a diagram is and whether its layout needs this. Without scope, it chooses by the same rule. Not for sequence diagrams.",
+        "modelDescription": "Lays out a Better Diagrams architecture diagram or task flow with the editor's own arrangements and writes it back (one Undo); answers with what moved and the layout score before and after, not the file. scope \"all\" lays out the whole diagram: Best fit, which keeps the placement it has where that already measures well, or the arrangement mode names, or the rows you give. scope \"new\" places only the boxes in ids, and any the file gives no position, beside what they're wired to; nothing else moves. scope \"polish\" keeps the arrangement and fixes it by the smallest moves. Arrange only as far as the arrangement is yours: a diagram you created for this request takes \"all\" (it may be written without positions and sizes: this lays it out); in one that was there before, above all one a person has edited or committed, use \"new\" with the ids you added, or \"polish\", and \"all\" only when the person asks: VS Code asks them to confirm. validate_better_diagram says how new a diagram is and whether its layout needs this. Without scope, it chooses by the same rule. Not for sequence diagrams. For a diagram with groups, or more than about a dozen boxes, say who stands beside whom as rows, and look at that beside the editor's own arrangements with compare_better_diagram_layouts first.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -331,6 +334,10 @@
                 "up"
               ],
               "description": "For scope all: the way the picture reads."
+            },
+            "rows": {
+              "type": "string",
+              "description": "Where everything goes, said as rows of box ids, like CSS grid-template-areas: boxes on one line stand side by side, a name repeated spans, a dot is an empty cell. Lines before any [frame] are the top level, where a group or zone is one name; [groupId] starts the rows inside that one. Example: \"web api\\ncore core\\n[core]\\norders billing\\n. ledger\". The sizes, gaps and lines are worked out for you. A frame without rows keeps its arrangement; a box left out goes beside what it's wired to. Put what is joined next to each other: a line between two boxes in one row runs behind any box between them. Aim for five or six boxes across the whole picture, counting those side by side inside groups."
             }
           },
           "required": [
@@ -440,6 +447,88 @@
           "required": [
             "file",
             "ops"
+          ]
+        }
+      },
+      {
+        "name": "render_better_diagram",
+        "displayName": "Look at Better Diagram",
+        "toolReferenceName": "betterDiagramsRender",
+        "canBeReferencedInPrompt": true,
+        "icon": "$(eye)",
+        "tags": [
+          "better-diagrams",
+          "diagrams"
+        ],
+        "userDescription": "Show the agent a picture of a diagram, as the editor draws it.",
+        "modelDescription": "Returns a picture of a Better Diagrams diagram as the editor draws it. Look at it after making or changing one: check that the names read, that the lines say what you meant, and that nothing covers anything. A box with an inside is a level of its own: give its id as level to see it. Needs Chrome, Edge or another Chromium browser on the computer to draw with.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "file": {
+              "type": "string",
+              "description": "The diagram's path: in the workspace, or absolute."
+            },
+            "level": {
+              "type": "string",
+              "description": "The id of a box to draw the inside of. Default: the top level."
+            },
+            "theme": {
+              "type": "string",
+              "enum": [
+                "light",
+                "dark"
+              ],
+              "description": "Default light."
+            },
+            "look": {
+              "type": "string",
+              "enum": [
+                "marketing",
+                "technical"
+              ],
+              "description": "marketing (cards, as the editor opens) or technical (denser, every label shown). Default marketing."
+            }
+          },
+          "required": [
+            "file"
+          ]
+        }
+      },
+      {
+        "name": "compare_better_diagram_layouts",
+        "displayName": "Compare Better Diagram Arrangements",
+        "toolReferenceName": "betterDiagramsCompare",
+        "canBeReferencedInPrompt": true,
+        "icon": "$(split-horizontal)",
+        "tags": [
+          "better-diagrams",
+          "diagrams"
+        ],
+        "userDescription": "Show the agent a diagram arranged several ways, side by side, for it to pick one.",
+        "modelDescription": "Returns one picture of a Better Diagrams architecture diagram or task flow arranged up to four ways, lettered, with how each measures and what to ask arrange_better_diagram for to get it: the rows you give, the diagram as it stands, and the best of the editor's own arrangements. Changes nothing. Look at it and choose by eye: which one shows what belongs together, reads in order, and keeps its words clear. The score finds what is wrong with a picture, not which one says it best.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "file": {
+              "type": "string",
+              "description": "The diagram's path: in the workspace, or absolute."
+            },
+            "rows": {
+              "type": "string",
+              "description": "Where everything goes, said as rows of box ids, like CSS grid-template-areas: boxes on one line stand side by side, a name repeated spans, a dot is an empty cell. Lines before any [frame] are the top level, where a group or zone is one name; [groupId] starts the rows inside that one. Example: \"web api\\ncore core\\n[core]\\norders billing\\n. ledger\". The sizes, gaps and lines are worked out for you. A frame without rows keeps its arrangement; a box left out goes beside what it's wired to. Put what is joined next to each other: a line between two boxes in one row runs behind any box between them. Aim for five or six boxes across the whole picture, counting those side by side inside groups."
+            },
+            "theme": {
+              "type": "string",
+              "enum": [
+                "light",
+                "dark"
+              ],
+              "description": "Default light."
+            }
+          },
+          "required": [
+            "file"
           ]
         }
       }

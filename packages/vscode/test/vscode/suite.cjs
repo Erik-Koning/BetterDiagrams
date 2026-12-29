@@ -374,6 +374,47 @@ const tests = {
     }
   },
 
+  async "shows an agent a diagram, and its arrangements side by side, and arranges it in rows"(folder) {
+    const invoke = async (name, input) => (await vscode.lm.invokeTool(name, { input, toolInvocationToken: undefined })).content;
+    const words = (content) => content.filter((part) => typeof part.value === "string").map((part) => part.value).join("");
+    const service = (id, x) => ({ id, label: id, kind: "service", x, y: 0 });
+    const file = vscode.Uri.joinPath(folder, "rows.json");
+    const before = JSON.stringify({ version: 1, nodes: [service("web", 0), service("api", 30), service("db", 60)], edges: [{ id: "e1", source: "web", target: "api" }, { id: "e2", source: "api", target: "db" }] });
+    await vscode.workspace.fs.writeFile(file, new TextEncoder().encode(before));
+
+    // A picture; or, with no browser on the machine to make one, what to go by instead.
+    const seen = await invoke("render_better_diagram", { file: "rows.json" });
+    const pictures = seen.filter((part) => part.data);
+    if (!pictures.length) assert.match(words(seen), /go by validate_better_diagram's layout score/);
+    for (const picture of pictures) {
+      assert.equal(picture.mimeType, "image/png");
+      assert.equal(Buffer.from(picture.data).subarray(1, 4).toString(), "PNG");
+    }
+    const compared = await invoke("compare_better_diagram_layouts", { file: "rows.json", rows: "web\napi\ndb" });
+    assert.match(words(compared), /A\. Your rows: /);
+    assert.equal(compared.filter((part) => part.data).length, pictures.length);
+    const document = await vscode.workspace.openTextDocument(file);
+    assert.equal(document.getText(), before, "looking changes nothing");
+
+    assert.match(words(await invoke("arrange_better_diagram", { file: "rows.json", rows: "web\napi\ndb" })), /in the rows you gave/);
+    const [web, api, db] = JSON.parse(document.getText()).nodes;
+    assert.ok(web.y + 76 <= api.y && api.y + 76 <= db.y, "one above the other");
+    assert.match(words(await invoke("arrange_better_diagram", { file: "rows.json", rows: "web cache" })), /There's no box cache/);
+  },
+
+  async "opens the diagram a link names, and nothing that isn't one"(folder) {
+    const shop = vscode.Uri.joinPath(folder, "shop.json");
+    const link = (path) => vscode.Uri.from({ scheme: vscode.env.uriScheme, authority: "mosphere.better-diagrams-vscode", path: "/open", query: `path=${encodeURIComponent(path)}` });
+    const open = () => vscode.window.tabGroups.all.flatMap((group) => group.tabs).filter((tab) => tab.input?.viewType === "betterDiagrams.editor").map((tab) => tab.input.uri.fsPath);
+    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+    await vscode.commands.executeCommand("betterDiagrams.test.link", link(shop.fsPath));
+    await until("the diagram to open", () => open().includes(shop.fsPath));
+    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+    for (const path of ["shop.json", vscode.Uri.joinPath(folder, "AGENTS.md").fsPath]) await vscode.commands.executeCommand("betterDiagrams.test.link", link(path));
+    await sleep(300);
+    assert.deepEqual(open(), []);
+  },
+
   async "writes agent instructions, and points agents' own files at them"(folder) {
     const read = async (uri) => new TextDecoder().decode(await vscode.workspace.fs.readFile(uri));
     const write = (uri, text) => vscode.workspace.fs.writeFile(uri, new TextEncoder().encode(text));

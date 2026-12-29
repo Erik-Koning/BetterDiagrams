@@ -14,6 +14,7 @@ import {
   type LayoutFinding,
   type LayoutReport,
   type LintLayoutOptions,
+  READABLE_ZOOM,
 } from "../contract/layout-lint";
 import { layoutCandidates, layoutGaps, type ArrangeOptions, type LayoutCandidate } from "../contract/arrange";
 import { contextMapHub } from "../contract/context-map";
@@ -39,6 +40,7 @@ import {
   type LayoutPreferences,
   type LayoutShape,
   type LayoutSpacing,
+  DEFAULT_FONT_SIZE,
 } from "../contract/schema";
 import { UiIcon } from "./ui-icons";
 
@@ -372,6 +374,11 @@ export function LayoutPanel({
             {report.metrics.boxes} boxes, {report.metrics.lines} lines, {Math.round(report.metrics.width)} × {Math.round(report.metrics.height)}
             {report.metrics.zoom < 0.995 ? `, fits a window at ${Math.round(report.metrics.zoom * 100)}%` : ""}
           </span>
+          {report.metrics.zoom < READABLE_ZOOM ? (
+            <span className="as-paths__hint" title={`A box's name is ${DEFAULT_FONT_SIZE}px. The score doesn't count its size on screen: a large diagram is not a worse one`}>
+              Names are about {Math.max(1, Math.round(report.metrics.zoom * DEFAULT_FONT_SIZE))}px tall in a window that shows it all, too small to read. Zoom in, or fold or split it.
+            </span>
+          ) : null}
         </span>
       </div>
 

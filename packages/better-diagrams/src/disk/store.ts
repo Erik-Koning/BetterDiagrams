@@ -103,6 +103,8 @@ const EVENTS = "events";
 
 /** Announce an outside edit once the editor writing it has settled (truncate, write, rename). */
 const SETTLE_MS = 120;
+/** When a file that has just begun to be watched is looked at again (see `lookAgain`). */
+const LOOK_AGAIN_MS = [1000, 4000];
 /** A diagram is never megabytes: the most a save takes, or a listing reads. */
 const MAX_BYTES = 5_000_000;
 /** A file name the route will address. Names are not held to the slug the client writes with. */
@@ -391,7 +393,41 @@ export function createDiskStore(options: DiskStoreOptions): DiskStore {
     if (watched.has(path) || !existsSync(path)) return;
     watcher.add(path);
     watched.add(path);
+    lookAgain(path);
   };
+
+  /** A file as it was when a page was last told of it, by its real path. */
+  const told = new Map<string, string>();
+  const looks = new Set<NodeJS.Timeout>();
+  const stampOf = (path: string): string | null => {
+    try {
+      const stats = statSync(path);
+      return stats.isFile() ? `${stats.ino}:${stats.mtimeMs}:${stats.size}` : null;
+    } catch {
+      return null;
+    }
+  };
+  /**
+   * A watcher starts on a file a moment after it is asked to — longer on a
+   * busy computer — and takes an edit made in that moment for how the file
+   * always was. So a file is looked at again soon after, and a change nobody
+   * was told of is told then: an agent that writes to a file as soon as it is
+   * linked is seen like any other.
+   */
+  function lookAgain(path: string) {
+    let before = stampOf(path);
+    if (!before) return;
+    for (const after of LOOK_AGAIN_MS) {
+      const timer = setTimeout(() => {
+        looks.delete(timer);
+        const now = stampOf(path);
+        if (now && now !== before && now !== told.get(path)) announce(path);
+        before = now;
+      }, after);
+      timer.unref();
+      looks.add(timer);
+    }
+  }
 
   /** Link a folder, or hand back the link it already has (one named at the start wins over a saved one). */
   const addLink = (path: string, source: LinkSource) => {
@@ -902,6 +938,8 @@ export function createDiskStore(options: DiskStoreOptions): DiskStore {
       setTimeout(() => {
         pending.delete(full);
         let text: string;
+        // Taken before the text: an edit in between is then still to be told.
+        const stamp = stampOf(full);
         try {
           text = readFileSync(full, "utf8");
         } catch {
@@ -912,6 +950,7 @@ export function createDiskStore(options: DiskStoreOptions): DiskStore {
         // copy and, on its next edit, save it back over this one. Marked as
         // a save: the page that made it holds this copy (or a newer one) and
         // leaves it be; an outside edit, unmarked, wins over anything.
+        if (stamp) told.set(realOrResolved(full), stamp);
         const saved = lastWritten.get(full) === text;
         if (!saved) lastWritten.delete(full);
         // Looked up again: the folder may have been unlinked meanwhile.
@@ -1250,8 +1289,9 @@ export function createDiskStore(options: DiskStoreOptions): DiskStore {
     close() {
       hub?.close();
       ownWatcher?.close();
-      for (const timer of pending.values()) clearTimeout(timer);
+      for (const timer of [...pending.values(), ...looks]) clearTimeout(timer);
       pending.clear();
+      looks.clear();
     },
   };
 }
