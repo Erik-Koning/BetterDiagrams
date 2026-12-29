@@ -20,9 +20,19 @@ All notable changes to `@mosphere/better-diagrams`. The public API is pinned in
   group is marked, the check for unprotected flows counts only the marked ones.
 - The Layout panel says when the names would be too small to read in a window that shows the whole diagram. The
   score is not affected.
+- The AI panel's **Model** picker offers Claude Fable 5.2, Opus 5.6 and Sonnet 5.6 too. The default is still
+  Opus 5.5: Opus 5.6 can refuse accounts with zero data retention. `ANTHROPIC_MODEL=claude-opus-5-6` makes it yours.
 
 ### Changed
 
+- **React Flow 13.** The editors now draw with `@xyflow/react` 13, which comes with this package; their props,
+  the documents and the exports are as they were, and a large diagram drags, pans and zooms more smoothly.
+  Three things to know if you embed them. React Flow's own styles are now in a cascade layer (`xyflow`), so any
+  rule of yours on a `.react-flow__*` class that is outside a layer now beats them, where a more specific one
+  of theirs used to win; the editor's own rules are outside it, as they were. React Flow 13 is an ES module
+  only, so `require("@mosphere/better-diagrams")` in Node takes 22.12 or later, and a test runner that loads
+  CommonJS has to transform `@xyflow/react`. And if your app uses React Flow 12 itself, your package manager
+  installs both.
 - **Best fit picks the more compact of two arrangements that measure alike**, when the first would be too small to
   read. `arrangeBest`, which agents and `bd-layout best` use, now considers everything the editor's Best fit does.
 - The Boundary map's **Focus** is called **Compact**. Documents that chose it are unchanged.
@@ -31,6 +41,10 @@ All notable changes to `@mosphere/better-diagrams`. The public API is pinned in
 
 ### Fixed
 
+- **Every AI request failed with version 1 of `@anthropic-ai/sdk` when `ANTHROPIC_API_KEY` and
+  `ANTHROPIC_AUTH_TOKEN` were both set.** The route passed both, and that version takes one. It passes the key
+  now, and the token when there is no key. A key still goes to a gateway on `ANTHROPIC_BASE_URL` as `X-Api-Key`
+  with either version.
 - **Exported pictures cut off a line that swung out past the outermost box.** The page now holds every line and
   its words.
 - A wrapped box is exported as the canvas draws it in the plain look: the icon beside the name instead of over the
@@ -39,6 +53,8 @@ All notable changes to `@mosphere/better-diagrams`. The public API is pinned in
 - An exported name that just fits is no longer shortened to make room for a "…" it doesn't need.
 - **A file edited by another program in the moment after it was linked or made** ("New file on disk…") now reloads
   in the editor. The file watcher took that edit for how the file had always been, and said nothing.
+- A box added while the canvas has no size (an editor in a tab that is put away) and a fit is being animated no
+  longer lands at 0, 0, on top of the one before it.
 
 ## 0.9.0 — 2026-12-27
 

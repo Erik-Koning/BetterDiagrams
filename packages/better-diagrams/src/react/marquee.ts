@@ -21,7 +21,7 @@
  * has no reason to re-render sixty times a second for a rectangle.
  */
 import { useCallback, useEffect, useRef } from "react";
-import { useStoreApi, type Edge, type Node } from "@xyflow/react";
+import { useReactFlowStoreApi, type Edge, type Node } from "@xyflow/react";
 
 export interface Rect {
   x: number;
@@ -417,34 +417,44 @@ export function useZonesWholeInBand({
   /** What was selected before a ⇧/⌘ band began — the merge keeps it. */
   keepRef: { readonly current: { nodes: ReadonlySet<string> } | null };
 }): void {
-  const store = useStoreApi();
-  useEffect(
-    () =>
-      store.subscribe((state, prev) => {
-        const rect = state.userSelectionRect;
-        if (!state.userSelectionActive || !rect || rect === prev.userSelectionRect) return;
-        // Screen pixels from the pane's corner, converted the way React Flow
-        // converts them to decide what the band touches.
-        const [tx, ty, zoom] = state.transform;
-        const band = {
-          x: (rect.x - tx) / zoom,
-          y: (rect.y - ty) / zoom,
-          width: rect.width / zoom,
-          height: rect.height / zoom,
-        };
-        const kept = keepRef.current?.nodes;
-        setNodes((current) => {
-          let changed = false;
-          const next = current.map((n) => {
-            if (n.type !== "zone" || n.selectable === false || n.hidden) return n;
-            const want = !!kept?.has(n.id) || rectContains(band, bandBox(n, flow));
-            if (!!n.selected === want) return n;
-            changed = true;
-            return { ...n, selected: want };
-          });
-          return changed ? next : current;
+  const { optionsStore, selectionStore, viewportStore } = useReactFlowStoreApi();
+  useEffect(() => {
+    const settle = () => {
+      const rect = selectionStore.getState().userSelectionRect;
+      if (!optionsStore.getState().userSelectionActive || !rect) return;
+      // Screen pixels from the pane's corner, converted the way React Flow
+      // converts them to decide what the band touches.
+      const [tx, ty, zoom] = viewportStore.getState().transform;
+      const band = {
+        x: (rect.x - tx) / zoom,
+        y: (rect.y - ty) / zoom,
+        width: rect.width / zoom,
+        height: rect.height / zoom,
+      };
+      const kept = keepRef.current?.nodes;
+      setNodes((current) => {
+        let changed = false;
+        const next = current.map((n) => {
+          if (n.type !== "zone" || n.selectable === false || n.hidden) return n;
+          const want = !!kept?.has(n.id) || rectContains(band, bandBox(n, flow));
+          if (!!n.selected === want) return n;
+          changed = true;
+          return { ...n, selected: want };
         });
-      }),
-    [store, flow, setNodes, keepRef],
-  );
+        return changed ? next : current;
+      });
+    };
+    const offRect = selectionStore.subscribe((state, prev) => {
+      if (state.userSelectionRect !== prev.userSelectionRect) settle();
+    });
+    // The band's first step sets its rectangle, and only then says it is a
+    // band: that step is settled here.
+    const offActive = optionsStore.subscribe((state, prev) => {
+      if (state.userSelectionActive && !prev.userSelectionActive) settle();
+    });
+    return () => {
+      offRect();
+      offActive();
+    };
+  }, [optionsStore, selectionStore, viewportStore, flow, setNodes, keepRef]);
 }

@@ -7,14 +7,14 @@
 import { useLayoutEffect } from "react";
 import { describe, expect, it } from "vitest";
 import { render } from "@testing-library/react";
-import { ReactFlowProvider, useStoreApi } from "@xyflow/react";
+import { ReactFlowProvider, useReactFlowStoreApi } from "@xyflow/react";
 import { RoadmapBackdrop, RoadmapRuler } from "./RoadmapChrome";
 
 const AXIS = { from: "2026-03-01", dayWidth: 10 };
 
 function At({ transform }: { transform: [number, number, number] }) {
-  const store = useStoreApi();
-  useLayoutEffect(() => store.setState({ transform }), [store, transform]);
+  const { viewportStore } = useReactFlowStoreApi();
+  useLayoutEffect(() => viewportStore.setState({ transform }), [viewportStore, transform]);
   return null;
 }
 

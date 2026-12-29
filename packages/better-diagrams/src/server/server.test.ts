@@ -54,7 +54,7 @@ describe("resolveProvider", () => {
 describe("the models a request can name", () => {
   const ids = (route: ReturnType<typeof createDiagramRoute>) => route.status().models.map((m) => m.id);
   // Each provider's default leads its models; the rest follow, most capable first.
-  const CLAUDE = ["claude-opus-5-5", "claude-fable-5-1", "claude-sonnet-5-5", "claude-haiku-5-5"];
+  const CLAUDE = ["claude-opus-5-5", "claude-fable-5-2", "claude-fable-5-1", "claude-opus-5-6", "claude-sonnet-5-6", "claude-sonnet-5-5", "claude-haiku-5-5"];
   const GPT = ["gpt-6-astra", "gpt-6.1-sol", "gpt-6.1-terra", "gpt-6-luna"];
 
   /** A fake Messages API answering every request with one line of text. */
@@ -103,11 +103,11 @@ describe("the models a request can name", () => {
 
   it("keeps a model the environment names at the head of the list, and labels a known one", () => {
     const custom = createDiagramRoute({ env: { ANTHROPIC_API_KEY: "k", ANTHROPIC_MODEL: "claude-opus-4-8" } });
-    expect(ids(custom)).toEqual(["claude-opus-4-8", "claude-fable-5-1", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"]);
+    expect(ids(custom)).toEqual(["claude-opus-4-8", "claude-fable-5-2", "claude-fable-5-1", "claude-opus-5-6", "claude-opus-5-5", "claude-sonnet-5-6", "claude-sonnet-5-5", "claude-haiku-5-5"]);
     expect(custom.status()).toMatchObject({ model: "claude-opus-4-8", label: "claude-opus-4-8" });
 
     const known = createDiagramRoute({ env: { ANTHROPIC_API_KEY: "k", ANTHROPIC_MODEL: "claude-sonnet-5-5" } });
-    expect(ids(known)).toEqual(["claude-sonnet-5-5", "claude-fable-5-1", "claude-opus-5-5", "claude-haiku-5-5"]);
+    expect(ids(known)).toEqual(["claude-sonnet-5-5", "claude-fable-5-2", "claude-fable-5-1", "claude-opus-5-6", "claude-opus-5-5", "claude-sonnet-5-6", "claude-haiku-5-5"]);
     expect(known.status()).toMatchObject({ model: "claude-sonnet-5-5", label: "Claude Sonnet 5.5" });
   });
 
@@ -182,7 +182,7 @@ describe("the models a request can name", () => {
     vi.stubEnv("ANTHROPIC_BASE_URL", claude.url);
     const route = createDiagramRoute({ env: { ANTHROPIC_API_KEY: "sk-a" } });
 
-    for (const model of ["claude-fable-5-1", "claude-opus-5-5", "claude-sonnet-5-5"]) {
+    for (const model of ["claude-fable-5-2", "claude-fable-5-1", "claude-opus-5-6", "claude-opus-5-5", "claude-sonnet-5-6", "claude-sonnet-5-5"]) {
       await route.handle({ ...BODY, model });
       const { headers, body } = claude.seen.at(-1)!;
       expect(body).toMatchObject({ model, fallbacks: "default", max_tokens: 64000, output_config: { effort: "medium" } });
@@ -240,6 +240,24 @@ describe("createDiagramRoute", () => {
     expect(body.system).toEqual([{ type: "text", text: "You edit diagrams.", cache_control: { type: "ephemeral" } }]);
     // A gateway may not pass betas through, so none are sent to one.
     expect(body).not.toHaveProperty("fallbacks");
+  });
+
+  it("sends Claude one credential when a key and a token are both set, the key first", async () => {
+    const api = await fakeApi((_req, _body, res) => {
+      res.writeHead(200, { "Content-Type": "text/event-stream" });
+      res.end(anthropicStream("{}"));
+    });
+    // The SDK reads the process's own environment too, for whatever it isn't given.
+    vi.stubEnv("ANTHROPIC_API_KEY", "sk-process");
+    vi.stubEnv("ANTHROPIC_AUTH_TOKEN", "token-process");
+    const sent = async (env: Record<string, string>) => {
+      expect(await createDiagramRoute({ env: { ...env, ANTHROPIC_BASE_URL: api.url } }).handle(BODY)).toEqual({ status: 200, payload: { text: "{}" } });
+      const { headers } = api.seen.at(-1)!;
+      return { key: headers["x-api-key"], bearer: headers.authorization };
+    };
+    expect(await sent({ ANTHROPIC_API_KEY: "sk-test", ANTHROPIC_AUTH_TOKEN: "token" })).toEqual({ key: "sk-test", bearer: undefined });
+    expect(await sent({ ANTHROPIC_API_KEY: "sk-test" })).toEqual({ key: "sk-test", bearer: undefined });
+    expect(await sent({ ANTHROPIC_AUTH_TOKEN: "token" })).toEqual({ key: undefined, bearer: "Bearer token" });
   });
 
   it("says when Claude's reply was cut off, and when a key was refused", async () => {

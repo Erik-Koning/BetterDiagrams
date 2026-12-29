@@ -15,7 +15,7 @@
  * fit), so zooming out goes from weeks to months to quarters. Both ignore the
  * pointer; the cards under them are what a reader acts on.
  */
-import { useStore, type ReactFlowState } from "@xyflow/react";
+import { useViewportStore } from "@xyflow/react";
 import { dayX, roadmapTicks, type RoadmapAxis, type RoadmapTick } from "../contract/roadmap";
 import type { DiagramDate } from "../contract/timeline";
 
@@ -35,8 +35,8 @@ const TODAY_HALF = 25;
  * there is one — and `start` is that edge on screen.
  */
 function useAxisView(axis: RoadmapAxis, unscheduledEdge: number | null) {
-  const [tx, , zoom] = useStore((s: ReactFlowState) => s.transform);
-  const width = useStore((s: ReactFlowState) => s.width);
+  const [tx, , zoom] = useViewportStore((s) => s.transform);
+  const width = useViewportStore((s) => s.width);
   const x0 = Math.max(-tx / zoom, unscheduledEdge ?? -Infinity);
   const { ticks } = roadmapTicks(axis, x0, (width - tx) / zoom, axis.dayWidth * zoom);
   const screen = (x: number) => tx + x * zoom;

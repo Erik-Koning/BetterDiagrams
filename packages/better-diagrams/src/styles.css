@@ -10,6 +10,58 @@
 
 @import "@xyflow/react/dist/style.css";
 
+/*
+ * React Flow keeps that sheet in a cascade layer, and ANY rule outside a layer
+ * beats one inside it. A page's `* { margin: 0 }` takes the corner panels to
+ * the canvas's edge, a starter template's `button { padding: … }` squeezes the
+ * zoom icons to nothing, and an old reset's `svg { overflow: hidden }` cuts
+ * every line off. So the rules an element reset can reach are said again out
+ * here, one class strong as they were: over a reset, under anything of ours.
+ */
+:where(.as-root) .react-flow__panel {
+  margin: 15px;
+}
+:where(.as-root) .react-flow__attribution {
+  margin: 0;
+  padding: 2px 3px;
+}
+:where(.as-root) .react-flow__attribution a {
+  text-decoration: none;
+}
+:where(.as-root) .react-flow__controls-button {
+  width: 26px;
+  height: 26px;
+  padding: 4px;
+}
+:where(.as-root) .react-flow__controls-button svg {
+  width: 100%;
+  max-width: 12px;
+  max-height: 12px;
+}
+:where(.as-root) .react-flow__edges svg,
+:where(.as-root) .react-flow__connectionline {
+  overflow: visible;
+}
+:where(.as-root) .react-flow__nodesselection-rect {
+  border: var(--xy-selection-border, var(--xy-selection-border-default));
+}
+:where(.as-root) .react-flow__resize-control.line {
+  border-style: solid;
+  border-width: 0;
+}
+:where(.as-root) .react-flow__resize-control.line.left {
+  border-left-width: 1px;
+}
+:where(.as-root) .react-flow__resize-control.line.right {
+  border-right-width: 1px;
+}
+:where(.as-root) .react-flow__resize-control.line.top {
+  border-top-width: 1px;
+}
+:where(.as-root) .react-flow__resize-control.line.bottom {
+  border-bottom-width: 1px;
+}
+
 .as-root {
   /* ---- design tokens (override via the `theme` prop) ---- */
   --as-bg: #0f172a;
@@ -1334,6 +1386,12 @@
   outline-offset: 1px;
 }
 
+/* Not a box on the canvas: picked, it has its own outline and handles, and a
+   press with ⇧ held would ring it as if it had been reached with Tab. */
+.as-root .react-flow__node.selectable:focus-visible {
+  outline: none;
+}
+
 /* Inside a box that clips (the provider toggle, a collapsed group chip, a
    modal's file list) an offset ring is sliced off, so those draw it inward
    instead. `.as-zone__toggle` no longer clips — see its own rule — but a
@@ -1361,6 +1419,22 @@
   position: relative;
   flex: 1 1 auto;
   min-height: 0;
+}
+
+/* The canvas's own hand, before any tool has its say. React Flow keeps it on an
+   empty box laid over the pane, so what floats above the pane with no cursor
+   of its own would show an arrow: it goes on the pane, and the box follows. */
+:where(.as-root) .react-flow__pane.draggable {
+  cursor: grab;
+}
+:where(.as-root) .react-flow__pane.dragging {
+  cursor: grabbing;
+}
+:where(.as-root) .react-flow__pane.selection {
+  cursor: pointer;
+}
+.as-root .react-flow__pane::before {
+  cursor: inherit;
 }
 
 /* What the active tool promises the pointer will do. The cursor is the only
@@ -7163,6 +7237,11 @@ input.as-lane__name {
   fill: none;
 }
 
+/* Picked, or holding the keyboard. */
+.react-flow__edge:is(.selected, .selectable:focus) .as-seq-msg__line {
+  stroke: var(--xy-edge-stroke-selected, var(--xy-edge-stroke-selected-default));
+}
+
 .as-seq-msg__arrow {
   fill: var(--as-text-dim);
 }
@@ -7471,6 +7550,31 @@ input.as-lane__name {
 }
 
 /* ── React Flow overrides ────────────────────────────────────────────────── */
+
+/*
+ * React Flow's canvas follows the SYSTEM's light or dark by itself. Ours
+ * follows the studio's theme, told to it literally for the reason
+ * `.as-root[data-color-scheme]` is.
+ */
+.as-root[data-color-scheme="dark"] .react-flow {
+  color-scheme: dark;
+}
+.as-root[data-color-scheme="light"] .react-flow {
+  color-scheme: light;
+}
+
+/* …and the paints it now has a pair of are held to one each, in both themes:
+   the studio's own ground shows through the canvas, and what a theme does
+   colour has a rule of ours. A host's `--xy-*` still wins. */
+.as-root .react-flow {
+  --xy-background-color-default: transparent;
+  --xy-edge-stroke-default: #b1b1b7;
+  --xy-edge-stroke-selected-default: #555;
+  --xy-selection-background-color-default: rgba(0, 89, 220, 0.08);
+  --xy-selection-border-default: 1px dotted rgba(0, 89, 220, 0.8);
+  --xy-controls-button-color-default: inherit;
+  --xy-controls-button-color-hover-default: inherit;
+}
 
 .as-root .react-flow__node {
   font-family: var(--as-font);

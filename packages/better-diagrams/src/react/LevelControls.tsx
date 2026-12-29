@@ -6,8 +6,8 @@
  * Each + says what its side is for while there is nothing there, and offers
  * the two ways to fill it: something already in the diagram, or something new.
  */
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type SyntheticEvent } from "react";
-import { NodeToolbar, Panel, Position, useStore, type ReactFlowState } from "@xyflow/react";
+import { useEffect, useRef, useState, type KeyboardEvent, type SyntheticEvent } from "react";
+import { NodeToolbar, Panel, Position, useConnectionStore, useNodesStore } from "@xyflow/react";
 import { LEVEL_SIDE_NAMES } from "../contract/boundary-views";
 import type { BoundaryView, LevelSide } from "../contract/schema";
 
@@ -62,7 +62,9 @@ export function LevelAddControls({
 }) {
   const [open, setOpen] = useState<LevelSide | null>(null);
   // Out of the way while anything is dragged or a line is being drawn.
-  const busy = useStore(useCallback((s: ReactFlowState) => s.connection.inProgress || s.nodes.some((n) => n.dragging || n.resizing), []));
+  const wiring = useConnectionStore((s) => s.connection.inProgress);
+  const moving = useNodesStore((s) => s.nodes.some((n) => n.dragging || n.resizing));
+  const busy = wiring || moving;
   const root = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
     if (busy) setOpen(null);

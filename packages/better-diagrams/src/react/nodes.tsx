@@ -13,8 +13,8 @@ import {
   Handle,
   NodeResizer,
   Position,
+  useEdgesStore,
   useReactFlow,
-  useStore,
   type Node,
   type NodeProps,
 } from "@xyflow/react";
@@ -1709,8 +1709,8 @@ export type PointNodeType = Node<DiagramNodeData, "point">;
 export const PointNode = memo(function PointNode({ id, selected }: NodeProps<PointNodeType>) {
   const { readOnly } = useStudio();
   // A line that ends here in a badge marks the spot itself.
-  const marked = useStore((state) => {
-    for (const { hidden, source, target, data } of state.edges) {
+  const marked = useEdgesStore(({ edges }) => {
+    for (const { hidden, source, target, data } of edges) {
       if (!hidden && pointIsMarked(id, [{ source, target, ...(data as Partial<DiagramEdgeData> | undefined) }])) return true;
     }
     return false;

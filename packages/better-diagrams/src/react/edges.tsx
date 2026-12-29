@@ -24,16 +24,18 @@
  *     it on another node to re-attach the edge there
  */
 import { kindDef, type ResolvedRegistry } from "./registry-types";
-import { memo, useCallback, useRef, useState, type CSSProperties } from "react";
+import { memo, useCallback, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
 import {
   EdgeLabelRenderer,
   ViewportPortal,
   useInternalNode,
   useReactFlow,
-  useStore,
+  useReactFlowStoreApi,
+  useShallow,
   type Edge,
   type EdgeProps,
-  type ReactFlowState,
+  type EdgesStore,
+  type NodesStore,
 } from "@xyflow/react";
 import {
   anchorFromPoint,
@@ -147,7 +149,7 @@ const LABEL_LAYER_STYLE: CSSProperties = {
  * row-anchored ends trade rows so lines leaving one side of a table don't
  * cross, and where the ends sharing a side of a box sit in its bundle. An
  * edge knows only its own two boxes, and this needs every edge on every
- * side — so it runs over React Flow's store, once per change of the node or
+ * side — so it runs over React Flow's stores, once per change of the node or
  * edge arrays (a drag frame, a measure, an edit) or the notation, and every
  * edge reads its own slots from the shared result. Keyed on the arrays'
  * identity: nothing an edge draws with changes without one of them changing.
@@ -157,14 +159,18 @@ const LABEL_LAYER_STYLE: CSSProperties = {
  * can never disagree about where a row or a side is.
  */
 const endSlotsCache = new WeakMap<
-  ReactFlowState["nodes"],
-  { edges: ReactFlowState["edges"]; notation: Notation | undefined; slots: Map<string, EndSlots> }
+  NodesStore["nodes"],
+  { edges: EdgesStore["edges"]; notation: Notation | undefined; slots: Map<string, EndSlots> }
 >();
-function endSlotsOf(state: ReactFlowState, notation: Notation | undefined): Map<string, EndSlots> {
-  const hit = endSlotsCache.get(state.nodes);
-  if (hit && hit.edges === state.edges && hit.notation === notation) return hit.slots;
+function endSlotsOf(
+  { nodes, nodeLookup }: NodesStore,
+  { edges }: EdgesStore,
+  notation: Notation | undefined,
+): Map<string, EndSlots> {
+  const hit = endSlotsCache.get(nodes);
+  if (hit && hit.edges === edges && hit.notation === notation) return hit.slots;
   const nodeOf = (id: string) => {
-    const node = state.nodeLookup.get(id);
+    const node = nodeLookup.get(id);
     if (!node || node.hidden) return undefined;
     const data = node.data as DiagramNodeData | undefined;
     const { x, y } = node.internals.positionAbsolute;
@@ -175,7 +181,7 @@ function endSlotsOf(state: ReactFlowState, notation: Notation | undefined): Map<
     };
   };
   const slots = lineEndSlots(
-    state.edges.flatMap((e) => {
+    edges.flatMap((e) => {
       const data = e.data as DiagramEdgeData | undefined;
       return e.hidden
         ? []
@@ -207,15 +213,41 @@ function endSlotsOf(state: ReactFlowState, notation: Notation | undefined): Map<
     }),
     nodeOf,
     notation,
-    state.edges.some((e) => e.data && runsThrough(e.data as DiagramEdgeData))
+    edges.some((e) => e.data && runsThrough(e.data as DiagramEdgeData))
       ? drawnFrames(
-          state.nodes.map((n) => ({ id: n.id, parentId: n.parentId, outside: (n.data as DiagramNodeData | undefined)?.outside })),
+          nodes.map((n) => ({ id: n.id, parentId: n.parentId, outside: (n.data as DiagramNodeData | undefined)?.outside })),
           (id) => nodeOf(id)?.box,
         )
       : undefined,
   );
-  endSlotsCache.set(state.nodes, { edges: state.edges, notation, slots });
+  endSlotsCache.set(nodes, { edges, notation, slots });
   return slots;
+}
+
+const NO_SLOTS: EndSlots = {};
+
+/**
+ * One edge's own slots, kept up with the boxes and the lines alike: React Flow
+ * holds them in two stores, and the pass reads both. Everything in the slots
+ * is a primitive, so they are the same object for as long as none of it
+ * changes — an edge the pass left alone never re-renders for it.
+ */
+function useEndSlots(id: string, notation: Notation | undefined): EndSlots {
+  const { nodesStore, edgesStore } = useReactFlowStoreApi();
+  const subscribe = useCallback(
+    (onChange: () => void) => {
+      const offNodes = nodesStore.subscribe(onChange);
+      const offEdges = edgesStore.subscribe(onChange);
+      return () => {
+        offNodes();
+        offEdges();
+      };
+    },
+    [nodesStore, edgesStore],
+  );
+  const select = useShallow(() => endSlotsOf(nodesStore.getState(), edgesStore.getState(), notation).get(id) ?? NO_SLOTS);
+  const read = () => select(undefined);
+  return useSyncExternalStore(subscribe, read, read);
 }
 
 /** The outline a line's end meets: a node's own, or none for one drawn as an icon and a name. */
@@ -253,16 +285,8 @@ export const LabeledEdge = memo(function LabeledEdge({
   const sourceNode = useInternalNode(source);
   const targetNode = useInternalNode(target);
   // Where the document-wide pass puts this edge's ends: a traded row, or a
-  // place in the bundle on a side it shares. Selected as primitives rather
-  // than the slots object: a primitive compares by value, so an edge the
-  // pass left alone never re-renders for it.
-  const startSlot = useStore((state) => endSlotsOf(state, notation).get(id)?.start);
-  const endSlot = useStore((state) => endSlotsOf(state, notation).get(id)?.end);
-  const startSide = useStore((state) => endSlotsOf(state, notation).get(id)?.startSide);
-  const endSide = useStore((state) => endSlotsOf(state, notation).get(id)?.endSide);
-  const startThrough = useStore((state) => endSlotsOf(state, notation).get(id)?.startThrough);
-  const endThrough = useStore((state) => endSlotsOf(state, notation).get(id)?.endThrough);
-  const bend = useStore((state) => endSlotsOf(state, notation).get(id)?.bend);
+  // place in the bundle on a side it shares.
+  const { start: startSlot, end: endSlot, startSide, endSide, startThrough, endThrough, bend } = useEndSlots(id, notation);
   const draggingRef = useRef(false);
   /**
    * An endpoint mid-drag: its end of the line follows the pointer instead of

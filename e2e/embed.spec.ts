@@ -15,6 +15,10 @@ test.describe("embedded in a host product", () => {
     const page = await context.newPage();
     await page.goto("/embed.html?mode=light");
     await expect(page.locator(root)).toHaveAttribute("data-color-scheme", "light");
+    // The canvas as well: React Flow's own would follow the system, and paint its ground.
+    const canvas = page.locator(".react-flow");
+    await expect(canvas).toHaveCSS("color-scheme", "light");
+    await expect(canvas).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
 
     await page.getByLabel("Host mode").selectOption("dark");
     await expect(page.locator(root)).toHaveAttribute("data-color-scheme", "dark");
@@ -27,6 +31,39 @@ test.describe("embedded in a host product", () => {
     await page.emulateMedia({ colorScheme: "light" });
     await expect(page.locator(root)).toHaveAttribute("data-color-scheme", "light");
     await context.close();
+  });
+
+  test("keeps its canvas under a host page's resets", async ({ page }) => {
+    await page.goto("/embed.html?chrome=all");
+    const zoomIn = page.locator(".react-flow__controls-zoomin");
+    await expect(zoomIn).toBeVisible();
+    // Within the canvas: the reset takes the page's own margin as well.
+    const measure = async () => {
+      const canvas = (await page.locator(".react-flow").boundingBox())!;
+      const within = (box: { x: number; y: number; width: number; height: number } | null) => ({
+        left: box!.x - canvas.x,
+        bottom: canvas.y + canvas.height - box!.y - box!.height,
+        width: box!.width,
+        height: box!.height,
+      });
+      return {
+        controls: within(await page.locator(".react-flow__controls").boundingBox()),
+        button: within(await zoomIn.boundingBox()),
+        icon: within(await zoomIn.locator("svg").boundingBox()),
+      };
+    };
+    const before = await measure();
+    expect(before.controls.left).toBe(15);
+    expect(before.icon.width).toBe(12);
+
+    // React Flow's sheet is in a cascade layer, so these would beat it.
+    await page.addStyleTag({
+      content: `* { margin: 0; padding: 0; border-width: 0 }
+        button { padding: 0.6em 1.2em }
+        svg { overflow: hidden; max-width: 100% }`,
+    });
+    expect(await measure()).toEqual(before);
+    await expect(page.locator(".react-flow__edges svg").first()).toHaveCSS("overflow", "visible");
   });
 
   test("shows the controls the host chose, down to none", async ({ page }) => {
