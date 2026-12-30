@@ -30,6 +30,7 @@ import { addConnected } from "./add-connected";
 import type { NodeInput } from "./edit";
 import { reattach } from "./attached";
 import { holdsTrees, treesAsBoxes } from "./outside";
+import { fitLanes, isLane } from "./lane-fit";
 import { placeUnpositioned } from "./layout";
 import type { DiagramEdge, DiagramNode, DiagramTemplate } from "./schema";
 
@@ -110,6 +111,9 @@ export function placeAdded(template: DiagramTemplate, ids: readonly string[], op
       }
     }
   }
+  // A step that is new to a lane leaves the pool's lanes even.
+  const laned = beside.filter((id) => isLane(known.get(known.get(id)?.parentId ?? "")));
+  if (laned.length) doc = fitLanes(doc, { containerKinds: options.containerKinds, frames: "all", touching: new Set(laned) });
   return { template: reattach(doc), beside, stacked };
 }
 

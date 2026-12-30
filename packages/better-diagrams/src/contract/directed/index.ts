@@ -16,6 +16,8 @@
 import { autoPlaceWith, draftsWorthIt, finishLines, type ArrangeOptions } from "../arrange";
 import { acyclicOrder, flatRanks, forestOf, layered, ranksInOrder, tidyTree, type Flow, type PlaceEngine, type PlaceLink, type RankPlan } from "../autoplace";
 import { LAYOUT_RULES, lintLayout, type LayoutReport, type LayoutRuleId } from "../layout-lint";
+// A cycle with layout.ts, which is fine: each uses the other only when called.
+import { inLanes } from "../layout";
 import { besideOutside, standsAside } from "../outside";
 import type { DiagramTemplate, DirectedMethod, DirectedPriority } from "../schema";
 import { measureFlow, type FlowMetrics } from "./metrics";
@@ -248,6 +250,8 @@ function rankedEngine(rankingsOf: ReturnType<typeof rankingsFor>, ranks: Ranks):
  */
 export function directedLayout(template: DiagramTemplate, options: DirectedOptions = {}): DiagramTemplate {
   if (standsAside(template)) return besideOutside(template, options.frames, (doc, frames) => directedLayout(doc, { ...options, frames }), options.containerKinds);
+  const lanes = inLanes(template, options, (doc, frames) => directedLayout(doc, { ...options, frames }));
+  if (lanes) return lanes;
   const { priority: askedPriority, method: askedMethod, ...arrange } = options;
   const priority = askedPriority ?? template.settings?.directed?.priority ?? "mostly-crossings";
   const method = askedMethod ?? template.settings?.directed?.method ?? "best";

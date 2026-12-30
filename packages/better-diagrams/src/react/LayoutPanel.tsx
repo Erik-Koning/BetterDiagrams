@@ -17,6 +17,7 @@ import {
   READABLE_ZOOM,
 } from "../contract/layout-lint";
 import { layoutCandidates, layoutGaps, type ArrangeOptions, type LayoutCandidate } from "../contract/arrange";
+import { lanesOnLevel } from "../contract/lanes";
 import { contextMapHub } from "../contract/context-map";
 import { directedLayout } from "../contract/directed";
 import {
@@ -603,6 +604,8 @@ function Gallery({
   const offerDirected = !!onDirected && template.edges.length > 0;
   const directed = useMemo(() => {
     if (!show || !offerDirected) return null;
+    // A swimlane is laid out as one whichever way it is asked for: that card is there already.
+    if (lanesOnLevel(template, typeof options.frames === "object" ? options.frames.drill : null, options.containerKinds)) return null;
     const arranged = directedLayout(template, options);
     return { template: arranged, score: lintLayout(arranged, options).score };
   }, [show, offerDirected, template, options]);

@@ -28,7 +28,7 @@ interface Load {
  * same frame. One that is locked, or joined to nothing there, is a box like
  * any other. `own` are ids the arrangement places itself.
  */
-function besideHosts(template: DiagramTemplate, own: ReadonlySet<string>): Map<string, string> {
+export function besideHosts(template: DiagramTemplate, own: ReadonlySet<string> = new Set()): Map<string, string> {
   const out = new Map<string, string>();
   const byId = new Map(template.nodes.map((n) => [n.id, n]));
   const isBeside = (n: DiagramNode | undefined) => !!n && METHOD_BESIDE.includes(n.kind as string);
@@ -54,6 +54,8 @@ export interface CarryOptions {
   own?: Iterable<string>;
   /** Leave notes and data where they are drawn, as an arrangement that only tidies does. */
   marksOnly?: boolean;
+  /** Notes stand over their box, or beside it. Default: over it, unless the document's lanes run down the page. */
+  over?: boolean;
   /** Given what comes out, with lines to route. */
   settle?: (template: DiagramTemplate) => DiagramTemplate;
 }
@@ -72,7 +74,7 @@ export function carrying(template: DiagramTemplate, run: (template: DiagramTempl
   }
   if (!homes.size) return run(template);
   // Over the box in a process that runs across; past its side where lanes run down the page.
-  const over = !(hasLanes(template) && lanesRun(template) === "down");
+  const over = options.over ?? !(hasLanes(template) && lanesRun(template) === "down");
   const byId = new Map(template.nodes.map((n) => [n.id, n]));
   const isMark = (id: string) => !!byId.get(id)?.attached;
   const holds = (frame: string, id: string) => {

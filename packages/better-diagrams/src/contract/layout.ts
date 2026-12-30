@@ -30,7 +30,9 @@ import type { ArrangeMode, DiagramNode, DiagramTemplate } from "./schema";
 import { DEPENDENCY_RELATION } from "./tasks";
 import { roadmapLayout } from "./roadmap";
 import { arrangeFunctionModels, hasFunctionModel } from "./function-model";
-import { hasLanes, laneLayout } from "./lanes";
+import { LANE_BAND, laneRuns } from "./shapes";
+import { fitLanes, isLane, levelsIn } from "./lane-fit";
+import { hasLanes, laneLayout, lanesOnLevel } from "./lanes";
 import { bilayerCrossings, cardParentIdsOf, frameResolver, isotonic, variantGroups } from "./layout-frames";
 import { autoPlace, draftsWorthIt, finishLines, roomForWords, type ArrangeOptions } from "./arrange";
 import { besideOutside, standsAside } from "./outside";
@@ -795,24 +797,10 @@ export function autoLayout(template: DiagramTemplate, options: LayoutOptions = {
 
 function layOut(template: DiagramTemplate, options: LayoutOptions): DiagramTemplate {
   const mode = options.mode ?? template.settings?.arrange ?? "auto";
-  // Swimlanes are an arrangement of their own, whichever way of arranging is
-  // asked for: a lane is as long as its process and lies against the next, which
-  // no way of ranking boxes in groups gives. A roadmap's lanes are its dates'.
-  if (mode !== "roadmap" && typeof options.frames !== "object" && hasLanes(template)) {
-    const lanes = laneLayout(template, {
-      direction: options.direction,
-      spacing: options.spacing,
-      rankGap: options.rankGap,
-      nodeGap: options.nodeGap,
-      containerKinds: options.containerKinds,
-      fitText: options.fitText,
-    });
-    if (options.frames !== "all") return lanes;
-    // Every level, then: a card's own canvas is arranged as it would be without the lanes.
-    return [...cardParentIdsOf(lanes, options.containerKinds ?? CONTAINER_KINDS)].reduce<DiagramTemplate>(
-      (doc, id) => autoLayout(doc, { ...options, frames: { drill: id } }),
-      lanes,
-    );
+  // A roadmap's lanes are its dates'.
+  if (mode !== "roadmap") {
+    const lanes = inLanes(template, options, (doc, frames) => layOut(doc, { ...options, frames }));
+    if (lanes) return lanes;
   }
   if (mode === "auto") {
     const { mode: _mode, aspect: _aspect, ...arrange } = options;
@@ -844,6 +832,38 @@ function layOut(template: DiagramTemplate, options: LayoutOptions): DiagramTempl
     containerKinds: options.containerKinds,
     frames: options.frames,
   });
+}
+
+/**
+ * Swimlanes are an arrangement of their own, whichever way of arranging is
+ * asked for: a lane is as long as its process and lies against the next, which
+ * no way of ranking boxes in groups gives. The level in scope set out in its
+ * lanes, or null when it has none; of several levels, each with none is left
+ * to `other`.
+ */
+export function inLanes(
+  template: DiagramTemplate,
+  options: ArrangeOptions,
+  other: (template: DiagramTemplate, frames: "root" | { drill: string }) => DiagramTemplate,
+): DiagramTemplate | null {
+  if (!hasLanes(template)) return null;
+  const containerKinds = options.containerKinds ?? CONTAINER_KINDS;
+  const levels = levelsIn(template, options.frames, containerKinds);
+  if (!levels.some((level) => lanesOnLevel(template, level, containerKinds))) return null;
+  return levels.reduce((doc, level) => {
+    const frames = level === null ? ("root" as const) : { drill: level };
+    if (!lanesOnLevel(doc, level, containerKinds)) return other(doc, frames);
+    return laneLayout(doc, {
+      direction: options.direction,
+      spacing: options.spacing,
+      rankGap: options.rankGap,
+      nodeGap: options.nodeGap,
+      containerKinds,
+      fitText: options.fitText,
+      frames,
+      ...(options.draft ? { draft: true } : {}),
+    });
+  }, template);
 }
 
 /** A ranked arrangement with its lines given sides and lanes, ready to be settled. */
@@ -1018,6 +1038,8 @@ const COMPARE_ANYWAY = 250;
  */
 export function bestFit(template: DiagramTemplate, options: ArrangeOptions = {}): DiagramTemplate {
   if (standsAside(template)) return besideOutside(template, options.frames, (doc, frames) => bestFit(doc, { ...options, frames }), options.containerKinds);
+  const lanes = inLanes(template, options, (doc, frames) => bestFit(doc, { ...options, frames }));
+  if (lanes) return lanes;
   const asked = { ...template.settings?.layout, ...options };
   const chose = (value: unknown, neutral: string) => value !== undefined && value !== neutral;
   // An IDEF0 diagram has an arrangement of its own, which its standard gives:
@@ -1436,13 +1458,27 @@ export function placeUnpositioned(
       const gid = key.slice(6);
       // Positioned siblings, in the group's parent-relative space.
       const siblings = nodes.filter((n) => n.parentId === gid && !n.outside && !pending.has(n.id));
+      const lane = nById.get(gid);
+      if (isLane(lane) && !members.some(isLane)) {
+        // A step nothing leads to goes at the end of its lane, on the lane's own line.
+        const down = laneRuns(lane!) === "down";
+        let along = Math.max(LANE_BAND + opts.padding, ...siblings.map((s) => (down ? s.y + s.h : s.x + s.w) + opts.nodeGap));
+        for (const m of members) {
+          m.x = down ? Math.round((lane!.w - m.w) / 2) : along;
+          m.y = down ? along : Math.round((lane!.h - m.h) / 2);
+          along += (down ? m.h : m.w) + opts.nodeGap;
+          pending.delete(m.id);
+        }
+        continue;
+      }
       let y = bottomOf(siblings, opts.headerGap);
       for (const m of members) {
         m.x = opts.padding;
         m.y = y;
         y += m.h + opts.nodeGap;
         pending.delete(m.id);
-        growAround(m.id);
+        // A lane's place is worked out with the others in its pool, below.
+        if (!isLane(m)) growAround(m.id);
       }
     } else if (key.startsWith("zone:")) {
       const zone = zById.get(key.slice(5))!;
@@ -1472,7 +1508,10 @@ export function placeUnpositioned(
     }
   }
 
-  return reattach({ ...template, nodes, ...(zones.length ? { zones } : {}) });
+  const doc = reattach({ ...template, nodes, ...(zones.length ? { zones } : {}) });
+  // A new lane goes after the others in its pool, and a new step leaves the lanes round it even.
+  const laned = arrivals.filter((n) => isLane(n) || isLane(nById.get(n.parentId ?? "")));
+  return laned.length ? fitLanes(doc, { containerKinds: options.containerKinds, frames: "all", last: laned.filter(isLane).map((n) => n.id), touching: new Set(laned.map((n) => n.id)) }) : doc;
 }
 
 /**

@@ -15,8 +15,10 @@
  * lanes already lie. Lanes that share a parent are one pool; a pool that is a
  * group is fitted round its lanes.
  */
-import { acyclicOrder } from "./autoplace";
-import { roomForWords } from "./arrange";
+import { acyclicOrder, separateBoxes } from "./autoplace";
+import { drawnBox, roomForWords } from "./arrange";
+import { MIN_ACROSS, POOL_HEAD, POOL_INSET, fitLanes, isLane, levelsIn, poolHeld, poolRuns, poolsOn } from "./lane-fit";
+import { cardParentIdsOf, frameResolver } from "./layout-frames";
 import { badgeDepth } from "./line-ends";
 import { settleLines } from "./route-lines";
 import {
@@ -50,6 +52,8 @@ export interface LaneOptions {
   nodeGap?: number;
   /** The kinds that hold other boxes. Default the built-in ones. */
   containerKinds?: readonly string[];
+  /** Which canvases' lanes to set out: the visible one, every one, or the inside of one box. Default the visible one. */
+  frames?: "root" | "all" | { drill: string };
   /** Whether a box is grown to show its words first. Default true. */
   fitText?: boolean;
   /** One of several pictures being compared: see `SettleOptions.draft`. */
@@ -67,11 +71,6 @@ const GAPS: Record<LayoutSpacing, { rank: number; node: number }> = {
 const PAD_ALONG = 30;
 /** From a lane's edge to the steps nearest it. */
 const PAD_ACROSS = 22;
-/** A lane with one small step in it is still a lane. */
-const MIN_ACROSS = 96;
-/** A pool's frame round its lanes: its name chip above them, a margin round the rest. */
-const POOL_HEAD = 30;
-const POOL_INSET = 10;
 /** Between one pool and the next: where the messages between them run. */
 const POOL_GAP = 72;
 /** A pool with nothing in it, where no other says how long to be. */
@@ -90,12 +89,22 @@ const WORDS_TURNED = 110;
 const NAME_FONT = 12;
 const NAME_BOLD = 1.08;
 const NAME_ROOM = 22;
+/** A level inside a box starts a little in from its corner, as the other arrangements have it. */
+const LEVEL_ORIGIN = { x: 32, y: 56 };
 /** Two steps this near level are level, for choosing which point of a diamond a branch leaves by. */
 const LEVEL = 4;
 
-/** Whether a document is drawn in lanes. */
+/** Whether a document is drawn in lanes, on any of its levels. */
 export function hasLanes(template: DiagramTemplate): boolean {
-  return template.nodes.some((n) => LANE_KINDS.includes(n.kind as string));
+  return template.nodes.some(isLane);
+}
+
+/** Whether one level is drawn in lanes: the canvas, or the inside of a box. */
+export function lanesOnLevel(template: DiagramTemplate, level: string | null, containerKinds: readonly string[] = CONTAINER_KINDS): boolean {
+  if (!hasLanes(template)) return false;
+  const byId = new Map(template.nodes.map((n) => [n.id, n]));
+  const frameOf = frameResolver(template, cardParentIdsOf(template, containerKinds));
+  return template.nodes.some((n) => isLane(n) && frameOf(n.id) === level && ((n.parentId ?? null) === level || containerKinds.includes(byId.get(n.parentId!)?.kind as string)));
 }
 
 /** Which way a document's lanes run: asked for, or as they already lie. */
@@ -148,29 +157,41 @@ interface Pool {
  * not changed. A group beside the pools that has no lanes is set out as a pool
  * with one, and takes its turn among them. Any other box in no lane stays where
  * it is, unless a pool or another box is there: then it stands past the pools.
+ *
+ * What is locked stays where it is. A pool with one locked step is set out and
+ * moved to where that step was; one that can't be is left alone, and the others
+ * keep clear of it.
  */
 export function laneLayout(template: DiagramTemplate, options: LaneOptions = {}): DiagramTemplate {
   if (!hasLanes(template)) return template;
   const containerKinds = options.containerKinds ?? CONTAINER_KINDS;
-  const sized = roomForWords(template, { containerKinds, frames: "root", fitText: options.fitText });
+  return levelsIn(template, options.frames, containerKinds).reduce((doc, level) => (lanesOnLevel(doc, level, containerKinds) ? laneLevel(doc, level, { ...options, containerKinds }) : doc), template);
+}
+
+function laneLevel(template: DiagramTemplate, level: string | null, options: LaneOptions & { containerKinds: readonly string[] }): DiagramTemplate {
+  const { containerKinds } = options;
+  const frames = level === null ? ("root" as const) : { drill: level };
+  const origin = level === null ? { x: 0, y: 0 } : LEVEL_ORIGIN;
+  const sized = roomForWords(template, { containerKinds, frames, fitText: options.fitText });
   const runs = lanesRun(sized, options.direction);
   const spacing = options.spacing ?? sized.settings?.layout?.spacing ?? "normal";
   const rankGap = options.rankGap ?? sized.settings?.layout?.rankGap ?? GAPS[spacing].rank;
   const nodeGap = options.nodeGap ?? sized.settings?.layout?.nodeGap ?? GAPS[spacing].node;
 
   const byId = new Map(sized.nodes.map((n) => [n.id, n]));
-  const isLane = (n: DiagramNode | undefined) => !!n && LANE_KINDS.includes(n.kind as string);
+  const frameOf = frameResolver(sized, cardParentIdsOf(sized, containerKinds));
+  /** The group a box is in on this level, or null for one on the level itself. */
+  const holderOf = (n: DiagramNode) => ((n.parentId ?? null) === level ? null : (n.parentId ?? null));
   // Lanes that share a parent are one pool, in the order the document has them.
   const pools: Pool[] = [];
   const laned = new Set(sized.nodes.filter(isLane).map((n) => n.parentId ?? null));
   for (const n of sized.nodes) {
+    if (frameOf(n.id) !== level) continue;
     if (!isLane(n)) {
-      if (!n.parentId && !n.locked && !n.collapsed && containerKinds.includes(n.kind as string) && !holdsLanes(n.id, laned, byId)) pools.push({ parent: null, lanes: [n], plain: true });
+      if (holderOf(n) === null && !n.locked && !n.collapsed && containerKinds.includes(n.kind as string) && !holdsLanes(n.id, laned, byId)) pools.push({ parent: null, lanes: [n], plain: true });
       continue;
     }
-    const parent = n.parentId ?? null;
-    // A lane in a card's own canvas is that level's to arrange, not this one's.
-    if (parent !== null && !containerKinds.includes(byId.get(parent)?.kind as string)) continue;
+    const parent = holderOf(n);
     const pool = pools.find((p) => p.parent === parent && !p.plain);
     if (pool) pool.lanes.push(n);
     else pools.push({ parent, lanes: [n] });
@@ -185,10 +206,38 @@ export function laneLayout(template: DiagramTemplate, options: LaneOptions = {})
   const sides = new Map<string, Sides>();
   const ranked = new Set<string>();
   let cursor = 0;
+  /** What no pool may be set down on: the ones that keep their place. */
+  const held: Array<{ from: number; to: number }> = [];
+  const clear = (depth: number) => {
+    for (const h of [...held].sort((a, b) => a.from - b.from)) if (cursor < h.to + POOL_GAP && h.from < cursor + depth + POOL_GAP) cursor = h.to + POOL_GAP;
+  };
+  const span = (box: { x: number; y: number; w: number; h: number }) => (runs === "across" ? { from: box.y - origin.y, to: box.y + box.h - origin.y } : { from: box.x - origin.x, to: box.x + box.w - origin.x });
+  // The pools that keep their place go first, so that the rest are set out round them.
+  const locked = new Map(pools.flatMap((pool) => (poolHeld(pool, sized) ? [[pool, arrangePool(sized, pool, { runs, rankGap, nodeGap })] as const] : [])));
+  for (const [pool, placed] of locked) {
+    if (pool.plain) headed(placed, pool.lanes[0]!, runs);
+    const shift = shiftToLocks(sized, pool, placed);
+    const frame = pool.parent === null ? undefined : byId.get(pool.parent)!;
+    const now = (n: DiagramNode) => ({ ...n, ...(moved.get(n.id) as Partial<DiagramNode>) });
+    if (shift) {
+      const lanes = new Set(pool.lanes.map((l) => l.id));
+      const off = frame ? { x: frame.x, y: frame.y } : { x: 0, y: 0 };
+      for (const [id, at] of placed.nodes) moved.set(id, lanes.has(id) ? { ...at, x: at.x! + shift.x - off.x, y: at.y! + shift.y - off.y } : at);
+      for (const [id, pair] of placed.sides) sides.set(id, pair);
+      if (frame && !frame.locked) {
+        // The group goes round the lanes, wherever they have to be.
+        const box = { x: shift.x - POOL_INSET, y: shift.y - POOL_HEAD, w: placed.size.w + POOL_INSET * 2, h: placed.size.h + POOL_HEAD + POOL_INSET };
+        moved.set(frame.id, box);
+        for (const lane of pool.lanes) moved.set(lane.id, { ...moved.get(lane.id)!, x: moved.get(lane.id)!.x! + off.x - box.x, y: moved.get(lane.id)!.y! + off.y - box.y });
+      }
+    }
+    if (!frame || holderOf(frame) === null) for (const box of frame ? [now(frame)] : pool.lanes.map(now)) held.push(span(box));
+  }
   /** The longest pool with something in it, and the ones with nothing, which are drawn as long. */
   let longest = 0;
   const empty: string[] = [];
   for (const pool of pools) {
+    if (locked.has(pool)) continue;
     const placed = arrangePool(sized, pool, { runs, rankGap, nodeGap });
     if (pool.plain) headed(placed, pool.lanes[0]!, runs);
     if (pool.plain && !placed.held) empty.push(pool.lanes[0]!.id);
@@ -199,9 +248,10 @@ export function laneLayout(template: DiagramTemplate, options: LaneOptions = {})
     const frame = pool.parent === null ? null : byId.get(pool.parent)!;
     if (!frame) {
       // Lanes on the canvas itself: from its origin, the next pool past them.
+      clear(runs === "across" ? placed.size.h : placed.size.w);
       for (const lane of pool.lanes) {
         const at = moved.get(lane.id)!;
-        moved.set(lane.id, runs === "across" ? { ...at, y: at.y! + cursor } : { ...at, x: at.x! + cursor });
+        moved.set(lane.id, { ...at, x: at.x! + origin.x + (runs === "across" ? 0 : cursor), y: at.y! + origin.y + (runs === "across" ? cursor : 0) });
       }
       cursor += (runs === "across" ? placed.size.h : placed.size.w) + POOL_GAP;
       continue;
@@ -214,15 +264,17 @@ export function laneLayout(template: DiagramTemplate, options: LaneOptions = {})
     const w = placed.size.w + POOL_INSET * 2;
     const h = placed.size.h + POOL_HEAD + POOL_INSET;
     // A pool inside another frame keeps its place there; one on the canvas takes its turn.
-    if (frame.parentId) moved.set(frame.id, { w, h });
+    if (holderOf(frame) !== null) moved.set(frame.id, { w, h });
     else {
-      moved.set(frame.id, runs === "across" ? { x: 0, y: cursor, w, h } : { x: cursor, y: 0, w, h });
+      clear(runs === "across" ? h : w);
+      moved.set(frame.id, { x: origin.x + (runs === "across" ? 0 : cursor), y: origin.y + (runs === "across" ? cursor : 0), w, h });
       cursor += (runs === "across" ? h : w) + POOL_GAP;
     }
   }
 
   for (const id of empty) moved.set(id, { ...moved.get(id)!, ...(runs === "across" ? { w: longest || EMPTY_POOL } : { h: longest || EMPTY_POOL }) });
-  standLoose(sized.nodes, moved, { containerKinds, runs, from: Math.max(0, cursor - POOL_GAP) + LOOSE_GAP });
+  const beyond = Math.max(0, cursor - POOL_GAP, ...held.map((h) => h.to)) + LOOSE_GAP;
+  standLoose(sized.nodes, moved, { containerKinds, runs, level, origin, from: beyond + (runs === "across" ? origin.y : origin.x) });
 
   const anchored = (a: DiagramEdge["start"]) => !!a && !a.auto;
   const doc: DiagramTemplate = {
@@ -240,7 +292,128 @@ export function laneLayout(template: DiagramTemplate, options: LaneOptions = {})
       };
     }),
   };
-  return settleLines(doc, { containerKinds, frames: "root", keepSides: true, ...(options.draft ? { draft: true } : {}) });
+  return settleLines(doc, { containerKinds, frames, keepSides: true, ...(options.draft ? { draft: true } : {}) });
+}
+
+/**
+ * How far a pool, as it has been set out, has to move for what is locked in it
+ * to be where it was; undefined where no one move does that (two steps locked
+ * apart, a lane or a group whose size is locked too).
+ */
+function shiftToLocks(template: DiagramTemplate, pool: Pool, placed: PlacedPool): { x: number; y: number } | undefined {
+  const byId = new Map(template.nodes.map((n) => [n.id, n]));
+  const lanes = new Map(pool.lanes.map((l) => [l.id, l]));
+  if (pool.lanes.some((l) => l.locked) || (pool.parent !== null && (byId.get(pool.parent)!.locked || byId.get(pool.parent)!.parentId))) return undefined;
+  const off = pool.parent === null ? { x: 0, y: 0 } : { x: byId.get(pool.parent)!.x, y: byId.get(pool.parent)!.y };
+  let shift: { x: number; y: number } | undefined;
+  for (const n of template.nodes) {
+    const lane = n.locked && n.parentId ? lanes.get(n.parentId) : undefined;
+    const at = lane && placed.nodes.get(n.id);
+    const laneAt = lane && placed.nodes.get(lane.id);
+    if (!lane || !at || !laneAt) continue;
+    const need = { x: off.x + lane.x + n.x - laneAt.x! - at.x!, y: off.y + lane.y + n.y - laneAt.y! - at.y! };
+    if (shift && (shift.x !== need.x || shift.y !== need.y)) return undefined;
+    shift = need;
+  }
+  return shift;
+}
+
+/**
+ * Arrange just these steps, each in its own lane, by the order of the work
+ * between them; a lane named stands for every step in it. Steps that lead to
+ * one another go together: they start where they started, keep their middle in
+ * each lane, and clear everything else there. One that leads to none of the
+ * others has no place to be given, and stays. Then the lanes are evened round
+ * them all. The lines are the caller's to settle. A pool with something locked
+ * in it is left alone.
+ */
+export function arrangeInLanes(template: DiagramTemplate, ids: ReadonlySet<string>, options: LaneOptions = {}): DiagramTemplate {
+  const containerKinds = options.containerKinds ?? CONTAINER_KINDS;
+  const spacing = options.spacing ?? template.settings?.layout?.spacing ?? "normal";
+  const gaps = { rankGap: options.rankGap ?? template.settings?.layout?.rankGap ?? GAPS[spacing].rank, nodeGap: options.nodeGap ?? template.settings?.layout?.nodeGap ?? GAPS[spacing].node };
+  const moved = new Map<string, { x: number; y: number }>();
+  const sides = new Map<string, Sides>();
+  for (const level of levelsIn(template, "all", containerKinds)) {
+    for (const pool of poolsOn(template, level, containerKinds)) {
+      if (poolHeld(pool, template)) continue;
+      const byLane = new Map(pool.lanes.map((l) => [l.id, template.nodes.filter((n) => n.parentId === l.id && !n.outside && !n.attached)]));
+      const chosen = [...byLane].flatMap(([lane, steps]) => steps.filter((n) => ids.has(n.id) || ids.has(lane)));
+      const all = chosen.length === [...byLane.values()].flat().length;
+      for (const set of all ? [chosen] : joined(chosen, template.edges)) {
+        if (set.length < 2) continue;
+        /** A step as it stands after the sets before this one. */
+        const here = (n: DiagramNode): DiagramNode => (moved.has(n.id) ? { ...n, ...moved.get(n.id) } : n);
+        const picked = set.map(here);
+        const names = new Set(picked.map((n) => n.id));
+        const lanes = pool.lanes.filter((l) => picked.some((n) => n.parentId === l.id));
+        const within = { ...template, nodes: [...lanes, ...picked], edges: template.edges.filter((e) => names.has(e.source) && names.has(e.target)) };
+        const runs = poolRuns(pool.lanes);
+        const placed = arrangePool(within, { parent: pool.parent, lanes }, { runs, ...gaps });
+        for (const [id, pair] of placed.sides) sides.set(id, pair);
+        const across = runs === "across";
+        const leaf = (n: DiagramNode) => !containerKinds.includes(n.kind as string);
+        const laneOf = (n: DiagramNode) => lanes.find((l) => l.id === n.parentId)!;
+        const along = (n: DiagramNode, lane: { x?: number; y?: number }) => (across ? lane.x! + drawnBox(n, leaf(n)).x : lane.y! + drawnBox(n, leaf(n)).y);
+        const put = (n: DiagramNode): DiagramNode => ({ ...n, ...placed.nodes.get(n.id) });
+        const start = Math.min(...picked.map((n) => along(n, laneOf(n)))) - Math.min(...picked.map((n) => along(put(n), placed.nodes.get(n.parentId!)!)));
+        for (const lane of lanes) {
+          const mine = picked.filter((n) => n.parentId === lane.id);
+          const middle = (list: DiagramNode[]) => {
+            const boxes = list.map((n) => drawnBox(n, leaf(n)));
+            return across ? (Math.min(...boxes.map((b) => b.y)) + Math.max(...boxes.map((b) => b.y + b.h))) / 2 : (Math.min(...boxes.map((b) => b.x)) + Math.max(...boxes.map((b) => b.x + b.w))) / 2;
+          };
+          const shift = middle(mine) - middle(mine.map(put));
+          const laneAt = placed.nodes.get(lane.id)!;
+          const boxes = byLane.get(lane.id)!.map(here).map((n) => {
+            if (!names.has(n.id)) return { id: n.id, ...drawnBox(n, leaf(n)) };
+            const at = put(n);
+            const now = across ? { ...at, x: at.x + laneAt.x! + start - lane.x, y: at.y + shift } : { ...at, x: at.x + shift, y: at.y + laneAt.y! + start - lane.y };
+            return { id: n.id, ...drawnBox(now, leaf(n)) };
+          });
+          separateBoxes(boxes, Math.round(gaps.nodeGap * 0.6), new Set(boxes.filter((b) => !names.has(b.id)).map((b) => b.id)));
+          for (const b of boxes) {
+            const n = mine.find((m) => m.id === b.id);
+            if (!n) continue;
+            const own = drawnBox(n, leaf(n));
+            moved.set(n.id, { x: Math.round(b.x + n.x - own.x), y: Math.round(b.y + n.y - own.y) });
+          }
+        }
+      }
+    }
+  }
+  if (!moved.size) return template;
+  const doc: DiagramTemplate = {
+    ...template,
+    nodes: template.nodes.map((n) => (moved.has(n.id) ? { ...n, ...moved.get(n.id) } : n)),
+    edges: template.edges.map((e) => {
+      if (!moved.has(e.source) && !moved.has(e.target)) return e;
+      const { points: _points, ...rest } = e;
+      const pair = sides.get(e.id);
+      if (rest.start?.auto) delete rest.start;
+      if (rest.end?.auto) delete rest.end;
+      return { ...rest, ...(pair?.start && !rest.start ? { start: { side: pair.start, auto: true } } : {}), ...(pair?.end && !rest.end ? { end: { side: pair.end, auto: true } } : {}) };
+    }),
+  };
+  return fitLanes(doc, { containerKinds, frames: "all", touching: new Set(moved.keys()) });
+}
+
+/** Boxes in the sets their lines join them into, in document order. */
+function joined(nodes: readonly DiagramNode[], edges: DiagramTemplate["edges"]): DiagramNode[][] {
+  const lead = new Map(nodes.map((n) => [n.id, n.id]));
+  const find = (id: string): string => {
+    let at = id;
+    while (lead.get(at) !== at) at = lead.get(at)!;
+    return at;
+  };
+  for (const e of edges) if (lead.has(e.source) && lead.has(e.target)) lead.set(find(e.source), find(e.target));
+  const sets = new Map<string, DiagramNode[]>();
+  for (const n of nodes) {
+    const key = find(n.id);
+    const set = sets.get(key);
+    if (set) set.push(n);
+    else sets.set(key, [n]);
+  }
+  return [...sets.values()];
 }
 
 /** Whether a group has a lane anywhere in it. */
@@ -281,12 +454,12 @@ function headed(placed: PlacedPool, group: DiagramNode, runs: "across" | "down")
 function standLoose(
   nodes: readonly DiagramNode[],
   moved: Map<string, Partial<DiagramNode>>,
-  at: { containerKinds: readonly string[]; runs: "across" | "down"; from: number },
+  at: { containerKinds: readonly string[]; runs: "across" | "down"; level: string | null; origin: { x: number; y: number }; from: number },
 ): void {
-  const top = nodes.filter((n) => !n.parentId && !n.outside).map((n) => ({ ...n, ...moved.get(n.id) }));
+  const top = nodes.filter((n) => (n.parentId ?? null) === at.level && !n.outside).map((n) => ({ ...n, ...moved.get(n.id) }));
   const meets = (a: DiagramNode, b: DiagramNode) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
   const stands = top.filter((n) => moved.has(n.id) || n.locked || at.containerKinds.includes(n.kind as string));
-  let along = 0;
+  let along = at.runs === "across" ? at.origin.x : at.origin.y;
   for (const n of top) {
     if (stands.includes(n)) continue;
     if (stands.some((other) => meets(n, other))) {

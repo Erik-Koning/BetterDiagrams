@@ -422,9 +422,8 @@ describe("swimlanes", () => {
       expect(boxes(best.template)).toEqual(boxes(autoLayout(t, { frames: "all" })));
       expect(best.report.counts["uneven-lanes"] ?? 0).toBe(0);
     }
-    // Neither of the two it chooses between elsewhere keeps lanes: placing from
-    // the graph stands them apart, and that is what it used to return.
-    expect(uneven(autoPlace(bare)).length).toBeGreaterThan(0);
+    // And so it is when one of the ways it chooses between elsewhere is asked for by name.
+    expect(uneven(autoPlace(bare))).toEqual([]);
     // Columns when the document says the process reads down, and nothing was placed.
     const down = arrangeBest({ ...bare, settings: { layout: { direction: "down" } } }).template;
     const lanes = LANES.map((id) => node(down, id));
