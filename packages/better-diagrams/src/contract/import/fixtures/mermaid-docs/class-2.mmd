@@ -1,0 +1,32 @@
+classDiagram
+    classA <|-- classB
+    classC *-- classD
+    classE o-- classF
+    classG <-- classH
+    classI -- classJ
+    classK <.. classL
+    classM <|.. classN
+    classO .. classP
+    classA --|> classB : Inheritance
+    classC --* classD : Composition
+    classE --o classF : Aggregation
+    classG --> classH : Association
+    classI -- classJ : Link(Solid)
+    classK ..> classL : Dependency
+    classM ..|> classN : Realization
+    classO .. classP : Link(Dashed)
+    classQ "1" --> "*" classR : has many
+    Customer "1" --> "0..1" Ticket
+    Student "1" --> "1..*" Course
+    Galaxy --> "many" Star : Contains
+    Pet "n" --> "0..n" Toy
+    Crew "1..n" --o "1" Ship
+    Cat "1" --> "1" Owner
+    Owner "0" --> "*" Cat
+    Animal <|--|> Zebra
+    Cat *--* Tail
+    Dog o--o Leash
+    Bird >--< Nest
+    Fish <|..|> Water
+    Plant *..* Soil
+    Lamp "1" <|--|> "2" Bulb

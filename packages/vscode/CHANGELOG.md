@@ -25,6 +25,10 @@
 - **Checks that know the notation**: flow charts, state machines, BPMN, UML, ArchiMate, SysML, data flow diagrams, mind
   maps and plans, and sequence diagrams, which had none. Many come with a **Fix**. `#betterDiagramsValidate` says which,
   and `#betterDiagramsBuild` makes them with `fix_checks`.
+- **Import Diagram… and Export Diagram…**, in the palette and on a file in the Explorer. In: Mermaid, PlantUML, BPMN 2.0,
+  DBML, Prisma, SQL, dbt, a task list, or a Markdown page with several. Out: Mermaid, BPMN 2.0, SQL, DBML, PlantUML,
+  PowerPoint and more, without opening the diagram. Paste any of them on the canvas too. Agents have
+  `#betterDiagramsImport` and `#betterDiagramsExport`.
 - **Fixed:** double-clicking a box could type into the inspector that opened under the pointer.
 - **Fixed:** ⌘S while a box is being named saves the name too. The file was saved without it.
 - **Fixed:** PowerPoint reported some exported decks as damaged and lost the slide.

@@ -1,0 +1,46 @@
+flowchart TB
+    c1-->a2
+    subgraph one
+        a1-->a2
+    end
+    subgraph two [Second title]
+        b1-->b2
+    end
+    subgraph "Kitchen area"
+        k1 --> k2
+    end
+    subgraph ide3 [three]
+        c1-->c2
+    end
+    one --> two
+    three --> two
+    two --> c2
+    subgraph TOP
+        direction TB
+        subgraph B1
+            direction RL
+            i1 -->f1
+        end
+        subgraph B2
+            direction BT
+            i2 -->f2
+        end
+    end
+    subgraph LEFT
+        direction LR
+        p1 --> p2
+    end
+    A --> TOP --> B
+    B1 --> B2
+    subgraph folded [My group]
+        x1 --> x2
+        x2 --> x3
+    end
+    Start --> folded --> End
+    folded@{ view: collapsed }
+    subgraph out
+        direction RL
+        o1 --> o2
+    end
+    outside --> out
+    outside ---> y1

@@ -72,13 +72,17 @@ To make it the default for a folder's diagrams, map them in your settings:
   edited.
 
 Exports (PNG, SVG, PDF, HTML, Mermaid, …) ask where to save, beside the diagram to begin with.
+**Better Diagrams: Export Diagram…**, in the palette and on a diagram in the Explorer, writes every format but the
+pictures without opening it.
 A node linked with `file:Name` opens the diagram called that in the same folder (`Name.json`,
 `name.json` as the web app names it, or one titled `Name`).
 
 Where the web app opens a new workspace file, VS Code asks where to write one and opens it: an
 import into a diagram that already has things in it, a sequence started from the welcome
 screen, **Derive sequence**. **Import › Open file…** is VS Code's open dialog: a diagram opens in
-its own tab, anything else (SQL, CSV, draw.io…) is read in. **Better Diagrams: Show JSON**
+its own tab, anything else (Mermaid, BPMN, SQL, CSV, draw.io…) is read in. **Better Diagrams: Import Diagram…** does the
+same from the palette, and on a Mermaid, PlantUML, BPMN, DBML, Prisma, SQL, CSV or Markdown file in the Explorer. A page
+with several diagrams asks which; each becomes a file beside it. What couldn't be brought is a click away. **Better Diagrams: Show JSON**
 (**⌘L**) opens the text beside the diagram, and what's selected on the canvas is lit in it.
 
 The canvas's shortcuts that VS Code also binds stay the canvas's while it has focus: **⌘K**
@@ -153,6 +157,10 @@ plus the diagram's **Checks**.
     is inside it or closed again, or put boxes inside another. Each new or moved box is placed
     beside what it hangs from and nothing else moves. The steps apply as one edit, all
     or none, and a step that can't be done says why.
+
+  - `#betterDiagramsImport`: makes a diagram of a `file` in another format, or of `text` in one, and says what couldn't
+    be brought. `#betterDiagramsExport`: a diagram `as` Mermaid, BPMN, SQL, DBML and the rest, for the agent to read or
+    written `to` a file. Neither writes over a file unless told to.
 
   How much an agent arranges depends on how settled the diagram is. A diagram it has just made
   is its own to lay out whole. Once the arrange tool has laid one out, a change is most likely a

@@ -62,7 +62,9 @@ export function readStates(text: MermaidText): ImportedDiagram {
     // "state A { [*] --> b }" on one line is three.
     (/^state\b.*\{\s*\S/.test(row) ? row.replace(/\{/, "{\n").replace(/\}\s*$/, "\n}").split("\n") : [row]).map((part) => ({ row: part.trim(), line })).filter((r) => r.row),
   );
-  for (const { row, line } of rows) {
+  for (const { row: whole, line } of rows) {
+    // A remark may follow a statement here, but not words, where it is part of them.
+    const row = whole.replace(/^((?:[^:]|:::)*?)\s+%%.*$/, "$1");
     if (remark) {
       if (/^end\s*note$/i.test(row)) remark = undefined;
       else remark.words.push(row);

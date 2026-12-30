@@ -93,7 +93,7 @@ async function importCommand(log: vscode.LogOutputChannel, given?: unknown): Pro
   if (diagrams.length === 1) {
     const [one] = diagrams;
     const made = await createDiagramFile(source, one!.doc, one!.name);
-    if (made) sayNotes(log, `Imported ${name}: ${one!.said}.`, notesOf(diagrams));
+    if (made) sayNotes(log, `Imported ${name}. ${one!.said}.`, notesOf(diagrams));
     return made ? [made] : [];
   }
   const folder = folderNear(source);

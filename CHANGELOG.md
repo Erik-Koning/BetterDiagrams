@@ -77,8 +77,20 @@ All notable changes to `@mosphere/better-diagrams`. The public API is pinned in
   check --fix`, and `applyLintFix`, `applyLintFixes`, `applySequenceFix`, `applySequenceFixes`, `lintSequence` and
   `ignoreSequenceFinding` in the contract. A host's own rule can offer a fix with `kind: "edit"`.
 
+- **Import from Mermaid, PlantUML, BPMN 2.0, DBML and Prisma**, beside SQL, dbt and task lists: open the file, drop it,
+  or paste its text on the canvas or into a new file. Twelve of Mermaid's types are read, and a Markdown page with
+  several diagrams asks which to take. What couldn't be brought is listed with its line.
+- **Export to BPMN 2.0, SQL and DBML**, and to more of Mermaid's types: `stateDiagram-v2` for a state machine, an
+  `erDiagram` that keeps its keys, notes and groups. What an export writes reads back as the same diagram: what a format
+  has no words for goes in its comments.
+- **`better-diagrams import` and `better-diagrams export`**, and the tools `import_better_diagram` and
+  `export_better_diagram`. New entry `@mosphere/better-diagrams/formats`, with `readDiagrams`, `placeImported` and
+  `diagramFormatOf`; `onInsertText` on `WelcomeModal`.
+
 ### Changed
 
+- A Markdown or text file opened or dropped on the editor is read as the diagrams in it, or as a mind map of its
+  headings and bullets. It was refused before.
 - Clicking a finding shows everything it names, clear of the panel, where it went to the first box alone.
 - A chart that names two columns alike, a box on it that leaves a value out, and a topic with two branches are told of
   when a file is read. They were put right without a word.

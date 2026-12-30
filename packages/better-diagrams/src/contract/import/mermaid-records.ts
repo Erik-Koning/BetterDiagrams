@@ -30,7 +30,7 @@ function braced(text: MermaidText, opens: RegExp): Array<{ row: string; line: nu
 // ─── Classes ─────────────────────────────────────────────────────────────────
 
 const NAME = "`[^`]+`(?:~[^\\s]+~)?|[\\p{L}\\p{N}_](?:[\\p{L}\\p{N}_-]|\\.(?=[\\p{L}_]))*(?:~[^\\s]+~)?";
-const RELATION = /* @__PURE__ */ new RegExp(`^(${NAME})(?::::[\\w-]+)?\\s*(?:"([^"]*)")?\\s*(<\\||\\*|\\bo|o(?=[-.])|<|\\(\\))?(--|\\.\\.)(\\|>|\\*|o(?![\\p{L}\\p{N}])|>|\\(\\))?\\s*(?:"([^"]*)")?\\s*(${NAME})(?::::[\\w-]+)?\\s*(?::\\s*([\\s\\S]*))?$`, "u");
+const RELATION = /* @__PURE__ */ new RegExp(`^(${NAME})(?::::[\\w-]+)?\\s*(?:"([^"]*)")?\\s*(<\\||\\|>|\\*|\\bo|o(?=[-.])|<|>|\\(\\))?(--|\\.\\.)(\\|>|<\\||\\*|o(?![\\p{L}\\p{N}])|>|<|\\(\\))?\\s*(?:"([^"]*)")?\\s*(${NAME})(?::::[\\w-]+)?\\s*(?::\\s*([\\s\\S]*))?$`, "u");
 const DECLARED = /* @__PURE__ */ new RegExp(`^class\\s+(${NAME})\\s*(?:\\[\\s*("[^"]*"|[^\\]]*)\\s*\\])?\\s*(?:<<\\s*([^>]+?)\\s*>>)?\\s*(?::::([\\w-]+))?\\s*(?:<<\\s*([^>]+?)\\s*>>)?\\s*(\\{)?$`, "u");
 
 /** `List~List~int~~` as `List<List<int>>`. */
@@ -289,7 +289,7 @@ const ENDS: ReadonlyArray<readonly [RegExp, string]> = [
 const cardinality = (raw: string) => ENDS.find(([re]) => re.test(raw.trim()))?.[1];
 const ENTITY = '"[^"]*"|[\\p{L}\\p{N}_*.-]+';
 const WORDS = "one or zero|zero or one|one or more|one or many|many\\(1\\)|1\\+|zero or more|zero or many|many\\(0\\)|0\\+|only one|many|one|1";
-const JOINED = /* @__PURE__ */ new RegExp(`^(${ENTITY})(?::::[\\w-]+(?:,[\\w-]+)*)?(?:\\s*(\\|o|\\|\\||\\}o|\\}\\|)\\s*|\\s+(${WORDS})\\s*)(--|\\.\\.|-\\.|\\.-|optionally to\\b|to\\b)(?:\\s*(o\\||\\|\\||o\\{|\\|\\{)\\s*|\\s*(${WORDS})\\s+)(${ENTITY})(?::::[\\w-]+(?:,[\\w-]+)*)?\\s*(?::\\s*([\\s\\S]*))?$`, "iu");
+const JOINED = /* @__PURE__ */ new RegExp(`^(${ENTITY})(?::::[\\w-]+(?:,[\\w-]+)*)?(?:\\s*(\\|o|o\\||\\|\\||\\}o|o\\{|\\}\\||\\|\\{)\\s*|\\s+(${WORDS})\\s*)(--|\\.\\.|-\\.|\\.-|optionally to\\b|to\\b)(?:\\s*(o\\||\\|o|\\|\\||o\\{|\\}o|\\|\\{|\\}\\|)\\s*|\\s*(${WORDS})\\s+)(${ENTITY})(?::::[\\w-]+(?:,[\\w-]+)*)?\\s*(?::\\s*([\\s\\S]*))?$`, "iu");
 const ENTITY_AT = /* @__PURE__ */ new RegExp(`^(${ENTITY})\\s*(?:\\[\\s*("[^"]*"|[^\\]]*)\\s*\\])?((?::::[\\w-]+(?:,[\\w-]+)*)?)\\s*(\\{)?$`, "u");
 
 /** `string? middleName PK, FK "why"` as a row. */
@@ -340,7 +340,7 @@ export function readEntities(text: MermaidText): ImportedDiagram {
   };
   const wear = (id: string, raw: string) => raw.replace(/^:::/, "").split(",").forEach((c) => looks.wear(id, c.trim()));
 
-  for (const { row, line } of braced(text, /^(?!subgraph\b)[^|{}]*\{(?!\s*[\p{L}\p{N}_"-]+\s*:)/u)) {
+  for (const { row, line } of braced(text, /^(?!subgraph\b)[^|{}]*\{(?!\s*[\p{L}\p{N}_"-]+\s*:|--|\.\.|-\.|\.-)/u)) {
     if (inside) {
       if (row === "}") inside = undefined;
       else {

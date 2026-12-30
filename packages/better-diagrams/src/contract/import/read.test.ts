@@ -1,5 +1,5 @@
 /** Diagrams in from other formats: every fixture read, by what comes of it, and what is said of the rest. */
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { DiagramTemplate } from "../schema";
@@ -45,6 +45,17 @@ describe("Mermaid", () => {
     const parts = "nodes" in doc ? doc.nodes.length : doc.participants.length;
     expect(parts).toBeGreaterThan(2);
     expect({ said, notes: one(`mermaid/${name}.mmd`).notes.map(noteText) }).toMatchSnapshot();
+  });
+
+  // One of everything the pages of Mermaid's own documentation show, in words of our own.
+  const documented = readdirSync(resolve(process.cwd(), "src/contract/import/fixtures/mermaid-docs")).sort();
+  it.each(documented)("reads what Mermaid documents: %s", (name) => {
+    const { doc, said, notes } = one(`mermaid-docs/${name}`);
+    expect("nodes" in doc ? doc.nodes.length : doc.participants.length).toBeGreaterThan(0);
+    const all = notes.map(noteText);
+    // The one thing in them that is wrong by Mermaid's own rules as well.
+    expect(all.filter((n) => /Couldn't read/.test(n) && !/"3dX"/.test(n))).toEqual([]);
+    expect({ said, notes: all }).toMatchSnapshot();
   });
 
   it("a flow chart: shapes, words on lines, chains, frames, classes and colours", () => {

@@ -1,0 +1,35 @@
+erDiagram
+    direction LR
+    subgraph title1
+        CUSTOMER
+    end
+    subgraph "Customer Domain"
+        ACCOUNT
+    end
+    subgraph id1 [title 1]
+        A1 ||--|| A2 : links
+    end
+    subgraph outer [Outer]
+        subgraph inner
+            PERSON {
+                string firstName
+                int age
+            }
+        end
+    end
+    subgraph TOP
+        direction TB
+        subgraph B1
+            direction RL
+            I1 ||--|| F1 : links
+        end
+        subgraph B2
+            direction BT
+            I2 ||--|| F2 : links
+        end
+    end
+    CUSTOMER ||--o{ ORDER : places
+    "Customer Domain" ||--o{ ORDER : contains
+    id1 ||--|| TOP : links
+    TOP ||--|| B1 : links
+    B1 ||--|| B2 : links

@@ -1,6 +1,6 @@
 ---
 name: better-diagrams
-description: Draws and edits diagrams as JSON files the person can open, drag around and keep in git. Use when the user wants a diagram of code, a system, a database schema, a process, a plan or a sequence of calls (architecture, C4, ERD, flow chart, swimlanes, roadmap, BPMN, UML, IDEF0, ArchiMate, threat model, journey map, service blueprint, two-by-two, Wardley map, mind map, fishbone), or a change to an existing Better Diagrams .json file.
+description: Draws and edits diagrams as JSON files the person can open, drag around and keep in git. Use when the user wants a diagram of code, a system, a database schema, a process, a plan or a sequence of calls (architecture, C4, ERD, flow chart, swimlanes, roadmap, BPMN, UML, IDEF0, ArchiMate, threat model, journey map, service blueprint, two-by-two, Wardley map, mind map, fishbone), a change to an existing Better Diagrams .json file, or one turned into or out of Mermaid, PlantUML, BPMN, DBML, Prisma or SQL.
 ---
 
 # Better Diagrams
@@ -35,6 +35,14 @@ to respond with JSON, write that JSON to the diagram's file.
   there are.
 
 ## 2. Find out what is true
+
+**What is already written down in a format needs no reading by you.** Mermaid, PlantUML, BPMN, DBML, a Prisma schema, SQL,
+a dbt manifest, a task list as CSV, or a Markdown page with any of them in it: import it, tell the person what the command
+says it couldn't bring, and go to step 4. Don't redraw it by hand.
+
+```bash
+bd import <file> --out docs/<name>.json
+```
 
 Read the code, schema or documents the diagram is about. Done when every box and every line you plan
 stands for something you found there, and you can say where. Ask about what the source can't settle.
@@ -160,4 +168,5 @@ bd docs/<name>.json --vscode
 
 Tell the person the link it prints and the file's path, that they can drag, rename and connect boxes
 there and it saves to the file, and that the page's Export menu has PNG, SVG, PowerPoint and a web
-page. On a machine with no browser of theirs, give them the path and the command instead.
+page. Where they want it as Mermaid, BPMN, SQL, DBML or a deck, `bd export docs/<name>.json --as mermaid` writes it beside
+the diagram; `--as help` is refused with the formats there are. On a machine with no browser of theirs, give them the path and the command instead.

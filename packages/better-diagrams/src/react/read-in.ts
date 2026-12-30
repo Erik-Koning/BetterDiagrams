@@ -37,7 +37,7 @@ export interface OtherFormat {
 }
 
 /** What a file dialog lets through, beside this package's own .json. */
-export const OPENS = [".json", "application/json", ...DIAGRAM_FORMATS.flatMap((f) => f.extensions.map((e) => `.${e}`)), "text/csv", "application/sql", "text/markdown"].join(",");
+export const OPENS = [".json", "application/json", ...DIAGRAM_FORMATS.flatMap((f) => f.extensions.map((e) => `.${e}`)), "text/csv", "application/sql", "text/markdown", ".txt", "text/plain"].join(",");
 /** The same in words, for a menu's hint. */
 export const OPENS_SAID = "a diagram .json, Mermaid, PlantUML, BPMN, DBML, Prisma, SQL, dbt, a task CSV or a Markdown page";
 
@@ -51,12 +51,19 @@ export function otherFormat(text: string, file = ""): OtherFormat | null {
 
 /** Read everything a text has to draw. Rejects, with why, when nothing could be. */
 export async function readIn(text: string, file: string, { arrange, validate }: { arrange?: ArrangeOptions; validate?: ValidateOptions } = {}): Promise<TextRead> {
-  const [{ readDiagrams, noteText }, { placeImported }] = await Promise.all([import("../contract/import/read"), import("../contract/import/place")]);
-  const read = readDiagrams(text, { name: file });
+  const [{ readDiagrams, noteText, titleFrom }, { placeImported }, { readList }] = await Promise.all([import("../contract/import/read"), import("../contract/import/place"), import("../contract/import/list")]);
+  // A file in none of the formats may still be a list, or a page of headings: a mind map, as `better-diagrams import` has it.
+  const title = titleFrom(file);
+  const list = file && !otherFormat(text, file) ? readList(text, { ...(title ? { title } : {}), ...(validate?.containerKinds ? { containerKinds: validate.containerKinds } : {}) }) : null;
+  const read = list && list.items > 1 ? { diagrams: [list], unread: [] } : readDiagrams(text, { name: file });
+  const several = read.diagrams.length > 1;
   const diagrams = read.diagrams.map((d): ReadIn => {
-    const title = typeof d.doc.meta?.title === "string" ? d.doc.meta.title.trim() : "";
+    const own = typeof d.doc.meta?.title === "string" ? d.doc.meta.title.trim() : "";
+    // Of several, each goes by the heading it is under, numbered where that has two: a file and its title are one name.
+    const called = several && d.name ? d.name : own;
+    if (called !== own) d.doc.meta = { ...d.doc.meta, title: called };
     const about = {
-      name: title || d.name || d.what.replace(/^./, (c) => c.toUpperCase()),
+      name: called || d.name || d.what.replace(/^./, (c) => c.toUpperCase()),
       what: d.what,
       said: d.said.replace(/, | and /g, " · "),
       notes: d.notes.map(noteText),

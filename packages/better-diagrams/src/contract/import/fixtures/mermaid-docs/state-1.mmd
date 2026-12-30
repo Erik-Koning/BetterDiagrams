@@ -1,0 +1,18 @@
+---
+title: Simple sample
+---
+stateDiagram
+    accTitle: Simple states
+    accDescr: Basic states and transitions.
+    [*] --> Still
+    Still --> [*]
+    Still --> Moving: starts
+    Moving --> Still
+    Moving --> Crash
+    Crash --> [*]
+    state "This is a state description" as s2
+    s3 : Another description
+    s3 --> s2: a transition with text
+    stateId
+    s4
+    [*] --> s4

@@ -107,7 +107,7 @@ for any agent that reads skills: `npx skills add Erik-Koning/BetterDiagrams` ins
 
 **In VS Code**, the extension gives its chat the same tools: see [VS Code](#vs-code).
 
-**Anything else** can run the commands itself: `prompt`, `check` and `render`, and `bd-layout`. See
+**Anything else** can run the commands itself: `prompt`, `check`, `render`, `import` and `export`, and `bd-layout`. See
 [For an agent, or a CI job](#for-an-agent-or-a-ci-job).
 
 ## Diagramming methods
@@ -137,7 +137,7 @@ each. **Not covered** says where a notation goes further than this package does.
 | Method | What it shows | How it is drawn here | Not covered |
 |---|---|---|---|
 | **Flow chart (ISO 5807)** | The steps and decisions of a procedure | `terminator`, `process`, `decision`, `io`, `document`, `subprocess` · [example](templates/examples/flowchart-euclid.json) |  |
-| **Business process models (BPMN 2.0)** | A business process, from what sets it off to how each path ends, and what happens when a step runs late or fails | `bpmn-*` kinds with the plain gateways (`exclusive`, `parallel`, `inclusive`); pools and lanes; events on a task's edge (`attached`); `markers` along its foot · [example](templates/examples/methods/bpmn-refund.json) | No choreographies, conversations or transactions, and there is no BPMN XML |
+| **Business process models (BPMN 2.0)** | A business process, from what sets it off to how each path ends, and what happens when a step runs late or fails | `bpmn-*` kinds with the plain gateways (`exclusive`, `parallel`, `inclusive`); pools and lanes; events on a task's edge (`attached`); `markers` along its foot · [example](templates/examples/methods/bpmn-refund.json) | No choreographies, conversations or transactions |
 | **Swimlane, cross-functional flow chart** | Who does which step | `lane` containers, across the page or down it · [example](templates/examples/swimlane-approvals.json) |  |
 | **IDEF0 function model** | What an operation does, and what feeds, governs and performs each function | `idef0-*` kinds; inputs left, controls top, outputs right, mechanisms below; numbered boxes on the diagonal; decomposition by drilling in · [example](templates/examples/methods/idef0-order-fulfilment.json) | No call arrows and no tunnel parentheses |
 | **Data flow diagram (Yourdon–DeMarco)** | Where data comes from, what changes it and where it rests | `dfd-*` kinds, numbered processes, context to level n by drilling in · [example](templates/examples/methods/dfd-threat-model.json) | A process's flows aren't checked against the level inside it |
@@ -521,8 +521,8 @@ ways in:
 - **Copy Schema & System Prompt** — puts the registry-aware system prompt on the clipboard, so
   an external LLM can author the document.
 - **Paste JSON** — a CodeMirror editor with line numbers, folding, and live JSON linting.
-  Anything `Import` accepts works here too: a template, a raw React Flow export, or fenced LLM
-  output. A name field sets the file's title on insert. Everything the validator repairs
+  Anything `Import` accepts works here too: a template, a raw React Flow export, fenced LLM
+  output, or [another format](#importing-mermaid-bpmn-dbml-and-the-rest) such as Mermaid or SQL, which is not linted as JSON. A name field sets the file's title on insert. Everything the validator repairs
   *silently* gets a **yellow warning** stating the real consequence — never an error, Insert
   always proceeds: unknown keys ("ignored"), unknown enum values (`"kind": "spaceship"` →
   "inserted as \"service\"" — registry-aware, so custom kinds lint clean), dangling references
@@ -2801,16 +2801,65 @@ Six examples use all of it, in `templates/examples/` by use: `software-factory/a
 `architecture/platform-migration` (nested: services open onto their internals and latency) and
 `operations/nightly-data-pipeline`.
 
+## Importing: Mermaid, BPMN, DBML and the rest
+
+A diagram that is already in another format opens as one of ours, laid out and editable:
+
+| Format | Files | What is read |
+|---|---|---|
+| **Mermaid** | `.mmd`, `.mermaid` | flow chart, sequence, class, entity–relationship, state, Gantt, mind map, quadrant, user journey, architecture, C4 and Wardley |
+| **PlantUML** | `.puml`, `.plantuml`, `.iuml`, `.pu` | C4-PlantUML, and sequence diagrams |
+| **BPMN 2.0** | `.bpmn`, `.bpmn2` | pools, lanes, every element of the [method pack](#method-packs), and where they stand |
+| **DBML** | `.dbml` | tables, keys, enums, groups, notes and references |
+| **Prisma** | `.prisma` | models, enums and relations |
+| **SQL** | `.sql`, `.ddl` | see [Loading a schema](#loading-a-schema) |
+| **dbt** | `manifest.json` | see [Loading a schema](#loading-a-schema) |
+| **A task list** | `.csv`, `.tsv` | tasks, dates, owners and what each waits for: see [Task graphs](#task-graphs) |
+| **Markdown** | `.md`, `.mdx` | every block in it that is in one of these formats. With none, its headings and bullets as a mind map |
+
+- **In the editors**: **Import → Open file…**, drop the file on the canvas, or paste its text on the canvas or in the box a
+  new file starts with. Pasted into a diagram that has something in it, boxes land beside what is there; a file
+  opens as a new one. A page with several diagrams asks which to take.
+- **From a terminal**: `better-diagrams import docs/flow.mmd` writes `docs/flow.json`. Of a Markdown page it takes every
+  diagram, each into a file named after its heading, or one with `--pick 2`.
+- **For an agent**: `import_better_diagram`, which `better-diagrams mcp` serves.
+- **In VS Code**: **Better Diagrams: Import Diagram…**, in the palette and on such a file in the Explorer.
+- **From code**: `readDiagrams(text, { name })` in `@mosphere/better-diagrams/formats` returns `{ format, diagrams, unread }`.
+  Each diagram has its `doc`, a line that says what it is, and `notes`. `placeImported(doc)` lays it out.
+  `diagramFormatOf(text, name)` says which format a text is in, or `null`.
+
+**Nothing is dropped without a word.** What a format says and a diagram here has no place for, and a line that can't be
+read, are listed with their line numbers: in a bar over the canvas, in the command's output, and in the tool's answer.
+What these exports write comes back whole. Mermaid and PlantUML text carries what the format has no words for in
+comments (`%% data of orders: owner=Sales`), and BPMN in elements of its own; other tools pass over both.
+
 ## Exports
 
 PNG, PDF, SVG, PowerPoint, template JSON, Content/Layout JSON (the split — see above), React
-Flow JSON, Mermaid, and C4-PlantUML ship built in. The
+Flow JSON, Mermaid, C4-PlantUML, BPMN 2.0, SQL and DBML ship built in. The
 image formats render from one emitter: `emitTemplate(template, registry, palette, { mode })`
 produces a backend-neutral command list that `renderTemplateToCanvas` and `renderTemplateToSvg`
 both replay — through the **same** edge geometry the screen uses — so PNG, PDF, and SVG can never
 disagree with each other or the editor. The `palette` (see `ExportPalette`, `DARK_EXPORT_PALETTE`,
 `LIGHT_EXPORT_PALETTE`) recolours an export without touching its layout; the editor passes one
 derived from the active `theme`, so a light-mode app exports light images automatically.
+
+**Text formats.** Each is in the Export menu when the document has something to say in it, and
+`better-diagrams export <file.json> --as <format>` writes the same from a terminal:
+
+| `--as` | File | For |
+|---|---|---|
+| `mermaid` | `.mmd` | the Mermaid type that fits: `flowchart`, `sequenceDiagram`, `classDiagram`, `erDiagram`, `stateDiagram-v2`, `gantt`, `mindmap`, `quadrantChart`, `journey`, `wardley-beta` or `ishikawa-beta` |
+| `markdown` | `.md` | a page with a diagram for each level, and what each box is |
+| `plantuml` | `.puml` | C4-PlantUML, or a sequence |
+| `bpmn` | `.bpmn` | BPMN 2.0 with its layout, for a modeller or an engine's editor |
+| `sql`, `dbml` | `.sql`, `.dbml` | a data model's tables and keys; SQL as PostgreSQL takes it |
+| `dictionary-md`, `dictionary-csv` | `.md`, `.csv` | every table and field |
+| `tasks-csv`, `tasks-md` | `.csv`, `.md` | a plan's tasks, or a report on it |
+| `pptx`, `html` | `.pptx`, `.html` | the deck and the page below |
+
+Mermaid draws one level; the boxes inside others are named in the message that follows, and `markdown` has every level.
+See [Importing](#importing-mermaid-bpmn-dbml-and-the-rest) for the way back.
 
 **PowerPoint (.pptx)** is a deck of native, editable shapes rather than a picture: one slide per
 level — the top canvas, then the inside of every card that has one, and the boundary map of every box
@@ -3782,8 +3831,8 @@ docs/BetterDiagram.json` from any folder.
 
 #### For an agent, or a CI job
 
-`prompt`, `check` and `render` don't open the editor or change a diagram; `compare` changes one only with `--pick`, and
-`import` makes a new one.
+`prompt`, `check` and `render` don't open the editor or change a diagram; `compare` changes one only with `--pick`,
+`import` makes a new one, and `export` writes beside it.
 
 ```bash
 npx @mosphere/better-diagrams prompt                               # the format: the prompt the editor gives its own AI
@@ -3793,7 +3842,9 @@ npx @mosphere/better-diagrams prompt --out /tmp/format.md          # into a file
 npx @mosphere/better-diagrams check docs/*.json                    # what the editor would drop or change, and what its Checks find
 npx @mosphere/better-diagrams check docs/*.json --fix              # and make each change its Checks offer
 npx @mosphere/better-diagrams render docs/Context.json             # a picture of it: docs/Context.png
+npx @mosphere/better-diagrams import docs/flow.mmd                 # Mermaid, BPMN, DBML, Prisma, SQL… as a diagram: docs/flow.json
 npx @mosphere/better-diagrams import notes.md --as mind-map        # an indented list as a diagram: notes.json
+npx @mosphere/better-diagrams export docs/Context.json --as mermaid  # and out again: docs/Context.mmd
 npx @mosphere/better-diagrams compare docs/Context.json            # it arranged up to four ways, side by side
 npx @mosphere/better-diagrams docs/Context.json --vscode           # open it in VS Code, not the browser
 npx @mosphere/better-diagrams mcp docs                             # the same and more as an MCP server, for one folder
@@ -3816,6 +3867,10 @@ says so and exits 1; an SVG needs neither.
 [rows](#rows-an-arrangement-in-words) if you give some (`--rows <rows.txt>`), the diagram as it is now, and
 the best of the editor's own arrangements, four at most. Look at the sheet, then run it again with
 `--pick B` to write the file as the one you want.
+
+`import` reads a file in [another format](#importing-mermaid-bpmn-dbml-and-the-rest) and says what it brought and what it
+couldn't. `export` writes one in any of the [text formats](#exports), as a deck or as a page: `--out -` prints it, and
+`--level <id>` takes the inside of a box. Neither writes over a file; `export --force` does.
 
 `--vscode` opens the file in the extension's editor, in VS Code, VS Code Insiders or Cursor. Where the
 extension isn't installed, or is too old to answer, it says so and exits 1.
@@ -4527,7 +4582,8 @@ layout measures and how new it is) and `#betterDiagramsArrange` (the editor's ar
 applied to the file, or the agent's own [rows](#rows-an-arrangement-in-words): all of a diagram the agent has
 just made, only the boxes it added to one a person has edited or committed, with `placeAdded`).
 `#betterDiagramsRender` and `#betterDiagramsCompare` show it a picture of a file, and the file arranged
-several ways, where VS Code and the model can take pictures. They are the tools `better-diagrams mcp` serves, from one source
+several ways, where VS Code and the model can take pictures; `#betterDiagramsImport` and `#betterDiagramsExport` read a
+file in another format and write one. They are the tools `better-diagrams mcp` serves, from one source
 (`packages/better-diagrams/src/agent`). For agents that read files instead, **Better Diagrams: Add Agent Instructions…** writes
 the same format into the repo and points `AGENTS.md`, `CLAUDE.md` or
 `.github/copilot-instructions.md` at it, and the extension offers to refresh that file when a later
@@ -4550,6 +4606,7 @@ See `packages/vscode/README.md`.
 |---|---|---|
 | `@mosphere/better-diagrams` | The editors, exporters and registry, plus everything in `contract` | the browser (a `"use client"` module for Next.js) |
 | `@mosphere/better-diagrams/contract` | The document: types, validation and its report, edit helpers, JSON Schema, prompts, layout, lint, diff | anywhere — no dependencies |
+| `@mosphere/better-diagrams/formats` | What reads the other formats: `readDiagrams`, `placeImported`, `diagramFormatOf` | anywhere — no dependencies |
 | `@mosphere/better-diagrams/contract/folder/node` | The folder format's file-system adapter | Node |
 | `@mosphere/better-diagrams/server` | The AI route | Node, or any Fetch API runtime |
 | `@mosphere/better-diagrams/disk` | The disk store behind live files (`createDiskStore`), the standalone editor server (`startStandalone`), and the formatting and atomic write it saves with | Node — a local tool, never a public server |
@@ -4557,7 +4614,7 @@ See `packages/vscode/README.md`.
 | `@mosphere/better-diagrams/schema.json` | The document's JSON Schema | — |
 
 Three commands come with it: `better-diagrams` (the editor for a repo's diagrams, and `prompt`, `check`,
-`render` and `mcp` for agents, above),
+`render`, `import`, `export` and `mcp` for agents, above),
 `bd-layout` (arrange and check a diagram from a shell, above) and `bd-folder` (the folder format
 from a shell). Each entry is ESM and CommonJS with its own types (in Node, `require` of the editors takes 22.12
 or later: React Flow is an ES module). The build keeps one file per source module, so a

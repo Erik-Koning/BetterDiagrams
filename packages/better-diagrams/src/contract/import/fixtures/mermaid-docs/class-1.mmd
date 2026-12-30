@@ -1,0 +1,28 @@
+---
+title: Library catalog
+---
+classDiagram
+    class Book
+    class Shelf["Shelf with *! symbols"]
+    class `Loan Record!`
+    class Square~Shape~{
+        <<Service>>
+        +String name
+        -int age$
+        #List~List~int~~ ids
+        ~bool flag
+        +getName() String
+        +setPoints(List~int~ points)*
+        +count() int$
+        +DO_THIS(arg1, arg2) bool
+    }
+    Book : +String title
+    Book : +getTitle() String
+    Book : -int pages
+    Book : +lookup(isbn)$
+    Book : +setAuthor(author) void*
+    Shelf : #Map~string~ slots
+    Shelf : +getBook(id) Book
+    Square : -List~string~ messages
+    Square : +setMessages(List~string~ messages)
+    Square : +getDistanceMatrix() List~List~int~~

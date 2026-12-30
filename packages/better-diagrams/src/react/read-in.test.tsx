@@ -46,8 +46,16 @@ describe("the architecture editor", () => {
     const canvas = container.querySelector(".as-canvas")!;
     fireEvent.drop(canvas, { dataTransfer: { files: [new File(['pie\n  "a": 1\n'], "share.mmd")] } });
     expect(await screen.findByText(/Could not load share\.mmd: .*pie chart/)).toBeInTheDocument();
-    fireEvent.drop(canvas, { dataTransfer: { files: [new File(["# Notes\n\nOnly words.\n"], "notes.md")] } });
+    fireEvent.drop(canvas, { dataTransfer: { files: [new File(["# Notes\n"], "notes.md")] } });
     expect(await screen.findByText(/Could not load notes\.md: there is no diagram in it/)).toBeInTheDocument();
+  });
+
+  it("makes a mind map of a page with only headings and bullets", async () => {
+    const onChange = vi.fn();
+    const { container } = mount(<ArchitectureStudio defaultValue={EMPTY_TEMPLATE} welcome={false} onChange={onChange} />);
+    pick(container, "# Garden\n\n## Beds\n\n- Beans\n- Peas\n\n## Paths\n", "garden-plan.md");
+    await waitFor(() => expect(last<DiagramTemplate>(onChange)?.nodes.map((n) => n.label)).toEqual(["Garden", "Beds", "Beans", "Peas", "Paths"]));
+    expect(new Set(last<DiagramTemplate>(onChange)!.nodes.map((n) => n.kind))).toEqual(new Set(["mind-topic"]));
   });
 
   it("asks which of a page's diagrams, and gives each a file of its own", async () => {

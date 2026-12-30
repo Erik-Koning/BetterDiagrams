@@ -1,0 +1,45 @@
+---
+config:
+  sequence:
+    mirrorActors: true
+    diagramMarginX: 50
+    noteAlign: left
+---
+sequenceDiagram
+    %% a comment on its own line
+    box Aqua Group Description
+        participant A
+        participant B
+    end
+    box Group without description
+        participant C
+    end
+    box rgb(33,66,99)
+        participant D
+    end
+    box rgba(33,66,99,0.5)
+        participant E
+    end
+    box hsl(10, 40%, 90%)
+        participant F
+    end
+    box hsla(10, 40%, 90%, 0.5)
+        participant G
+    end
+    box transparent Aqua
+        participant H
+    end
+    autonumber 10 5
+    create participant I
+    A->>I: hello I
+    create actor K as Kim
+    I->>K: hi
+    destroy I
+    A-xB: we are too many
+    destroy B
+    B->>A: I agree
+    link A: Dashboard @ https://dashboard.example.com/a
+    link A: Wiki @ https://wiki.example.com/a
+    links C: {"Dashboard": "https://dashboard.example.com/c", "Wiki": "https://wiki.example.com/c"}
+    A->>E: escaped #59; semicolon and #9829; heart
+    Note over A,E: text with (end) escaped

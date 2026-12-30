@@ -5,12 +5,11 @@
  *
  * Pure: a host's import and export commands wrap it, and write the files.
  */
-import { TREE_STARTERS, newTree } from "../contract/tree-edit";
 import { DIAGRAM_FORMATS, diagramFormatOf, noteText, readDiagrams, titleFrom } from "../contract/import/read";
 import { UnreadableDiagram } from "../contract/import/imported";
 import { placeImported } from "../contract/import/place";
-import { addOutline, parseOutline, type OutlineItem } from "../contract/outline";
-import { EMPTY_TEMPLATE, type DiagramTemplate } from "../contract/schema";
+import { OUTLINE_STYLES, readList, type OutlineStyle } from "../contract/import/list";
+import { type DiagramTemplate } from "../contract/schema";
 import { levelView } from "../contract/scope";
 import type { SequenceTemplate } from "../contract/sequence";
 import { resolveRegistry } from "../react/registry";
@@ -20,9 +19,7 @@ import { isDiagram } from "../disk/store";
 import { count, listed, type AgentHost } from "./host";
 import { dressOf, levelsOf, noLevel, openDiagram, type PictureRequest } from "./render";
 
-/** What a list can be drawn as. */
-export const OUTLINE_STYLES = ["mind-map", "fishbone", "boxes"] as const;
-export type OutlineStyle = (typeof OUTLINE_STYLES)[number];
+export { OUTLINE_STYLES, type OutlineStyle };
 
 export interface ImportRequest {
   /** What to draw an indented list as. A file in one of the formats says itself what it is. */
@@ -34,25 +31,13 @@ export interface ImportRequest {
 /** What was made of a list, or why nothing was. */
 export type ImportResult = { doc: DiagramTemplate; said: string } | { report: string };
 
-const all = (items: readonly OutlineItem[]): number => items.reduce((sum, item) => sum + 1 + all(item.children), 0);
-
 /** An indented list, or Markdown headings and bullets, as a diagram. `name` is the file it came from. */
 export function importOutline(host: AgentHost, name: string, text: string, request: ImportRequest = {}): ImportResult {
-  const items = parseOutline(text);
-  if (!items.length) return { report: `${name || "The text"} has no list in it: one line per item, indented under the one it belongs to.` };
-  const as = request.as ?? "mind-map";
+  const title = titleFrom(name);
   const { containerKinds } = resolveRegistry(host.registry);
-  let made: DiagramTemplate;
-  if (as === "boxes") made = addOutline(EMPTY_TEMPLATE, items, { containerKinds })!.template;
-  else {
-    const { style } = TREE_STARTERS.find((s) => s.id === as)!;
-    const stem = name.replace(/^.*[\\/]/, "").replace(/\.[^.]*$/, "").replace(/[-_]+/g, " ").trim();
-    const label = request.label ?? (items.length === 1 ? undefined : stem.replace(/^./, (c) => c.toUpperCase()));
-    made = newTree(EMPTY_TEMPLATE, style, items, { containerKinds, ...(label ? { label } : {}) }).template;
-  }
-  const doc = host.validateDoc("architecture", made);
-  const n = all(items);
-  return { doc, said: as === "boxes" ? `${count(n, "box", "boxes")} and ${count(doc.edges.length, "line")}` : `a ${as === "fishbone" ? "fishbone" : "mind map"} of ${count(doc.nodes.length, "topic")}` };
+  const read = readList(text, { ...request, containerKinds, ...(title ? { title } : {}) });
+  if (!read) return { report: `${name || "The text"} has no list in it: one line per item, indented under the one it belongs to.` };
+  return { doc: host.validateDoc("architecture", read.doc) as DiagramTemplate, said: request.as === "boxes" ? read.said : `a ${read.what} of ${read.said}` };
 }
 
 /** One diagram read from a file. */

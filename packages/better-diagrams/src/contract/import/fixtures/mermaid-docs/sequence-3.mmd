@@ -1,0 +1,67 @@
+sequenceDiagram
+    participant John
+    participant Alice
+    Alice->>John: Hello
+    activate John
+    John-->>Alice: Great!
+    deactivate John
+    Alice->>+John: How are you?
+    John-->>-Alice: Fine
+    Alice->>+John: Hello again
+    Alice->>+John: Can you hear me?
+    John-->>-Alice: yes
+    John-->>-Alice: yes again
+    Note right of John: Text in note
+    Note left of Alice: left note
+    Note over Alice,John: over both<br/>two lines
+    Note over John: over one
+    loop Every minute
+        John-->>Alice: Great!
+    end
+    alt is sick
+        Bob->>Alice: Not so good
+    else is well
+        Bob->>Alice: fresh
+    end
+    opt Extra
+        Bob->>Alice: Thanks
+    end
+    par Alice to Bob
+        Alice->>Bob: Hi
+    and Alice to John
+        Alice->>John: Hi
+        par John to Charlie
+            John->>Charlie: Hi
+        and John to Diana
+            John->>Diana: Hi
+        end
+    end
+    critical Establish a connection
+        Service-->DB: connect
+    option Network timeout
+        Service-->Service: Log error
+    option Credentials rejected
+        Service-->Service: Log different error
+    end
+    critical Only one
+        Service-->DB: connect
+    end
+    critical outer
+        Service-->DB: a
+        critical inner
+            DB-->Service: b
+        option failed
+            Service-->Service: c
+        end
+    option other
+        Service-->Service: d
+    end
+    break when failed
+        API-->Consumer: show failure
+    end
+    rect rgb(0, 255, 0)
+        Alice->>John: green
+    end
+    rect rgba(0, 0, 255, .1)
+        John-->>Alice: blue
+    end

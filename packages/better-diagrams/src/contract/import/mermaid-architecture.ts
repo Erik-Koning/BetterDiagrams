@@ -33,16 +33,20 @@ export function readArchitecture(text: MermaidText): ImportedDiagram {
       });
       continue;
     }
-    m = /^([\w-]+)(?:\{group\})?\s*:\s*([LRTB])\s*(<)?--(?:\[([^\]]*)\]--)?(>)?\s*([LRTB])\s*:\s*([\w-]+)(?:\{group\})?$/.exec(row);
+    m = /^([\w-]+)(\{group\})?\s*:\s*([LRTB])\s*(<)?--(?:\[([^\]]*)\]--)?(>)?\s*([LRTB])\s*:\s*([\w-]+)(\{group\})?$/.exec(row);
     if (m) {
-      const [, from, leaves, back, label, on, enters, to] = m;
+      const [, one, oneGroup, leaves, back, label, on, enters, other, otherGroup] = m;
+      // "{group}" is the group the service is in, not the service.
+      const placeOf = (id: string, group?: string) => (group && (nodes.get(id)?.parentId as string | null | undefined)) || id;
+      const [from, to] = [placeOf(one!, oneGroup), placeOf(other!, otherGroup)];
       // An arrowhead at the first end alone is a line the other way.
       const flip = !!back && !on;
       const [source, target, start, end] = flip ? [to, from, enters, leaves] : [from, to, leaves, enters];
       edges.push({ id: `e${edges.length + 1}`, source, target, label: mermaidWords(label ?? ""), start: { side: SIDES[start!], auto: true }, end: { side: SIDES[end!], auto: true }, ...(back && on ? { direction: "both" } : back || on ? {} : { direction: "none" }) });
       continue;
     }
-    if (/^title\b/.test(row)) text = { ...text, title: text.title ?? mermaidWords(row.slice(5)) };
+    if (/^align\s+(?:row|column)\b/.test(row)) notes.add("Which boxes stand in a row isn't brought in: Arrange lines them up", line);
+    else if (/^title\b/.test(row)) text = { ...text, title: text.title ?? mermaidWords(row.slice(5)) };
     else notes.add(`Couldn't read "${row.slice(0, 60)}"`, line);
   }
   const doc = madeOf(text, { nodes: [...nodes.values()], edges });

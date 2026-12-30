@@ -1,0 +1,30 @@
+erDiagram
+    CAR ||--o{ NAMED-DRIVER : allows
+    CAR {
+        string registrationNumber PK
+        string make
+        string model
+        string[] parts
+        string(99) owner_name "up to 99 chars"
+        int capacity UK
+        string *make_key
+    }
+    PERSON ||--o{ NAMED-DRIVER : is
+    PERSON {
+        string driversLicense PK "The license #"
+        string? middleName
+        string phone UK
+        int age
+    }
+    NAMED-DRIVER {
+        string carRegistrationNumber PK, FK
+        string driverLicence PK, FK "composite key"
+    }
+    p[Person] {
+        string firstName
+    }
+    a["Customer Account"] {
+        string email
+    }
+    p ||--o| a : has
+    PERSON:::foo ||--|| CAR : owns

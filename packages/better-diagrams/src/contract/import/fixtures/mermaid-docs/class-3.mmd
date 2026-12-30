@@ -1,0 +1,44 @@
+---
+config:
+  class:
+    hideEmptyMembersBox: true
+    hierarchicalNamespaces: false
+---
+classDiagram
+    direction RL
+    namespace BaseShapes {
+        class Triangle
+        class Rectangle {
+          double width
+          double height
+        }
+    }
+    namespace Auth["Authentication Service"] {
+        class UserService {
+            +login()
+        }
+    }
+    namespace Company.Engineering.Backend {
+        class Developer {
+            +writeCode()
+        }
+    }
+    namespace Company.Engineering.Frontend {
+        class Designer
+    }
+    namespace Platform {
+        namespace Data {
+            class Repository
+        }
+        class Gateway
+    }
+    class Duck
+    class Zebra
+    note "From Duck till Zebra"
+    note for Duck "can fly<br>can swim"
+    Developer --> Designer : leads
+    Gateway --> Repository : delegates
+    bar ()-- Duck
+    Duck --() baz
+    Zebra --() baz
+    Triangle --> Duck

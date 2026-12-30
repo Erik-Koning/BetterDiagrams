@@ -29,7 +29,7 @@ interface ReadInHost {
 }
 
 interface How {
-  /** What it was read from, as the person knows it. */
+  /** What it was read from, as the person knows it; "" for what they have just typed or pasted themselves. */
   source: string;
   /** The file's name, where it has one: its ending says what it is, and it names what has no title. */
   file?: string;
@@ -66,7 +66,7 @@ export function useReadIn(host: ReadInHost): {
       const report =
         picked.length === 1
           ? { message: `${saidOf(first, how.source)} · in a new file`, notes: [...first.notes, ...unread] }
-          : { message: `Opened ${picked.length} diagrams from ${how.source}, each in a file of its own`, notes: [...picked.flatMap((d) => d.notes.map((n) => `${d.name}: ${n}`)), ...unread] };
+          : { message: `Opened ${picked.length} diagrams${how.source ? ` from ${how.source}` : ""}, each in a file of its own`, notes: [...picked.flatMap((d) => d.notes.map((n) => `${d.name}: ${n}`)), ...unread] };
       handOffImportReport(report);
       // Said here too, for a host that keeps this editor across files.
       setNotes(report.notes);
@@ -96,7 +96,7 @@ export function useReadIn(host: ReadInHost): {
     asking: !!asked,
     dialog: asked ? (
       <PickDiagramsModal
-        source={asked.how.source}
+        source={asked.how.source || "what you pasted"}
         read={asked.read}
         several={!!host.onFileCreate}
         draws={host.draws}

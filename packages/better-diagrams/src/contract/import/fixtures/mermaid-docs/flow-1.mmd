@@ -1,0 +1,25 @@
+---
+title: Counter flow
+config:
+  markdownAutoWrap: false
+---
+%%{init: {"theme": "neutral", "flowchart": {"htmlLabels": true}}}%%
+flowchart TD
+    %% a comment on its own line
+    accTitle: Counter flow
+    accDescr: How a counter order moves.
+    lone
+    Start[Open shop] --> Pick[Choose bread]
+    shelf(Round) --> pill([Stadium])
+    sub[[Subroutine]] --> pantry[(Cylinder)]
+    circ((Circle)) --> asym>Asymmetric]
+    rhomb{Rhombus} --> hex{{Hexagon}}
+    lean1[/Parallelogram/] --> lean2[\Parallelogram alt\]
+    trap1[/Trapezoid\] --> trap2[\Trapezoid alt/]
+    dbl(((Double circle))) --> ell(-Ellipse-)
+    uni["Creme #9829; &#quot;quoted&#quot;"] --> md["`**Bold** and _it_`"]
+    multi["`Line1
+    Line 2`"]
+    ent["Tea #9829; cake #35;"]
+    End
+    END

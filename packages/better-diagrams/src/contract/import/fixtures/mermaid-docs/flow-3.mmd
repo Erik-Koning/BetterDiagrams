@@ -1,0 +1,33 @@
+---
+config:
+  flowchart:
+    curve: basis
+    stepDuration: 0.5
+    stepNumbers: true
+    useMaxWidth: false
+---
+flowchart LR
+    classDef default fill:#fff,stroke:#333
+    classDef moving stroke-dasharray: 9\,5,stroke-width:3px
+    classDef cool fill:#dff,color:#036,font-weight:bold
+    classDef coolA,coolB font-style:italic
+    Client e1@--> API
+    API e2@-->|miss| Cache
+    Cache e3@--> DB
+    DB e4@-.-> API
+    API e5@==> Client
+    e1@{ step: 1 }
+    e2@{ step: 2 }
+    e3@{ step: 3, animate: true }
+    e4@{ animation: fast }
+    e5@{ animation: slow, step: 4 }
+    class e3 moving
+    Client:::cool --> Cache:::coolA & Mem:::coolB
+    style Client fill:#f9f,stroke:#333,stroke-width:4px
+    style API,Cache color:#fff
+    linkStyle 0 stroke:#ff3,stroke-width:4px,color:red
+    linkStyle 1,2 stroke:#0f0,stroke-dasharray:4 2
+    linkStyle default interpolate basis
+    click API "https://example.com/api" "API docs" _blank
+    click Cache call handleCacheClick() "Cache"
+    click DB callback "Database"

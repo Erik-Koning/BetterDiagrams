@@ -1,0 +1,26 @@
+stateDiagram-v2
+    direction LR
+    accTitle: This is the accessible title
+    accDescr: This is an accessible description
+    %% this is a comment
+    classDef notMoving fill:white
+    classDef movement font-style:italic;
+    classDef badBadEvent fill:#f00,color:white,font-weight:bold,stroke-width:2px,stroke:yellow
+    classDef yourState font-style:italic,font-weight:bold,fill:white
+    [*]--> Still:::notMoving
+    Still --> [*]
+    Still --> Moving:::movement
+    Moving --> Still %% another comment
+    Moving --> Crash:::movement
+    Crash:::badBadEvent --> [*]
+    class Still notMoving
+    class Moving, Crash movement
+    class Crash badBadEvent
+    state Active {
+        direction TB
+        a --> b
+    }
+    yswsii: Your state with spaces in it
+    [*] --> yswsii:::yourState
+    yswsii --> YetAnotherState
+    YetAnotherState --> [*]

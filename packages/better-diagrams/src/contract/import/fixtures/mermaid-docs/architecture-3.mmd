@@ -1,0 +1,18 @@
+architecture-beta
+    group bakery(cloud)[Bakery]
+    service flour1(database)[Flour A] in bakery
+    service flour2(database)[Flour B] in bakery
+    service flour3(database)[Flour C] in bakery
+    service mixer(server)[Mixer] in bakery
+    service oven(server)[Oven] in bakery
+    service sink(disk)[Sink]
+    service tray(disk)[Tray]
+    service shelf(disk)[Shelf]
+    flour1:R --> L:mixer
+    flour2:R --> L:mixer
+    flour3:R --> L:mixer
+    mixer:B --> T:oven
+    sink:B --> T:oven
+    tray:B --> T:oven
+    align column flour1 flour2 flour3
+    align row shelf tray sink
