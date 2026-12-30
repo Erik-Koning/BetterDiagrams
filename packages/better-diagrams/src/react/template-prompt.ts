@@ -142,7 +142,7 @@ export function promptForCloudSelection(
   const methods = opts?.methods ?? [];
   const taught = (method: string | undefined) => !method || methods.includes(method);
   const kinds = registry.kindOrder.filter((kind) => {
-    if (!taught(registry.nodeKinds[kind]?.method)) return false;
+    if (!taught(registry.nodeKinds[kind]?.method) || registry.nodeKinds[kind]?.frameOf) return false;
     const provider = registry.nodeKinds[kind]?.provider;
     if (!provider) return true;
     if (!clouds.includes(provider)) return false;

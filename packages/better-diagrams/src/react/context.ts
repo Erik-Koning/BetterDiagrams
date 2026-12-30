@@ -115,6 +115,8 @@ export interface StudioContextValue {
   focus: { id: string; depth: number } | null;
   /** Step one level into a node — the drill badge and double-click land here. */
   drillInto: (id: string, tip?: boolean) => void;
+  /** Draw an element open with its parts in it, or closed again as one box. */
+  toggleOpen: (id: string) => void;
   /** Jump to the level that shows a node — a ghost's "go to definition". */
   navigateToNode: (id: string) => void;
   /**
@@ -249,6 +251,7 @@ const FALLBACK: StudioContextValue = {
   endZoneResize: () => {},
   focus: null,
   drillInto: () => {},
+  toggleOpen: () => {},
   navigateToNode: () => {},
   childCounts: new Map(),
   renamingId: null,

@@ -427,6 +427,9 @@ export function captionSize(label: string): {
     h: number;
 };
 
+// @public
+export function cardKindOf(kind: string): string | undefined;
+
 // @public (undocumented)
 export interface ChangedEntry {
     fields: string[];
@@ -444,6 +447,9 @@ export interface Clock {
     // (undocumented)
     today: string;
 }
+
+// @public
+export function closeToCard(t: DiagramTemplate, nodeId: string, opts?: NestOptions): OpenedOrClosed | null;
 
 // @public (undocumented)
 export const CLOUD_PROVIDER_IDS: readonly ["aws", "azure", "gcp"];
@@ -2066,6 +2072,9 @@ export const FRAGMENT_MARKER = "better-diagrams/fragment";
 export type FragmentKind = (typeof FRAGMENT_KINDS)[number];
 
 // @public
+export function frameKindOf(kind: string): string | undefined;
+
+// @public
 export function fromReactFlow(nodes: readonly RFNodeLike[], edges: readonly RFEdgeLike[], opts?: ValidateOptions & {
     meta?: DiagramTemplate["meta"];
     paths?: DiagramPath[];
@@ -3573,7 +3582,7 @@ export const NODE_MARKERS: readonly ["loop", "parallel", "sequential", "ad-hoc",
 export const NODE_OUTLINES: readonly ["solid", "dashed", "dotted", "none"];
 
 // @public
-export const NODE_SHAPES: readonly ["card", "person", "cylinder", "pipe", "diamond", "parallelogram", "rounded", "document", "subroutine", "circle", "circle-bold", "circle-double", "diamond-cross", "diamond-plus", "diamond-ring", "circle-heavy", "diamond-event", "diamond-star", "heavy", "bracket", "ellipse", "store", "folder", "cube", "octagon", "note", "gate-and", "gate-or", "icon"];
+export const NODE_SHAPES: readonly ["card", "person", "cylinder", "pipe", "diamond", "parallelogram", "rounded", "document", "subroutine", "circle", "circle-bold", "circle-double", "diamond-cross", "diamond-plus", "diamond-ring", "circle-heavy", "diamond-event", "diamond-star", "heavy", "bracket", "dot", "square", "ellipse", "store", "folder", "cube", "octagon", "note", "gate-and", "gate-or", "icon"];
 
 // @public
 export const NODE_STATUSES: readonly ["proposed", "planned", "stubbed", "dark", "active", "deprecated", "retired"];
@@ -3782,8 +3791,21 @@ export type NoteSide = (typeof NOTE_SIDES)[number];
 // @public
 export const NOW_TOKEN = "$now";
 
+// @public (undocumented)
+export interface OpenedOrClosed {
+    moved: string[];
+    // (undocumented)
+    template: DiagramTemplate;
+}
+
 // @public
 export function openGates(node: GatedNode, byId?: ReadonlyMap<string, GatedNode>, clock?: Clock): NodeGate[];
+
+// @public
+export const OPENING_KINDS: readonly string[];
+
+// @public
+export function openInPlace(t: DiagramTemplate, nodeId: string, opts?: InlineOptions): OpenedOrClosed | null;
 
 // @public (undocumented)
 export interface OpenLineageImport {
@@ -4018,6 +4040,11 @@ export interface ProxyGeneratorOptions {
     headers?: Record<string, string> | (() => Record<string, string>);
     method?: string;
 }
+
+// @public
+export function putInside(t: DiagramTemplate, ids: readonly string[], holderId: string | null, opts?: InlineOptions): (OpenedOrClosed & {
+    put: string[];
+}) | null;
 
 // @public
 export function reachableFrom(doc: GraphDocument, starts: readonly FieldEndpoint[], opts?: GraphOptions & {

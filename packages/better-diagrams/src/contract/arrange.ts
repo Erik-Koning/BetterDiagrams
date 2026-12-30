@@ -155,7 +155,7 @@ export function layoutGaps(template: DiagramTemplate, options: ArrangeOptions = 
 
 // ─── Text that fits ──────────────────────────────────────────────────────────
 
-const FIXED_BOX_KINDS = new Set(["text", "point", "table", "enum", "group", "lane", TASK_KIND]);
+const FIXED_BOX_KINDS = /* @__PURE__ */ (() => new Set(["text", "point", "table", "enum", ...CONTAINER_KINDS, TASK_KIND]))();
 const DIAMOND_KINDS = new Set(["decision", "milestone"]);
 
 /**

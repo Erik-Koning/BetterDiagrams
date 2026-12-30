@@ -8,6 +8,10 @@
 - **BPMN 2.0.** Tasks by who does them, every kind of event, event-based gateways, data, annotations and message
   flows, under **Diagram methods** in the node picker, and `methods: ["bpmn"]` for agents. Drag an event onto a
   task's edge, or right-click the task, for what happens when it runs late or fails.
+- **Elements drawn open.** A UML node, a SysML block, a BPMN subprocess or an ArchiMate process can be drawn
+  round its parts, in its own outline: right-click it for **Open in place**, or press O, and again to close it.
+  `#betterDiagramsBuild` does the same for agents.
+- **Ports and junctions** for UML, SysML and ArchiMate. Right-click a component or a block to put a port on its edge.
 - **Fixed:** ⌘S while a box is being named saves the name too. The file was saved without it.
 - **Fixed:** PowerPoint reported some exported decks as damaged and lost the slide.
 

@@ -56,7 +56,9 @@ export function KindSelect({ registry, value, onChange, relevantProviders, relev
   const methods = new Map<string, PackGroup>();
   for (const kind of registry.kindOrder) {
     if (omit?.(kind)) continue;
-    const { provider, method } = registry.nodeKinds[kind] ?? {};
+    const { provider, method, frameOf } = registry.nodeKinds[kind] ?? {};
+    // An element drawn open is a way to draw it, not another element: "Open in place" does that.
+    if (frameOf && kind !== value) continue;
     const pack = provider
       ? { id: provider, label: registry.providers[provider]?.label ?? provider, color: registry.providers[provider]?.color ?? "var(--as-text-dim)" }
       : method

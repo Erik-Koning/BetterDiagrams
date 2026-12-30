@@ -113,6 +113,7 @@ import {
   type ZoneBox,
   type ZoneNodeData,
   TAKES_MARKS,
+  canSitOn,
 } from "../contract/schema";
 import { captionSides, type CaptionSide } from "../contract/captions";
 import { isGlyphShape } from "../contract/shapes";
@@ -219,7 +220,8 @@ import { attachedPoint, type AttachedTo } from "../contract/attached";
 import { BUILTIN_ICON_PATHS, SvgIcon } from "./icons";
 import { edgeUnder, slidAlong, strayMarks, withAttachedMarks } from "./attached-marks";
 import { NestingModal } from "./NestingModal";
-import { inlineContents, nestContents, ungroup } from "../contract/nesting";
+import { closeToCard, inlineContents, nestContents, openInPlace, putInside, ungroup } from "../contract/nesting";
+import { cardKindOf, frameKindOf } from "../contract/open-frames";
 import { removeElements } from "../contract/edit";
 import { parseLlmTemplateReport, validateTemplateReport, type ValidationReport } from "../contract/validation-report";
 import { importFolder } from "../contract/folder";
@@ -1302,6 +1304,17 @@ const EDGE_EVENTS = [
   { icon: "mail", label: "Message", title: "Word comes meanwhile" },
 ] as const;
 
+/** The kinds other parts connect to at a point on their edge, and what stands there. */
+const PORT_ON: Readonly<Record<string, string>> = { "uml-component": "uml-port", "uml-class": "uml-port", "sysml-block": "sysml-port" };
+const portOn = (kind: string | undefined): string | undefined => (kind ? PORT_ON[cardKindOf(kind) ?? kind] : undefined);
+
+/**
+ * How much of a closed element, in from each side, a box can be let go of
+ * over without going inside it: a box put down half over another was only
+ * put down close.
+ */
+const CLOSED_DROP_MARGIN = 0.2;
+
 const WRAP_MEASURED_KEYS = ["label", "description", "fontSize", "icon", "kind", "date"] as const;
 
 /**
@@ -1953,6 +1966,8 @@ function StudioInner({
   >(null);
   /** The container the dragged node would land in, highlighted while it moves. */
   const [dropTargetId, setDropTargetId] = useState<string | null>(null);
+  /** `toggleOpen`, for the boxes' own buttons: a ref, so their context holds still while it changes. */
+  const toggleOpenRef = useRef<(id: string) => void>(() => {});
   /** The node under the pointer — only tracked while `edgesOnHover` is on. */
   const [hoveredNodeId, setHoveredNodeId] = useState<string | null>(null);
   /** Dormant twins of the view edges, keyed by the edge object they came from. */
@@ -2955,13 +2970,16 @@ function StudioInner({
 
   /** Put an event on a step's edge, ready to be named: what happens if it comes up while the step runs. */
   const addOnEdge = useCallback(
-    (hostId: string, icon: string) => {
+    (hostId: string, icon: string | undefined, port?: string) => {
       const host = flow.getNode(hostId);
       if (readOnly || !host) return;
-      const node = freshNode(String((host.data as DiagramNodeData).kind).startsWith("bpmn-") ? "bpmn-catch" : "event");
+      const node = freshNode(port ?? (String((host.data as DiagramNodeData).kind).startsWith("bpmn-") ? "bpmn-catch" : "event"));
       const box = { x: host.position.x, y: host.position.y, w: host.width ?? host.measured?.width ?? 0, h: host.height ?? host.measured?.height ?? 0 };
-      node.data = { ...node.data, label: "", icon, attached: { to: hostId } };
-      node.position = attachedPoint(box, { w: node.width!, h: node.height! }, "bottom", 0.75);
+      // A port stands on the right, the next below the last; an event along the foot.
+      const ports = port ? flow.getNodes().filter((n) => (n.data as DiagramNodeData).attached?.to === hostId && (n.data as DiagramNodeData).attached?.side === "right").length : 0;
+      const [side, at] = port ? (["right", [0.5, 0.25, 0.75][ports] ?? 0.5] as const) : (["bottom", 0.75] as const);
+      node.data = { ...node.data, label: "", ...(icon ? { icon } : {}), attached: port ? { to: hostId, side: "right", at } : { to: hostId } };
+      node.position = attachedPoint(box, { w: node.width!, h: node.height! }, side, at);
       node.zIndex = (host.zIndex ?? 0) + 1;
       if (host.parentId) node.parentId = host.parentId;
       else delete node.parentId;
@@ -6085,6 +6103,37 @@ function StudioInner({
     [flow],
   );
 
+  /**
+   * The closed element a dragged box is held over: one that can be drawn open,
+   * with the box's middle well within it. Letting go puts it inside, a level
+   * down, as letting go over the open one puts it in the frame.
+   */
+  const closedUnder = useCallback(
+    (node: Node, movingIds: ReadonlySet<string>): Node | null => {
+      const placeOf = (id: string) => {
+        const internal = flow.getInternalNode(id);
+        if (!internal) return null;
+        const { x, y } = internal.internals.positionAbsolute;
+        return { x, y, w: (internal.measured?.width as number) ?? 0, h: (internal.measured?.height as number) ?? 0 };
+      };
+      if (isZoneNodeId(node.id) || isGhostNodeId(node.id) || isBoundaryNodeId(node.id) || (node.data as DiagramNodeData).attached || (node.data as DiagramNodeData).outside) return null;
+      const self = placeOf(node.id);
+      if (!self) return null;
+      const [cx, cy] = [self.x + self.w / 2, self.y + self.h / 2];
+      return (
+        flow.getNodes().find((n) => {
+          const data = n.data as DiagramNodeData;
+          if (movingIds.has(n.id) || isZoneNodeId(n.id) || isBoundaryNodeId(n.id) || isGhostNodeId(n.id) || data.locked) return false;
+          if (!frameKindOf(data.kind) || (n.parentId && movingIds.has(n.parentId))) return false;
+          const box = placeOf(n.id);
+          const [mx, my] = box ? [box.w * CLOSED_DROP_MARGIN, box.h * CLOSED_DROP_MARGIN] : [0, 0];
+          return !!box && cx > box.x + mx && cx < box.x + box.w - mx && cy > box.y + my && cy < box.y + box.h - my;
+        }) ?? null
+      );
+    },
+    [flow],
+  );
+
   const onNodeDrag = useCallback(
     (_event: unknown, node: Node, dragged: Node[]) => {
       if (readOnly) return;
@@ -6127,7 +6176,7 @@ function StudioInner({
           over = candidate.id;
         }
       }
-      setDropTargetId(over);
+      setDropTargetId((roadmapDragFrom.current ? null : closedUnder(node, movingIds)?.id) ?? over);
 
       // Guides are for a SINGLE dragged node — a multi-selection has no one
       // box to align, and snapping the group by one member's edge moves the
@@ -6153,7 +6202,7 @@ function StudioInner({
       // thing decides the last few pixels.
       pendingSnap.current = snapEnabled || roadmapDragFrom.current ? null : { id: node.id, moving: movingIds };
     },
-    [readOnly, flow, registry, snapEnabled, bestAlignment, dragZoneMembers],
+    [readOnly, flow, registry, snapEnabled, bestAlignment, dragZoneMembers, closedUnder],
   );
 
   const onNodeDragStop = useCallback(
@@ -6174,6 +6223,17 @@ function StudioInner({
       altDragCommitKey.current = null;
       finishAltDrag();
       const dragKey = altDragCommitKey.current ?? undefined;
+
+      // Let go of over a closed element: inside it, on the level a click down.
+      const closed = roadmapFrom || dragKey ? null : closedUnder(node, new Set(dragged.map((n) => n.id)));
+      if (closed) {
+        const ids = dragged.filter((n) => !isZoneNodeId(n.id) && !isGhostNodeId(n.id) && !isBoundaryNodeId(n.id)).map((n) => n.id);
+        const put = putInside(templateRef.current, ids, closed.id, { containerKinds: registry.containerKinds });
+        if (put && applyTemplate(put.template, { fit: false, select: { nodes: [closed.id] } })) {
+          showToast(`Moved inside ${(closed.data as DiagramNodeData).label || "the box"}, one level down`);
+          return;
+        }
+      }
 
       const all = flow.getNodes();
       const absOf = (id: string) => flow.getInternalNode(id)?.internals.positionAbsolute;
@@ -6420,7 +6480,7 @@ function StudioInner({
       }
       commitLater(dragKey, dragged.map((n) => n.id));
     },
-    [readOnly, flow, registry, setNodes, showToast, commitLater, documentFolds, deriveTemplate, materializeTemplate, commit, finishAltDrag, dragZoneMembers],
+    [readOnly, flow, registry, setNodes, showToast, commitLater, documentFolds, deriveTemplate, materializeTemplate, commit, finishAltDrag, dragZoneMembers, closedUnder, applyTemplate],
   );
 
   // ── Undo / redo ───────────────────────────────────────────────────────────
@@ -9724,6 +9784,42 @@ function StudioInner({
     [pendingNest, readOnly, registry, applyTemplate, showToast],
   );
 
+  /**
+   * Draw a box open with what is in it on this canvas, or closed again as its
+   * card. An element with a frame of its own goes both ways and opens empty,
+   * to be filled; any other box opens as a group when it has something in it.
+   * A group that isn't an element has no card to go back to: it asks which.
+   */
+  const toggleOpen = useCallback(
+    (id: string) => {
+      const node = templateRef.current.nodes.find((n) => n.id === id);
+      if (!node || readOnly || node.locked) return;
+      const opts = { containerKinds: registry.containerKinds };
+      const count = templateRef.current.nodes.filter((n) => n.parentId === id && !n.outside).length;
+      const name = node.label.trim() || kindDef(registry, node.kind).label;
+      if (kindDef(registry, node.kind).container) {
+        const closed = closeToCard(templateRef.current, id, opts);
+        if (closed) {
+          if (applyTemplate(closed.template, { fit: false, select: { nodes: [id] } })) showToast(`Closed ${name}${count ? `, with ${count} inside` : ""}`);
+        } else if (count) setPendingNest({ id, label: node.label, count, mode: "nest" });
+        return;
+      }
+      const opened = openInPlace(templateRef.current, id, opts);
+      if (!opened) return;
+      if (applyTemplate(opened.template, { fit: false, select: { nodes: [id] } })) showToast(count ? `Opened ${name}` : `Opened ${name}: drop its parts in it`);
+    },
+    [readOnly, registry, applyTemplate, showToast],
+  );
+  toggleOpenRef.current = toggleOpen;
+
+  /** What the selected box's menu can put on its edge: what can come up while a step runs, or a port. */
+  const edgeMarks = (() => {
+    const kind = selectedDocNodeIds.length === 1 ? (template.nodes.find((n) => n.id === selectedDocNodeIds[0])?.kind as string | undefined) : undefined;
+    const events = !!kind && TAKES_MARKS.includes(cardKindOf(kind) ?? kind);
+    const port = portOn(kind);
+    return events || port ? { events, port } : null;
+  })();
+
   // ── Keyboard ──────────────────────────────────────────────────────────────
   //
   // One window-level handler owns every binding, so precedence is readable top
@@ -9996,6 +10092,8 @@ function StudioInner({
           g: () => addNode("group"),
           t: () => addNode("text"),
           z: () => addZone(),
+          // What is inside the selected box, here or a level down.
+          ...(selectedDocNodeIds.length === 1 ? { o: () => toggleOpen(selectedDocNodeIds[0]!) } : {}),
         };
         if (insert[key]) {
           event.preventDefault();
@@ -10306,13 +10404,16 @@ function StudioInner({
   const nesting = useMemo(() => {
     if (readOnly || !selectedNode || isGhostNodeId(selectedNode.id)) return null;
     const count = childCounts.get(selectedNode.id) ?? 0;
-    if (!count) return null;
     const data = selectedNode.data as DiagramNodeData;
+    // An element with a frame of its own opens and closes as itself, with nothing to ask.
+    const own = !!(frameKindOf(data.kind) ?? cardKindOf(data.kind));
+    if (!count && !own) return null;
     return {
       id: selectedNode.id,
       label: data.label,
       count,
       mode: kindDef(registry, data.kind).container ? ("nest" as const) : ("inline" as const),
+      own,
     };
   }, [readOnly, selectedNode, childCounts, registry]);
 
@@ -10370,6 +10471,7 @@ function StudioInner({
       navigateFile: onNavigateFile,
       focus: focusContext,
       drillInto,
+      toggleOpen: (id: string) => toggleOpenRef.current(id),
       navigateToNode,
       childCounts,
       captionSides: captionSideOf,
@@ -10462,10 +10564,11 @@ function StudioInner({
   );
 
   /** The steps an event can be put on the edge of, on this canvas. */
-  const edgeHosts = nodes.flatMap((n) => {
-    const { kind, label } = n.data as DiagramNodeData;
-    return TAKES_MARKS.includes(kind as string) && !isGhostNodeId(n.id) ? [{ id: n.id, label: label || n.id }] : [];
-  });
+  const edgeHostsFor = (mark: string) =>
+    nodes.flatMap((n) => {
+      const { kind, label, attached } = n.data as DiagramNodeData;
+      return !attached && !isGhostNodeId(n.id) && !isZoneNodeId(n.id) && canSitOn(mark, kind) ? [{ id: n.id, label: label || n.id }] : [];
+    });
   /** The node inspector for one box: every setting, or the hierarchy's small form. */
   const nodeInspectorFor = (node: Node, compact = false) => (
     <NodeInspector
@@ -10480,7 +10583,7 @@ function StudioInner({
       onPatch={patchNodes}
       editFieldId={editField?.nodeId === node.id ? editField.fieldId : undefined}
       onEditFieldFocused={() => setEditField(null)}
-      hosts={edgeHosts}
+      hosts={edgeHostsFor((node.data as DiagramNodeData).kind)}
       viewFieldsCount={selectedFieldCount}
       onViewFields={(nodeId) => setFieldGrid({ nodeId })}
       assigneeOptions={assigneeNames}
@@ -10958,7 +11061,7 @@ function StudioInner({
                       : "Select a group that has something in it"
                   }
                   onClick={() => {
-                    if (nesting?.mode === "nest") setPendingNest(nesting);
+                    if (nesting?.mode === "nest") (nesting.own ? toggleOpen(nesting.id) : setPendingNest(nesting));
                     setOpenMenu(null);
                   }}
                 >
@@ -11000,7 +11103,7 @@ function StudioInner({
                       : "Select a card that has a level inside it"
                   }
                   onClick={() => {
-                    if (nesting?.mode === "inline") setPendingNest(nesting);
+                    if (nesting?.mode === "inline") (nesting.own ? toggleOpen(nesting.id) : setPendingNest(nesting));
                     setOpenMenu(null);
                   }}
                 >
@@ -13384,16 +13487,20 @@ function StudioInner({
                 <button
                   type="button"
                   className="as-btn"
-                  onClick={() => setPendingNest(nesting)}
+                  onClick={() => (nesting.own ? toggleOpen(nesting.id) : setPendingNest(nesting))}
                   title={
-                    nesting.mode === "nest"
+                    nesting.own
+                      ? nesting.mode === "nest"
+                        ? "Draw it as one box again; what is inside goes a level down (O)"
+                        : "Draw it open here, with what is inside it in it (O)"
+                      : nesting.mode === "nest"
                       ? `Move the ${nesting.count} nodes inside this frame to their own level`
                       : `Bring this card's ${nesting.count} internal nodes back to this level`
                   }
                 >
                   {/* An ellipsis, not a caret: this opens a dialog, and the
                       caret would promise a dropdown. */}
-                  {nesting.mode === "nest" ? "Nest…" : "Inline…"}
+                  {nesting.own ? (nesting.mode === "nest" ? "Close" : "Open in place") : nesting.mode === "nest" ? "Nest…" : "Inline…"}
                 </button>
               ) : null}
               {(selectedNode && !isGhostNodeId(selectedNode.id) && !openedNode) || selectedZoneNode ? (
@@ -13884,6 +13991,22 @@ function StudioInner({
                         close={closeContext}
                       />
                     ) : null}
+                    {(() => {
+                      if (contextMenu.kind !== "node" || selectedDocNodeIds.length !== 1) return null;
+                      const box = template.nodes.find((n) => n.id === selectedDocNodeIds[0]);
+                      if (!box || box.locked) return null;
+                      const kind = box.kind as string;
+                      const open = !!cardKindOf(kind);
+                      if (!open && !frameKindOf(kind) && (kindDef(registry, kind).container || !childCounts.get(box.id))) return null;
+                      return (
+                        <ContextItem
+                          label={open ? "Close to one box" : "Open in place"}
+                          hint="O"
+                          onPick={() => toggleOpen(box.id)}
+                          close={closeContext}
+                        />
+                      );
+                    })()}
                     {contextMenu.kind === "node" && selectedDocNodeIds.length === 1 && besideFrame?.has(selectedDocNodeIds[0]!) ? (
                       <ContextItem
                         label="Show on the level above"
@@ -13891,11 +14014,25 @@ function StudioInner({
                         close={closeContext}
                       />
                     ) : null}
-                    {contextMenu.kind === "node" && selectedDocNodeIds.length === 1 && TAKES_MARKS.includes(template.nodes.find((n) => n.id === selectedDocNodeIds[0])?.kind as string) ? (
+                    {contextMenu.kind === "node" && selectedDocNodeIds.length === 1 && edgeMarks ? (
                       <>
                         <div className="as-context__chips" role="group" aria-label="Add on its edge">
                           <span className="as-context__chips-label">On its edge</span>
-                          {EDGE_EVENTS.map(({ icon, label, title }) => (
+                          {edgeMarks.port ? (
+                            <button
+                              type="button"
+                              role="menuitem"
+                              className="as-context__chip as-context__chip--icon"
+                              title="Where something else connects to it"
+                              onClick={() => {
+                                addOnEdge(selectedDocNodeIds[0]!, undefined, edgeMarks.port);
+                                closeContext();
+                              }}
+                            >
+                              Port
+                            </button>
+                          ) : null}
+                          {(edgeMarks.events ? EDGE_EVENTS : []).map(({ icon, label, title }) => (
                             <button
                               key={icon}
                               type="button"

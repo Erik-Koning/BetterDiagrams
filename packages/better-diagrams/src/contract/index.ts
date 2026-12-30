@@ -579,8 +579,9 @@ export {
 export type { ScopedViewOptions } from "./scope";
 export type { SurroundingFrame } from "./through";
 // Moving contents BETWEEN levels — the edit the views above only display.
-export { nestContents, inlineContents } from "./nesting";
-export type { NestOptions, InlineOptions } from "./nesting";
+export { nestContents, inlineContents, openInPlace, putInside, closeToCard } from "./nesting";
+export type { NestOptions, InlineOptions, OpenedOrClosed } from "./nesting";
+export { OPENING_KINDS, cardKindOf, frameKindOf } from "./open-frames";
 export {
   BOUNDARY_NODE_PREFIX,
   GHOST_NODE_PREFIX,

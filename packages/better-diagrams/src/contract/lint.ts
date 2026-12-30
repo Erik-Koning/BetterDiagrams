@@ -22,7 +22,8 @@
  * "queue", "group", "text") directly — the contract half has no registry, and
  * custom kinds are the host's own to lint.
  */
-import { ICON_NAMES, PROCESS_KINDS, builtInKinds, ownVocabulary, type DiagramNode, type DiagramTemplate, type ValidateOptions } from "./schema";
+import { cardKindOf } from "./open-frames";
+import { CONTAINER_KINDS, ICON_NAMES, PROCESS_KINDS, builtInKinds, ownVocabulary, type DiagramNode, type DiagramTemplate, type ValidateOptions } from "./schema";
 import { nearestWord } from "./nearest";
 import { edgeFieldIds, type FieldRef } from "./fields";
 import { dataModelLintRules } from "./data-model-lint";
@@ -78,7 +79,7 @@ const SEVERITY_RANK: Record<LintSeverity, number> = { error: 0, warning: 1, info
 
 /** Kinds that are not architecture elements for linting purposes. */
 const isAnnotation = (n: DiagramNode) => n.kind === "text";
-const isContainer = (n: DiagramNode) => n.kind === "group" || n.kind === "lane";
+const isContainer = (n: DiagramNode) => CONTAINER_KINDS.includes(n.kind as string);
 /** The bare dot at the end of a dangling arrow — notation, not a component. */
 const isPoint = (n: DiagramNode) => n.kind === "point";
 /** A number about the step it is in: nothing calls it, and no team runs it. */
@@ -142,6 +143,8 @@ const ARCHITECTURE_RULES: Record<string, LintRuleDef> = {
         connected.add(link.to.nodeId);
       }
       const parents = new Set(t.nodes.map((n) => n.parentId).filter(Boolean));
+      // Drawn inside an open element, a part is joined to it: that is what the nesting says.
+      const wholes = new Set(t.nodes.filter((n) => cardKindOf(n.kind as string)).map((n) => n.id));
       return t.nodes
         .filter(
           (n) =>
@@ -150,6 +153,7 @@ const ARCHITECTURE_RULES: Record<string, LintRuleDef> = {
             !connected.has(n.id) &&
             !parents.has(n.id) &&
             !(nested && n.parentId) &&
+            !(n.parentId && wholes.has(n.parentId)) &&
             !lintIgnored(n, "no-orphans"),
         )
         .map((n) => ({ message: `"${n.label}" has no connections`, nodeIds: [n.id] }));

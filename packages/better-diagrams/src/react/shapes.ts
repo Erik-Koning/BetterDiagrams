@@ -203,6 +203,12 @@ export function silhouettePath(
       }
       return { body, ...room };
     }
+    case "dot": {
+      const [cx, cy] = [x + w / 2, y + h / 2];
+      return { body: circlePath(cx, cy, w / 2, h / 2), mark: { d: circlePath(cx, cy, w / 2 - 1, h / 2 - 1), fill: true, width: 0 }, ...room };
+    }
+    case "square":
+      return { body: `M ${x} ${y} H ${x + w} V ${y + h} H ${x} Z`, ...room };
     case "heavy": {
       const r = opts.radius ?? 8;
       // Drawn inside its box, so the heavy border stays on the node.

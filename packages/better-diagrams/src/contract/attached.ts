@@ -45,6 +45,23 @@ export function validateAttached(raw: unknown): AttachedTo | undefined {
 
 export const attachedSide = (attached: AttachedTo): EdgeAnchorSide => attached.side ?? "bottom";
 
+const ACROSS: Record<EdgeAnchorSide, EdgeAnchorSide> = { top: "bottom", bottom: "top", left: "right", right: "left" };
+
+/**
+ * The side of a mark its line to `other` leaves by: away from the box, or into
+ * it for a line to something drawn inside that box, as a port of an open block
+ * is joined to the part that serves it.
+ */
+export function markSide(attached: AttachedTo, other: string | undefined, parentOf: (id: string) => string | null | undefined): EdgeAnchorSide {
+  const side = attachedSide(attached);
+  const seen = new Set<string>();
+  for (let at = other === undefined ? undefined : parentOf(other); at && !seen.has(at); at = parentOf(at)) {
+    if (at === attached.to) return ACROSS[side];
+    seen.add(at);
+  }
+  return side;
+}
+
 /** The corner of a mark of this size, sitting on that place of a box's edge. */
 export function attachedPoint(host: Box, mark: { w: number; h: number }, side: EdgeAnchorSide, at: number): { x: number; y: number } {
   const across = side === "top" || side === "bottom";

@@ -124,6 +124,9 @@ nested: a card with ⊞ opens onto the level inside it.
 - `dfd-threat-model`: a data flow diagram with two trust boundaries and STRIDE
   tags.
 - `uml-class`, `uml-use-cases`, `sysml-requirements`, `archimate-layers`
+- `uml-deployment`, `archimate-nested`, `sysml-internal-block`: elements drawn
+  open, with their parts inside. Servers with the files that run on them, a
+  process with its steps and an "or" junction, a block with ports on its edge.
 - `ddd-context-map`: seven bounded contexts, with each integration pattern as
   badges. `event-storming`: commands, events, a policy and a hotspot.
 - `ai-agents`: an orchestrator, two agents, their tools and memory, a guardrail,

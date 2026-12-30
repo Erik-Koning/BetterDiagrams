@@ -128,6 +128,14 @@ export function runsVerticallyAt(geo: EdgeGeometry, labelT: number): boolean {
 }
 
 /**
+ * How far a floating curve's control points stand out from its ends: a share
+ * of the way between the boxes' middles, but no more than the gap between the
+ * ends. Longer than that, the curve passes its end and doubles back over
+ * itself, as a short line to a very wide box did.
+ */
+const handleOf = (between: number, gap: number): number => Math.max(MIN_CONTROL_OFFSET, Math.min(Math.abs(between) * CONTROL_RATIO, Math.abs(gap)));
+
+/**
  * Route a curve between two boxes.
  *
  * `labelT` is clamped to [0.15, 0.85] so a label never sits underneath the
@@ -146,12 +154,12 @@ export function floatingEdgeGeometry(
 
   if (across) {
     // Leave/enter through the left or right edge.
-    const off = Math.max(MIN_CONTROL_OFFSET, Math.abs(dx) * CONTROL_RATIO);
+    const off = handleOf(dx, p2.x - p1.x);
     c1 = { x: p1.x + (dx > 0 ? off : -off), y: p1.y };
     c2 = { x: p2.x + (dx > 0 ? -off : off), y: p2.y };
   } else {
     // Leave/enter through the top or bottom edge.
-    const off = Math.max(MIN_CONTROL_OFFSET, Math.abs(dy) * CONTROL_RATIO);
+    const off = handleOf(dy, p2.y - p1.y);
     c1 = { x: p1.x, y: p1.y + (dy > 0 ? off : -off) };
     c2 = { x: p2.x, y: p2.y + (dy > 0 ? -off : off) };
   }

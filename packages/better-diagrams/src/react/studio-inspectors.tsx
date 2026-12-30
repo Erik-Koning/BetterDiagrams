@@ -4,6 +4,8 @@
  * Split out of ArchitectureStudio.tsx; each is a plain component fed by the
  * editor's state and patch callbacks.
  */
+import { METHOD_SITS_ON } from "../contract/methods";
+import { cardKindOf, defaultFrameOutline } from "../contract/open-frames";
 import {
   useEffect,
   useLayoutEffect,
@@ -36,6 +38,7 @@ import {
   NODE_TEXT_VALIGNS,
   defaultTextAlign,
   DEFAULT_CONTAINER_OPACITY,
+  OPEN_FRAME_OPACITY,
   DEFAULT_FONT_SIZE,
   type NodeOutline,
   type NodeTextAlign,
@@ -112,6 +115,9 @@ const STEP_MARKS: ReadonlyArray<{ marker: NodeMarker; name: string; title: strin
   { marker: "ad-hoc", name: "In any order", title: "In any order: its steps are done as they come, or not at all" },
   { marker: "compensation", name: "Undoes another", title: "Undoes another step, when what it did has to be taken back" },
 ];
+
+/** How strong a frame's fill is when it doesn't say. */
+const frameOpacityOf = (kind: string): number => (cardKindOf(kind) ? OPEN_FRAME_OPACITY : DEFAULT_CONTAINER_OPACITY);
 
 function MarkerGlyph({ marker }: { marker: NodeMarker }) {
   const { d, fill } = markerPath(marker, 1, 1);
@@ -1049,6 +1055,8 @@ export function NodeInspector({
 
   // Which sections the selection qualifies for — ALL of it, or none.
   const allContainers = defs.every((d) => d.container);
+  /** What sits on any box's edge, a port, rather than an event on a step's. */
+  const ports = datas.every((d) => METHOD_SITS_ON[d.kind] === "box");
   const allAnnotations = defs.every((d) => d.annotation);
   const noAnnotations = defs.every((d) => !d.annotation);
   const allPlainBoxes = defs.every((d) => !d.container && !d.annotation);
@@ -1100,7 +1108,7 @@ export function NodeInspector({
   const textAlign = read((d) => d.textAlign ?? defaultTextAlign(d.kind));
   const textVAlign = read((d) => d.textVAlign ?? "middle");
   const wrap = read((d) => !!d.wrap);
-  const outline = read((d) => d.outline ?? "dashed");
+  const outline = read((d) => d.outline ?? defaultFrameOutline(d.kind));
   const fill = read((d) => d.fill !== false);
   const trust = read((d) => !!d.trustBoundary);
   const color = read((d) => d.color ?? "");
@@ -1109,7 +1117,7 @@ export function NodeInspector({
   // show for a box that keeps its kind's wash.
   const fillColor = read((d) => d.fillColor ?? "");
   const fillAlpha = read((d): number | null =>
-    d.fillColor ? (d.opacity ?? 1) : kindDef(registry, d.kind).container ? (d.opacity ?? DEFAULT_CONTAINER_OPACITY) : null,
+    d.fillColor ? (d.opacity ?? 1) : kindDef(registry, d.kind).container ? (d.opacity ?? frameOpacityOf(d.kind)) : null,
   );
   /**
    * A new background colour for the whole selection. A frame that was tinted
@@ -1124,7 +1132,7 @@ export function NodeInspector({
         ...(alpha !== undefined
           ? { opacity: alpha }
           : !d.fillColor && kindDef(registry, d.kind).container && d.opacity === undefined
-            ? { opacity: DEFAULT_CONTAINER_OPACITY }
+            ? { opacity: frameOpacityOf(d.kind) }
             : {}),
       }),
       continuous ? { continuous, typing: "fillColor" } : undefined,
@@ -1243,6 +1251,22 @@ export function NodeInspector({
         ) : null}
       </InspectorSection>
 
+      {allContainers && defs.every((d) => d.frameOf) ? (
+        <InspectorSection caption="Style">
+          <SearchSelect
+            value={icon.value}
+            mixed={icon.mixed}
+            options={registry.iconNames.map((name) => ({
+              value: name,
+              label: name === "none" ? "no icon" : name,
+              keywords: iconKeywords(name),
+              icon: <SvgIcon paths={iconArt(registry, name)?.paths} image={iconArt(registry, name)?.image} size={14} className="as-searchselect__icon" />,
+            }))}
+            onChange={(value) => patch({ icon: value })}
+            aria-label="Node icon"
+          />
+        </InspectorSection>
+      ) : null}
       {allPlainBoxes ? (
         <InspectorSection caption="Style">
           {/* Each icon shows its glyph, and the search knows what it stands
@@ -1521,14 +1545,14 @@ export function NodeInspector({
         </InspectorSection>
       ) : null}
       {datas.every((d) => d.attached || canSitOn(d.kind as string, "process")) ? (
-        <InspectorSection caption="On a step's edge">
+        <InspectorSection caption={ports ? "On a box's edge" : "On a step's edge"}>
           {single ? (
             <SearchSelect
               value={data.attached?.to ?? ""}
               options={[{ value: "", label: "on its own" }, ...hosts.map((h) => ({ value: h.id, label: `on: ${h.label}` }))]}
               onChange={(value) => patch({ attached: value ? { to: value } : undefined })}
-              aria-label="Which step it is on"
-              title="An event on a step's edge says what happens if it comes up while the step runs"
+              aria-label={ports ? "Which box it is on" : "Which step it is on"}
+              title={ports ? "A port stands on the edge of the box it belongs to: where something else connects to it" : "An event on a step's edge says what happens if it comes up while the step runs"}
             />
           ) : null}
           {datas.every((d) => d.attached) ? (
@@ -1540,9 +1564,10 @@ export function NodeInspector({
                 patch((d) => (d.attached ? { attached: { to: d.attached.to, ...(value === "bottom" ? {} : { side: value as (typeof ATTACHED_SIDES)[number] }) } } : {}))
               }
               aria-label="Which side it is on"
-              title="Which side of the step it is on. Drag it to put it anywhere along the edge"
+              title="Which side it is on. Drag it to put it anywhere along the edge"
             />
           ) : null}
+          {ports ? null : (
           <button
             type="button"
             className={`as-btn${carriesOn ? " as-btn--on" : ""}`}
@@ -1552,6 +1577,7 @@ export function NodeInspector({
           >
             Step carries on
           </button>
+          )}
         </InspectorSection>
       ) : null}
       {noAnnotations && !allGlyphs ? (
@@ -1635,8 +1661,8 @@ export function NodeInspector({
             mixed={outline.mixed}
             options={NODE_OUTLINES.map((o) => ({ value: o, label: `outline: ${o}` }))}
             onChange={(value) =>
-              // `dashed` is the group default and never stored.
-              patch({ outline: value === "dashed" ? undefined : (value as NodeOutline) })
+              // The kind's own default is never stored: dashed for a group, solid for an element drawn open.
+              patch((d) => ({ outline: value === defaultFrameOutline(d.kind) ? undefined : (value as NodeOutline) }))
             }
             aria-label="Frame outline style"
             title="Outline — solid, dashed, dotted, or none"

@@ -149,4 +149,47 @@ describe("buildDiagram", () => {
     noOverlaps(doc);
     expect(ends(doc)).toEqual(["api>billing", "api>orders", "platform>api", "platform>web"]);
   });
+
+  it("draws a box open and closed, and puts boxes in it", async () => {
+    const site = {
+      version: 1,
+      nodes: [box("web", "Web server", 0, 0, { kind: "uml-node" }), box("db", "Database server", 420, 0, { kind: "uml-node" }), box("war", "shop.war", 0, 300, { kind: "uml-artifact" }), box("sql", "orders", 0, 420, { kind: "uml-artifact" })],
+      edges: [line("war", "sql")],
+    };
+    const { text, report, refused, created } = await buildDiagram("site.json", json(site), {
+      ops: [
+        { op: "open", id: "web" },
+        { op: "put_inside", ids: ["war"], frame: "web" },
+        { op: "put_inside", ids: ["sql"], frame: "db" },
+        { op: "open", id: "db" },
+      ],
+    });
+    expect(refused).toEqual([]);
+    expect(created).toEqual([]);
+    const doc = parsed(text);
+    expect([at(doc, "web").kind, at(doc, "db").kind]).toEqual(["uml-node-frame", "uml-node-frame"]);
+    expect([at(doc, "war").parentId, at(doc, "sql").parentId]).toEqual(["web", "db"]);
+    noOverlaps(doc);
+    expect(report).toContain("1. open web: drew web open, with nothing in it yet");
+    expect(report).toContain("2. put_inside war → web: put war in web");
+    expect(report).toContain("3. put_inside sql → db: put sql inside db, one level down");
+    expect(report).toContain("4. open db: drew db open, with the 1 box inside it");
+
+    const shut = await buildDiagram("site.json", text!, { ops: [{ op: "close", id: "db" }] });
+    expect(at(parsed(shut.text), "db").kind).toBe("uml-node");
+    expect(at(parsed(shut.text), "sql").parentId).toBe("db");
+  });
+
+  it("says why a box can't open, close or take another in", async () => {
+    const doc = { version: 1, nodes: [box("a", "A", 0, 0), box("g", "G", 300, 0, { kind: "group", w: 300, h: 200 }), box("in", "In", 40, 60, { parentId: "g" })], edges: [] };
+    const reason = async (op: Record<string, unknown>) => (await buildDiagram("d.json", json(doc), { ops: [op] })).refused[0]!.reason;
+    expect(await reason({ op: "open", id: "a" })).toMatch(/nothing in it, and a "service" has no frame of its own/);
+    expect(await reason({ op: "open", id: "g" })).toBe("g is drawn open already");
+    expect(await reason({ op: "close", id: "a" })).toBe("a is drawn closed already");
+    expect(await reason({ op: "close", id: "g" })).toMatch(/give the kind of box it becomes as kind/);
+    expect(await reason({ op: "put_inside", ids: ["in"], frame: "g" })).toBe("in is there already");
+    expect(await reason({ op: "put_inside", ids: ["g"], frame: "in" })).toMatch(/in can't hold g/);
+    const named = await buildDiagram("d.json", json(doc), { ops: [{ op: "close", id: "g", kind: "system" }] });
+    expect(at(parsed(named.text), "g").kind).toBe("system");
+  });
 });

@@ -4021,6 +4021,23 @@ button.as-task__check--blocked[aria-disabled="true"] {
   );
 }
 
+/* A closed element a box is held over: let go, and it goes inside, a level down. */
+.as-root .as-node--droptarget .as-node {
+  border-color: var(--as-node-accent);
+  box-shadow: 0 0 0 5px color-mix(in srgb, var(--as-node-accent) 32%, transparent);
+}
+
+/* One drawn as a silhouette has no border of its own: the shape's outline says it. */
+.as-root .as-node--droptarget .as-node--shaped {
+  box-shadow: none;
+}
+
+.as-root .as-node--droptarget .as-node--shaped .as-node__silhouette-tint {
+  fill-opacity: 0.3;
+  stroke: var(--as-node-accent);
+  stroke-width: 3;
+}
+
 .as-node--droptarget .as-group__label {
   border-color: var(--as-group-ink, var(--as-node-accent));
   color: var(--as-text);
@@ -4200,6 +4217,78 @@ input.as-lane__name {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* ── An element drawn open ───────────────────────────────────────────────── */
+/* A UML node with what runs on it, an ArchiMate process with its steps: the
+   element's own outline, solid, in its colour, with its name at the top left
+   and its icon across from it. `--as-open-strip` is what the outline takes off
+   the top (a package's tab, a node's depth), and `--as-open-depth` off the
+   right. */
+.as-group--own > .as-group__label {
+  top: var(--as-open-strip, 0px);
+  left: 0;
+  max-width: calc(100% - 34px - var(--as-open-depth, 0px));
+  padding: 3px 9px;
+  border: 0;
+  background: none;
+  color: var(--as-text);
+  font-family: inherit;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.as-group__keyword {
+  color: var(--as-text-dim);
+  font-size: 0.6875rem;
+  font-weight: 400;
+}
+
+.as-group__icon {
+  position: absolute;
+  top: calc(var(--as-open-strip, 0px) + 6px);
+  right: calc(var(--as-open-depth, 0px) + 9px);
+  color: var(--as-node-ink);
+  pointer-events: none;
+}
+
+.as-group--shaped,
+.as-group--shaped.as-group--selected,
+.as-node--droptarget .as-group--shaped {
+  border: 0;
+  border-radius: 0;
+  background: none;
+}
+
+.as-group__outline {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.as-group__outline-body {
+  fill: var(--as-group-fill);
+  stroke: var(--as-group-ink, var(--as-node-accent));
+  stroke-width: var(--as-group-border-width, 1px);
+  stroke-dasharray: var(--as-open-dash, none);
+}
+
+.as-group__outline-detail {
+  fill: none;
+  stroke: var(--as-group-ink, var(--as-node-accent));
+  stroke-width: var(--as-group-border-width, 1px);
+  stroke-dasharray: var(--as-open-dash, none);
+}
+
+.as-group--selected > .as-group__outline > path {
+  stroke: var(--as-accent);
+  stroke-width: 1.8px;
+}
+
+.as-node--droptarget .as-group--shaped > .as-group__outline > .as-group__outline-body {
+  fill: color-mix(in srgb, var(--as-group-ink, var(--as-node-accent)) 18%, transparent);
+  stroke-width: 2px;
 }
 
 /* Collapse toggle in the group label, and the collapsed chip. */

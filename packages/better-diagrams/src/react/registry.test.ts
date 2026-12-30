@@ -1,3 +1,4 @@
+import { OPENING_KINDS, frameKindOf } from "../contract/open-frames";
 import { describe, expect, it } from "vitest";
 import { createRegistry as resolveRegistry } from "./create-registry";
 import { kindDef, iconPaths, providerDef, registryValidateOptions, zoneFill, zoneInk } from "./registry-types";
@@ -111,7 +112,7 @@ describe("resolveRegistry", () => {
   it("returns the built-ins when given nothing", () => {
     const r = resolveRegistry();
     expect(r.kindOrder).toContain("service");
-    expect(r.containerKinds).toEqual(["group", "lane"]);
+    expect(r.containerKinds).toEqual(["group", "lane", ...OPENING_KINDS.map((kind) => frameKindOf(kind)!)].sort((a, b) => r.kindOrder.indexOf(a) - r.kindOrder.indexOf(b)));
     expect(r.annotationKinds).toEqual(["text"]);
     expect(r.exporterOrder).toContain("png");
   });

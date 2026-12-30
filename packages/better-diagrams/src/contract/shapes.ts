@@ -25,6 +25,8 @@ import { approxTextWidth, wrapText } from "./text";
  *   diamond-event / -star — a gateway: whichever happens first, a rule of its own
  *   heavy          — a step defined elsewhere and called: a box with a heavy border
  *   bracket        — a remark: words beside a bracket, and no box
+ *   dot            — a solid ring: a junction that waits for every line into it
+ *   square         — a small box on a bigger one's edge: a port
  *
  * and the ones the methods of methods.ts draw with:
  *
@@ -60,6 +62,8 @@ export const NODE_SHAPES = [
   "diamond-star",
   "heavy",
   "bracket",
+  "dot",
+  "square",
   "ellipse",
   "store",
   "folder",
@@ -81,7 +85,7 @@ export function isDiamondShape(shape: NodeShape | undefined): boolean {
 
 /** A ring of any weight. */
 export function isCircleShape(shape: NodeShape | undefined): boolean {
-  return shape === "circle" || shape === "circle-bold" || shape === "circle-double" || shape === "circle-heavy";
+  return shape === "circle" || shape === "circle-bold" || shape === "circle-double" || shape === "circle-heavy" || shape === "dot";
 }
 
 /** A fault tree's gate. */
@@ -95,7 +99,7 @@ export function isGateShape(shape: NodeShape | undefined): boolean {
  * along the side, as on a box, they would end in thin air.
  */
 export function isPointedShape(shape: NodeShape | undefined): boolean {
-  return isDiamondShape(shape) || isCircleShape(shape) || isGateShape(shape);
+  return isDiamondShape(shape) || isCircleShape(shape) || isGateShape(shape) || shape === "square";
 }
 
 /**
@@ -104,7 +108,7 @@ export function isPointedShape(shape: NodeShape | undefined): boolean {
  * (`captionLines`) and is never made to fit inside.
  */
 export function isGlyphShape(shape: NodeShape | undefined): boolean {
-  return isCircleShape(shape) || isGateShape(shape) || (isDiamondShape(shape) && shape !== "diamond") || shape === "icon";
+  return isCircleShape(shape) || isGateShape(shape) || (isDiamondShape(shape) && shape !== "diamond") || shape === "icon" || shape === "square";
 }
 
 /**

@@ -358,7 +358,7 @@
           "diagrams"
         ],
         "userDescription": "Build up a Better Diagrams diagram box by box, as in the hierarchy view: boxes beside or below others, boxes moved under others, an outline, each placed beside what it hangs from.",
-        "modelDescription": "Builds up a Better Diagrams architecture diagram or task flow the way a person does in the editor's hierarchy view, and writes it back as one edit (one Undo); answers with what each operation did, the new box ids, what moved, and the layout score before and after, not the file. A line runs from what uses to what is used, so a box hangs under the boxes that lead to it. Each operation names boxes by id: add_beside (a sibling: a new box fed by what feeds id, before or after it), add_below (a new box id leads to: its child), move_under (hang id under parent: its lines in from boxes are replaced by one from parent, which keeps the first one's label; its branch comes with it), reorder (put sibling boxes in the order of ids), connect (a line from from to to), group (frame ids in a new group), add_outline (an indented list, one box per line, each line under the one it's indented under: Markdown bullets, numbers, checkboxes, headings or plain indented lines; under a box, in a frame, or at the top). Every new or moved box is placed on the canvas beside what it hangs from, after its siblings; nothing else moves but to make room. Prefer this to editing the JSON for adding to or reshaping an existing diagram's hierarchy: it keeps the person's arrangement. The operations apply all together or not at all: when one can't be done (a box that isn't there, a box hung under its own branch, an id that's taken) nothing is written, and the answer says which and why; fix it and send the whole list again. A later operation may name a box an earlier one made: give it newId. Not for sequence diagrams.",
+        "modelDescription": "Builds up a Better Diagrams architecture diagram or task flow the way a person does in the editor's hierarchy view, and writes it back as one edit (one Undo); answers with what each operation did, the new box ids, what moved, and the layout score before and after, not the file. A line runs from what uses to what is used, so a box hangs under the boxes that lead to it. Each operation names boxes by id: add_beside (a sibling: a new box fed by what feeds id, before or after it), add_below (a new box id leads to: its child), move_under (hang id under parent: its lines in from boxes are replaced by one from parent, which keeps the first one's label; its branch comes with it), reorder (put sibling boxes in the order of ids), connect (a line from from to to), group (frame ids in a new group), add_outline (an indented list, one box per line, each line under the one it's indented under: Markdown bullets, numbers, checkboxes, headings or plain indented lines; under a box, in a frame, or at the top), open (draw box id open, with what is inside it drawn in it on this canvas: a UML node, package or component, a SysML block, a BPMN sub-process or an ArchiMate element keeps its own outline, and any other box with something in it opens as a group), close (draw box id as one box again, with what is inside it one level down), put_inside (move the boxes ids into the box frame, whether it is drawn open or closed). Every new or moved box is placed on the canvas beside what it hangs from, after its siblings; nothing else moves but to make room. Prefer this to editing the JSON for adding to or reshaping an existing diagram's hierarchy: it keeps the person's arrangement. The operations apply all together or not at all: when one can't be done (a box that isn't there, a box hung under its own branch, an id that's taken) nothing is written, and the answer says which and why; fix it and send the whole list again. A later operation may name a box an earlier one made: give it newId. Not for sequence diagrams.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -381,12 +381,15 @@
                       "reorder",
                       "connect",
                       "group",
-                      "add_outline"
+                      "add_outline",
+                      "open",
+                      "close",
+                      "put_inside"
                     ]
                   },
                   "id": {
                     "type": "string",
-                    "description": "add_beside, add_below: the box to add beside or below. move_under: the box to move."
+                    "description": "add_beside, add_below: the box to add beside or below. move_under: the box to move. open, close: the box to draw open or closed."
                   },
                   "label": {
                     "type": "string",
@@ -394,7 +397,7 @@
                   },
                   "kind": {
                     "type": "string",
-                    "description": "add_beside, add_below, add_outline: the new boxes' kind (see get_better_diagrams_schema). Default: for add_beside and add_below the box's own kind if it's a plain box, for add_outline the kind most of the diagram's boxes are."
+                    "description": "add_beside, add_below, add_outline: the new boxes' kind (see get_better_diagrams_schema). Default: for add_beside and add_below the box's own kind if it's a plain box, for add_outline the kind most of the diagram's boxes are. close: what a plain group becomes, such as system; an element drawn open goes back to its own kind."
                   },
                   "newId": {
                     "type": "string",
@@ -417,7 +420,7 @@
                     "items": {
                       "type": "string"
                     },
-                    "description": "reorder: sibling boxes in their new order. group: the boxes to frame, all in one frame."
+                    "description": "reorder: sibling boxes in their new order. group: the boxes to frame, all in one frame. put_inside: the boxes to move."
                   },
                   "from": {
                     "type": "string",
@@ -437,7 +440,7 @@
                   },
                   "frame": {
                     "type": "string",
-                    "description": "add_outline without under: the group or box whose inside the new top boxes go in. Default: the top of the diagram."
+                    "description": "add_outline without under: the group or box whose inside the new top boxes go in. Default: the top of the diagram. put_inside: the box to move them into. Default: the top canvas."
                   }
                 },
                 "required": [

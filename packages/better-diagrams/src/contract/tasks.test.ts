@@ -1,3 +1,4 @@
+import { cardKindOf } from "./open-frames";
 import { describe, expect, it } from "vitest";
 import { blockedTasks, isTaskLink, taskAssignees, type TaskDocument } from "./tasks";
 
@@ -229,9 +230,11 @@ describe("readsAsPlan", () => {
   it("counts frames, text and bare points neither way — a plan in phase frames is still a plan", () => {
     expect(readsAsPlan(doc("group", "group", "text", "point", "task"))).toBe(true);
     expect(readsAsPlan(doc("group", "text", "point"))).toBe(false);
-    // Every container and annotation kind the schema defines is neutral.
+    // Every container and annotation kind the schema defines is neutral, but
+    // an element drawn open is that element, and counts as it does closed.
     for (const kind of [...CONTAINER_KINDS, ...ANNOTATION_KINDS]) {
-      expect(readsAsPlan(doc("task", "service", kind))).toBe(true);
+      const card = cardKindOf(kind);
+      expect(readsAsPlan(doc("task", "service", kind))).toBe(card ? readsAsPlan(doc("task", "service", card)) : true);
     }
   });
 });

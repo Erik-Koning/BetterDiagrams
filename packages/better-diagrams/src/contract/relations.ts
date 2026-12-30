@@ -17,7 +17,7 @@
  * self-contained, a hand-edited line keeps its edit, and every renderer
  * draws exactly what is stored. The kind itself is what the legend counts.
  */
-import { attachedSide } from "./attached";
+import { attachedSide, markSide } from "./attached";
 import type { EndBadge } from "./line-ends";
 import { METHOD_KIND_SHAPES, METHOD_RELATION_KINDS, methodOfKind, methodOfRelation, methodRelationFor } from "./methods";
 import { isPointedShape } from "./shapes";
@@ -204,7 +204,7 @@ export function relationDressing(def: RelationKindDef, ends?: RelationEnds): Rel
 }
 
 /** A box as `heldSide` needs it: the box, or only its kind. */
-export type HeldBox = string | Pick<DiagramNode, "kind" | "attached">;
+export type HeldBox = string | (Pick<DiagramNode, "kind" | "attached"> & { parentId?: string | null });
 
 /**
  * The side a line's kind says that end of it meets, or undefined when any will
@@ -221,10 +221,21 @@ export function heldSide(edge: Pick<DiagramEdge, "relation">, which: "start" | "
   return which === "start" ? def?.startSide : def?.endSide;
 }
 
+/** `heldSide` for one end of a line whose other end is known: a mark's line to what is inside its box goes in, not out. */
+export function heldSideTo(edge: Pick<DiagramEdge, "relation" | "source" | "target">, which: "start" | "end", boxOf: (id: string) => HeldBox | undefined): EdgeAnchorSide | undefined {
+  const [own, other] = which === "start" ? [edge.source, edge.target] : [edge.target, edge.source];
+  const box = boxOf(own);
+  if (typeof box !== "object" || !box.attached) return heldSide(edge, which, box);
+  return markSide(box.attached, other, (id) => {
+    const at = boxOf(id);
+    return typeof at === "object" ? at.parentId : undefined;
+  });
+}
+
 /** A line whose ends were let go of, with the sides its kind says put back. */
 export function withHeldSides(edge: DiagramEdge, boxes: ReadonlyMap<string, HeldBox>): DiagramEdge {
-  const start = edge.start ? undefined : heldSide(edge, "start", boxes.get(edge.source));
-  const end = edge.end ? undefined : heldSide(edge, "end", boxes.get(edge.target));
+  const start = edge.start ? undefined : heldSideTo(edge, "start", (id) => boxes.get(id));
+  const end = edge.end ? undefined : heldSideTo(edge, "end", (id) => boxes.get(id));
   if (!start && !end) return edge;
   return { ...edge, ...(start ? { start: { side: start, auto: true } } : {}), ...(end ? { end: { side: end, auto: true } } : {}) };
 }

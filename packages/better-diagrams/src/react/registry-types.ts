@@ -56,6 +56,12 @@ export interface NodeKindDef {
   solidIcon?: boolean;
   /** Other nodes may nest inside this one via `parentId`. */
   container?: boolean;
+  /**
+   * The kind this container is when it is closed: an element that can be drawn
+   * open, with its parts in it (contract/open-frames.ts). It keeps that kind's
+   * outline, colour and icon, and pickers offer the card, not this.
+   */
+  frameOf?: string;
   /** Rendered as bare text with no box or icon. */
   annotation?: boolean;
   /**

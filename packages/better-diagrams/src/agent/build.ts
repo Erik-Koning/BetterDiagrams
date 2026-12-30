@@ -2,9 +2,10 @@
  * build.ts — a diagram built up by an agent the way a person builds one in
  * the hierarchy view: by box id, a box beside another, a box below one, a
  * box hung under another, siblings put in order, a line, a group, an
- * indented outline. Each is the library's own edit (addSibling, addConnected,
- * moveUnder, reorderSiblings, connectBoxes, groupBoxes, addOutline), so what
- * is added or moved gets a place on the canvas beside what it hangs from, and
+ * indented outline, a box drawn open or closed, a box put inside another. Each
+ * is the library's own edit (addSibling, addConnected, moveUnder,
+ * reorderSiblings, connectBoxes, groupBoxes, addOutline, openInPlace,
+ * closeToCard, putInside), so what is added or moved gets a place on the canvas beside what it hangs from, and
  * nothing else moves but to make room.
  *
  * The operations go in all together or not at all: one that can't be done
@@ -17,6 +18,8 @@ import { addConnected } from "../contract/add-connected";
 import { addSibling } from "../contract/add-sibling";
 import { connectBoxes, groupBoxes, moveUnder, reorderSiblings } from "../contract/hierarchy-edit";
 import { LAYOUT_RULES } from "../contract/layout-lint";
+import { closeToCard, openInPlace, putInside } from "../contract/nesting";
+import { cardKindOf } from "../contract/open-frames";
 import { addOutline, parseOutline } from "../contract/outline";
 import type { DiagramTemplate } from "../contract/schema";
 import { isGlyphShape } from "../contract/shapes";
@@ -30,7 +33,7 @@ import { checkDiagram } from "./check";
 import { count, errorsIn, listed, measure, type AgentHost } from "./host";
 
 /** What the build tool can do, each by box id. */
-export const BUILD_OPS = ["add_beside", "add_below", "move_under", "reorder", "connect", "group", "add_outline"] as const;
+export const BUILD_OPS = ["add_beside", "add_below", "move_under", "reorder", "connect", "group", "add_outline", "open", "close", "put_inside"] as const;
 export type BuildOpName = (typeof BUILD_OPS)[number];
 
 export interface BuildRequest {
@@ -262,6 +265,53 @@ function applyOp(doc: DiagramTemplate, input: unknown, options: { kinds: ReturnT
       const moved = placedOf(doc, result.template).filter((m) => !ids.includes(m));
       return { doc: result.template, said: `grouped ${listed(ids)} in ${result.groupId}${along(moved)}`, created: [result.groupId], moved };
     }
+    case "open": {
+      const id = box("id");
+      const node = byId.get(id)!;
+      if (containerKinds.includes(node.kind as string)) throw new Refused(`${id} is drawn open already`);
+      const result = openInPlace(doc, id, { containerKinds });
+      if (!result) throw new Refused(`${id} has nothing in it, and a ${JSON.stringify(node.kind)} has no frame of its own to open empty`);
+      const held = doc.nodes.filter((n) => n.parentId === id && !n.outside).length;
+      return { doc: result.template, said: `drew ${id} open, with ${held ? `the ${count(held, "box", "boxes")} inside it` : "nothing in it yet"}${along(result.moved)}`, created: [], moved: result.moved };
+    }
+    case "close": {
+      const id = box("id");
+      const node = byId.get(id)!;
+      if (!containerKinds.includes(node.kind as string)) throw new Refused(`${id} is drawn closed already`);
+      const kind = text("kind") !== undefined ? kindFor() : undefined;
+      if (kind !== undefined && containerKinds.includes(kind)) throw new Refused(`kind ${JSON.stringify(kind)} is a frame: give the kind of box it becomes`);
+      const result = closeToCard(doc, id, { containerKinds, ...(kind ? { kind, icon: kindDef(options.kinds.resolved, kind).icon } : {}) });
+      if (!result) {
+        throw new Refused(
+          cardKindOf(node.kind as string) || kind ? `${id} can't be closed: there is nothing in it` : `${id} is a ${JSON.stringify(node.kind)}, which isn't one box: give the kind of box it becomes as kind`,
+        );
+      }
+      const held = doc.nodes.filter((n) => n.parentId === id && !n.outside).length;
+      return { doc: result.template, said: `drew ${id} as one box${held ? `, with the ${count(held, "box", "boxes")} in it one level down` : ""}${along(result.moved)}`, created: [], moved: result.moved };
+    }
+    case "put_inside": {
+      const ids = boxes("ids", 1);
+      const into = op.frame === undefined || op.frame === null || op.frame === "" ? null : box("frame");
+      const result = putInside(doc, ids, into, { containerKinds });
+      const left = ids.filter((id) => !result?.put.includes(id));
+      if (!result || left.length) {
+        const why = left.map((id) => {
+          const n = byId.get(id)!;
+          if ((n.parentId ?? null) === into) return `${id} is there already`;
+          if (n.locked) return `${id} is locked`;
+          if (n.attached) return `${id} sits on the edge of ${n.attached.to}, and goes where that goes`;
+          return into ? `${into} can't hold ${id}` : `${id} can't go there`;
+        });
+        throw new Refused(why.join("; "));
+      }
+      const open = into === null || containerKinds.includes(byId.get(into)!.kind as string);
+      return {
+        doc: result.template,
+        said: `put ${listed(ids)} ${into === null ? "on the top canvas" : open ? `in ${into}` : `inside ${into}, one level down`}${along(result.moved)}`,
+        created: [],
+        moved: [...result.put, ...result.moved],
+      };
+    }
     case "add_outline": {
       const outline = text("text", true)!;
       const items = parseOutline(outline);
@@ -318,6 +368,11 @@ function opName(input: unknown): string {
       return `move_under ${s("id")} → ${s("parent")}`;
     case "connect":
       return `connect ${s("from")} → ${s("to")}`;
+    case "open":
+    case "close":
+      return `${op.op} ${s("id")}`;
+    case "put_inside":
+      return `put_inside ${Array.isArray(op.ids) ? op.ids.join(", ") : s("ids")}${typeof op.frame === "string" && op.frame ? ` → ${op.frame}` : ""}`;
     case "reorder":
     case "group":
       return `${op.op} ${Array.isArray(op.ids) ? op.ids.join(", ") : s("ids")}`;

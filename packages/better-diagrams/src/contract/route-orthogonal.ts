@@ -30,7 +30,7 @@ import { METHOD_RELATION_KINDS } from "./methods";
 import { buildScene, roomOfEnd, titleRect, zoneTitleRect, type Rect, type Scene, type SceneBox, type SceneLine } from "./layout-lint";
 import { fieldRowT, KIND_SHAPES, resolveRouting, runsThrough, type DiagramEdge, type DiagramTemplate, type EdgeAnchor, type EdgeAnchorSide } from "./schema";
 import { alignedReach, endOffsets, endReach } from "./line-ends";
-import { heldSide } from "./relations";
+import { heldSideTo } from "./relations";
 import { isPointedShape } from "./shapes";
 
 type Pt = { x: number; y: number };
@@ -333,6 +333,7 @@ export function routeOrthogonal(
   // not run along it, where the two read as one stroke or as a frame with a
   // double edge. (The room kept round a box is about a group's own padding,
   // so the track beside a box at the edge of a group is exactly its border.)
+  const boxNodes = new Map(scene.boxes.map((b) => [b.id, b.node]));
   const framed: Array<Rect & { id: string }> = [...scene.boxes.filter((b) => b.frame), ...scene.zones.map((z) => ({ id: `zone:${z.id}`, x: z.x, y: z.y, w: z.w, h: z.h }))];
   for (const frameBox of framed) {
     const { id, x, y, w, h } = frameBox;
@@ -383,6 +384,7 @@ export function routeOrthogonal(
     const { edge, source, target } = line;
     const exempt = new Set([source.id, target.id, `title:${source.id}`, `title:${target.id}`]);
     const free = (blockers: string[] | undefined) => !blockers || blockers.every((id) => exempt.has(id));
+    const nodeOf = (id: string) => (id === source.id ? source.node : id === target.id ? target.node : boxNodes.get(id));
     // A mark on a box's edge stands in that box's own margin: its line is let out through it, and no further along it.
     const hosts = [source.node.attached?.to, target.node.attached?.to].filter((id): id is string => !!id);
     const letOut = (blockers: string[] | undefined) => !blockers || blockers.every((id) => exempt.has(id) || hosts.includes(id));
@@ -397,7 +399,7 @@ export function routeOrthogonal(
     // A table row leaves sideways, by the side asked for if one was.
     // What some kinds of line mean is the side they meet a box by (`heldSide`):
     // that side is not this router's to choose, though the place along it is.
-    const sideOf = (which: "start" | "end") => pinned(edge[which])?.side ?? heldSide(edge, which, (which === "start" ? source : target).node);
+    const sideOf = (which: "start" | "end") => pinned(edge[which])?.side ?? heldSideTo({ ...edge, source: source.id, target: target.id }, which, nodeOf);
     const [leaveBy, arriveBy] = [sideOf("start"), sideOf("end")];
     const startDirs = leaveBy ? [DIR_OF_SIDE[leaveBy]] : startRow !== undefined ? [0, 2] : [0, 1, 2, 3];
     // Arriving by a side is travelling the other way.

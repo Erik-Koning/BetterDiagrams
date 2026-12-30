@@ -22,6 +22,7 @@ import {
 } from "@xyflow/react";
 import type { CSSProperties, KeyboardEvent, MouseEvent as ReactMouseEvent, SyntheticEvent } from "react";
 import { fieldKey } from "../contract/fields";
+import { defaultFrameOutline, frameKeyword } from "../contract/open-frames";
 import { SvgIcon } from "./icons";
 import { useStudio, type NodeDecoration } from "./context";
 import { groupRuleClasses, groupRuleVars, nodeRuleClasses, nodeRuleVars } from "./rule-style";
@@ -57,6 +58,7 @@ import { fittedWrappedBox, groupContentBox, shapeMinHeight, wrappedTextRoom } fr
 import { useResizeHandles } from "./resize-handles";
 import {
   DEFAULT_CONTAINER_OPACITY,
+  OPEN_FRAME_OPACITY,
   DEFAULT_FONT_SIZE,
   FIELD_TAG_HIDDEN,
   FIELD_TAG_RO,
@@ -1234,7 +1236,7 @@ function AssigneeStrip({ assignees, team, width }: { assignees: readonly string[
 const FRAME_EDGES = ["top", "right", "bottom", "left"] as const;
 
 export const GroupNode = memo(function GroupNode({ id, data, selected, draggable, width, height }: NodeProps<GroupNodeType>) {
-  const { registry, readOnly, showTeams, requestCommit, focus, drillInto, navigateToNode, setRenamingId, childCounts, dimmedIds, rollups, today, nodeDecorations, ruleStyles } = useStudio();
+  const { registry, readOnly, showTeams, requestCommit, focus, drillInto, toggleOpen, navigateToNode, setRenamingId, childCounts, dimmedIds, rollups, today, nodeDecorations, ruleStyles } = useStudio();
   const { updateNodeData, getNodes, setNodes, setEdges } = useReactFlow();
   // A phase's or sprint's progress, when it holds tasks: "8/21 pts" and a
   // bar, warn-coloured past the capacity set on it.
@@ -1326,17 +1328,19 @@ export const GroupNode = memo(function GroupNode({ id, data, selected, draggable
   // transparent grouping frame. A `fillColor` is the fill itself, at
   // `opacity` (solid when absent), the way a card takes its background.
   const ink = data.color || def.accent;
+  // An element drawn open (`frameOf`) is that element: its outline, solid, its colour, its icon in the corner.
+  const own = !!def.frameOf;
   // Untinted groups keep the neutral surface wash they have always had — the
   // ink-derived tint kicks in only once a colour or an opacity is actually
   // stored, so every pre-existing diagram renders pixel-identical.
-  const tinted = !!data.fillColor || !!data.color || data.opacity !== undefined;
+  const tinted = own || !!data.fillColor || !!data.color || data.opacity !== undefined;
   const fill =
     data.fill === false
       ? "transparent"
       : data.fillColor
         ? `color-mix(in srgb, ${data.fillColor} ${Math.round((data.opacity ?? 1) * 100)}%, transparent)`
         : tinted
-          ? `color-mix(in srgb, ${ink} ${Math.round((data.opacity ?? DEFAULT_CONTAINER_OPACITY) * 100)}%, transparent)`
+          ? `color-mix(in srgb, ${ink} ${Math.round((data.opacity ?? (own ? OPEN_FRAME_OPACITY : DEFAULT_CONTAINER_OPACITY)) * 100)}%, transparent)`
           : "color-mix(in srgb, var(--as-surface-2) 28%, transparent)";
   // What the document's style rules say about this frame — never a stand-in's.
   const rule = ruleStyles?.get(scopeGhost ? ghostSourceId(id) : id);
@@ -1344,7 +1348,7 @@ export const GroupNode = memo(function GroupNode({ id, data, selected, draggable
     "--as-node-accent": nodeAccent(data, def.accent),
     "--as-group-ink": ink,
     "--as-group-fill": fill,
-    "--as-group-outline": data.outline ?? "dashed",
+    "--as-group-outline": data.outline ?? defaultFrameOutline(data.kind),
     "--as-group-border-width": data.outline === "none" ? "0" : "1px",
     ...groupRuleVars(rule),
   } as CSSProperties;
@@ -1374,10 +1378,12 @@ export const GroupNode = memo(function GroupNode({ id, data, selected, draggable
       className="as-group__collapse nodrag"
       onClick={(event) => {
         event.stopPropagation();
-        updateNodeData(id, { collapsed: !data.collapsed });
+        // An element has a card to close to; a group only its chip.
+        if (own && !data.collapsed) toggleOpen(id);
+        else updateNodeData(id, { collapsed: !data.collapsed });
       }}
-      title={data.collapsed ? "Expand — restores the saved size and layout" : "Collapse to a chip"}
-      aria-label={data.collapsed ? `Expand ${data.label}` : `Collapse ${data.label}`}
+      title={data.collapsed ? "Expand — restores the saved size and layout" : own ? "Close to one box (O)" : "Collapse to a chip"}
+      aria-label={data.collapsed ? `Expand ${data.label}` : `${own ? "Close" : "Collapse"} ${data.label}`}
       aria-expanded={!data.collapsed}
     >
       {data.collapsed ? "▸" : "▾"}
@@ -1495,15 +1501,35 @@ export const GroupNode = memo(function GroupNode({ id, data, selected, draggable
     );
   }
 
+  const [frameW, frameH] = [width ?? 320, height ?? 240];
+  const outline = own && def.shape && def.shape !== "card" ? silhouettePath(def.shape, 0.5, 0.5, frameW - 1, frameH - 1) : null;
+  const ownArt = own ? iconArt(registry, rule?.icon ?? data.icon) : undefined;
+  const keyword = own ? frameKeyword(data.kind) : "";
+  const ownStyle = own
+    ? ({
+        ...decoStyle,
+        "--as-open-strip": `${outline?.contentTop ?? 0}px`,
+        "--as-open-depth": `${def.shape === "cube" ? (outline?.contentTop ?? 0) : 0}px`,
+        "--as-open-dash": data.outline === "dashed" ? "6 5" : data.outline === "dotted" ? "2 4" : "none",
+      } as CSSProperties)
+    : decoStyle;
+
   return (
     <>
       {resizer}
       <ConnectHandles hidden={readOnly} />
       <div
         ref={handles.hostRef}
-        className={`as-group${isBoundary ? " as-group--boundary" : ""}${selected ? " as-group--selected" : ""}${data.status ? ` as-node--status-${data.status}` : ""}${decoClass}`}
-        style={decoStyle}
+        className={`as-group${own ? " as-group--own" : ""}${outline ? " as-group--shaped" : ""}${isBoundary ? " as-group--boundary" : ""}${selected ? " as-group--selected" : ""}${data.status ? ` as-node--status-${data.status}` : ""}${decoClass}`}
+        style={ownStyle}
       >
+        {outline ? (
+          <svg className="as-group__outline" width={frameW} height={frameH} viewBox={`0 0 ${frameW} ${frameH}`} aria-hidden="true">
+            <path className="as-group__outline-body" d={outline.body} />
+            {outline.detail ? <path className="as-group__outline-detail" d={outline.detail} /> : null}
+          </svg>
+        ) : null}
+        {ownArt ? <SvgIcon className="as-group__icon" paths={ownArt.paths} image={ownArt.image} size={16} /> : null}
         {isBoundary
           ? FRAME_EDGES.map((side) => <div key={side} className={`as-group__edge as-group__edge--${side}`} onClick={pickFrame} />)
           : null}
@@ -1525,6 +1551,7 @@ export const GroupNode = memo(function GroupNode({ id, data, selected, draggable
           onDoubleClick={onDoubleClick}
         >
           {!readOnly && !inScopedView ? toggle : null}
+          {keyword ? <span className="as-group__keyword">{keyword}</span> : null}
           {/* The name owns the truncation so the chips after it stay whole. */}
           <InlineName
             id={id}

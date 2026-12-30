@@ -8,9 +8,9 @@
  * reads through `captionReach`, `hangAbove` and `hangBelow`), so the boxes of
  * one row still line up by their middles. Afterwards they are put back.
  */
-import { attachedSide, settleAttached } from "./attached";
+import { attachedSide, markSide, settleAttached } from "./attached";
 import { hasLanes, lanesRun } from "./lanes";
-import { METHOD_BESIDE } from "./methods";
+import { METHOD_BESIDE, METHOD_SITS_ON } from "./methods";
 import { CARRIED, captionReach, type CaptionReach, type DiagramEdge, type DiagramNode, type DiagramTemplate } from "./schema";
 
 /** From a box to what stands beside it (room for a right-angled line to turn), and from one of those to the next. */
@@ -75,16 +75,26 @@ export function carrying(template: DiagramTemplate, run: (template: DiagramTempl
   const over = !(hasLanes(template) && lanesRun(template) === "down");
   const byId = new Map(template.nodes.map((n) => [n.id, n]));
   const isMark = (id: string) => !!byId.get(id)?.attached;
+  const holds = (frame: string, id: string) => {
+    const seen = new Set<string>();
+    for (let at = byId.get(id)?.parentId; at && !seen.has(at); at = byId.get(at)?.parentId) {
+      if (at === frame) return true;
+      seen.add(at);
+    }
+    return false;
+  };
 
   const edges = template.edges.flatMap((e): DiagramEdge[] => {
     if (!homes.has(e.source) && !homes.has(e.target)) return [e];
     // What a note is about, and what reads a paper, order nothing.
     if (beside.has(e.source) || beside.has(e.target)) return [];
     const [source, target] = [homes.get(e.source) ?? e.source, homes.get(e.target) ?? e.target];
-    if (source === target) return [];
+    // A port and what is inside its box: nothing either of them is placed by.
+    if (source === target || holds(source, target) || holds(target, source)) return [];
     const { points: _points, start: _start, end: _end, ...rest } = e;
-    // What happens when an event comes up is beside the main flow.
-    return [{ ...rest, source, target, ...(isMark(e.source) ? { secondary: true } : {}) }];
+    // What happens when an event comes up is beside the main flow; a line through a port is its box's own.
+    const event = isMark(e.source) && METHOD_SITS_ON[byId.get(e.source)!.kind as string] !== "box";
+    return [{ ...rest, source, target, ...(event ? { secondary: true } : {}) }];
   });
   const laid = run({
     ...template,
@@ -120,7 +130,7 @@ export function carrying(template: DiagramTemplate, run: (template: DiagramTempl
       const { points: _points, start: _start, end: _end, ...rest } = e;
       // From a mark, on the side it faces; between a box and what stands over it, straight down.
       const sideOf = (id: string, other: string) => {
-        if (isMark(id)) return attachedSide(byId.get(id)!.attached!);
+        if (isMark(id)) return markSide(byId.get(id)!.attached!, other, (at) => byId.get(at)?.parentId);
         if (beside.get(id) === other) return over ? ("bottom" as const) : ("left" as const);
         if (beside.get(other) === id) return over ? ("top" as const) : ("right" as const);
         return undefined;

@@ -1030,6 +1030,7 @@ export const SHORTCUT_GROUPS: Record<"architecture" | "sequence", ReadonlyArray<
         ["mod+⇧+←↑→↓", "Align selection"],
         ["mod+G", "Group selection into a container"],
         ["mod+⇧+G", "Ungroup"],
+        ["O", "Open a box in place, or close it again"],
         ["mod+⇧+L", "Lock / unlock"],
         ["mod+] / mod+[", "Zone forward / backward"],
         ["mod+⇧+] / mod+⇧+[", "Zone to front / to back"],

@@ -24,6 +24,17 @@ All notable changes to `@mosphere/better-diagrams`. The public API is pinned in
 - Eleven icons for events and tasks, a `slash` line head, and the shapes `heavy`, `bracket`, `circle-heavy`,
   `diamond-event` and `diamond-star`.
 
+- **Elements drawn open.** A UML node, package or component, a SysML block, a BPMN subprocess and the ArchiMate
+  elements that hold others can be drawn round their parts, in their own outline, colour and icon:
+  `"kind": "uml-node-frame"`, the kind with `-frame` after it. In the editor, **Open in place** and **Close to one
+  box** on the box's menu, or O; what is round it makes room and closes up again. Any other box with something in
+  it opens as a group. Drop a box on a closed element to put it inside.
+- `openInPlace`, `closeToCard` and `putInside` do the same from code, with `OPENING_KINDS`, `frameKindOf` and
+  `cardKindOf`; `open`, `close` and `put_inside` are steps of the agents' build tool.
+- **Ports and junctions.** `uml-port` and `sysml-port` stand on a box's edge and join what is outside to what is
+  inside; `archimate-junction` and `archimate-or-junction` join lines of one relationship. Shapes `dot`, `square`.
+- Three examples: `uml-deployment`, `archimate-nested`, `sysml-internal-block`.
+
 ### Changed
 
 - Right-angled lines of a method pack keep a long straight run only at an end that has a marker to show, so they
@@ -32,6 +43,7 @@ All notable changes to `@mosphere/better-diagrams`. The public API is pinned in
 
 ### Fixed
 
+- A short curved line to a very wide box no longer runs past its arrowhead and back.
 - ⌘S while a box is being named on the canvas saves the name with the rest. The key was swallowed.
 - A line's words are kept off the name beside an event or a gateway, and the layout check finds them there.
 - **PowerPoint opens every deck.** One with a line PowerPoint has no connector for, such as a line around a

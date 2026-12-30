@@ -350,6 +350,17 @@ describe("what is on the slides", () => {
     expect(at("late")).toBeGreaterThan(at("check"));
   });
 
+  it("draws an element open in its own outline: PowerPoint's cube for a node, a rounded box for a block, with its ports on it", () => {
+    const prstIn = (doc: DiagramTemplate, id: string) => {
+      const { deck, slides } = checkContent(doc);
+      return shapeById(slides[0]!, deck.slides[0]!.nodeShapes.get(id)!)[0]!.getElementsByTagNameNS(NS_A, "prstGeom")[0]?.getAttribute("prst");
+    };
+    expect(prstIn(example("methods/uml-deployment.json"), "app")).toBe("cube");
+    expect(prstIn(example("methods/sysml-internal-block.json"), "drive")).toBe("roundRect");
+    expect(prstIn(example("methods/sysml-internal-block.json"), "p-wheel")).toBe("rect");
+    expect(prstIn(example("methods/archimate-nested.json"), "either")).toBe("ellipse");
+  });
+
   it("puts a group's frame and members in one real group, frame first", () => {
     const doc = example("swimlane-approvals.json");
     const { deck, slides } = checkContent(doc);

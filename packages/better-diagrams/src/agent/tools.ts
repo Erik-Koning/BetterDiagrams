@@ -431,7 +431,7 @@ export function folderTools({ root: folder, home, documents }: FolderToolsOption
       name: "build_better_diagram",
       title: "Add to a diagram",
       description:
-        "Adds to or reshapes an existing architecture diagram or task flow by box id, places each new or moved box beside what it hangs from, and leaves the rest of the person's arrangement alone. Prefer it to rewriting the file. A line runs from what uses to what is used, so a box hangs under the boxes that lead to it. Operations: add_beside (a sibling, fed by what feeds id), add_below (a new box id leads to), move_under (hang id under parent, its branch with it), reorder (sibling boxes in the order of ids), connect (a line from from to to), group (frame ids in a new group), add_outline (an indented list, one box per line, each under the one it's indented under). They apply all together or not at all: when one can't be done nothing is written, and the answer says which and why. A later one may name a box an earlier one made: give it newId.",
+        "Adds to or reshapes an existing architecture diagram or task flow by box id, places each new or moved box beside what it hangs from, and leaves the rest of the person's arrangement alone. Prefer it to rewriting the file. A line runs from what uses to what is used, so a box hangs under the boxes that lead to it. Operations: add_beside (a sibling, fed by what feeds id), add_below (a new box id leads to), move_under (hang id under parent, its branch with it), reorder (sibling boxes in the order of ids), connect (a line from from to to), group (frame ids in a new group), add_outline (an indented list, one box per line, each under the one it's indented under), open (draw a box open, with what is inside it on this canvas), close (draw it as one box again, what is inside it a level down), put_inside (move the boxes ids into the box frame, drawn open or closed). They apply all together or not at all: when one can't be done nothing is written, and the answer says which and why. A later one may name a box an earlier one made: give it newId.",
       inputSchema: {
         type: "object",
         properties: {
@@ -443,18 +443,18 @@ export function folderTools({ root: folder, home, documents }: FolderToolsOption
               type: "object",
               properties: {
                 op: { type: "string", enum: BUILD_OPS },
-                id: { type: "string", description: "add_beside, add_below: the box to add beside or below. move_under: the box to move." },
+                id: { type: "string", description: "add_beside, add_below: the box to add beside or below. move_under: the box to move. open, close: the box to draw open or closed." },
                 label: { type: "string", description: "add_beside, add_below: the new box's name (required). connect: the line's words. group: the group's name." },
-                kind: { type: "string", description: "add_beside, add_below, add_outline: the new boxes' kind (see get_better_diagrams_schema). Default: the kind of the box they're added at, or most of the diagram's." },
+                kind: { type: "string", description: "add_beside, add_below, add_outline: the new boxes' kind (see get_better_diagrams_schema). Default: the kind of the box they're added at, or most of the diagram's. close: what a plain group becomes, such as system; an element drawn open goes back to its own kind." },
                 newId: { type: "string", description: "add_beside, add_below, group: the new box's id, for a later operation to name. Default: made from its label." },
                 side: { type: "string", enum: ["before", "after"], description: "add_beside: before or after the box. Default after." },
                 parent: { type: "string", description: "move_under: the box to hang it under." },
-                ids: { type: "array", items: { type: "string" }, description: "reorder: sibling boxes in their new order. group: the boxes to frame, all in one frame." },
+                ids: { type: "array", items: { type: "string" }, description: "reorder: sibling boxes in their new order. group: the boxes to frame, all in one frame. put_inside: the boxes to move." },
                 from: { type: "string", description: "connect: the box the line leads from (the one that uses)." },
                 to: { type: "string", description: "connect: the box the line leads to (the one used)." },
                 text: { type: "string", description: "add_outline: the indented list, one box per line." },
                 under: { type: "string", description: "add_outline: the box its top lines hang under. Default: they're new top boxes." },
-                frame: { type: "string", description: "add_outline without under: the group or box whose inside the new top boxes go in. Default: the top of the diagram." },
+                frame: { type: "string", description: "add_outline without under: the group or box whose inside the new top boxes go in. Default: the top of the diagram. put_inside: the box to move them into. Default: the top canvas." },
               },
               required: ["op"],
             },

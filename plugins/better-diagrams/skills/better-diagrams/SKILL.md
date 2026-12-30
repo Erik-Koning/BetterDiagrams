@@ -66,6 +66,8 @@ orders billing .
 - The first rows are the top level, where a group or zone is one name. `[id]` starts the rows of what is
   inside that one: a zone's groups and loose boxes under the zone, a group's boxes under the group. Give
   every group its own, and name every box once.
+- An element drawn open (UML, SysML, ArchiMate, a BPMN subprocess: its kind ends in `-frame`) is a group here:
+  one name on the outside, and `[id]` rows for its parts. Ports and events on an edge take no cell.
 - A lane (`"kind": "lane"`) takes no rows: its steps stand in the order of the process. The rows of the group
   round the lanes say the order the lanes stand in.
 - Put what is joined next to each other, side by side or one above the other. A line between two boxes

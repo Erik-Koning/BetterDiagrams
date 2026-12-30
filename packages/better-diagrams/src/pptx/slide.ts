@@ -131,7 +131,9 @@ export function buildSlide(input: SlideInput): BuiltSlide {
         ? { prst: "roundRect", adj: { adj: roundRectAdj(input.marketing ? input.radius : 9, box.width, box.height) } }
         : LANE_KINDS.includes(node.kind as string)
           ? { prst: "rect" }
-          : { prst: "roundRect", adj: { adj: roundRectAdj(input.groupRadius, box.width, box.height) } };
+          : def.frameOf && def.shape
+            ? nodePreset(node.kind as string, def.shape, box.width, box.height, input.groupRadius)
+            : { prst: "roundRect", adj: { adj: roundRectAdj(input.groupRadius, box.width, box.height) } };
     } else {
       preset = nodePreset(node.kind as string, def.shape, box.width, box.height, input.radius);
     }
@@ -397,6 +399,7 @@ export function buildSlide(input: SlideInput): BuiltSlide {
         }),
       );
     } else {
+      const preset = bodies.get(node.id)!.preset;
       const frameCmd = cmds[0]?.op === "path" ? (used.add(0), cmds[0] as PathCmd) : undefined;
       out.push(
         sp({
@@ -405,11 +408,16 @@ export function buildSlide(input: SlideInput): BuiltSlide {
           descr: node.description?.trim() || undefined,
           link,
           box,
-          geom: prstGeomXml(bodies.get(node.id)!.preset),
+          geom: preset.outline && frameCmd ? custGeom([{ segs: mapSegs(parsePath(frameCmd.d), P), fill: true }], box, true) : prstGeomXml(preset),
           fill: fillOf(frameCmd, box),
           line: lineOf(frameCmd),
         }),
       );
+      // PowerPoint's cube has its own edges; the icon in an open element's corner is one shape.
+      if (preset.prst === "cube" && cmds[1]?.op === "path") used.add(1);
+      const strokes = cmds.flatMap((c, i) => (c.op === "path" && c.transform ? [i] : []));
+      strokes.forEach((i) => used.add(i));
+      if (strokes.length) out.push(iconEl(strokes.map((i) => cmds[i] as PathCmd), `${name}: icon`, link));
     }
     cmds.forEach((c, i) => {
       if (!used.has(i)) out.push(decor(c, `${name}: ${c.op === "text" ? c.text : "detail"}`, link));

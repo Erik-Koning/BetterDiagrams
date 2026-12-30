@@ -32,7 +32,8 @@ import { ALL_CLOUD_KIND_IDS, CLOUD_KIND_SHAPES } from "./cloud";
 import { attachedSide, reattach, settleAttached, validateAttached, type AttachedTo } from "./attached";
 import { MARKER_ROOM, markersShown, validateMarkers, type NodeMarker } from "./markers";
 import { nearestWord } from "./nearest";
-import { ALL_METHOD_KIND_IDS, METHOD_CENTRED_KINDS, METHOD_KIND_SHAPES, METHOD_KIND_SIZES, METHOD_PROCESS_KINDS, METHOD_SITS_ON, METHOD_STEP_KINDS, mainMethod, methodOfRelation } from "./methods";
+import { OWN_FRAME_KINDS, cardKindOf, defaultFrameOutline } from "./open-frames";
+import { ALL_METHOD_KIND_IDS, METHOD_CENTRED_KINDS, METHOD_KIND_SHAPES, METHOD_KIND_SIZES, METHOD_PROCESS_KINDS, METHOD_FRAME_ICONS, METHOD_SITS_ON, METHOD_STEP_KINDS, mainMethod, methodOfRelation } from "./methods";
 import { CAPTION_GAP, CAPTION_SIDE_GAP, captionSize, isGlyphShape, shapeInsets, type NodeShape, type ShapeInsets } from "./shapes";
 import { normalizeDate, type DiagramDate } from "./timeline";
 import { parseLlmJson } from "./json-repair";
@@ -81,7 +82,7 @@ import {
   type EndMarks,
   type LabelAlign,
 } from "./line-ends";
-import { RELATION_KIND_ORDER, heldSide, knownRelation, relationDressing, wholeHeads } from "./relations";
+import { RELATION_KIND_ORDER, heldSideTo, knownRelation, relationDressing, wholeHeads } from "./relations";
 export type { EndSlots } from "./geometry";
 
 // ─── Vocabulary ──────────────────────────────────────────────────────────────
@@ -151,8 +152,8 @@ export function c4LevelFrom(value: unknown): C4Level | undefined {
   return (C4_LEVELS as readonly string[]).includes(singular) ? (singular as C4Level) : undefined;
 }
 
-/** Kinds with container semantics. Children reference them via `parentId`. */
-export const CONTAINER_KINDS: readonly string[] = ["group", "lane"];
+/** Kinds with container semantics, drawn round their children, which reference them via `parentId`: a group, a lane, and an element drawn open. */
+export const CONTAINER_KINDS: readonly string[] = /* @__PURE__ */ (() => ["group", "lane", ...OWN_FRAME_KINDS])();
 /**
  * Kinds that are swimlanes: containers laid side by side, each as long as the
  * process, with the name along one end. What is in a lane is done by whoever
@@ -252,8 +253,8 @@ export const TAKES_MARKS: readonly string[] = /* @__PURE__ */ (() => ["process",
 /** Whether a mark of one kind can be put on the edge of a box of another, as an event goes on a task. */
 export function canSitOn(mark: string, box: string): boolean {
   const on = mark === "event" ? "step" : METHOD_SITS_ON[mark];
-  if (!on || isGlyphKind(box) || box === "text" || box === "point") return false;
-  return on === "box" || TAKES_MARKS.includes(box);
+  if (!on || isGlyphKind(box) || box === "text" || box === "point" || box === "lane") return false;
+  return on === "box" || TAKES_MARKS.includes(cardKindOf(box) ?? box);
 }
 
 /**
@@ -1318,6 +1319,8 @@ export type NodeOutline = (typeof NODE_OUTLINES)[number];
 
 /** Background tint strength for a container node that doesn't specify one. */
 export const DEFAULT_CONTAINER_OPACITY = 0.28;
+/** How strong an element drawn open is tinted (`open-frames.ts`): its colour, under what it holds. */
+export const OPEN_FRAME_OPACITY = 0.08;
 
 /** The label size a node uses when it doesn't specify one. */
 export const DEFAULT_FONT_SIZE = 13;
@@ -1384,6 +1387,7 @@ export const KIND_DEFAULT_SIZE: Record<string, { w: number; h: number }> = /* @_
   // A lane runs the length of its process.
   lane: { w: 900, h: 170 },
   ...METHOD_KIND_SIZES,
+  ...Object.fromEntries(OWN_FRAME_KINDS.map((kind) => [kind, { w: 320, h: 240 }] as const)),
   default: { w: 170, h: 76 },
 }))();
 
@@ -2557,7 +2561,7 @@ export function validateTemplate(raw: unknown, opts: ValidateOptions = {}): Diag
         : undefined;
       const outline = NODE_OUTLINES.includes(n.outline as NodeOutline)
         ? (n.outline as NodeOutline)
-        : "dashed";
+        : defaultFrameOutline(kind);
       const data = validateDataBag(n.data);
       const links = validateLinks((n as { links?: unknown }).links);
       const gates = validateGates((n as { gates?: unknown }).gates);
@@ -2603,7 +2607,7 @@ export function validateTemplate(raw: unknown, opts: ValidateOptions = {}): Diag
         id,
         label: String(n.label ?? id),
         kind,
-        icon: iconSet.has(n.icon as string) ? n.icon : "none",
+        icon: iconSet.has(n.icon as string) ? n.icon : (n.icon === undefined && METHOD_FRAME_ICONS[kind]) || "none",
         description,
         ...(fields ? { fields } : {}),
         parentId: idOf(n.parentId),
@@ -2646,7 +2650,7 @@ export function validateTemplate(raw: unknown, opts: ValidateOptions = {}): Diag
         ...(wrap ? { wrap: true } : {}),
         // Frame styling means nothing on a leaf node — it draws its own shape.
         ...(isContainer && n.fill === false ? { fill: false } : {}),
-        ...(isContainer && outline !== "dashed" ? { outline } : {}),
+        ...(isContainer && outline !== defaultFrameOutline(kind) ? { outline } : {}),
         ...(color ? { color: color.hex } : {}),
         ...(fillColor ? { fillColor: fillColor.hex } : {}),
         ...(fillColor
@@ -2722,7 +2726,7 @@ export function validateTemplate(raw: unknown, opts: ValidateOptions = {}): Diag
       // An end that says nothing is where the line's kind says, if it says: an IDEF0 control comes in at the top.
       const held = (which: "start" | "end", id: string): EdgeAnchor | undefined => {
         const box = byId.get(id);
-        const side = relation || box?.attached ? heldSide({ relation }, which, box) : undefined;
+        const side = relation || box?.attached ? heldSideTo({ relation, source: String(e.source), target: String(e.target) }, which, (at) => byId.get(at)) : undefined;
         return side && { side, auto: true };
       };
       const start = validateAnchor(e.start) ?? held("start", String(e.source));

@@ -26,6 +26,7 @@ import {
   type LegendSettings,
 } from "./schema";
 import { MAX_END_BADGE_TEXT, type EndBadge } from "./line-ends";
+import { cardKindOf } from "./open-frames";
 
 /**
  * What each line style means when the document doesn't say: the convention
@@ -129,7 +130,9 @@ export function symbolKey(
   const kindCounts = new Map<string, number>();
   for (const node of drawn.nodes) {
     if (skip.has(node.kind)) continue;
-    kindCounts.set(node.kind, (kindCounts.get(node.kind) ?? 0) + 1);
+    // Drawn open or closed, it is the same element.
+    const kind = cardKindOf(node.kind) ?? node.kind;
+    kindCounts.set(kind, (kindCounts.get(kind) ?? 0) + 1);
   }
   const order = opts.kindOrder ?? [];
   const kinds = [

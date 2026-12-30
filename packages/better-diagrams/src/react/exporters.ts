@@ -10,10 +10,11 @@
  * drift because neither contains a styling decision. Both wrappers here take
  * an optional `ExportPalette`, which is how light-mode exports work.
  */
+import { cardKindOf, frameKindOf } from "../contract/open-frames";
 import {
   hiddenInline,
   levelOnlyEdges,
-  LANE_KINDS,
+  CONTAINER_KINDS,
   rollUpLines,
   POINT_KINDS,
   processReads,
@@ -208,9 +209,11 @@ export function renderTemplateToC4Puml(rawTemplate: DiagramTemplate): string {
   // the system, and was exported as one. A document that has actors, or says
   // which level it is, was written since: its clients are applications.
   const clientIsPerson = !stated && !rawTemplate.nodes.some((n) => n.kind === ACTOR_KIND);
-  const flavour = stated === "context" ? "System" : stated === "component" && !zoneIds.length ? "Component" : "Container";
+  // A node drawn open is a deployment node, whose macro is the deployment library's too.
+  const deploys = nodes.some((n) => DEPLOYMENT_FRAMES.has(n.kind as string));
+  const flavour = stated === "context" ? "System" : stated === "component" && !zoneIds.length && !deploys ? "Component" : "Container";
   const boundary = flavour === "System" ? "Boundary" : "Container_Boundary";
-  const stdlib = zoneIds.length
+  const stdlib = zoneIds.length || deploys
     ? "C4_Deployment"
     : flavour === "System"
       ? "C4_Context"
@@ -255,12 +258,23 @@ export function renderTemplateToC4Puml(rawTemplate: DiagramTemplate): string {
     lines.push(`${indent}${macro}(${safe(n.id)}, "${q(n.label)}"${tech}${tag})`);
   };
 
+  const emitFrame = (n: DiagramNode, indent: string) => {
+    // An open element with nothing in it is that element: C4 has no empty boundary.
+    const card = cardKindOf(n.kind as string);
+    if (card && !children.get(n.id)?.length) {
+      emitElement({ ...n, kind: card as DiagramNode["kind"] }, indent);
+      return;
+    }
+    const what = DEPLOYMENT_FRAMES.has(n.kind as string) ? "Deployment_Node" : boundary;
+    lines.push(`${indent}${what}(${safe(n.id)}, "${q(n.label)}") {`);
+    emitLevel(n.id, `${indent}  `);
+    lines.push(`${indent}}`);
+  };
+
   const emitLevel = (parentId: string | null, indent: string) => {
     for (const n of children.get(parentId) ?? []) {
       if (isFrameKind(n.kind as string)) {
-        lines.push(`${indent}${boundary}(${safe(n.id)}, "${q(n.label)}") {`);
-        emitLevel(n.id, `${indent}  `);
-        lines.push(`${indent}}`);
+        emitFrame(n, indent);
       } else {
         emitElement(n, indent);
       }
@@ -282,9 +296,7 @@ export function renderTemplateToC4Puml(rawTemplate: DiagramTemplate): string {
     lines.push(`Deployment_Node(${safeZone(zone.id)}, "${q(zone.label)}", "${q(zone.provider)}") {`);
     for (const n of members) {
       if (isFrameKind(n.kind as string)) {
-        lines.push(`  ${boundary}(${safe(n.id)}, "${q(n.label)}") {`);
-        emitLevel(n.id, "    ");
-        lines.push("  }");
+        emitFrame(n, "  ");
       } else {
         emitElement(n, "  ");
       }
@@ -293,9 +305,7 @@ export function renderTemplateToC4Puml(rawTemplate: DiagramTemplate): string {
   }
   for (const n of byZone.get(null) ?? []) {
     if (isFrameKind(n.kind as string)) {
-      lines.push(`${boundary}(${safe(n.id)}, "${q(n.label)}") {`);
-      emitLevel(n.id, "  ");
-      lines.push("}");
+      emitFrame(n, "");
     } else {
       emitElement(n, "");
     }
@@ -318,8 +328,11 @@ export function renderTemplateToC4Puml(rawTemplate: DiagramTemplate): string {
   return lines.join("\n");
 }
 
+/** What a UML or ArchiMate node, device or system software drawn open is to C4: what runs in it is deployed on it. */
+const DEPLOYMENT_FRAMES: ReadonlySet<string> = /* @__PURE__ */ (() => new Set(["uml-node", "archimate-node", "archimate-device", "archimate-system-software"].map((kind) => frameKindOf(kind)!)))();
+
 /** A frame round other boxes: a group, or a swimlane, which exports as one. */
-const isFrameKind = (kind: string) => kind === "group" || LANE_KINDS.includes(kind);
+const isFrameKind = (kind: string) => CONTAINER_KINDS.includes(kind);
 
 // ─── Mermaid ─────────────────────────────────────────────────────────────────
 
@@ -593,7 +606,7 @@ export function renderTemplateToMermaid(rawTemplate: DiagramTemplate): string {
     else if (n.kind === "end") lines.push(`${indent}${safe(n.id)}(((${n.label.trim() ? text : '" "'})))`);
     else if (packShape === "circle-heavy" || packShape === "circle-bold") lines.push(`${indent}${safe(n.id)}(((${n.label.trim() ? text : '" "'})))`);
     else if (packShape === "diamond-event" || packShape === "diamond-star") lines.push(`${indent}${safe(n.id)}{${n.label.trim() ? text : packShape === "diamond-event" ? '"event"' : '"*"'}}`);
-    else if (packShape === "ellipse" || packShape === "circle" || packShape === "circle-double") lines.push(`${indent}${safe(n.id)}((${n.label.trim() ? text : '" "'}))`);
+    else if (packShape === "ellipse" || packShape === "circle" || packShape === "circle-double" || packShape === "dot") lines.push(`${indent}${safe(n.id)}((${n.label.trim() ? text : '" "'}))`);
     else if (packShape === "gate-and" || packShape === "gate-or") lines.push(`${indent}${safe(n.id)}{${n.label.trim() ? text : packShape === "gate-and" ? '"AND"' : '"OR"'}}`);
     else if (packShape === "diamond" || packShape === "octagon") lines.push(`${indent}${safe(n.id)}{{${text}}}`);
     else if (packShape === "rounded") lines.push(`${indent}${safe(n.id)}(${text})`);
@@ -610,7 +623,11 @@ export function renderTemplateToMermaid(rawTemplate: DiagramTemplate): string {
   const emitLevel = (parentId: string | null, indent: string) => {
     for (const n of children.get(parentId) ?? []) {
       if (n.kind === "text") continue;
-      if (isFrameKind(n.kind as string)) {
+      const card = cardKindOf(n.kind as string);
+      // An open element with nothing in it is that element: Mermaid draws an empty subgraph as a stray box.
+      if (card && !children.get(n.id)?.some((c) => c.kind !== "text")) {
+        emitNode({ ...n, kind: card as DiagramNode["kind"] }, indent);
+      } else if (isFrameKind(n.kind as string)) {
         lines.push(`${indent}subgraph ${safe(n.id)}["${oneLine(n.label).replace(/"/g, "'")}"]`);
         emitLevel(n.id, `${indent}  `);
         lines.push(`${indent}end`);

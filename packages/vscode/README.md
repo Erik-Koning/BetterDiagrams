@@ -149,8 +149,9 @@ plus the diagram's **Checks**.
     `rows` first, for it to choose by eye. It changes nothing.
   - `#betterDiagramsBuild`: builds up a `file`'s hierarchy by box id, the way the hierarchy view
     does: add a box beside another or below it, move a box under another, reorder siblings,
-    connect two boxes, group some, or add an indented outline under a box. Each new or moved box
-    is placed beside what it hangs from and nothing else moves. The steps apply as one edit, all
+    connect two boxes, group some, add an indented outline under a box, draw a box open with what
+    is inside it or closed again, or put boxes inside another. Each new or moved box is placed
+    beside what it hangs from and nothing else moves. The steps apply as one edit, all
     or none, and a step that can't be done says why.
 
   How much an agent arranges depends on how settled the diagram is. A diagram it has just made

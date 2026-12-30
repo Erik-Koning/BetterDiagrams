@@ -26,6 +26,7 @@ import {
   visibleElements,
   COLLAPSED_SIZE,
   DEFAULT_CONTAINER_OPACITY,
+  OPEN_FRAME_OPACITY,
   LANE_KINDS,
   STEP_KINDS,
   isProcessKind,
@@ -143,6 +144,8 @@ export const PAD = 48;
 
 /** The container frame's corner, and therefore its name chip's outer corner. */
 const GROUP_RADIUS = 10;
+/** The icon in the corner of an element drawn open. */
+const FRAME_ICON = 16;
 
 export const GRID = 24;
 
@@ -738,6 +741,7 @@ import { methodNumbers } from "../contract/method-numbers";
 import { BRIEF_ICON, BRIEF_NAME_SIZE, BRIEF_NOTE_SIZE, briefParts } from "../contract/brief";
 import { gatedWork } from "../contract/gates";
 import { metricText } from "../contract/metric";
+import { defaultFrameOutline, frameKeyword } from "../contract/open-frames";
 import { CAPTION_FONT, CAPTION_GAP, CAPTION_PITCH, CAPTION_SIDE_GAP, ICON_SHAPE_FILL, captionLines, cubeDepth, documentWave, isDiamondShape, isGlyphShape, isIconShape, laneBandRect, laneRuns, octagonCut, parallelogramSkew, pipeEndRadius } from "../contract/shapes";
 import { captionSides } from "../contract/captions";
 
@@ -1954,8 +1958,11 @@ export function emitTemplate(
     // an abstract grouping box must not reappear in the PNG.
     const frameRule = ruleOf(node.id);
     const frameInk = frameRule?.border ?? accentOf(node, def.accent);
-    const frameTinted = !!node.color || node.opacity !== undefined;
-    const frameOutline = frameRule?.borderStyle ?? node.outline ?? "dashed";
+    // An element drawn open (`frameOf`) is that element: its outline, solid, its colour, its icon in the corner.
+    const own = !!def.frameOf;
+    const frameTinted = own || !!node.color || node.opacity !== undefined;
+    const frameOpacity = node.opacity ?? (own ? OPEN_FRAME_OPACITY : DEFAULT_CONTAINER_OPACITY);
+    const frameOutline = frameRule?.borderStyle ?? node.outline ?? defaultFrameOutline(node.kind as string);
     // A lifecycle stage restyles the frame exactly as it restyles a card (see
     // .as-group.as-node--status-*): its dashes win over the frame's own, and
     // the whole boundary dims. `outline: "none"` still wins over both — the
@@ -2033,7 +2040,9 @@ export function emitTemplate(
       stamp(nodeStart, `node:${node.id}`, dayOf(nodeDates.get(node.id)));
       continue;
     }
-    const frameD = roundedRectPath(box.x, box.y, box.width, box.height, skin.groupRadius);
+    const ownShape = own && def.shape && def.shape !== "card" ? silhouettePath(def.shape, box.x, box.y, box.width, box.height) : undefined;
+    const strip = ownShape?.contentTop ?? 0;
+    const frameD = ownShape?.body ?? roundedRectPath(box.x, box.y, box.width, box.height, skin.groupRadius);
     cmds.push({
       op: "path",
       d: frameD,
@@ -2047,7 +2056,7 @@ export function emitTemplate(
             ? ownFill
             : {
                 fill: frameTinted ? frameInk : palette.surface2,
-                fillAlpha: (node.opacity ?? DEFAULT_CONTAINER_OPACITY) * frameDim,
+                fillAlpha: frameOpacity * frameDim,
               }),
       ...(frameOutline === "none"
         ? {}
@@ -2058,6 +2067,9 @@ export function emitTemplate(
             ...(frameDash ? { dash: frameDash } : {}),
           }),
     });
+    if (ownShape?.detail && frameOutline !== "none") {
+      cmds.push({ op: "path", d: ownShape.detail, stroke: frameInk, strokeWidth: 1.2, ...(frameDim < 1 ? { strokeAlpha: frameDim } : {}), ...(frameDash ? { dash: frameDash } : {}) });
+    }
     if (node.status === "dark" && frameOutline !== "none") {
       // Hazard tape, the group's own two-layer form: a black ring outside the
       // frame and white dashes on it (box-shadow + dashed border in the CSS).
@@ -2069,16 +2081,20 @@ export function emitTemplate(
     // boundary has no card body to hang one under, and the chip is where a
     // reader already looks for the group's name.
     const frameStatusText = saidStatus(node.status) ? ` · ${node.status!.toUpperCase()}` : "";
-    const labelW = approxTextWidth(node.label, 11, skin.chipFont);
+    const top = box.y + strip;
+    const keyword = frameKeyword(node.kind as string);
+    const keywordW = keyword ? approxTextWidth(keyword, 11, "sans") + 5 : 0;
+    const nameX = box.x + 9 + keywordW;
+    const labelW = own ? approxTextWidth(node.label, 12.5, "sans") + 2 : approxTextWidth(node.label, 11, skin.chipFont);
     const statusW = approxTextWidth(frameStatusText, 11, skin.chipFont);
     // After the name and its stage, inside the chip — `.as-group__label`'s order.
     // Marketing sets the name in bold, which the flat per-glyph estimate runs
     // short of; the badge after it needs the true end, or it lands on the name.
     const frameDrill = drillCountOf(node.id);
-    const nameW = frameDrill && skin.marketing ? chipBoldW(node.label, 11) : labelW;
+    const nameW = frameDrill && skin.marketing && !own ? chipBoldW(node.label, 11) : labelW;
     const frameDrillW = frameDrill ? drillBadgeW(frameDrill, skin.chipFont) + 5 : 0;
-    const chipW = Math.max(60, nameW + statusW + frameDrillW + 18);
-    cmds.push({
+    const chipW = Math.max(60, keywordW + nameW + statusW + frameDrillW + 18);
+    if (!own) cmds.push({
       op: "path",
       // border-radius: 10px 0 6px 0 — the top-left is the FRAME's radius, so
       // the two curves lie on top of each other instead of crossing.
@@ -2086,15 +2102,29 @@ export function emitTemplate(
       fill: palette.surface2,
       ...(frameDim < 1 ? { fillAlpha: frameDim } : {}),
     });
-    cmds.push({ op: "text", x: box.x + 9, y: box.y + 15, text: node.label, size: 11, font: skin.chipFont, ...(skin.marketing ? { weight: 600 } : {}), color: frameRule?.text ?? (skin.marketing ? palette.text : palette.textDim), ...(frameDim < 1 ? { alpha: frameDim } : {}) });
+    if (keyword) cmds.push({ op: "text", x: box.x + 9, y: top + 16, text: keyword, size: 11, font: "sans", color: palette.textDim, ...(frameDim < 1 ? { alpha: frameDim } : {}) });
+    cmds.push(
+      own
+        ? { op: "text", x: nameX, y: top + 16, text: node.label, size: 12, font: "sans", weight: 600, color: frameRule?.text ?? palette.text, ...(frameDim < 1 ? { alpha: frameDim } : {}) }
+        : { op: "text", x: box.x + 9, y: box.y + 15, text: node.label, size: 11, font: skin.chipFont, ...(skin.marketing ? { weight: 600 } : {}), color: frameRule?.text ?? (skin.marketing ? palette.text : palette.textDim), ...(frameDim < 1 ? { alpha: frameDim } : {}) },
+    );
+    const ownArt = own ? ((frameRule?.icon ? iconArt(registry, frameRule.icon) : undefined) ?? iconArt(registry, node.icon)) : undefined;
+    if (ownArt) {
+      // In the corner across from the name, inside an open node's front.
+      const [tx, ty] = [box.x + box.width - FRAME_ICON - 9 - (def.shape === "cube" ? strip : 0), top + 6];
+      if (ownArt.image) cmds.push({ op: "image", href: ownArt.image, x: tx, y: ty, w: FRAME_ICON, h: FRAME_ICON, ...(frameDim < 1 ? { alpha: frameDim } : {}) });
+      for (const d of ownArt.paths ?? []) {
+        cmds.push({ op: "path", d, stroke: skin.iconInk(frameInk), strokeWidth: 1.8, round: true, ...(frameDim < 1 ? { strokeAlpha: frameDim } : {}), transform: { tx, ty, scale: FRAME_ICON / 24 } });
+      }
+    }
     if (frameRule?.strike) {
-      cmds.push({ op: "path", d: `M ${box.x + 9} ${box.y + 11} L ${box.x + 9 + labelW} ${box.y + 11}`, stroke: frameRule.text ?? palette.textDim, strokeWidth: 1, ...(frameDim < 1 ? { strokeAlpha: frameDim } : {}) });
+      cmds.push({ op: "path", d: `M ${nameX} ${top + 11} L ${nameX + labelW} ${top + 11}`, stroke: frameRule.text ?? palette.textDim, strokeWidth: 1, ...(frameDim < 1 ? { strokeAlpha: frameDim } : {}) });
     }
     if (frameStatusText) {
       cmds.push({
         op: "text",
-        x: box.x + 9 + labelW,
-        y: box.y + 15,
+        x: nameX + labelW,
+        y: top + 15,
         text: frameStatusText,
         size: 11,
         font: skin.chipFont,
@@ -2104,20 +2134,20 @@ export function emitTemplate(
         alpha: 0.9 * frameDim,
       });
     }
-    if (frameDrill) pushDrillBadge(frameDrill, box.x + 9 + nameW + statusW + 5, box.y + 14.5, skin.chipFont, frameDim);
+    if (frameDrill) pushDrillBadge(frameDrill, nameX + nameW + statusW + 5, top + 14.5, skin.chipFont, frameDim);
     // Beside the boundary's name chip, in the same order the editor's group
     // label renders them: date first, then the owning team.
     let cursor = box.x + chipW + 6;
     if (node.date) {
-      pushDateChip(node.date, cursor, box.y + 4, isOverdue(node.date, node.status));
+      pushDateChip(node.date, cursor, top + 4, isOverdue(node.date, node.status));
       cursor += dateChipW(node.date) + 6;
     }
     if (node.team) {
-      pushTeamPill(node.team, cursor, box.y + 3);
+      pushTeamPill(node.team, cursor, top + 3);
       cursor += teamPillW(node.team) + 6;
     }
     const frameRollup = rollups.get(node.id);
-    if (frameRollup) pushRollup(node.id, frameRollup, cursor, box.y + 3);
+    if (frameRollup) pushRollup(node.id, frameRollup, cursor, top + 3);
     pushRuleMarks(frameRule, box, skin.groupRadius, "right", frameDim);
     pushMapMark(node, box);
     stamp(nodeStart, `node:${node.id}`, dayOf(nodeDates.get(node.id)));

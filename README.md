@@ -127,7 +127,8 @@ each. **Not covered** says where a notation goes further than this package does.
 | **Deployment and cloud architecture** | What runs where | Zones, provider switching and the AWS, Azure and GCP packs · [example](templates/examples/multi-cloud-deployment.json) |  |
 | **UML sequence diagram** | Who calls whom, and when | The sequence editor: lifelines, activations, alt, opt, loop, par and break frames · [example](templates/examples/order-flow.json) | Not every UML fragment: no `critical`, `neg` or `ref` |
 | **UML class and object diagrams** | Types, what they hold and how they relate | `uml-class`, `uml-interface`; `settings.notation: "uml"` · [example](templates/examples/methods/uml-class.json) | Attributes and operations share one list, with no line between them |
-| **UML use case, component, package and deployment diagrams** | What a system does for whom, and how it is packaged and deployed | `uml-usecase`, `uml-component`, `uml-package`, `uml-node` · [example](templates/examples/methods/uml-use-cases.json) | A box can't be drawn inside a `uml-node`, a `uml-package` or a `uml-component`: put what it holds one drill in, or use a `group` |
+| **UML use case diagram** | What a system does, and for whom | `uml-usecase` and `actor`; a `group` for the system's boundary · [example](templates/examples/methods/uml-use-cases.json) |  |
+| **UML component, package and deployment diagrams** | How a system is divided up, and where each part of it runs | `uml-component`, `uml-package`, `uml-node`, `uml-artifact`, each drawn open with `-frame` after its kind; `uml-port` on an edge · [example](templates/examples/methods/uml-deployment.json) |  |
 | **State machines (UML, Harel)** | The states a thing can be in, and what moves it | `state`, `start`, `end`; a state's own machine is one drill in · [example](templates/examples/state-machine-turnstile.json) | No orthogonal regions or history states |
 | **AI agent architecture** | How agents, tools, memory, guardrails and people fit together | `ai-*` kinds beside the language-model kinds. There is no standard notation for this yet: the pack follows the workflow patterns practitioners name · [example](templates/examples/methods/ai-agents.json) |  |
 
@@ -136,7 +137,7 @@ each. **Not covered** says where a notation goes further than this package does.
 | Method | What it shows | How it is drawn here | Not covered |
 |---|---|---|---|
 | **Flow chart (ISO 5807)** | The steps and decisions of a procedure | `terminator`, `process`, `decision`, `io`, `document`, `subprocess` · [example](templates/examples/flowchart-euclid.json) |  |
-| **Business process models (BPMN 2.0)** | A business process, from what sets it off to how each path ends, and what happens when a step runs late or fails | `bpmn-*` kinds with the plain gateways (`exclusive`, `parallel`, `inclusive`); pools and lanes; events on a task's edge (`attached`); `markers` along its foot · [example](templates/examples/methods/bpmn-refund.json) | No choreographies, conversations or transactions, a subprocess opens one drill in and not in place, and there is no BPMN XML |
+| **Business process models (BPMN 2.0)** | A business process, from what sets it off to how each path ends, and what happens when a step runs late or fails | `bpmn-*` kinds with the plain gateways (`exclusive`, `parallel`, `inclusive`); pools and lanes; events on a task's edge (`attached`); `markers` along its foot · [example](templates/examples/methods/bpmn-refund.json) | No choreographies, conversations or transactions, and there is no BPMN XML |
 | **Swimlane, cross-functional flow chart** | Who does which step | `lane` containers, across the page or down it · [example](templates/examples/swimlane-approvals.json) |  |
 | **IDEF0 function model** | What an operation does, and what feeds, governs and performs each function | `idef0-*` kinds; inputs left, controls top, outputs right, mechanisms below; numbered boxes on the diagonal; decomposition by drilling in · [example](templates/examples/methods/idef0-order-fulfilment.json) | No call arrows and no tunnel parentheses |
 | **Data flow diagram (Yourdon–DeMarco)** | Where data comes from, what changes it and where it rests | `dfd-*` kinds, numbered processes, context to level n by drilling in · [example](templates/examples/methods/dfd-threat-model.json) | A process's flows aren't checked against the level inside it |
@@ -160,7 +161,7 @@ each. **Not covered** says where a notation goes further than this package does.
 
 | Method | What it shows | How it is drawn here | Not covered |
 |---|---|---|---|
-| **ArchiMate 3.2 and 4** | Motivation, strategy, business, applications and technology in one model | `archimate-*` kinds and the eleven relationships · [example](templates/examples/methods/archimate-layers.json) | Which relationship may join which elements isn't checked, there are no junctions, and there is no Open Exchange file |
+| **ArchiMate 3.2 and 4** | Motivation, strategy, business, applications and technology in one model | `archimate-*` kinds, junctions and the eleven relationships; an element round its parts with `-frame` after its kind · [example](templates/examples/methods/archimate-layers.json) | Which relationship may join which elements isn't checked, and there is no Open Exchange file |
 | **Capability map, organisation chart** | What an organisation can do, or who reports to whom | Nested boxes in the hierarchy view, or the tree layout |  |
 | **4+1 views, arc42** | One architecture described for several readers | A document for each view: a context diagram, a component diagram, a sequence, a deployment | The views are separate documents; arc42's text belongs in your docs |
 
@@ -168,7 +169,8 @@ each. **Not covered** says where a notation goes further than this package does.
 
 | Method | What it shows | How it is drawn here | Not covered |
 |---|---|---|---|
-| **SysML requirement and block diagrams** | Hardware and software as one system, traced to its requirements | `sysml-*` kinds; satisfy, verify, derive, refine, trace · [example](templates/examples/methods/sysml-requirements.json) | The diagrams, not the SysML 2 language: no textual notation or parametrics |
+| **SysML requirement diagram** | Hardware and software as one system, traced to its requirements | `sysml-*` kinds; satisfy, verify, derive, refine, trace · [example](templates/examples/methods/sysml-requirements.json) | The diagrams, not the SysML 2 language: no textual notation |
+| **SysML block diagrams** | What a system is made of, and what passes between its parts | `sysml-block`, its parts inside a `sysml-block-frame`, `sysml-port` on its edge, `sysml-connector` between ports · [example](templates/examples/methods/sysml-internal-block.json) | No parametric diagrams |
 | **Threat model (STRIDE)** | Where a system can be attacked | A data flow diagram with trust boundaries (a `group` with **Trust boundary** on) and threats as tags; the checks point at flows that cross one · [example](templates/examples/methods/dfd-threat-model.json) | A picture doesn't show the threats, or which are dealt with |
 | **Fault tree, attack tree** | What combination of causes leads to a failure, or to a breach | `ft-*` kinds with AND and OR gates · [example](templates/examples/methods/attack-tree.json) | Probabilities are written, not computed |
 | **Assurance case (GSN)** | Why a system, or an AI model, is safe enough: claims down to evidence | `gsn-*` kinds; the checks find a claim with no evidence · [example](templates/examples/methods/gsn-assurance-case.json) | No modules or patterns |
@@ -1226,6 +1228,38 @@ import { nestContents, inlineContents } from "@mosphere/better-diagrams";
 nestContents(template, "vpc", { kind: "azure-app-service" });  // frame → card, contents a level down
 inlineContents(template, "vpc");                               // card → frame, contents back inline
 ```
+
+**Elements drawn open.** Some notations draw an element round its parts in the element's own shape: a UML
+deployment node with the artifacts on it, a SysML block with its parts, an ArchiMate process with its steps.
+`uml-node`, `uml-package`, `uml-component`, `sysml-block`, `bpmn-subprocess` and the ArchiMate elements that
+hold others (`OPENING_KINDS`) have a second kind for that, with `-frame` after the name:
+
+```json
+{ "id": "web", "label": "Web server", "kind": "uml-node-frame" }
+```
+
+It is the same element in its outline, colour and icon, solid and lightly filled, and the key counts the two
+as one kind. **Open in place** and **Close to one box**, on the box's menu, in the inspector and on `O`, go from
+one to the other. What stands round it makes room, and comes back when it closes. Any other box with something
+inside opens as a `group`. Drop a box on an open element to put it in the frame, or on the middle of a closed one
+to put it a level down. A line to the element and a line to one of its parts are both kept: closed, the second
+is drawn to the element.
+
+```ts
+import { openInPlace, closeToCard, putInside } from "@mosphere/better-diagrams";
+
+openInPlace(template, "web")?.template;             // round what it holds
+closeToCard(template, "web")?.template;             // one box again
+putInside(template, ["cache", "log"], "web")?.template;
+```
+
+Each gives `null` when there is nothing to do. Agents have them as the steps `open`, `close` and `put_inside`
+of `build_better_diagram`.
+
+**Ports.** `uml-port` and `sysml-port` stand on a box's edge, open or closed, by the same `attached` field as
+[an event on a step](#processes-flow-charts-process-models-swimlanes-state-machines). A line from inside the box and one from outside both end at the port.
+Right-click a component or a block and pick **Port**. ArchiMate's `archimate-junction` and
+`archimate-or-junction` are small marks of their own, for lines of one relationship that join or split.
 
 A stand-in for hidden contents keeps its words when it stands for exactly ONE edge, and goes
 blank only when it is summarising several — the same rule at every level, and in exports.
@@ -4171,7 +4205,7 @@ wherever this editor has the same concept, so muscle memory carries over.
 | **Clipboard** | `⌘C` · `⌘V` · `⌘X` cut · `⌘D` duplicate with connections · `⌥`-drag to drag a copy and leave the original |
 | **Tools** | `V` cursor · `M` select (rubber-band) · `H` pan · `⇧`/`⌘`-click adds to the selection · `⇧`/`⌘`-drag bands *into* it |
 | **Insert** | `N` node · `G` group · `T` text note · `Z` zone — all land at the canvas centre, exactly as the Insert menu does |
-| **Arrange** | `←↑→↓` nudge 1px · `⇧`+arrows nudge 10px · `⌘⇧`+arrows align · `⌘G` wrap the selection in a container · `⌘⇧G` ungroup · `⌘⇧L` lock |
+| **Arrange** | `←↑→↓` nudge 1px · `⇧`+arrows nudge 10px · `⌘⇧`+arrows align · `⌘G` wrap the selection in a container · `⌘⇧G` ungroup · `O` open a box round what is inside it, or close it · `⌘⇧L` lock |
 | **View** | `⌘=`/`⌘-`/`⌘0` zoom · `⇧1` fit · `⇧2` fit selection · `⌘'` snap to grid · `⌘K` search (`⇧Enter` for the previous match) · `⌘⇧K` the selected node's link · `⌘⇧E` export PNG · `Space`-drag pan |
 | **Timeline** | `←`/`→` step between stops, while scrubbing with nothing selected |
 

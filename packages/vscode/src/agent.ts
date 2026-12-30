@@ -169,7 +169,8 @@ When you write or edit one:
   \`"all"\` lays out the whole diagram, scope \`"new"\` places just the boxes you name beside what
   they're wired to. \`#betterDiagramsValidate\` measures the layout and says how new the file is.
   \`#betterDiagramsBuild\` adds to an existing diagram's hierarchy by box id (and an indented
-  outline as boxes), placing what it adds without moving the rest.
+  outline as boxes), placing what it adds without moving the rest, and draws a box open with
+  what is inside it, or closed again.
   Elsewhere, \`npx -p @mosphere/better-diagrams bd-layout best <file> --write\` lays out a new
   diagram (keeping its placement if that already measures well), \`bd-layout add <file> --write\`
   places just the boxes that have no position, and \`bd-layout lint <file>\` measures one.

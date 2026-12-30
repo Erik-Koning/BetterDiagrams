@@ -13,12 +13,14 @@
  * shapes only what the editor offers and what a prompt teaches. The react
  * registry (react/method-kinds.ts) draws the same ids.
  *
- * What a pack does NOT have is a container of its own. A trust boundary, a
- * package, a platform grouping are the built-in `group`: every layout, export
- * and check already knows what a frame is.
+ * A boundary that is only a boundary (a trust boundary, a platform grouping)
+ * is the built-in `group`. An element that can be drawn with its parts in it
+ * has a frame of its own (`open-frames.ts`), which is that element's kind with
+ * "-frame" after it: listed with the pack's kinds everywhere but the picker.
  *
  * Zero dependencies, like every contract module.
  */
+import { frameKindOf } from "./open-frames";
 import type { RelationKindDef } from "./relations";
 import type { NodeShape } from "./shapes";
 
@@ -112,6 +114,8 @@ export interface MethodPack {
 const SMALL = { w: 150, h: 76 };
 const STICKY = { w: 150, h: 96 };
 const GLYPH = { w: 48, h: 48 };
+/** A mark on a line or on a box's edge. */
+const DOT = { w: 20, h: 20 };
 
 // ArchiMate's customary layer colours: a convention, not part of the standard.
 const BUSINESS = "#eab308";
@@ -298,6 +302,9 @@ const packs: Record<MethodPackId, MethodPack> = /* @__PURE__ */ (() => ({
       am("constraint", "Constraint", "ArchiMate 3: a limit on how goals are reached", MOTIVATION, "lock", "octagon"),
       am("implementation-event", "Implementation event", "ArchiMate 3: a change of state in a migration", IMPLEMENTATION, "bolt", "rounded"),
       am("gap", "Gap", "ArchiMate 3: the difference between two plateaus", IMPLEMENTATION, "none"),
+      // Not elements: where lines of one kind join or part.
+      { ...am("junction", "And junction", "lines of one relationship meet, and all of them hold: no label", COMMON, "none", "dot"), size: DOT },
+      { ...am("or-junction", "Or junction", "lines of one relationship meet, and one or more of them hold: no label", COMMON, "none", "circle"), size: DOT },
     ],
     relations: [
       { id: "archimate-composition", label: "Composition", description: "Consists of; the part goes with the whole. From the whole to the part", style: "solid", color: "slate", direction: "none", startHead: "diamond-filled" },
@@ -316,6 +323,7 @@ const packs: Record<MethodPackId, MethodPack> = /* @__PURE__ */ (() => ({
       'An ArchiMate view: nodes of the "archimate-*" kinds, and a "relation" on every edge, one of the eleven "archimate-*" relationships.',
       "Use the version 4 elements (the ones not marked ArchiMate 3 below) unless the user asks for ArchiMate 3 or names a layered element such as a business process; do not mix the two.",
       'Name elements as the standard does: a noun for structure ("Claims system"), a verb phrase for a process or function ("Assess claim"). A "group" is ArchiMate\'s Grouping: use one per layer or domain when the view spans several, motivation or business at the top and technology at the bottom, and set settings.layout {"direction":"up"} when the lower layers serve the higher ones.',
+      'NESTING says composition, aggregation or assignment without a line: draw the whole open with its parts inside, instead of both the box and the edge.',
     ],
   },
   uml: {
@@ -332,6 +340,7 @@ const packs: Record<MethodPackId, MethodPack> = /* @__PURE__ */ (() => ({
       { id: "uml-component", label: "Component", hint: "a replaceable part with interfaces", accent: "#fb923c", icon: "puzzle" },
       { id: "uml-package", label: "Package", hint: "a namespace, as one box; its contents are its children", accent: "#94a3b8", shape: "folder", size: { w: 180, h: 90 } },
       { id: "uml-node", label: "Node", hint: "a device or an execution environment in a deployment diagram", accent: "#4ade80", shape: "cube", size: { w: 180, h: 90 } },
+      { id: "uml-port", label: "Port", hint: "a point of interaction on a component's or a node's edge (\"attached\"), named or not", accent: "#fb923c", shape: "square", size: DOT, sitsOn: "box" },
       { id: "uml-artifact", label: "Artifact", hint: "a file deployed to a node", accent: "#94a3b8", shape: "note" },
       { id: "uml-note", label: "Note", hint: "a comment on an element, joined with \"uml-anchor\"", accent: "#fbbf24", shape: "note" },
     ],
@@ -350,7 +359,7 @@ const packs: Record<MethodPackId, MethodPack> = /* @__PURE__ */ (() => ({
     guide: [
       'CLASS DIAGRAM: "uml-class" and "uml-interface" nodes, attributes and operations as "fields" with their visibility in the name ("+ email", "- hash()") and the type in "type"; set settings.notation "uml" so multiplicities print as text.',
       'USE CASES: an "actor" for each role, the use cases as "uml-usecase" inside a "group" named for the system, plain edges (direction "none") from an actor to what they do.',
-      'COMPONENT and DEPLOYMENT: "uml-component" in "uml-node" or "group"; a required or provided interface is an edge end with "endHead":"circle" or an unlabelled "endBadge".',
+      'COMPONENT and DEPLOYMENT: draw a node open ("uml-node-frame") with its artifacts and components inside, a component open with the parts it is made of; join them with "uml-dependency", or with a plain edge naming the protocol. A provided interface is an edge end with "endHead":"circle"; a "uml-port" sits on the edge of the box it belongs to ("attached":{"to":"<id>","side":"left"}).',
       'A UML STATE MACHINE or ACTIVITY uses the built-in kinds ("state", "start", "end", "process", "decision", "parallel"); a UML SEQUENCE diagram is the sequence document, not this one.',
     ],
   },
@@ -363,6 +372,7 @@ const packs: Record<MethodPackId, MethodPack> = /* @__PURE__ */ (() => ({
     kinds: [
       { id: "sysml-requirement", label: "«requirement»", hint: "a requirement; its description is the text, its \"id\" a field", accent: "#fb7185", record: true, size: { w: 230, h: 96 } },
       { id: "sysml-block", label: "«block»", hint: "a part of the system, hardware or software; values, parts and ports as \"fields\" (SysML 2: part def)", accent: "#2dd4bf", record: true, size: { w: 220, h: 96 } },
+      { id: "sysml-port", label: "Port", hint: "where a block meets the outside, on its edge (\"attached\"), named", accent: "#2dd4bf", shape: "square", size: DOT, sitsOn: "box" },
       { id: "sysml-constraint", label: "«constraint»", hint: "an equation or rule its parameters must satisfy", accent: "#a78bfa", record: true, size: { w: 220, h: 84 } },
       { id: "sysml-test-case", label: "«testCase»", hint: "how a requirement is checked", accent: "#4ade80", icon: "check" },
     ],
@@ -377,7 +387,7 @@ const packs: Record<MethodPackId, MethodPack> = /* @__PURE__ */ (() => ({
     ],
     guide: [
       'REQUIREMENTS: "sysml-requirement" nodes with fields {"name":"id","type":"R1.2"} and, when given, {"name":"risk"…}; the text goes in "description" with "wrap":true. Trace every requirement: a "sysml-satisfy" edge from the block that meets it, a "sysml-verify" edge from the test case that checks it.',
-      'BLOCK DEFINITION: "sysml-block" nodes joined by "sysml-composition". INTERNAL BLOCK: the parts are the block\'s children (parentId), joined by "sysml-connector" edges; a port is an edge end with "startBadge"/"endBadge" {"shape":"square"} and the port\'s name in startLabel/endLabel.',
+      'BLOCK DEFINITION: "sysml-block" nodes joined by "sysml-composition". INTERNAL BLOCK: draw the block open ("sysml-block-frame") with its parts inside, each a "sysml-block"; a "sysml-port" sits on the edge of the block it belongs to ("attached":{"to":"<id>","side":"right"}), and "sysml-connector" edges join port to port.',
     ],
   },
   ddd: {
@@ -612,10 +622,16 @@ const PACKS: readonly MethodPack[] = /* @__PURE__ */ METHOD_PACK_IDS.map((id) =>
 
 const isPackId = (id: string): id is MethodPackId => (METHOD_PACK_IDS as readonly string[]).includes(id);
 
-/** Every pack's kinds, all packs: part of `validateTemplate`'s base vocabulary, as the clouds' are. */
-export const ALL_METHOD_KIND_IDS: readonly string[] = /* @__PURE__ */ PACKS.flatMap((pack) => pack.kinds.map((kind) => kind.id));
+/** A kind, and its frame when it is one that opens. */
+function withFrame(kind: string): string[] {
+  const frame = frameKindOf(kind);
+  return frame ? [kind, frame] : [kind];
+}
 
-const KIND_PACK: ReadonlyMap<string, MethodPack> = /* @__PURE__ */ new Map(/* @__PURE__ */ PACKS.flatMap((pack) => pack.kinds.map((kind) => [kind.id, pack] as const)));
+/** Every pack's kinds, all packs, the frames among them: part of `validateTemplate`'s base vocabulary, as the clouds' are. */
+export const ALL_METHOD_KIND_IDS: readonly string[] = /* @__PURE__ */ PACKS.flatMap((pack) => pack.kinds.flatMap((kind) => withFrame(kind.id)));
+
+const KIND_PACK: ReadonlyMap<string, MethodPack> = /* @__PURE__ */ new Map(/* @__PURE__ */ PACKS.flatMap((pack) => pack.kinds.flatMap((kind) => withFrame(kind.id).map((id) => [id, pack] as const))));
 const RELATION_PACK: ReadonlyMap<string, MethodPack> = /* @__PURE__ */ new Map(/* @__PURE__ */ PACKS.flatMap((pack) => pack.relations.map((r) => [r.id, pack] as const)));
 
 /** The pack a node kind is of, if it is of one. */
@@ -659,14 +675,33 @@ export const METHOD_RELATION_KINDS: Readonly<Record<string, RelationKindDef>> = 
   /* @__PURE__ */ PACKS.flatMap((pack) => pack.relations.map(({ id, ...def }) => [id, { ...def, method: pack.id }] as const)),
 );
 
+/** The outline an element keeps when it is drawn open, where a frame can have it. The others are a plain frame. */
+const FRAME_SHAPES: Partial<Record<NodeShape, NodeShape>> = { cube: "cube", folder: "folder", rounded: "rounded", pipe: "rounded" };
+
 /** The silhouette of each pack kind that isn't a card. */
 export const METHOD_KIND_SHAPES: Readonly<Record<string, NodeShape>> = /* @__PURE__ */ Object.fromEntries(
-  /* @__PURE__ */ PACKS.flatMap((pack) => pack.kinds.flatMap((kind) => (kind.shape ? [[kind.id, kind.shape] as const] : []))),
+  /* @__PURE__ */ PACKS.flatMap((pack) =>
+    pack.kinds.flatMap((kind) => {
+      const frame = frameKindOf(kind.id);
+      const open = kind.shape && FRAME_SHAPES[kind.shape];
+      return [...(kind.shape ? [[kind.id, kind.shape] as const] : []), ...(frame && open ? [[frame, open] as const] : [])];
+    }),
+  ),
 );
 
 /** The default size of each pack kind that has one of its own. */
 export const METHOD_KIND_SIZES: Readonly<Record<string, { w: number; h: number }>> = /* @__PURE__ */ Object.fromEntries(
   /* @__PURE__ */ PACKS.flatMap((pack) => pack.kinds.flatMap((kind) => (kind.size ? [[kind.id, kind.size] as const] : []))),
+);
+
+/** What an element drawn open shows in its corner when the document doesn't say: its card's icon. */
+export const METHOD_FRAME_ICONS: Readonly<Record<string, string>> = /* @__PURE__ */ Object.fromEntries(
+  /* @__PURE__ */ PACKS.flatMap((pack) =>
+    pack.kinds.flatMap((kind) => {
+      const frame = frameKindOf(kind.id);
+      return frame && kind.icon ? [[frame, kind.icon] as const] : [];
+    }),
+  ),
 );
 
 /** The pack kinds whose text is centred unless the document says otherwise. */
@@ -741,13 +776,17 @@ export function buildMethodPromptSections(methods: readonly string[]): string {
     .filter(isPackId)
     .map((id) => {
       const pack = packs[id];
-      const kinds = pack.kinds.map((k) => `  ${k.id} — ${k.label} (${k.hint})`).join("\n");
+      const kinds = pack.kinds.map((k) => `  ${k.id} — ${k.label} (${k.hint}${k.icon ? `; icon "${k.icon}"` : ""})`).join("\n");
+      const opening = pack.kinds.flatMap((k) => (frameKindOf(k.id) ? [k.id] : []));
       const relations = pack.relations.map((r) => `  ${r.id} — ${r.description}`).join("\n");
       return [
         `### ${pack.label}`,
         `Node kinds:\n${kinds}`,
         ...(relations
           ? [`Edge "relation" values. Set the relation and leave out the edge's style, color, heads, badges and direction: each is drawn its own way.\n${relations}`]
+          : []),
+        ...(opening.length
+          ? [`- DRAWN OPEN, with its parts inside it on this canvas (each part's parentId is its id, as in a "group"), an element's kind takes "-frame" at the end: "${frameKindOf(opening[0]!)}". So can: ${opening.map((k) => k.slice(pack.prefix.length)).join(", ")}. Without it the parts are a level down, seen only when the box is opened.`]
           : []),
         ...pack.guide.map((line) => `- ${line}`),
       ].join("\n");
@@ -799,11 +838,12 @@ export const METHODS: readonly MethodDef[] = [
   { id: "deployment", name: "Deployment and cloud architecture", family: "software", use: "What runs where", how: "Zones, provider switching and the AWS, Azure and GCP packs", example: "multi-cloud-deployment" },
   { id: "uml-sequence", name: "UML sequence diagram", family: "software", use: "Who calls whom, and when", how: "The sequence editor: lifelines, activations, alt, opt, loop, par and break frames", example: "order-flow", gap: "Not every UML fragment: no `critical`, `neg` or `ref`" },
   { id: "uml-class", name: "UML class and object diagrams", family: "software", pack: "uml", use: "Types, what they hold and how they relate", how: "`uml-class`, `uml-interface`; `settings.notation: \"uml\"`", example: "methods/uml-class", gap: "Attributes and operations share one list, with no line between them" },
-  { id: "uml-structure", name: "UML use case, component, package and deployment diagrams", family: "software", pack: "uml", use: "What a system does for whom, and how it is packaged and deployed", how: "`uml-usecase`, `uml-component`, `uml-package`, `uml-node`", example: "methods/uml-use-cases", gap: "A box can't be drawn inside a `uml-node`, a `uml-package` or a `uml-component`: put what it holds one drill in, or use a `group`" },
+  { id: "uml-use-case", name: "UML use case diagram", family: "software", pack: "uml", use: "What a system does, and for whom", how: "`uml-usecase` and `actor`; a `group` for the system's boundary", example: "methods/uml-use-cases" },
+  { id: "uml-structure", name: "UML component, package and deployment diagrams", family: "software", pack: "uml", use: "How a system is divided up, and where each part of it runs", how: "`uml-component`, `uml-package`, `uml-node`, `uml-artifact`, each drawn open with `-frame` after its kind; `uml-port` on an edge", example: "methods/uml-deployment" },
   { id: "uml-state", name: "State machines (UML, Harel)", family: "software", use: "The states a thing can be in, and what moves it", how: "`state`, `start`, `end`; a state's own machine is one drill in", example: "state-machine-turnstile", gap: "No orthogonal regions or history states" },
   { id: "agentic", name: "AI agent architecture", family: "software", pack: "agentic", use: "How agents, tools, memory, guardrails and people fit together", how: "`ai-*` kinds beside the language-model kinds. There is no standard notation for this yet: the pack follows the workflow patterns practitioners name", example: "methods/ai-agents" },
   { id: "flowchart", name: "Flow chart (ISO 5807)", family: "process", use: "The steps and decisions of a procedure", how: "`terminator`, `process`, `decision`, `io`, `document`, `subprocess`", example: "flowchart-euclid" },
-  { id: "bpmn", name: "Business process models (BPMN 2.0)", family: "process", pack: "bpmn", use: "A business process, from what sets it off to how each path ends, and what happens when a step runs late or fails", how: "`bpmn-*` kinds with the plain gateways (`exclusive`, `parallel`, `inclusive`); pools and lanes; events on a task's edge (`attached`); `markers` along its foot", example: "methods/bpmn-refund", gap: "No choreographies, conversations or transactions, a subprocess opens one drill in and not in place, and there is no BPMN XML" },
+  { id: "bpmn", name: "Business process models (BPMN 2.0)", family: "process", pack: "bpmn", use: "A business process, from what sets it off to how each path ends, and what happens when a step runs late or fails", how: "`bpmn-*` kinds with the plain gateways (`exclusive`, `parallel`, `inclusive`); pools and lanes; events on a task's edge (`attached`); `markers` along its foot", example: "methods/bpmn-refund", gap: "No choreographies, conversations or transactions, and there is no BPMN XML" },
   { id: "swimlane", name: "Swimlane, cross-functional flow chart", family: "process", use: "Who does which step", how: "`lane` containers, across the page or down it", example: "swimlane-approvals" },
   { id: "idef0", name: "IDEF0 function model", family: "process", pack: "idef0", use: "What an operation does, and what feeds, governs and performs each function", how: "`idef0-*` kinds; inputs left, controls top, outputs right, mechanisms below; numbered boxes on the diagonal; decomposition by drilling in", example: "methods/idef0-order-fulfilment", gap: "No call arrows and no tunnel parentheses" },
   { id: "dfd", name: "Data flow diagram (Yourdon–DeMarco)", family: "process", pack: "dfd", use: "Where data comes from, what changes it and where it rests", how: "`dfd-*` kinds, numbered processes, context to level n by drilling in", example: "methods/dfd-threat-model", gap: "A process's flows aren't checked against the level inside it" },
@@ -812,10 +852,11 @@ export const METHODS: readonly MethodDef[] = [
   { id: "context-map", name: "Context map (strategic DDD)", family: "domain", pack: "ddd", use: "How bounded contexts, and the teams behind them, integrate", how: "The seven integration patterns as line kinds; `settings.arrange: \"context-map\"` for one context", example: "methods/ddd-context-map" },
   { id: "event-storming", name: "Event storming", family: "domain", pack: "event-storming", use: "What happens in a domain, found out together", how: "`es-*` sticky notes in time order; a `group` per phase or context", example: "methods/event-storming" },
   { id: "domain-storytelling", name: "Domain storytelling", family: "domain", use: "A domain, as its people tell it", how: "`actor` and `icon` nodes, and lines numbered with `seq`" },
-  { id: "archimate", name: "ArchiMate 3.2 and 4", family: "enterprise", pack: "archimate", use: "Motivation, strategy, business, applications and technology in one model", how: "`archimate-*` kinds and the eleven relationships", example: "methods/archimate-layers", gap: "Which relationship may join which elements isn't checked, there are no junctions, and there is no Open Exchange file" },
+  { id: "archimate", name: "ArchiMate 3.2 and 4", family: "enterprise", pack: "archimate", use: "Motivation, strategy, business, applications and technology in one model", how: "`archimate-*` kinds, junctions and the eleven relationships; an element round its parts with `-frame` after its kind", example: "methods/archimate-layers", gap: "Which relationship may join which elements isn't checked, and there is no Open Exchange file" },
   { id: "capability-map", name: "Capability map, organisation chart", family: "enterprise", use: "What an organisation can do, or who reports to whom", how: "Nested boxes in the hierarchy view, or the tree layout" },
   { id: "views", name: "4+1 views, arc42", family: "enterprise", use: "One architecture described for several readers", how: "A document for each view: a context diagram, a component diagram, a sequence, a deployment", gap: "The views are separate documents; arc42's text belongs in your docs" },
-  { id: "sysml", name: "SysML requirement and block diagrams", family: "systems", pack: "sysml", use: "Hardware and software as one system, traced to its requirements", how: "`sysml-*` kinds; satisfy, verify, derive, refine, trace", example: "methods/sysml-requirements", gap: "The diagrams, not the SysML 2 language: no textual notation or parametrics" },
+  { id: "sysml", name: "SysML requirement diagram", family: "systems", pack: "sysml", use: "Hardware and software as one system, traced to its requirements", how: "`sysml-*` kinds; satisfy, verify, derive, refine, trace", example: "methods/sysml-requirements", gap: "The diagrams, not the SysML 2 language: no textual notation" },
+  { id: "sysml-blocks", name: "SysML block diagrams", family: "systems", pack: "sysml", use: "What a system is made of, and what passes between its parts", how: "`sysml-block`, its parts inside a `sysml-block-frame`, `sysml-port` on its edge, `sysml-connector` between ports", example: "methods/sysml-internal-block", gap: "No parametric diagrams" },
   { id: "stride", name: "Threat model (STRIDE)", family: "systems", pack: "dfd", use: "Where a system can be attacked", how: "A data flow diagram with trust boundaries (a `group` with **Trust boundary** on) and threats as tags; the checks point at flows that cross one", example: "methods/dfd-threat-model", gap: "A picture doesn't show the threats, or which are dealt with" },
   { id: "fault-tree", name: "Fault tree, attack tree", family: "systems", pack: "fault-tree", use: "What combination of causes leads to a failure, or to a breach", how: "`ft-*` kinds with AND and OR gates", example: "methods/attack-tree", gap: "Probabilities are written, not computed" },
   { id: "gsn", name: "Assurance case (GSN)", family: "systems", pack: "gsn", use: "Why a system, or an AI model, is safe enough: claims down to evidence", how: "`gsn-*` kinds; the checks find a claim with no evidence", example: "methods/gsn-assurance-case", gap: "No modules or patterns" },

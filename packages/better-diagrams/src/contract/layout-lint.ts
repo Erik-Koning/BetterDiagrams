@@ -56,10 +56,11 @@ import {
 } from "./schema";
 import { alignedWords, endRoom, lineEndMarks, placeEndBadge, sideOfEnd, type EndMarks, type EndRoom } from "./line-ends";
 import { approxTextWidth, wrapText, wrappedLineCount } from "./text";
-import { laneBandRect, laneRuns } from "./shapes";
+import { laneBandRect, laneRuns, shapeInsets } from "./shapes";
 import type { DiagramZone } from "./zones";
 import { DEPENDENCY_RELATION } from "./tasks";
 import { captionRect, captionSides } from "./captions";
+import { frameKeyword } from "./open-frames";
 import { cardParentIdsOf, frameResolver } from "./layout-frames";
 import type { LintFinding, LintIssue, LintRuleDef, LintSeverity } from "./lint";
 
@@ -193,7 +194,11 @@ export function roomOfEnd(line: SceneLine, which: "start" | "end", side: EdgeAnc
 export function titleRect(frame: Rect & { node: DiagramNode }): Rect {
   // A lane's name runs the whole of one end of it, in a band of its own.
   if (LANE_KINDS.includes(frame.node.kind as string)) return laneBandRect(frame);
-  return titleRectOf(frame, frame.node.label, 72);
+  // Under the tab of an open package, on the front of an open node.
+  const shape = KIND_SHAPES[frame.node.kind as string];
+  const top = shape && Number.isFinite(frame.w) ? shapeInsets(shape, frame.w, frame.h).top : 0;
+  const keyword = frameKeyword(frame.node.kind as string);
+  return titleRectOf({ ...frame, y: frame.y + top }, keyword ? `${keyword} ${frame.node.label}` : frame.node.label, 72);
 }
 
 /** A zone's name chip: a swatch and the provider's name take the place of the buttons. */
@@ -289,7 +294,7 @@ export function buildScene(
       w: chip ? COLLAPSED_SIZE.w : n.w,
       h: chip ? COLLAPSED_SIZE.h : n.h,
       // An empty group still draws its frame: it is a region, not a box in the way.
-      frame: containers.has(n.kind as string) && !chip && (hasKids || n.kind === "group" || n.kind === "lane"),
+      frame: containers.has(n.kind as string) && !chip && (hasKids || CONTAINER_KINDS.includes(n.kind as string)),
       ancestors,
     };
     boxes.push(box);
@@ -976,6 +981,8 @@ function lintScene(scene: Scene, emit: Emit): void {
   for (const f of frames) {
     for (const b of boxes) {
       if (b === f || b.ancestors.includes(f.id) || f.ancestors.includes(b.id)) continue;
+      // On its edge is where a port of this one, or of one it holds, is meant to be.
+      if (b.node.attached && (b.node.attached.to === f.id || boxById.get(b.node.attached.to)?.ancestors.includes(f.id))) continue;
       if (rectsOverlap(f, b)) {
         // Two frames meeting is one finding; a box inside a frame is the other.
         if (b.frame && boxes.indexOf(b) < boxes.indexOf(f)) continue;
