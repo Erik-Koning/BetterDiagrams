@@ -29,12 +29,13 @@ import {
   type SceneBox,
   type SceneLine,
 } from "./layout-lint";
-import { fieldAnchors, KIND_SHAPES, resolveRouting, runsThrough, type DiagramEdge, type DiagramTemplate, type EdgeAnchor, type EdgeRouting } from "./schema";
+import { CONTAINER_KINDS, fieldAnchors, KIND_SHAPES, resolveRouting, runsThrough, type DiagramEdge, type DiagramTemplate, type EdgeAnchor, type EdgeRouting } from "./schema";
 import { routeOrthogonal } from "./route-orthogonal";
 import { endOffsets, stepBetween } from "./line-ends";
 import { isDiamondShape, isPointedShape } from "./shapes";
 import { cardParentIdsOf } from "./layout-frames";
 import { aimedOnChart } from "./charts";
+import { retraceTrees } from "./trees";
 
 type Pt = { x: number; y: number };
 
@@ -84,6 +85,10 @@ const CLEARANCE_HORIZON = 80;
 
 /** Give every line a clear way through, and every label a clear place to sit. */
 export function settleLines(template: DiagramTemplate, opts: SettleOptions = {}): DiagramTemplate {
+  return retraceTrees(settled(template, opts), opts.containerKinds ?? CONTAINER_KINDS);
+}
+
+function settled(template: DiagramTemplate, opts: SettleOptions): DiagramTemplate {
   const frames = opts.frames ?? "root";
   const canvases: Array<string | null> =
     frames === "root"
@@ -175,7 +180,8 @@ export function rerouteAfterMove(template: DiagramTemplate, moved: Iterable<stri
   const placed = (a: EdgeAnchor | undefined) => !a || (a.auto === true && !a.through);
   const stale = (e: DiagramEdge) =>
     (e.routing ?? routing) === "orthogonal" && placed(e.start) && placed(e.end) && !!(e.points?.length || e.start || e.end) && (carried(e.source) || carried(e.target));
-  if (!template.edges.some(stale)) return template;
+  const containerKinds = opts.containerKinds ?? CONTAINER_KINDS;
+  if (!template.edges.some(stale)) return retraceTrees(template, containerKinds);
   const boxes = new Map(template.nodes.map((n) => [n.id, n]));
   const freed: DiagramTemplate = {
     ...template,
@@ -185,13 +191,13 @@ export function rerouteAfterMove(template: DiagramTemplate, moved: Iterable<stri
       return withHeldSides(rest, boxes);
     }),
   };
-  if (template.nodes.length + template.edges.length > REROUTE_PAST) return freed;
+  if (template.nodes.length + template.edges.length > REROUTE_PAST) return retraceTrees(freed, containerKinds);
   const frames = opts.frames ?? "root";
   const canvases: Array<string | null> =
     frames === "root" ? [null] : frames === "all" ? [null, ...cardParentIdsOf(template, opts.containerKinds)] : [frames.drill];
   let doc = freed;
   for (const frame of canvases) doc = routeOrthogonal(doc, frame, opts);
-  return doc;
+  return retraceTrees(doc, containerKinds);
 }
 
 function withEdges(

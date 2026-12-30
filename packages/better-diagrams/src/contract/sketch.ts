@@ -38,6 +38,7 @@ import { hasLanes, laneLayout } from "./lanes";
 import { cardParentIdsOf, variantGroups } from "./layout-frames";
 import { lineWordsRoom } from "./line-ends";
 import { besideOutside } from "./outside";
+import { hasTrees, treesOf } from "./trees";
 import { placeAdded } from "./place-added";
 import { withHeldSides } from "./relations";
 import { settleLines } from "./route-lines";
@@ -408,7 +409,9 @@ export function sketchLayout(template: DiagramTemplate, sketch: LayoutSketch, op
   const left: string[] = [];
   const locked: string[] = [];
   // An event on a step's edge goes where its step goes, whether or not the rows name it; and a box on a chart is on its value.
-  const marks = new Set(template.nodes.flatMap((n) => (n.attached || n.at ? [n.id] : [])));
+  // A mind map or a fishbone is one box to the rows, by the name of its middle.
+  const under = new Set(hasTrees(template.nodes) ? treesOf(template.nodes, template.edges).flatMap((tree) => [...tree.parent.keys()]) : []);
+  const marks = new Set(template.nodes.flatMap((n) => (n.attached || n.at || under.has(n.id) ? [n.id] : [])));
   const rows = marks.size
     ? Object.fromEntries(
         Object.entries(sketch).map(([frame, grid]) => [frame, grid.map((row) => row.map((id) => (id !== null && marks.has(id) ? null : id))).filter((row) => row.some((id) => id !== null))]),

@@ -174,6 +174,7 @@ each. **Not covered** says where a notation goes further than this package does.
 | **Threat model (STRIDE)** | Where a system can be attacked | A data flow diagram with trust boundaries (a `group` with **Trust boundary** on) and threats as tags; the checks point at flows that cross one · [example](templates/examples/methods/dfd-threat-model.json) | A picture doesn't show the threats, or which are dealt with |
 | **Fault tree, attack tree** | What combination of causes leads to a failure, or to a breach | `ft-*` kinds with AND and OR gates · [example](templates/examples/methods/attack-tree.json) | Probabilities are written, not computed |
 | **Assurance case (GSN)** | Why a system, or an AI model, is safe enough: claims down to evidence | `gsn-*` kinds; the checks find a claim with no evidence · [example](templates/examples/methods/gsn-assurance-case.json) | No modules or patterns |
+| **Fishbone (Ishikawa, cause and effect)** | What may be behind a problem, by category | `fish-cause`, on a spine and ribs that lay themselves out · [example](templates/examples/methods/fishbone.json) |  |
 | **Causal loop diagram** | The feedback that makes a system behave as it does | `cl-*` kinds; + and − at the lines' ends · [example](templates/examples/methods/causal-loop.json) |  |
 
 #### Strategy and organisation
@@ -184,6 +185,7 @@ each. **Not covered** says where a notation goes further than this package does.
 | **Quadrant chart, prioritisation matrix** | Where things stand on two scales at once | A `chart` with two axes and four named corners; a `chart-point` for each thing, placed by its values · [example](templates/examples/methods/quadrant.json) |  |
 | **Customer journey map** | What somebody does, thinks and feels at each stage | A `chart` with a column for each stage and a row for each question; `chart-note` in the cells, and a curve through the feelings · [example](templates/examples/methods/journey-map.json) |  |
 | **Service blueprint** | What a service shows its customer, and what has to happen behind it | A `chart` with a column for each step and rows parted by the lines of interaction and visibility; `chart-note` in the cells, joined by lines · [example](templates/examples/methods/service-blueprint.json) |  |
+| **Mind map** | What belongs to one subject, branch by branch | `mind-topic`; the map lays itself out, a colour to each main branch · [example](templates/examples/methods/mind-map.json) |  |
 | **Team Topologies** | Which kind each team is, and how they work together | `tt-*` kinds and the three interaction modes · [example](templates/examples/methods/team-topologies.json) |  |
 | **Opportunity solution tree, impact map, OKR tree** | How the things a team builds serve an outcome | `ost-*` kinds and the tree layout · [example](templates/examples/methods/opportunity-tree.json) |  |
 
@@ -196,7 +198,7 @@ each. **Not covered** says where a notation goes further than this package does.
 | **Software factory, agent work** | What agents are working on, and what waits for a person | Tasks with states, gates and events · [example](templates/examples/software-factory/agent-factory.json) |  |
 
 Whole frameworks such as TOGAF and Zachman are not notations: draw their diagrams with ArchiMate, BPMN
-and the entity–relationship kinds. There is no support for technology radars, value stream maps, fishbone diagrams or
+and the entity–relationship kinds. There is no support for technology radars, value stream maps or
 Petri nets.
 
 ### Method packs
@@ -3182,6 +3184,62 @@ in as a comment.
 
 Four examples ship in `templates/examples/methods/`: `quadrant`, `wardley-map`, `journey-map` and `service-blueprint`.
 
+## Mind maps and fishbones
+
+Both are an outline, drawn: a **mind map** with its subject in the middle and branches on both sides, a
+**fishbone** with a problem at its head and what may be behind it along the ribs. The topics are ordinary nodes,
+`mind-topic` or `fish-cause`, and what is under what is said by the edges, `mind-branch` or `fish-bone`:
+
+```json
+{ "version": 1, "nodes": [
+  { "id": "trip", "kind": "mind-topic", "label": "School trip" },
+  { "id": "travel", "kind": "mind-topic", "label": "Travel" },
+  { "id": "food", "kind": "mind-topic", "label": "Food" }
+], "edges": [
+  { "id": "a", "source": "trip", "target": "travel", "relation": "mind-branch" },
+  { "id": "b", "source": "trip", "target": "food", "relation": "mind-branch" }
+] }
+```
+
+There is no `x`, `y`, `w` or `h` to write: the map lays itself out when it is read, and again at every change. The topic
+that nothing leads to is the middle. Topics stand in the order their edges are written, until somebody drags one.
+`"collapsed": true` on a topic folds away what is under it, and a `color` on one colours its whole branch. A
+`mind-link` or `fish-link` edge joins two topics on different branches.
+
+**In the editor**, pick one from the Insert menu, or paste an indented list on an empty canvas, and type:
+
+| Key | On a topic |
+|---|---|
+| Tab | a new topic under it |
+| Enter, ⇧Enter | one after it, one before it |
+| ⌘Enter | one between it and what it is under |
+| ⇧Tab | out a level |
+| arrows, ⌥ and an arrow | to the next topic; move this one among its neighbours |
+| / | fold or unfold |
+| Delete | removes it and its branch |
+
+Drag a topic onto another to put its branch there, or between two; drag the middle to move the map. A list pasted
+on a topic becomes topics under it, and **Copy as a list** on the menu gives a branch back as Markdown. The menu
+also shares the branches out between the sides again, folds to the main branches, makes a branch a map of its own, and
+turns a mind map into a fishbone or back. Boxes beside a map make room as it grows.
+
+```ts
+import { addTopic, EMPTY_TEMPLATE, newTree, outlineOf, parseOutline, restyleTree } from "@mosphere/better-diagrams";
+
+const { template, rootId } = newTree(EMPTY_TEMPLATE, "mind", parseOutline("- Trip\n  - Travel\n  - Food"));
+addTopic(template, rootId, "under", { label: "Tickets" }); // { template, nodeId }
+outlineOf(template, rootId);                               // the indented list again
+restyleTree(template, rootId, "fish");                     // the same, as a fishbone
+```
+
+From a terminal, `better-diagrams import notes.md --as mind-map` (or `fishbone`, or `boxes` for a hierarchy) makes
+the file. Agents have `add_map` and `change_map` in `build_better_diagram`, and `add_below`, `add_beside`, `move_under`,
+`reorder` and `add_outline` work on topics too. To every arrangement a map is one box, and Tidy leaves it as it is.
+**Out of the app**, every picture export and PowerPoint draw it as the canvas does, lines and all, and a document that is
+one map exports to Mermaid as `mindmap` or `ishikawa-beta`.
+
+Two examples ship in `templates/examples/methods/`: `mind-map` and `fishbone`.
+
 ## Task graphs
 
 A work plan is an ordinary architecture document whose nodes are **tasks**. Kind `task` adds
@@ -3657,7 +3715,8 @@ docs/BetterDiagram.json` from any folder.
 
 #### For an agent, or a CI job
 
-`prompt`, `check` and `render` don't open the editor or change a diagram; `compare` changes one only with `--pick`.
+`prompt`, `check` and `render` don't open the editor or change a diagram; `compare` changes one only with `--pick`, and
+`import` makes a new one.
 
 ```bash
 npx @mosphere/better-diagrams prompt                               # the format: the prompt the editor gives its own AI
@@ -3666,6 +3725,7 @@ npx @mosphere/better-diagrams prompt --clouds aws --methods idef0  # with a clou
 npx @mosphere/better-diagrams prompt --out /tmp/format.md          # into a file, for an agent to read
 npx @mosphere/better-diagrams check docs/*.json                    # what the editor would drop or change, and what its Checks find
 npx @mosphere/better-diagrams render docs/Context.json             # a picture of it: docs/Context.png
+npx @mosphere/better-diagrams import notes.md --as mind-map        # an indented list as a diagram: notes.json
 npx @mosphere/better-diagrams compare docs/Context.json            # it arranged up to four ways, side by side
 npx @mosphere/better-diagrams docs/Context.json --vscode           # open it in VS Code, not the browser
 npx @mosphere/better-diagrams mcp docs                             # the same and more as an MCP server, for one folder

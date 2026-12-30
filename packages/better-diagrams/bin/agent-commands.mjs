@@ -1,8 +1,8 @@
 /**
- * `better-diagrams prompt`, `check`, `render`, `compare` and `mcp` — for an agent, or a CI
+ * `better-diagrams prompt`, `check`, `render`, `compare`, `import` and `mcp` — for an agent, or a CI
  * job, that writes diagrams without the editor: the format to write, what the
  * editor would make of a file once it is written, and the picture it shows.
- * None of them changes a diagram but `compare --pick`. `mcp` offers the same, and the tools
+ * None of them changes a diagram but `compare --pick`, and `import` makes a new one. `mcp` offers the same, and the tools
  * that do change one, to an agent that has no shell to run these in.
  *
  *   better-diagrams prompt [architecture | tasks | sequence]
@@ -38,6 +38,14 @@
  *         --out <picture.png | .svg>   somewhere else, or as an SVG
  *         --theme light|dark           default light
  *
+ *   better-diagrams import <list.md>
+ *       A new diagram from an indented list, or Markdown's headings and bullets,
+ *       beside the file as a .json. A file that is there already is left alone.
+ *         --as mind-map|fishbone|boxes default mind-map; boxes is a hierarchy
+ *         --label <words>              what is in the middle, or the problem. Default:
+ *                                      the list's one top line, or the file's name
+ *         --out <file.json>            somewhere else
+ *
  *   better-diagrams mcp [folder]
  *       A Model Context Protocol server on stdin and stdout, whose tools read,
  *       write, check, arrange and draw the diagrams in that folder (this one).
@@ -47,13 +55,14 @@ import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { extname, join, resolve } from "node:path";
 
-export const COMMANDS = ["prompt", "check", "render", "compare", "mcp"];
+export const COMMANDS = ["prompt", "check", "render", "compare", "import", "mcp"];
 
 export const COMMAND_USAGE = [
   "better-diagrams prompt [architecture | tasks | sequence] [--clouds aws,azure,gcp] [--methods <a,b>] [--kinds <a,b>] [--no-geometry] [--out <format.md>]",
   "better-diagrams check <file.json>... [--kinds <a,b>] [--icons <a,b>] [--json]",
   "better-diagrams render <file.json> [--out <picture.png | picture.svg>] [--level <id>] [--theme light|dark] [--look marketing|technical] [--scale <n>]",
   "better-diagrams compare <file.json> [--rows <rows.txt>] [--pick <letter>] [--out <picture.png | picture.svg>] [--theme light|dark]",
+  "better-diagrams import <list.md> [--as mind-map|fishbone|boxes] [--label <words>] [--out <file.json>]",
   "better-diagrams mcp [folder]",
 ];
 
@@ -65,6 +74,7 @@ const FLAGS = {
   check: { lists: ["kinds", "icons"], values: [], switches: ["json", "help"] },
   render: { lists: [], values: ["out", "level", "theme", "look", "scale"], switches: ["help"] },
   compare: { lists: [], values: ["rows", "pick", "out", "theme"], switches: ["help"] },
+  import: { lists: [], values: ["as", "label", "out"], switches: ["help"] },
   mcp: { lists: [], values: [], switches: ["help"] },
 };
 
@@ -308,6 +318,25 @@ async function compare(words, flags) {
   return { code: 0, out: `${resolve(out)}\n`, note: [...lines, `To keep one: better-diagrams compare ${file}${given} --pick <letter>`].join("\n") };
 }
 
+/** `import` is a word of the language, so the function has another. */
+async function bringIn(words, flags) {
+  if (words.length !== 1) throw new Misuse("import wants one file: an indented list");
+  const { tools, documents } = await agentTools();
+  const [file] = words;
+  // "mindmap" is how half the world writes it.
+  const as = oneOf(flags.as === "mindmap" ? { as: "mind-map" } : flags, "as", tools.OUTLINE_STYLES);
+  if (as === "boxes" && flags.label !== undefined) throw new Misuse("--label names the middle of a map: boxes have none");
+  const out = flags.out ?? `${file.replace(/\.[^./\\]*$/, "")}.json`;
+  if (extname(out).toLowerCase() !== ".json") throw new Misuse(`--out is a .json, not ${out}`);
+  if (existsSync(out)) throw new Misuse(`${out} is there already: name another with --out`);
+  const text = await textOf(file);
+  const host = { ...documents, says: { confirm: "", undo: false } };
+  const made = tools.importOutline(host, file, text, { as, label: flags.label });
+  if (made.report) return { code: 2, out: "", note: made.report };
+  save(out, await tools.formatDiagram(resolve(out), made.doc));
+  return { code: 0, out: `${resolve(out)}\n`, note: `Made ${made.said}. To see it: better-diagrams ${out}` };
+}
+
 async function mcp(words) {
   if (words.length > 1) throw new Misuse("mcp works in one folder");
   const root = resolve(words[0] ?? ".");
@@ -339,7 +368,7 @@ export async function runCommand(command, argv) {
       await write(process.stderr, `usage: ${COMMAND_USAGE[COMMANDS.indexOf(command)]}\n`);
       return 0;
     }
-    const { code, out, note } = await { prompt, check, render, compare, mcp }[command](words, flags);
+    const { code, out, note } = await { prompt, check, render, compare, import: bringIn, mcp }[command](words, flags);
     await write(process.stdout, out);
     if (note) await write(process.stderr, `${note}\n`);
     return code;

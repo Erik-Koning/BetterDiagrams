@@ -586,6 +586,10 @@ export { CHART_KIND, CHART_USES, isChartKind, valueProblem } from "./charts";
 export type { ChartAt, ChartAxes, ChartAxis, ChartBand, ChartUse } from "./charts";
 export { CHART_STARTERS, changeBands, chartFromLanes, putOnChart } from "./chart-edit";
 export type { BandChange } from "./chart-edit";
+export { isTopicKind, treesOf } from "./trees";
+export type { Tree, TreeSide, TreeStyle } from "./trees";
+export { TREE_STARTERS, addTopic, addTopics, balanceTree, foldTopics, moveTopics, newTree, outlineOf, restyleTree } from "./tree-edit";
+export type { AddTopicResult, AddTopicsResult, MoveTopicsResult, NewTreeOptions, TopicPlace, TreeEditOptions } from "./tree-edit";
 export {
   BOUNDARY_NODE_PREFIX,
   GHOST_NODE_PREFIX,

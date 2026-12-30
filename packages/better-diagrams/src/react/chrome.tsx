@@ -1023,6 +1023,20 @@ export const SHORTCUT_GROUPS: Record<"architecture" | "sequence", ReadonlyArray<
       ],
     },
     {
+      title: "Mind maps and fishbones",
+      items: [
+        ["Tab", "Add a topic under the picked one"],
+        ["Enter / ⇧+Enter", "Add one after it, or before it"],
+        ["mod+Enter", "Put one over it"],
+        ["⇧+Tab", "Move it out a level"],
+        ["←↑→↓", "Walk the map"],
+        ["Alt+↑ / Alt+↓", "Move it up or down among its neighbours"],
+        ["/", "Fold away what is under it, or show it"],
+        ["Drag", "Onto a topic to go under it, between two to go there"],
+        ["mod+V", "Paste an indented list as topics"],
+      ],
+    },
+    {
       title: "Arrange",
       items: [
         ["←↑→↓", "Nudge 1px"],

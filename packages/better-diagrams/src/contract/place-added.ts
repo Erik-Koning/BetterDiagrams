@@ -29,6 +29,7 @@
 import { addConnected } from "./add-connected";
 import type { NodeInput } from "./edit";
 import { reattach } from "./attached";
+import { holdsTrees, treesAsBoxes } from "./outside";
 import { placeUnpositioned } from "./layout";
 import type { DiagramEdge, DiagramNode, DiagramTemplate } from "./schema";
 
@@ -66,6 +67,12 @@ export function placeAdded(template: DiagramTemplate, ids: readonly string[], op
   const beside: string[] = [];
   const stacked: string[] = [];
   if (!pending.size) return { template, beside, stacked };
+  if (holdsTrees(template)) {
+    // A new mind map or fishbone is placed whole, and one that is there is one box in the way.
+    let done: PlaceAddedResult = { template, beside, stacked };
+    const placed = treesAsBoxes(template, (doc) => (done = placeAdded(doc, ids, options)).template, options.containerKinds);
+    return { ...done, template: placed };
+  }
 
   const depthOf = (id: string): number => {
     let depth = 0;

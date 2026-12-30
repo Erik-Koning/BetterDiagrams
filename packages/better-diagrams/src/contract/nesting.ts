@@ -43,6 +43,9 @@ import {
 } from "./schema";
 import { hasOverlaps } from "./layout";
 import { placeAdded } from "./place-added";
+import { holdsTrees, treesAsBoxes } from "./outside";
+import { treeHolding } from "./tree-edit";
+import { isTopicKind } from "./trees";
 import { removeElements } from "./edit";
 
 /**
@@ -291,6 +294,14 @@ export function putInside(t: DiagramTemplate, ids: readonly string[], holderId: 
   const wanted = new Set(ids);
   const put = t.nodes.filter((n) => wanted.has(n.id) && !n.attached && !n.locked && (n.parentId ?? null) !== holderId && !(holderId && holdsOrIs(t, holderId, n.id))).map((n) => n.id);
   if (!put.length) return null;
+  if (holdsTrees(t) && put.some((id) => isTopicKind(t.nodes.find((n) => n.id === id)!.kind))) {
+    // A mind map goes whole, by its middle (trees.ts).
+    const whole = put.filter((id) => !treeHolding(t, id)?.parent.has(id));
+    if (!whole.length) return null;
+    let done: (OpenedOrClosed & { put: string[] }) | null = null;
+    const template = treesAsBoxes(t, (doc) => (done = putInside(doc, whole, holderId, opts))?.template ?? doc, containerKinds);
+    return done && { ...(done as OpenedOrClosed & { put: string[] }), template };
+  }
   const going = new Set(put);
   // The marks on their edges go with them.
   const riding = new Set(t.nodes.filter((n) => n.attached && going.has(n.attached.to)).map((n) => n.id));

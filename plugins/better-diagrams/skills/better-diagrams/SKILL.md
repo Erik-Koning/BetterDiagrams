@@ -1,6 +1,6 @@
 ---
 name: better-diagrams
-description: Draws and edits diagrams as JSON files the person can open, drag around and keep in git. Use when the user wants a diagram of code, a system, a database schema, a process, a plan or a sequence of calls (architecture, C4, ERD, flow chart, swimlanes, roadmap, BPMN, UML, IDEF0, ArchiMate, threat model, journey map, service blueprint, two-by-two, Wardley map), or a change to an existing Better Diagrams .json file.
+description: Draws and edits diagrams as JSON files the person can open, drag around and keep in git. Use when the user wants a diagram of code, a system, a database schema, a process, a plan or a sequence of calls (architecture, C4, ERD, flow chart, swimlanes, roadmap, BPMN, UML, IDEF0, ArchiMate, threat model, journey map, service blueprint, two-by-two, Wardley map, mind map, fishbone), or a change to an existing Better Diagrams .json file.
 ---
 
 # Better Diagrams
@@ -70,6 +70,9 @@ orders billing .
   one name on the outside, and `[id]` rows for its parts. Ports and events on an edge take no cell.
 - A chart (`"kind": "chart"`: a journey map, service blueprint, two-by-two or Wardley map) is one name, with no
   `[id]` rows: each box on it says its value in `at`, and stands there. `--methods chart` says how.
+- A mind map or a fishbone lays itself out and takes no rows. Write its outline as an indented list in
+  `<tmp>/<name>.md` and run `bd import <tmp>/<name>.md --as mind-map --out docs/<name>.json` (or `--as fishbone`), then
+  go to step 4.
 - A lane (`"kind": "lane"`) takes no rows: its steps stand in the order of the process. The rows of the group
   round the lanes say the order the lanes stand in.
 - Put what is joined next to each other, side by side or one above the other. A line between two boxes

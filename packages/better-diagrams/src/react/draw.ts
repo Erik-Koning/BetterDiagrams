@@ -65,6 +65,7 @@ import {
   captionShift,
   markerRoom,
 } from "../contract/schema";
+import { FOLD_CHIP, isBranch, topicStyle, treeLooks, wordsOnly } from "../contract/trees";
 import { isNonInterrupting, markerPaths } from "../contract/markers";
 import { zoneChipRadius, zoneCornerRadius, zoneOutline, type DiagramZone } from "../contract/zones";
 import { dateToDay, effectiveNodeDates, formatDiagramDate, isOverdue, laterDate, type DiagramDate } from "../contract/timeline";
@@ -933,10 +934,14 @@ function layout(template: DiagramTemplate, containerKinds?: readonly string[], o
   // or `settings.groupContents: "hide"` folding every group with contents.
   const closed = closedContainers(template, { containerKinds });
   const nodeById = new Map(template.nodes.map((n) => [n.id, n]));
+  // What a mind map's topics, and a fishbone's causes, look like where they stand (contract/trees.ts).
+  const looks = treeLooks(template.nodes, template.edges);
 
   const placed = template.nodes
     .filter((n) => visible.nodes.has(n.id) && !collapseHidden.has(n.id))
-    .map((node) => {
+    .map((n) => {
+      const topic = looks.nodes.get(n.id);
+      const node: ViewNode = topic ? { ...topicStyle(n, topic), topic } : n;
       const { x, y } = absolutePosition(node, nodeById);
       const chip = closed.has(node.id);
       const width = chip ? COLLAPSED_SIZE.w : node.w;
@@ -980,11 +985,11 @@ function layout(template: DiagramTemplate, containerKinds?: readonly string[], o
           },
         ];
       }
-      return [e];
+      return [looks.edges.has(e.id) ? { ...e, branch: looks.edges.get(e.id) } : e];
     });
 
   const relationCounts = new Map<string, number>();
-  for (const e of edges) if (e.relation) relationCounts.set(e.relation, (relationCounts.get(e.relation) ?? 0) + 1);
+  for (const e of edges) if (e.relation && !isBranch(e.relation)) relationCounts.set(e.relation, (relationCounts.get(e.relation) ?? 0) + 1);
 
   return {
     placed,
@@ -2235,7 +2240,7 @@ export function emitTemplate(
     if (!s || !t || !geo) continue;
     // A style rule's stroke wins over the line's own, as on the canvas.
     const edgeRule = ruled.edges.get(edge.id);
-    const color = edgeRule?.color ?? edgeHex[edge.color] ?? edgeHex.slate;
+    const color = edgeRule?.color ?? (edge as ViewEdge).branch ?? edgeHex[edge.color] ?? edgeHex.slate;
     const edgeW = edgeRule?.width ?? skin.edgeWidth;
     const edgeAlpha = edgeRule?.opacity !== undefined ? { strokeAlpha: edgeRule.opacity } : {};
     const headAlpha = edgeRule?.opacity !== undefined ? { fillAlpha: edgeRule.opacity } : {};
@@ -2595,7 +2600,9 @@ export function emitTemplate(
     });
     const glyph = isGlyphShape(def.shape);
     // An icon on its own has no outline to paint: the icon is the whole mark.
-    const bare = !!sil.bare;
+    // Nor has a topic out along a mind map's branch, or a cause on a bone: it is its words.
+    const topic = (node as ViewNode).topic;
+    const bare = !!sil.bare || (!!topic && wordsOnly(node, topic) && !rule?.fill && !rule?.border);
     const paint = skin.card(accent, box, !!node.fields?.length);
     // Its box is still there, unpainted: what an interactive page rings when
     // the node is found or lit, and what takes the pointer between its strokes.
@@ -2763,10 +2770,10 @@ export function emitTemplate(
     const chipInset = roomy ? 14 : 12;
     const chipGap = roomy ? 12 : 10;
     const iconBox = textBelow ? Math.min(skin.iconBox, 28) : skin.iconBox;
-    const textX = box.x + room.inline + (icon ? chipInset + iconBox + chipGap : 14);
+    const textX = box.x + room.inline + (icon ? chipInset + iconBox + chipGap : topic ? 12 : 14);
     // The shape's inset comes off the right as well as the left, as the
     // canvas's `paddingInline` does — or text runs into a diamond's corner.
-    const textW = box.width - (textX - box.x) - 10 - room.inline;
+    const textW = box.width - (textX - box.x) - (topic ? 12 : 10) - room.inline;
     const number = (node as ViewNode).number ?? numbers.get(node.id);
     const kindText = `${number ? `${number} ` : ""}${def.label.toUpperCase()}`;
     // After the kind: the lifecycle status, then a task's estimate.
@@ -2869,8 +2876,10 @@ export function emitTemplate(
     const DESC_DY = (headH ? 16 + headH - titleOverflow : TITLE_DY + 14) + METRIC_H;
     // A wrapped diamond centres its date with the rest of the block, as the
     // canvas stacks it: 3px above a 17px chip.
-    const blockH =
-      DESC_DY + titleOverflow + descLines.length * descLineH + (room.centred && node.date ? 20 : 0);
+    // A topic with nothing under its name has the name itself in its middle.
+    const blockH = topic && !descLines.length && !node.date && !metric
+      ? 2 * (TITLE_DY - 0.35 * fontSize) + titleOverflow
+      : DESC_DY + titleOverflow + descLines.length * descLineH + (room.centred && node.date ? 20 : 0);
     const slack = Math.max(0, box.height - cTop - cBottom - blockH);
     // Wrapped text reads from the top, as a document does — except in a
     // diamond, which only has room for it in the middle.
@@ -3048,8 +3057,17 @@ export function emitTemplate(
       pushDrillBadge(drillCount, x, pillY, eyebrowFont, dim);
     }
     titleLines.forEach((line, i) =>
-      cmds.push({ op: "text", x: anchorX, y: ty(TITLE_DY + i * lineH), text: line, size: fontSize, font: "sans", weight: 600, color: rule?.text ?? ink.text, ...aligned, ...(dim < 1 ? { alpha: dim } : {}) }),
+      cmds.push({ op: "text", x: anchorX, y: ty(TITLE_DY + i * lineH), text: line, size: fontSize, font: "sans", weight: topic && topic.level > 1 ? 500 : 600, color: rule?.text ?? ink.text, ...aligned, ...(dim < 1 ? { alpha: dim } : {}) }),
     );
+    if (topic?.folded) {
+      // How many are folded away, on the side they would stand on.
+      const said = String(topic.folded);
+      const chipW = Math.max(FOLD_CHIP.h, approxTextWidth(said, 10, "sans") + 10);
+      const chipX = topic.outward === "left" ? box.x - FOLD_CHIP.gap - chipW : box.x + box.width + FOLD_CHIP.gap;
+      const chipY = box.y + (box.height - FOLD_CHIP.h) / 2;
+      cmds.push({ op: "path", d: roundedRectPath(chipX, chipY, chipW, FOLD_CHIP.h, FOLD_CHIP.h / 2), fill: palette.surface, stroke: accent, strokeAlpha: dim, strokeWidth: 1.2 });
+      cmds.push({ op: "text", x: chipX + chipW / 2, y: chipY + 11.5, text: said, size: 10, font: "sans", weight: 700, color: palette.textDim, anchor: "middle" });
+    }
     const strikeW = approxTextWidth(titleLines[0] ?? "", fontSize, "sans");
     const strikeX = align === "center" ? anchorX - strikeW / 2 : align === "right" ? anchorX - strikeW : textX;
     const strikeD = `M ${strikeX} ${ty(TITLE_DY - 4.5)} L ${strikeX + strikeW} ${ty(TITLE_DY - 4.5)}`;

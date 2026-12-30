@@ -28,6 +28,9 @@ import { fitNodeLabels } from "./fit-labels";
 import { roomOnly } from "./insert-on-line";
 import { cardParentIdsOf, frameResolver } from "./layout-frames";
 import { placeBranch } from "./place-branch";
+import { holdsTrees, treesAsBoxes } from "./outside";
+import { moveTopics, movedBetween, reorderTopics, topTopics, treeHolding } from "./tree-edit";
+import { isTopicKind, withTreesSettled, withBranches } from "./trees";
 import { rerouteAfterMove } from "./route-lines";
 import { CONTAINER_KINDS, hangAbove, hangBelow, type DiagramEdge, type DiagramNode, type DiagramTemplate } from "./schema";
 
@@ -63,7 +66,9 @@ export function connectBoxes(template: DiagramTemplate, sourceId: string, target
   const ids = new Set(template.nodes.map((n) => n.id));
   if (!ids.has(sourceId) || !ids.has(targetId)) return null;
   if (template.edges.some((e) => e.source === sourceId && e.target === targetId)) return null;
-  const next = addEdge(template, { label: "", source: sourceId, target: targetId });
+  const joined = addEdge(template, { label: "", source: sourceId, target: targetId });
+  // Between two topics it is a branch where it can be one, and otherwise a link across the map (trees.ts).
+  const next = withTreesSettled(joined, { containerKinds: CONTAINER_KINDS });
   return { template: next, edgeId: next.edges[next.edges.length - 1]!.id };
 }
 
@@ -189,6 +194,17 @@ export function moveUnder(
   if (nodeId === parentId) return null;
   const byId = new Map(template.nodes.map((n) => [n.id, n]));
   if (!byId.has(nodeId) || !byId.has(parentId)) return null;
+  // A topic goes under a topic with its whole branch, and the map places it (tree-edit.ts).
+  if (isTopicKind(byId.get(nodeId)!.kind) && isTopicKind(byId.get(parentId)!.kind)) {
+    if (treeHolding(template, nodeId)?.parent.get(nodeId) === parentId) return null;
+    const result = moveTopics(template, [nodeId], parentId, "under", options);
+    if (!result) return null;
+    const branch = new Set(withBranches(result.template, [nodeId]));
+    const moved = movedBetween(template, result.template);
+    return { template: result.template, edgeId: result.edges[nodeId]!, removed: [], placed: [...branch], moved: moved.filter((id) => !branch.has(id)) };
+  }
+  // A map is topics all the way down: another box is joined to one by a line, and is no branch of it.
+  if (isTopicKind(byId.get(nodeId)!.kind) || isTopicKind(byId.get(parentId)!.kind)) return null;
   if (reachableFrom(template, nodeId).has(parentId)) return null;
   const frameOf = frameResolver(template, cardParentIdsOf(template, options.containerKinds));
   const canvas = frameOf(nodeId);
@@ -261,6 +277,10 @@ export function reorderSiblings(
   const boxes = orderedIds.map((id) => byId.get(id));
   if (boxes.some((b) => !b)) return null;
   const list = boxes as DiagramNode[];
+  if (list.every((b) => isTopicKind(b.kind))) {
+    const result = reorderTopics(template, orderedIds, options);
+    if (result) return result;
+  }
   const parent = list[0]!.parentId ?? null;
   if (list.some((b) => (b.parentId ?? null) !== parent)) return null;
 
@@ -318,6 +338,15 @@ export interface GroupBoxesResult {
 export function groupBoxes(template: DiagramTemplate, ids: readonly string[], options: GroupBoxesOptions = {}): GroupBoxesResult | null {
   if (!ids.length) return null;
   const byId = new Map(template.nodes.map((n) => [n.id, n]));
+  if (holdsTrees(template) && ids.some((id) => isTopicKind(byId.get(id)?.kind))) {
+    // A mind map goes in a group whole, by its middle; a branch alone goes nowhere without it.
+    const tops = topTopics(template, ids);
+    if (tops.some((id) => treeHolding(template, id)!.parent.has(id))) return null;
+    let made: GroupBoxesResult | null = null;
+    const whole = ids.filter((id) => tops.includes(id) || !isTopicKind(byId.get(id)?.kind));
+    const framed = treesAsBoxes(template, (doc) => (made = groupBoxes(doc, whole, options))?.template ?? doc, options.containerKinds);
+    return made && { template: framed, groupId: (made as GroupBoxesResult).groupId };
+  }
   const members = ids.map((id) => byId.get(id));
   if (members.some((m) => !m)) return null;
   const list = members as DiagramNode[];

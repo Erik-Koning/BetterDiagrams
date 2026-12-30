@@ -29,6 +29,7 @@ import {
   type ZoneShape,
 } from "./zones";
 import { ALL_CLOUD_KIND_IDS, CLOUD_KIND_SHAPES } from "./cloud";
+import { foldedTopics, hasTrees, isBranch, isTopicKind, readTrees, settleTrees, treeLooks, treesOf, type TopicLook } from "./trees";
 import { chartSize, isChartKind, readCharts, settleCharts, validateAt, validateAxes, type ChartAt, type ChartAxes } from "./charts";
 import { attachedSide, reattach, settleAttached, validateAttached, type AttachedTo } from "./attached";
 import { MARKER_ROOM, markersShown, validateMarkers, type NodeMarker } from "./markers";
@@ -1586,8 +1587,9 @@ export interface DiagramNode {
    */
   plain?: boolean;
   /**
-   * Container kinds only: render as a compact chip with the contents hidden
-   * and their edges re-routed to this node. Stored `w`/`h` are the EXPANDED
+   * On a topic of a mind map or a fishbone: what is under it is folded away.
+   * Otherwise container kinds only: render as a compact chip with the contents
+   * hidden and their edges re-routed to this node. Stored `w`/`h` are the EXPANDED
    * size and survive collapse — expanding restores the layout exactly.
    */
   collapsed?: boolean;
@@ -2652,9 +2654,9 @@ export function validateTemplate(raw: unknown, opts: ValidateOptions = {}): Diag
         // it keeps it: it is the one way to tell these from the rest.
         ...(NODE_STATUSES.includes(n.status as NodeStatus) ? { status: n.status as NodeStatus } : {}),
         ...(n.locked === true ? { locked: true } : {}),
-        // Collapse is a container concept; on anything else it is meaningless
+        // Collapse is a container's, and a topic's with a branch under it; on anything else it is meaningless
         // and would still hide "descendants" if a later edit made it one.
-        ...(n.collapsed === true && containerSet.has(kind) ? { collapsed: true } : {}),
+        ...(n.collapsed === true && (containerSet.has(kind) || isTopicKind(kind)) ? { collapsed: true } : {}),
         ...(n.trustBoundary === true && containerSet.has(kind) ? { trustBoundary: true } : {}),
         // `plain` opts a text note OUT of its box. Boxed is the default, so
         // the field is stored only when true, and only where it means
@@ -2872,6 +2874,46 @@ export function validateTemplate(raw: unknown, opts: ValidateOptions = {}): Diag
   if (lineage.length) out.lineage = lineage;
   const events = validateEvents((r as { events?: unknown }).events, finalIds);
   if (events) out.events = events;
+  // How the words of a box are measured, for the boxes that take their size from them.
+  const context: FitContext = {
+    shapeOf: (kind) => kindShapes[kind] ?? "card",
+    skips: (n) =>
+      containerSet.has(n.kind as string) ||
+      annotationSet.has(n.kind as string) ||
+      POINT_KINDS.includes(n.kind as string) ||
+      isGlyphKind(n.kind as string, kindShapes),
+    isContainer: (kind) => containerSet.has(kind),
+    isProcess: isProcessKind,
+    wrapped: (n, box, hasIcon, shape) => {
+      const fit = wrappedBoxSize(
+        {
+          label: n.label,
+          description: n.description ?? "",
+          fontSize: n.fontSize ?? DEFAULT_FONT_SIZE,
+          kind: n.kind as string,
+          ...(n.date ? { date: n.date } : {}),
+          ...(n.markers ? { markers: n.markers } : {}),
+        },
+        box,
+        hasIcon,
+        shape,
+      );
+      return { x: box.x + fit.dx, y: box.y + fit.dy, w: fit.w, h: fit.h };
+    },
+    diamondColumn: (n, box, hasIcon) => {
+      const text = { label: n.label, description: n.description ?? "", fontSize: n.fontSize ?? DEFAULT_FONT_SIZE, kind: n.kind as string, ...(n.date ? { date: n.date } : {}) };
+      return box.w - 2 * CARD_PAD_X - 2 * wrappedTextBox(text, box.w, box.h, hasIcon, "diamond").inline;
+    },
+    foldAll: settings?.groupContents === "hide",
+  };
+  // A mind map and a fishbone place themselves, each topic in a box the size of its words (trees.ts).
+  if (hasTrees(nodes)) {
+    const settled = settleTrees(nodes, edges, { fresh: unplaced, containerKinds: [...containerSet] });
+    settled.nodes.forEach((n, i) => (nodes[i] = n));
+    settled.edges.forEach((e, i) => (edges[i] = e));
+    const middles = new Set(treesOf(nodes, edges).map((tree) => tree.root));
+    for (const n of nodes) if (isTopicKind(n.kind) && !middles.has(n.id)) unplaced.delete(n.id);
+  }
   // Last, once every box and setting is settled: boxes grow to show their
   // whole names, and the layout opens out round them (fit-labels.ts). Not
   // on a roadmap, whose boxes are dates: a bar's width is how long it takes.
@@ -2880,43 +2922,13 @@ export function validateTemplate(raw: unknown, opts: ValidateOptions = {}): Diag
     // goes back on its box once the boxes are settled. So does a box on a
     // chart, on its value, which takes the size its words need by itself.
     const charted = new Set(inCharts(nodes).map((n) => n.id));
+    for (const n of nodes) if (isTopicKind(n.kind)) charted.add(n.id);
     const aside = charted.size > 0 || nodes.some((n) => n.attached);
-    const context: FitContext = {
-      shapeOf: (kind) => kindShapes[kind] ?? "card",
-      skips: (n) =>
-        containerSet.has(n.kind as string) ||
-        annotationSet.has(n.kind as string) ||
-        POINT_KINDS.includes(n.kind as string) ||
-        isGlyphKind(n.kind as string, kindShapes),
-      isContainer: (kind) => containerSet.has(kind),
-      isProcess: isProcessKind,
-      wrapped: (n, box, hasIcon, shape) => {
-        const fit = wrappedBoxSize(
-          {
-            label: n.label,
-            description: n.description ?? "",
-            fontSize: n.fontSize ?? DEFAULT_FONT_SIZE,
-            kind: n.kind as string,
-            ...(n.date ? { date: n.date } : {}),
-            ...(n.markers ? { markers: n.markers } : {}),
-          },
-          box,
-          hasIcon,
-          shape,
-        );
-        return { x: box.x + fit.dx, y: box.y + fit.dy, w: fit.w, h: fit.h };
-      },
-      diamondColumn: (n, box, hasIcon) => {
-        const text = { label: n.label, description: n.description ?? "", fontSize: n.fontSize ?? DEFAULT_FONT_SIZE, kind: n.kind as string, ...(n.date ? { date: n.date } : {}) };
-        return box.w - 2 * CARD_PAD_X - 2 * wrappedTextBox(text, box.w, box.h, hasIcon, "diamond").inline;
-      },
-      foldAll: settings?.groupContents === "hide",
-    };
     // With nothing placed there is no arrangement to keep: it is all laid out next.
     const fit = fitNodeLabels(aside ? { ...out, nodes: nodes.filter((n) => !n.attached && !charted.has(n.id)) } : out, context, givenBoxes, unplaced.size < nodes.length ? unplaced : undefined);
     const own = new Map(
       nodes.flatMap((n) => {
-        const box = charted.has(n.id) && !n.attached ? fittedBox(n, { ...context, keepsWidth: onChart }) : null;
+        const box = charted.has(n.id) && !n.attached && !isTopicKind(n.kind) ? fittedBox(n, { ...context, keepsWidth: onChart }) : null;
         return box ? [[n.id, { ...n, ...box }] as const] : [];
       }),
     );
@@ -3460,6 +3472,7 @@ export function lineEndSlots(
           | "tech"
           | "date"
           | "seq"
+          | "relation"
         > &
           Pick<ViewEdge, "hush">
       >
@@ -3487,6 +3500,8 @@ export function lineEndSlots(
   });
   const ends: BundleEnd[] = [];
   for (const e of edges) {
+    // Branches leave a topic from one point, as bones leave a spine.
+    if (isBranch(e.relation)) continue;
     const s = nodeOf(e.source);
     const t = nodeOf(e.target);
     if (!s || !t || e.source === e.target) continue;
@@ -3853,10 +3868,10 @@ export function validateViewRecords(raw: unknown): Record<string, ViewRecord> | 
 export const COLLAPSED_SIZE = { w: 180, h: 44 } as const;
 
 /** Ids of nodes whose descendants are hidden below them (they render closed). */
-function hiddenBelow(t: DiagramTemplate, closed: ReadonlySet<string>, open?: ReadonlySet<string>): Set<string> {
+function hiddenBelow(t: DiagramTemplate, closed: ReadonlySet<string>, open?: ReadonlySet<string>, away?: ReadonlySet<string>): Set<string> {
   // What stands outside its parent is on the parent's own level only, even
   // when the parent is a group whose other children are drawn right here.
-  const hidden = new Set<string>(t.nodes.filter((n) => n.outside && n.parentId && !open?.has(n.parentId)).map((n) => n.id));
+  const hidden = new Set<string>(t.nodes.filter((n) => (n.outside && n.parentId && !open?.has(n.parentId)) || away?.has(n.id)).map((n) => n.id));
   if (!closed.size && !hidden.size) return hidden;
 
   let grew = true;
@@ -3918,7 +3933,7 @@ export function closedContainers(
   opts: { containerKinds?: readonly string[] } = {},
 ): Set<string> {
   const closed = foldedContainers(t, opts);
-  for (const n of t.nodes) if (n.collapsed) closed.add(n.id);
+  for (const n of t.nodes) if (n.collapsed && !isTopicKind(n.kind)) closed.add(n.id);
   return closed;
 }
 
@@ -3939,7 +3954,7 @@ export function hiddenByCollapse(
 ): Set<string> {
   const closed = closedContainers(t, opts);
   for (const id of cardParentIds(t, opts.containerKinds)) closed.add(id);
-  return hiddenBelow(t, closed);
+  return hiddenBelow(t, closed, undefined, foldedTopics(t.nodes, t.edges));
 }
 
 /**
@@ -4095,7 +4110,7 @@ export const isGhostEdgeId = (id: string) => id.startsWith(GHOST_EDGE_PREFIX);
  * (`card`). Worked out with the view and never part of a document: validation
  * drops it.
  */
-export type ViewNode = DiagramNode & { brief?: NodeBrief; card?: LevelCard; /** What a method numbers it: see `methodNumbers`. */ number?: string };
+export type ViewNode = DiagramNode & { brief?: NodeBrief; card?: LevelCard; /** What a method numbers it: see `methodNumbers`. */ number?: string; /** Its place in a mind map or a fishbone. */ topic?: TopicLook };
 /** A card listing what stands on one side of a level's frame. */
 export interface LevelCard {
   /** How many it lists. */
@@ -4108,7 +4123,7 @@ export interface LevelCard {
  */
 export type EdgeHush = "words" | "line";
 /** A line as a level's view has it. Like `ViewNode`, never part of a document. */
-export type ViewEdge = DiagramEdge & { hush?: EdgeHush };
+export type ViewEdge = DiagramEdge & { hush?: EdgeHush; /** A mind map's branch: the colour of what it leads to. */ branch?: string };
 
 /** The document id a ghost stands in for — the target of click-to-navigate. */
 export const ghostSourceId = (id: string) => id.slice(GHOST_NODE_PREFIX.length);
@@ -4916,6 +4931,12 @@ export type DiagramNodeData = {
    * flipping the setting back reopens exactly what was open before.
    */
   folded?: boolean;
+  /**
+   * What a mind map's topic, or a fishbone's cause, looks like where it stands
+   * in its tree (trees.ts). Presentational, worked out each time and never
+   * persisted.
+   */
+  topic?: TopicLook;
 };
 
 /** Payload for the React Flow node that renders a zone. */
@@ -4945,6 +4966,8 @@ export type DiagramEdgeData = {
   hush?: EdgeHush;
   /** A view artifact: this line stands in for several that end inside a folded group, and is none of them. */
   bundle?: boolean;
+  /** A view artifact: a mind map's branch, in the colour of what it leads to. */
+  branch?: string;
   /** Doesn't shape the layout; see the schema field of the same name. */
   secondary?: boolean;
   direction?: EdgeDirection;
@@ -5293,7 +5316,8 @@ export function toReactFlow(
       ? new Set<string>()
       : foldedContainers(t, { containerKinds: opts.containerKinds });
   /** Drawn as a chip — its own flag, or the document's fold. */
-  const chipped = (n: DiagramNode) => n.collapsed === true || folded.has(n.id);
+  const chipped = (n: DiagramNode) => (n.collapsed === true && !isTopicKind(n.kind)) || folded.has(n.id);
+  const looks = treeLooks(t.nodes, t.edges);
 
   const rendered = [...t.nodes]
     .filter((n) => !collapseHidden.has(n.id) && (!visible || showHidden || visible.nodes.has(n.id)))
@@ -5372,6 +5396,7 @@ export function toReactFlow(
           ...(n.collapsed ? { collapsed: true } : {}),
           ...(n.trustBoundary ? { trustBoundary: true } : {}),
           ...(folded.has(n.id) ? { folded: true } : {}),
+          ...(looks.nodes.has(n.id) ? { topic: looks.nodes.get(n.id) } : {}),
           ...(n.textAlign ? { textAlign: n.textAlign } : {}),
           ...(n.textVAlign ? { textVAlign: n.textVAlign } : {}),
           ...(n.captionSide ? { captionSide: n.captionSide } : {}),
@@ -5457,7 +5482,7 @@ export function toReactFlow(
           zIndex:
             EDGE_Z_INDEX +
             Math.max(levels.get(source) ?? 0, levels.get(target) ?? 0) * STACK_BAND,
-          data: lineData(e, { rerouted, summarising, label, routing: defaultRouting }),
+          data: { ...lineData(e, { rerouted, summarising, label, routing: defaultRouting }), ...(looks.edges.has(e.id) ? { branch: looks.edges.get(e.id) } : {}) },
           style: {
             stroke: EDGE_COLOR_HEX[e.color],
             strokeDasharray: EDGE_DASH[e.style].join(" ") || undefined,
@@ -5830,7 +5855,8 @@ export function fromReactFlow(
       meta: opts.meta,
       ...(carriedZones.length ? { zones: carriedZones } : {}),
       // A box moved on a chart is worth what its new place says, before it is put on what it is worth.
-      nodes: readCharts(opts.base?.nodes ?? [], built as DiagramNode[]),
+      // And a mind map goes where its middle was dragged.
+      nodes: readTrees(opts.base?.nodes ?? [], readCharts(opts.base?.nodes ?? [], built as DiagramNode[]), builtEdges as DiagramEdge[]),
       edges: builtEdges,
       ...(carriedPaths?.length ? { paths: carriedPaths } : {}),
       ...(carriedSettings ? { settings: carriedSettings } : {}),

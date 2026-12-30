@@ -43,6 +43,8 @@ export const METHOD_PACK_IDS = [
   "causal-loop",
   "discovery",
   "chart",
+  "mind-map",
+  "fishbone",
 ] as const;
 export type MethodPackId = (typeof METHOD_PACK_IDS)[number];
 
@@ -635,6 +637,47 @@ const packs: Record<MethodPackId, MethodPack> = /* @__PURE__ */ (() => ({
       'Any other rows, columns or scales: leave out "use" and give both axes. A band may be {"name":"Pains","color":"#fb7185"}, with "line":"Line of visibility" to draw a named line under it. Any kind of node can stand on a chart, a chart can stand beside other boxes, and edges join its boxes like any others.',
     ],
   },
+  "mind-map": {
+    id: "mind-map",
+    label: "Mind map",
+    names: ["mind map", "mindmap", "mind mapping", "idea map", "brainstorm", "topic tree"],
+    prefix: "mind-",
+    color: "#0ea5e9",
+    loose: true,
+    kinds: [
+      { id: "mind-topic", label: "Topic", hint: "a word or a short phrase: the middle of the map, a main branch, or what is under one", accent: "#64748b", quiet: true, size: { w: 120, h: 34 } },
+    ],
+    relations: [
+      { id: "mind-branch", label: "Branch", description: "from a topic to one under it", style: "solid", color: "slate", direction: "none", routing: "curved" },
+      { id: "mind-link", label: "Relates to", description: "between two topics on different branches, where that is worth saying", style: "dashed", color: "slate" },
+    ],
+    guide: [
+      'A mind map is "mind-topic" nodes, each with an edge from the topic it is under ("relation":"mind-branch"). The one that nothing leads to is the middle. Every topic is under exactly one other.',
+      "NEVER give a topic x, y, w or h: the map lays itself out, the branches on both sides of the middle, each main branch in a colour of its own. Topics under one topic stand in the order their edges are written.",
+      "Labels are a word to five words, never sentences; put more in the topic's \"description\". Four to seven main branches, two or three levels under them. A \"mind-link\" edge joins two topics across branches, one or two in a whole map.",
+      '"collapsed":true on a topic folds away what is under it. "color" on one colours its whole branch.',
+    ],
+  },
+  fishbone: {
+    id: "fishbone",
+    label: "Fishbone",
+    names: ["fishbone", "fish bone", "ishikawa", "cause and effect", "cause and effect diagram", "root cause analysis", "5 whys", "five whys", "6m"],
+    prefix: "fish-",
+    color: "#be123c",
+    loose: true,
+    kinds: [
+      { id: "fish-cause", label: "Cause", hint: "the problem at the head, a category on the spine, or a cause: what it is under says which", accent: "#64748b", quiet: true, size: { w: 120, h: 34 } },
+    ],
+    relations: [
+      { id: "fish-bone", label: "Cause of", description: "from the problem to a category, from a category to a cause, from a cause to what is behind it", style: "solid", color: "slate", direction: "none", routing: "straight" },
+      { id: "fish-link", label: "Also plays into", description: "between two causes on different bones", style: "dashed", color: "slate" },
+    ],
+    guide: [
+      'A fishbone (Ishikawa) diagram is "fish-cause" nodes joined by "relation":"fish-bone" edges, each from the thing explained to what explains it: from the PROBLEM (the one that nothing leads to) to four to six CATEGORIES, from each category to its causes, and from a cause to the causes behind it.',
+      "NEVER give one x, y, w or h: the spine, the ribs and every cause are laid out from what is under what, in the order the edges are written, the first half of the categories over the spine.",
+      "Usual categories: People, Process, Equipment, Materials, Measurement, Environment for making things; People, Policy, Process, Place for a service. Use the subject's own where they fit better. A cause is three to six words, and says what is wrong, not what to do.",
+    ],
+  },
 }))();
 
 // Every table made from the packs is marked pure, so that a bundle that never
@@ -888,11 +931,13 @@ export const METHODS: readonly MethodDef[] = [
   { id: "stride", name: "Threat model (STRIDE)", family: "systems", pack: "dfd", use: "Where a system can be attacked", how: "A data flow diagram with trust boundaries (a `group` with **Trust boundary** on) and threats as tags; the checks point at flows that cross one", example: "methods/dfd-threat-model", gap: "A picture doesn't show the threats, or which are dealt with" },
   { id: "fault-tree", name: "Fault tree, attack tree", family: "systems", pack: "fault-tree", use: "What combination of causes leads to a failure, or to a breach", how: "`ft-*` kinds with AND and OR gates", example: "methods/attack-tree", gap: "Probabilities are written, not computed" },
   { id: "gsn", name: "Assurance case (GSN)", family: "systems", pack: "gsn", use: "Why a system, or an AI model, is safe enough: claims down to evidence", how: "`gsn-*` kinds; the checks find a claim with no evidence", example: "methods/gsn-assurance-case", gap: "No modules or patterns" },
+  { id: "fishbone", name: "Fishbone (Ishikawa, cause and effect)", family: "systems", pack: "fishbone", use: "What may be behind a problem, by category", how: "`fish-cause`, on a spine and ribs that lay themselves out", example: "methods/fishbone" },
   { id: "causal-loop", name: "Causal loop diagram", family: "systems", pack: "causal-loop", use: "The feedback that makes a system behave as it does", how: "`cl-*` kinds; + and − at the lines' ends", example: "methods/causal-loop" },
   { id: "wardley", name: "Wardley map", family: "strategy", pack: "wardley", use: "What users need, what that stands on, and how evolved each part is", how: "`wardley-*` kinds on a `chart` of evolution and visibility, each where its values say", example: "methods/wardley-map" },
   { id: "quadrant", name: "Quadrant chart, prioritisation matrix", family: "strategy", pack: "chart", use: "Where things stand on two scales at once", how: "A `chart` with two axes and four named corners; a `chart-point` for each thing, placed by its values", example: "methods/quadrant" },
   { id: "journey-map", name: "Customer journey map", family: "strategy", pack: "chart", use: "What somebody does, thinks and feels at each stage", how: "A `chart` with a column for each stage and a row for each question; `chart-note` in the cells, and a curve through the feelings", example: "methods/journey-map" },
   { id: "service-blueprint", name: "Service blueprint", family: "strategy", pack: "chart", use: "What a service shows its customer, and what has to happen behind it", how: "A `chart` with a column for each step and rows parted by the lines of interaction and visibility; `chart-note` in the cells, joined by lines", example: "methods/service-blueprint" },
+  { id: "mind-map", name: "Mind map", family: "strategy", pack: "mind-map", use: "What belongs to one subject, branch by branch", how: "`mind-topic`; the map lays itself out, a colour to each main branch", example: "methods/mind-map" },
   { id: "team-topologies", name: "Team Topologies", family: "strategy", pack: "team-topologies", use: "Which kind each team is, and how they work together", how: "`tt-*` kinds and the three interaction modes", example: "methods/team-topologies" },
   { id: "opportunity-tree", name: "Opportunity solution tree, impact map, OKR tree", family: "strategy", pack: "discovery", use: "How the things a team builds serve an outcome", how: "`ost-*` kinds and the tree layout", example: "methods/opportunity-tree" },
   { id: "task-graph", name: "Task graph (PERT, critical path)", family: "delivery", use: "What has to be done before what", how: "`task` and `milestone`; the critical path is lit", example: "task-flow", gap: "The critical path is worked out from points, not from dates; no slack" },

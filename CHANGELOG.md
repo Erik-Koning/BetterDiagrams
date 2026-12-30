@@ -44,6 +44,15 @@ All notable changes to `@mosphere/better-diagrams`. The public API is pinned in
 - **Mermaid** gets `quadrantChart`, `journey` or `wardley-beta` for a document that is one of those charts.
 - Three examples: `quadrant`, `journey-map`, `service-blueprint`; `wardley-map` is a chart now.
 
+- **Mind maps and fishbones.** Kinds `mind-topic` and `fish-cause`, joined by `mind-branch` and `fish-bone` edges, lay
+  themselves out: branches on both sides of a middle, or causes along ribs on a spine. In the editor, start one from the
+  Insert menu or by pasting an indented list, then type: Tab for a topic under, Enter for the next, `/` to fold. Drag a
+  topic to move its whole branch. One turns into the other from the menu, and **Copy as a list** gives the outline back.
+- `newTree`, `addTopic`, `addTopics`, `moveTopics`, `foldTopics`, `balanceTree`, `restyleTree`, `outlineOf` and `treesOf`
+  from code; `add_map` and `change_map` are steps of the agents' build tool, whose other steps know topics too.
+- **`better-diagrams import <list.md>`** makes a diagram from an indented list: `--as mind-map`, `fishbone` or `boxes`.
+- Mermaid gets `mindmap` or `ishikawa-beta` for a document that is one of these. Two examples: `mind-map`, `fishbone`.
+
 ### Changed
 
 - Right-angled lines of a method pack keep a long straight run only at an end that has a marker to show, so they

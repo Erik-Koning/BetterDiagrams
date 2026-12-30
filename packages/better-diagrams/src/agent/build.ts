@@ -2,10 +2,11 @@
  * build.ts — a diagram built up by an agent the way a person builds one in
  * the hierarchy view: by box id, a box beside another, a box below one, a
  * box hung under another, siblings put in order, a line, a group, an
- * indented outline, a box drawn open or closed, a box put inside another, a chart and what stands on it. Each
+ * indented outline, a box drawn open or closed, a box put inside another, a chart and what stands on it,
+ * a mind map or a fishbone. Each
  * is the library's own edit (addSibling, addConnected, moveUnder,
  * reorderSiblings, connectBoxes, groupBoxes, addOutline, openInPlace,
- * closeToCard, putInside, putOnChart, changeBands), so what is added or moved gets a place on the canvas beside what it hangs from, and
+ * closeToCard, putInside, putOnChart, changeBands, newTree, balanceTree, restyleTree), so what is added or moved gets a place on the canvas beside what it hangs from, and
  * nothing else moves but to make room.
  *
  * The operations go in all together or not at all: one that can't be done
@@ -21,6 +22,9 @@ import { LAYOUT_RULES } from "../contract/layout-lint";
 import { closeToCard, openInPlace, putInside } from "../contract/nesting";
 import { CHART_USES, bandNamed, isBanded, isChartKind, scaleOf, validateAt, validateAxes, valueProblem, type ChartAt, type ChartAxes } from "../contract/charts";
 import { CHART_STARTERS, changeBands, putOnChart, roomForCharts, type BandChange } from "../contract/chart-edit";
+import { isTopicKind, topicsOf, treesOf, type Tree, type TreeStyle } from "../contract/trees";
+import { TREE_STARTERS, balanceTree, foldToLevel, foldTopics, newTree, restyleTree, treeHolding } from "../contract/tree-edit";
+import { roomForTrees } from "../contract/tree-room";
 import { placeAdded } from "../contract/place-added";
 import { cardKindOf } from "../contract/open-frames";
 import { addOutline, parseOutline } from "../contract/outline";
@@ -36,7 +40,7 @@ import { checkDiagram } from "./check";
 import { count, errorsIn, listed, measure, type AgentHost } from "./host";
 
 /** What the build tool can do, each by box id. */
-export const BUILD_OPS = ["add_beside", "add_below", "move_under", "reorder", "connect", "group", "add_outline", "open", "close", "put_inside", "add_chart", "put_on_chart", "change_bands"] as const;
+export const BUILD_OPS = ["add_beside", "add_below", "move_under", "reorder", "connect", "group", "add_outline", "open", "close", "put_inside", "add_chart", "put_on_chart", "change_bands", "add_map", "change_map"] as const;
 export type BuildOpName = (typeof BUILD_OPS)[number];
 
 export interface BuildRequest {
@@ -138,8 +142,22 @@ function opsOf(ops: unknown): unknown[] {
   return list;
 }
 
+/** What a map is called, to an agent: the ready-made ones, and the two styles they come in. */
+const MAP_STYLES = TREE_STARTERS.map((s) => s.id);
+const styleWord = (style: TreeStyle) => (style === "mind" ? "mind-map" : "fishbone");
+
+/** The topics that go where their map goes: all but the middles. */
+const branchesIn = (doc: DiagramTemplate) => new Set(treesOf(doc.nodes, doc.edges).flatMap((tree) => [...tree.parent.keys()]));
+
+/** A step, with what a mind map or a fishbone grew over moved out of its way. */
+function applyOp(doc: DiagramTemplate, input: unknown, options: Parameters<typeof applyEdit>[2]): Step {
+  const step = applyEdit(doc, input, options);
+  const roomy = roomForTrees(doc, step.doc, { containerKinds: options.kinds.resolved.containerKinds });
+  return roomy === step.doc ? step : { ...step, doc: roomy };
+}
+
 /** Each operation, applied to the document as the ones before it left it. */
-function applyOp(doc: DiagramTemplate, input: unknown, options: { kinds: ReturnType<typeof kindsOf>; gaps: { rankGap?: number; nodeGap?: number }; own: OwnVocabulary }): Step {
+function applyEdit(doc: DiagramTemplate, input: unknown, options: { kinds: ReturnType<typeof kindsOf>; gaps: { rankGap?: number; nodeGap?: number }; own: OwnVocabulary }): Step {
   if (!input || typeof input !== "object" || Array.isArray(input)) throw new Refused('each operation is an object with an "op"');
   const op = input as Record<string, unknown>;
   const name = op.op;
@@ -199,7 +217,23 @@ function applyOp(doc: DiagramTemplate, input: unknown, options: { kinds: ReturnT
       return b && (b.x !== n.x || b.y !== n.y || b.w !== n.w || b.h !== n.h);
     }).map((n) => n.id);
   };
-  const along = (moved: readonly string[]) => (moved.length ? `; ${listed(moved)} moved along to make room` : "");
+  // A map places its own topics: that they shifted as it grew is no news, and only a whole map moving is.
+  const branches = branchesIn(doc);
+  const along = (all: readonly string[]) => {
+    const moved = all.filter((id) => !branches.has(id));
+    return moved.length ? `; ${listed(moved)} moved along to make room` : "";
+  };
+  const topic = (id: string): Tree => {
+    const tree = treeHolding(doc, id);
+    if (!tree) throw new Refused(`${id} is a ${JSON.stringify(byId.get(id)!.kind)}, not a topic of a mind map or a fishbone`);
+    return tree;
+  };
+  const foldStep = (id: string, folded: boolean): Step => {
+    const under = topicsOf(topic(id), id).length - 1;
+    if (!under) throw new Refused(`${id} has nothing under it to ${folded ? "fold away" : "show"}`);
+    if (!!byId.get(id)!.collapsed === folded) throw new Refused(`${id} is ${folded ? "folded" : "unfolded"} already`);
+    return { doc: foldTopics(doc, [id], folded, { containerKinds }), said: folded ? `folded away the ${under} under ${id}` : `showed the ${under} under ${id}`, created: [], moved: [] };
+  };
 
   switch (name as BuildOpName) {
     case "add_beside":
@@ -224,6 +258,10 @@ function applyOp(doc: DiagramTemplate, input: unknown, options: { kinds: ReturnT
     case "move_under": {
       const id = box("id");
       const parent = box("parent");
+      if (id !== parent && isTopicKind(byId.get(id)!.kind) !== isTopicKind(byId.get(parent)!.kind)) {
+        const [other, map] = isTopicKind(byId.get(id)!.kind) ? [parent, id] : [id, parent];
+        throw new Refused(`${other} is a ${JSON.stringify(byId.get(other)!.kind)} and ${map} a topic of a map: only topics hang under topics. connect joins the two by a line`);
+      }
       const result = moveUnder(doc, id, parent, { containerKinds, actorKinds, ...gaps });
       if (!result) {
         if (id === parent) throw new Refused("a box can't hang under itself");
@@ -264,13 +302,17 @@ function applyOp(doc: DiagramTemplate, input: unknown, options: { kinds: ReturnT
       const label = text("label");
       const id = freshId();
       const result = groupBoxes(doc, ids, { containerKinds, ...(id ? { id } : {}), ...(label ? { label } : {}) });
-      if (!result) throw new Refused("they aren't all in the same frame: only boxes in one frame can be grouped");
+      if (!result) {
+        const branch = ids.find((id) => treeHolding(doc, id)?.parent.has(id));
+        throw new Refused(branch ? `${branch} is a branch of a map, which goes where its map goes: group ${treeHolding(doc, branch)!.root}, the middle, to frame the whole map` : "they aren't all in the same frame: only boxes in one frame can be grouped");
+      }
       const moved = placedOf(doc, result.template).filter((m) => !ids.includes(m));
       return { doc: result.template, said: `grouped ${listed(ids)} in ${result.groupId}${along(moved)}`, created: [result.groupId], moved };
     }
     case "open": {
       const id = box("id");
       const node = byId.get(id)!;
+      if (isTopicKind(node.kind)) return foldStep(id, false);
       if (containerKinds.includes(node.kind as string)) throw new Refused(`${id} is drawn open already`);
       const result = openInPlace(doc, id, { containerKinds });
       if (!result) throw new Refused(`${id} has nothing in it, and a ${JSON.stringify(node.kind)} has no frame of its own to open empty`);
@@ -280,6 +322,7 @@ function applyOp(doc: DiagramTemplate, input: unknown, options: { kinds: ReturnT
     case "close": {
       const id = box("id");
       const node = byId.get(id)!;
+      if (isTopicKind(node.kind)) return foldStep(id, true);
       if (!containerKinds.includes(node.kind as string)) throw new Refused(`${id} is drawn closed already`);
       const kind = text("kind") !== undefined ? kindFor() : undefined;
       if (kind !== undefined && containerKinds.includes(kind)) throw new Refused(`kind ${JSON.stringify(kind)} is a frame: give the kind of box it becomes`);
@@ -302,6 +345,8 @@ function applyOp(doc: DiagramTemplate, input: unknown, options: { kinds: ReturnT
           const n = byId.get(id)!;
           if ((n.parentId ?? null) === into) return `${id} is there already`;
           if (n.locked) return `${id} is locked`;
+          const map = treeHolding(doc, id);
+          if (map?.parent.has(id)) return `${id} is a branch of a map, which goes where its map goes: put ${map.root}, the middle, there`;
           if (n.attached) return `${id} sits on the edge of ${n.attached.to}, and goes where that goes`;
           return into ? `${into} can't hold ${id}` : `${id} can't go there`;
         });
@@ -385,6 +430,60 @@ function applyOp(doc: DiagramTemplate, input: unknown, options: { kinds: ReturnT
       if (!next) throw new Refused(what === "remove" ? "a chart keeps at least one" : "that changes nothing");
       const moved = placedOf(doc, next).filter((id) => id !== chart.id);
       return { doc: next, said: `${axis === "x" ? "columns" : "rows"} are now ${next.nodes.find((n) => n.id === chart.id)!.axes![axis].bands!.map((b) => b.name).join(", ")}${along(moved)}`, created: [], moved };
+    }
+    case "add_map": {
+      const style = text("style") ?? "mind-map";
+      const starter = TREE_STARTERS.find((s) => s.id === style);
+      if (!starter) throw new Refused(`style is ${MAP_STYLES.join(", ")}, not ${JSON.stringify(style)}`);
+      const outline = text("text");
+      const items = outline === undefined ? [] : parseOutline(outline);
+      if (outline !== undefined && !items.length) throw new Refused("the outline has no items: one line per topic, indented under the topic it belongs to");
+      const label = text("label");
+      if (!items.length && label === undefined) throw new Refused("give label, what is in the middle, or text, the whole map as an indented list");
+      const frame = op.frame === undefined || op.frame === null || op.frame === "" ? null : box("frame");
+      const id = freshId();
+      // The usual categories, when none were given: a fishbone is asked along those.
+      const branches = items.length || starter.style === "mind" ? items : starter.items;
+      const made = newTree(doc, starter.style, branches, { containerKinds, parentId: frame, ...(label === undefined ? {} : { label }), ...(id ? { id } : {}) });
+      const placed = doc.nodes.length ? placeAdded(made.template, made.nodeIds, { containerKinds }).template : made.template;
+      const moved = placedOf(doc, placed);
+      const mains = treeHolding(placed, made.rootId)!.children.get(made.rootId)?.length ?? 0;
+      return {
+        doc: placed,
+        said: `added the ${styleWord(starter.style)} ${made.rootId}${mains ? `, with ${count(mains, "main branch", "main branches")} and ${count(made.nodeIds.length, "topic")} in all` : ""}${along(moved)}`,
+        created: made.nodeIds,
+        moved,
+      };
+    }
+    case "change_map": {
+      const id = box("id");
+      const { root } = topic(id);
+      const style = text("style");
+      const sides = text("sides");
+      const levels = op.levels;
+      if (style === undefined && sides === undefined && (levels === undefined || levels === null)) throw new Refused("give style (mind-map or fishbone), sides (both, left or right) or levels (how many to show, or all)");
+      let next = doc;
+      const did: string[] = [];
+      if (style !== undefined) {
+        const to = style === "mind-map" ? "mind" : style === "fishbone" ? "fish" : undefined;
+        if (!to) throw new Refused(`style is mind-map or fishbone, not ${JSON.stringify(style)}`);
+        const drawn = restyleTree(next, root, to, { containerKinds });
+        if (drawn === next) throw new Refused(`${root} is a ${style} already`);
+        next = drawn;
+        did.push(`drew ${root} as a ${style}`);
+      }
+      if (sides !== undefined) {
+        if (sides !== "both" && sides !== "left" && sides !== "right") throw new Refused(`sides is both, left or right, not ${JSON.stringify(sides)}`);
+        if (treeHolding(next, root)!.style === "fish" && sides !== "both") throw new Refused("a fishbone has its categories on both sides of its spine: sides can only be both");
+        next = balanceTree(next, root, sides, { containerKinds });
+        did.push(sides === "both" ? `shared the main branches of ${root} out between both sides` : `put every main branch of ${root} on the ${sides}`);
+      }
+      if (levels !== undefined && levels !== null) {
+        if (levels !== "all" && !(typeof levels === "number" && Number.isInteger(levels) && levels >= 1)) throw new Refused(`levels is a whole number from 1, or "all", not ${JSON.stringify(levels)}`);
+        next = foldToLevel(next, root, levels === "all" ? null : (levels as number), { containerKinds });
+        did.push(levels === "all" ? `unfolded all of ${root}` : `folded ${root} to ${count(levels as number, "level")}`);
+      }
+      return { doc: next, said: did.join(", "), created: [], moved: placedOf(doc, next) };
     }
     case "add_outline": {
       const outline = text("text", true)!;
@@ -480,6 +579,10 @@ function opName(input: unknown): string {
       return `put_on_chart ${typeof op.id === "string" ? op.id : typeof op.label === "string" ? JSON.stringify(op.label) : "?"}`;
     case "change_bands":
       return `change_bands ${s("chart")} ${s("change")}`;
+    case "add_map":
+      return `add_map ${typeof op.label === "string" ? JSON.stringify(op.label) : typeof op.style === "string" ? op.style : "mind-map"}`;
+    case "change_map":
+      return `change_map ${s("id")}`;
     case "reorder":
     case "group":
       return `${op.op} ${Array.isArray(op.ids) ? op.ids.join(", ") : s("ids")}`;
@@ -554,7 +657,9 @@ export async function buildDiagram(
     const before = was.get(n.id);
     if (before && !fresh.has(n.id) && (before.x !== n.x || before.y !== n.y)) moved.add(n.id);
   }
-  const movedIds = [...moved].filter((id) => !fresh.has(id) && result.nodes.some((n) => n.id === id));
+  const branches = branchesIn(result);
+  const asked = new Set(ops.flatMap((op) => (op as { id?: unknown }).id ?? []));
+  const movedIds = [...moved].filter((id) => !fresh.has(id) && (!branches.has(id) || asked.has(id)) && result.nodes.some((n) => n.id === id));
   const before = measure(host, original, read.own);
   const after = measure(host, result, read.own);
   const lines = [`Built in ${name}:`, ...done];

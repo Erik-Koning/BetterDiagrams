@@ -240,4 +240,52 @@ describe("buildDiagram", () => {
     expect(await reason({ op: "change_bands", chart: "c", axis: "x", change: "remove", band: "One" })).toBe("a chart keeps at least one");
     expect(await reason({ op: "change_bands", chart: "c", axis: "y", change: "rename", band: "Selling", name: "X" })).toMatch(/^c has no row called "Selling": it has Doing/);
   });
+
+  it("makes a map from an outline, grows it, folds it and draws it the other way", async () => {
+    const { text, report, refused, created } = await buildDiagram("trip.json", json({ version: 1, nodes: [box("api", "API", 0, 0)], edges: [] }), {
+      ops: [
+        { op: "add_map", label: "School trip", newId: "trip", text: "- Travel\n  - Coach\n- Food\n- People" },
+        { op: "add_below", id: "food", label: "Lunch boxes" },
+        { op: "add_beside", id: "coach", label: "Train", side: "before" },
+        { op: "add_outline", under: "people", text: "- Teachers\n- Parents" },
+        { op: "move_under", id: "coach", parent: "food" },
+        { op: "close", id: "people" },
+        { op: "connect", from: "train", to: "api" },
+        { op: "change_map", id: "food", style: "fishbone" },
+      ],
+    });
+    expect(refused).toEqual([]);
+    expect(created).toEqual(["trip", "travel", "coach", "food", "people", "lunch-boxes", "train", "teachers", "parents"]);
+    const doc = parsed(text);
+    expect(at(doc, "trip")).toMatchObject({ kind: "fish-cause", label: "School trip" });
+    expect(at(doc, "people")).toMatchObject({ collapsed: true });
+    const under = (id: string) => (doc.edges as Array<{ source: string; target: string; relation?: string }>).filter((e) => e.source === id && e.relation === "fish-bone").map((e) => e.target).sort((a, b) => at(doc, a).y - at(doc, b).y);
+    expect(under("food")).toEqual(["lunch-boxes", "coach"]);
+    expect(under("travel")).toEqual(["train"]);
+    expect(report).toContain('1. add_map "School trip": added the mind-map trip, with 3 main branches and 5 topics in all');
+    expect(report).toContain("6. close people: folded away the 2 under people");
+    // The API made room for the spine. The map's own topics shifting about is no news.
+    expect(report).toContain("Moved on the canvas: api.");
+  });
+
+  it("starts a fishbone with the usual categories when none are given", async () => {
+    const { text } = await buildDiagram("d.json", json({ version: 1, nodes: [], edges: [] }), { ops: [{ op: "add_map", style: "fishbone-service", label: "Long queue" }] });
+    expect(parsed(text).nodes.map((n) => n.label)).toEqual(["Long queue", "Policy", "Process", "People", "Place"]);
+  });
+
+  it("says why a map can't be changed that way", async () => {
+    const map = { version: 1, nodes: [box("a", "A", 0, 0), { id: "m", label: "M", kind: "fish-cause", x: 600, y: 0 }, { id: "t", label: "T", kind: "fish-cause" }], edges: [{ id: "e", source: "m", target: "t", relation: "fish-bone" }] };
+    const reason = async (op: Record<string, unknown>) => (await buildDiagram("d.json", json(map), { ops: [op] })).refused[0]!.reason;
+    expect(await reason({ op: "add_map" })).toMatch(/^give label, what is in the middle, or text/);
+    expect(await reason({ op: "add_map", label: "X", style: "tree" })).toMatch(/^style is mind-map, fishbone, fishbone-service, fishbone-support, not "tree"/);
+    expect(await reason({ op: "change_map", id: "a", sides: "left" })).toMatch(/^a is a "service", not a topic/);
+    expect(await reason({ op: "change_map", id: "t" })).toMatch(/^give style .* sides .* or levels/);
+    expect(await reason({ op: "change_map", id: "t", style: "fishbone" })).toBe("m is a fishbone already");
+    expect(await reason({ op: "change_map", id: "t", sides: "left" })).toMatch(/both sides of its spine/);
+    expect(await reason({ op: "change_map", id: "t", levels: 0 })).toMatch(/^levels is a whole number from 1/);
+    expect(await reason({ op: "group", ids: ["t"] })).toMatch(/^t is a branch of a map.*group m, the middle/);
+    expect(await reason({ op: "put_inside", ids: ["t"], frame: "a" })).toMatch(/^t is a branch of a map.*put m, the middle, there/);
+    expect(await reason({ op: "move_under", id: "a", parent: "t" })).toMatch(/^a is a "service" and t a topic of a map.*connect joins/);
+    expect(await reason({ op: "open", id: "t" })).toBe("t has nothing under it to show");
+  });
 });

@@ -24,6 +24,8 @@ import {
 } from "../contract/schema";
 import { levelCardSide } from "../contract/boundary-views";
 import { isChartKind } from "../contract/charts";
+import { hasTrees, isBranch, isTopicKind, topicsOf, treesOf } from "../contract/trees";
+import { topTopics } from "../contract/tree-edit";
 import { documentNodeId } from "./path-view";
 import {
   type TimelineFuture,
@@ -108,6 +110,8 @@ export function viewSignatureOf(
   viewFold: GroupContents | null = null,
   /** Their own way of seeing the inside of a box, likewise. */
   viewLevel: string | null = null,
+  /** The topics of a map they folded or unfolded, likewise. */
+  viewTopics: ReadonlyMap<string, boolean> = new Map(),
 ): string {
   const zones = (template.zones ?? []).map((z) => `${z.id}:${z.provider}`).join("|");
   // Every container drawn closed — its own flag, or the document's fold. The
@@ -119,7 +123,7 @@ export function viewSignatureOf(
   // splits on it to separate edits (provider switch, collapse → commit) from
   // pure view changes (ghost toggle, drill focus → no undo entry). Anything
   // document-derived added later must go BEFORE that marker; view state after.
-  return `${zones}|collapsed:${collapsed}|hidden:${showHidden}|focus:${focusId ?? ""}|fold:${viewFold ?? ""}|boundary:${viewLevel ?? ""}`;
+  return `${zones}|collapsed:${collapsed}|hidden:${showHidden}|focus:${focusId ?? ""}|fold:${viewFold ?? ""}|boundary:${viewLevel ?? ""}|topics:${[...viewTopics].join(";")}`;
 }
 
 /** The longest prefix of the focus stack whose nodes still exist in `doc`. */
@@ -328,6 +332,40 @@ export function canvasBoxes(nodes: readonly Node[], doc: DiagramTemplate): Diagr
     return { ...n, ...box };
   });
   return moved ? { ...doc, nodes: out } : doc;
+}
+
+/** Of some boxes just made, those to leave picked: a branch by its top, so that the next key acts on that. */
+export function topicsPicked(doc: DiagramTemplate, ids: readonly string[]): string[] {
+  const tops = new Set(topTopics(doc, ids));
+  const topics = new Set(doc.nodes.flatMap((n) => (isTopicKind(n.kind) ? [n.id] : [])));
+  return ids.filter((id) => !topics.has(id) || tops.has(id));
+}
+
+/**
+ * Whether the canvas draws the mind maps and fishbones of a document as it has
+ * them: every topic where it stands from the middle of its tree, at its size.
+ * A tree places itself, so most edits to one move what nobody touched.
+ */
+export function drawsTrees(nodes: readonly Node[], was: DiagramTemplate, doc: DiagramTemplate): boolean {
+  if (!hasTrees(doc.nodes)) return !hasTrees(was.nodes);
+  const at = new Map(nodes.map((n) => [n.id, n]));
+  const topics = (t: DiagramTemplate) => new Map(t.nodes.flatMap((n) => (isTopicKind(n.kind) ? [[n.id, n] as const] : [])));
+  const branches = (t: DiagramTemplate) => JSON.stringify(t.edges.flatMap((e) => (isBranch(e.relation) || topicLines.has(e.id) ? [[e.id, e.source, e.target, e.relation]] : [])));
+  const [old, now] = [topics(was), topics(doc)];
+  const topicLines = new Set([...was.edges, ...doc.edges].flatMap((e) => (now.has(e.source) && now.has(e.target) ? [e.id] : [])));
+  if (branches(was) !== branches(doc) || old.size !== now.size) return false;
+  for (const tree of treesOf(doc.nodes, doc.edges)) {
+    const [root, middle] = [now.get(tree.root)!, at.get(tree.root)];
+    if (!middle) continue; // not on the level on screen
+    for (const id of topicsOf(tree)) {
+      const [n, drawn, before] = [now.get(id)!, at.get(id), old.get(id)];
+      if (!before || !!before.collapsed !== !!n.collapsed || before.color !== n.color) return false;
+      if (!drawn || drawn.hidden) continue; // folded away
+      if (Math.round(drawn.position.x - middle.position.x) !== n.x - root.x || Math.round(drawn.position.y - middle.position.y) !== n.y - root.y) return false;
+      if (drawn.width !== n.w || drawn.height !== n.h) return false;
+    }
+  }
+  return true;
 }
 
 /** Whether two documents' charts are the same, with what stands on them where it stands. */

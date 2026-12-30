@@ -553,7 +553,14 @@
    alarm: a ring in the accent's own colour, the way a focused field is
    marked, rather than a second colour competing with the button's fill. */
 .as-btn--dirty {
+  position: relative;
   box-shadow: 0 0 0 3px var(--as-ring);
+}
+
+/* In the button's padding, so that an edit doesn't widen the toolbar and move the canvas under the pointer. */
+.as-btn__dot {
+  position: absolute;
+  right: 3px;
 }
 
 /* Destructive, but still a ghost: a 10% wash is enough to stop the eye
@@ -1940,6 +1947,87 @@ input.as-node__captiontext {
 
 .as-root .as-node.as-node--shaped.as-node--filled {
   background: none;
+}
+
+/* ── Mind maps and fishbones (contract/trees.ts) ────────────────────────────
+   A topic is as large as its words, so there is less air round them than in a
+   card. The middle and the main branches are filled cards; what is under those
+   is words on a line, until somebody gives one a colour. */
+.as-root .as-node.as-node--topic {
+  padding: 4px 12px;
+}
+
+.as-root .as-node.as-node--words {
+  border-color: transparent;
+  background: none;
+  box-shadow: none;
+}
+
+.as-root .as-node.as-node--words.as-node--selected,
+.as-root .as-node.as-node--words:hover {
+  background: color-mix(in srgb, var(--as-node-accent) 9%, transparent);
+}
+
+.as-root .as-node--words .as-node__title {
+  overflow: visible;
+  font-weight: 500;
+}
+
+/* A short word makes a small box, and a longer one still has to be typed in it. */
+.as-node--topic .as-inline-name {
+  position: relative;
+  z-index: 2;
+  width: auto;
+  min-width: 100%;
+  field-sizing: content;
+}
+
+.as-node__fold {
+  position: absolute;
+  top: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border: 1.2px solid var(--as-node-accent);
+  border-radius: 8px;
+  background: var(--as-surface);
+  color: var(--as-text-dim);
+  font-size: 0.625rem;
+  font-weight: 700;
+  line-height: 1;
+  opacity: 0;
+  cursor: pointer;
+  transform: translateY(-50%);
+}
+
+/* A target of 24px round a 16px mark. */
+.as-node__fold::after {
+  position: absolute;
+  inset: -4px;
+  content: "";
+}
+
+.as-node__fold--right {
+  left: calc(100% + 4px);
+}
+
+.as-node__fold--left {
+  right: calc(100% + 4px);
+}
+
+.as-node__fold--shut,
+.as-node__fold:focus-visible,
+.as-node--selected > .as-node__fold,
+.react-flow__node:hover .as-node__fold {
+  opacity: 1;
+}
+
+.as-node__fold:hover {
+  background: var(--as-surface-2);
+  color: var(--as-text);
 }
 
 /* A note takes a background the same way, boxed or plain, and its words the ink. */

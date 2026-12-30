@@ -40,6 +40,7 @@ import { validatePaths } from "./paths";
 import { validateAnalyses, type SavedAnalysis } from "./analyses";
 import { validateLineage } from "./lineage-links";
 import { placeUnpositioned } from "./layout";
+import { withBranches } from "./trees";
 
 /** A node to add — anything a `DiagramNode` carries, all of it optional. */
 export type NodeInput = Partial<DiagramNode>;
@@ -372,6 +373,7 @@ export function removeZones(template: DiagramTemplate, ids: readonly string[]): 
  *
  *  - a node takes everything nested under it (its `parentId` descendants)
  *    and every edge touching any of them;
+ *  - a topic of a mind map or a fishbone takes the branch under it;
  *  - an arrow-end dot (`pointKinds`) left with no line goes too;
  *  - a zone takes only its backdrop: its members stay, with `zoneId` cleared;
  *  - path steps, saved analyses, lineage links and per-view layout that
@@ -384,7 +386,7 @@ export function removeElements(
   ids: ElementIds,
   options: RemoveOptions = {},
 ): DiagramTemplate {
-  const doomed = descendantsOf(template, ids.nodes ?? []);
+  const doomed = descendantsOf(template, withBranches(template, ids.nodes ?? []));
   const cutEdges = new Set(ids.edges ?? []);
   const goneZones = new Set(ids.zones ?? []);
   const removedEdge = (e: { id: string; source: string; target: string }) =>

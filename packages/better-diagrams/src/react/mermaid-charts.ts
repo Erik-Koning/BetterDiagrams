@@ -10,7 +10,7 @@
 import { alongScale, bandNamed, chartBoxes, isBanded, isChartKind, scaleOf, type ChartAxis } from "../contract/charts";
 import type { DiagramNode, DiagramTemplate } from "../contract/schema";
 
-const oneLine = (text: string) => String(text).replace(/\s+/g, " ").trim();
+export const oneLine = (text: string) => String(text).replace(/\s+/g, " ").trim();
 /** The words that open a statement in one of the forms, and in the text of an axis. */
 const OPENS = /^(title|acctitle|accdescr|x-axis|y-axis|quadrant|classdef|size|anchor|component|evolve|evolution|pipeline|note|annotations?|accelerator|deaccelerator|label|inertia|build|buy|outsource|market)\b/i;
 /** In a pair of double quotes when it is anything but plain words. "#2;" inside them would be read as a character's number, and go. */
@@ -20,10 +20,12 @@ const word = (text: string) => {
 };
 /** Mermaid's journey has no quotes: a colon, a semicolon or a hash would end the name. */
 const bare = (text: string) => oneLine(text).replace(/\s*[:;]\s*/g, ", ").replace(/#/g, "no. ").trim() || " ";
-const comment = (text: string) => `%% ${oneLine(text).replace(/[{}]/g, "")}`;
+export const mermaidComment = (text: string) => `%% ${oneLine(text).replace(/[{}]/g, "")}`;
 
 /** Where a value is along a scale, from 0 to 1; the middle for one that says nothing the scale has. */
 const shareOf = (axis: ChartAxis, value: number | string | undefined): number => alongScale(axis, value) ?? 0.5;
+
+const comment = mermaidComment;
 
 const round = (n: number) => String(Math.round(n * 100) / 100);
 /** A Wardley map's numbers have a decimal point, or its grammar won't have them. */

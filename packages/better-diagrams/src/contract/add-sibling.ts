@@ -41,6 +41,8 @@ import {
   type DiagramTemplate,
 } from "./schema";
 import { laneRuns } from "./shapes";
+import { addTopic, movedBetween, treeHolding } from "./tree-edit";
+import { isTopicKind } from "./trees";
 import { zoneAt } from "./zones";
 
 export interface AddSiblingOptions {
@@ -108,6 +110,11 @@ export function addSibling(template: DiagramTemplate, nodeId: string, options: A
   const byId = new Map(template.nodes.map((n) => [n.id, n]));
   const anchor = byId.get(nodeId);
   if (!anchor) return null;
+  // Beside a topic of a mind map is another one, which the map places (tree-edit.ts). Beside its middle is another map.
+  if (isTopicKind(anchor.kind) && (options.node?.kind ?? anchor.kind) === anchor.kind && treeHolding(template, nodeId)?.parent.has(nodeId)) {
+    const added = addTopic(template, nodeId, options.side ?? "after", options.node, options.containerKinds ? { containerKinds: options.containerKinds } : {})!;
+    return { template: added.template, nodeId: added.nodeId, edgeIds: added.edgeId ? [added.edgeId] : [], side: options.side ?? "after", moved: movedBetween(template, added.template) };
+  }
   const feeds = siblingFeeds(template, nodeId);
   const side = options.side ?? "after";
   const sign = side === "after" ? 1 : -1;

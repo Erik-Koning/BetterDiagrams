@@ -45,6 +45,8 @@ import {
   type DiagramTemplate,
 } from "./schema";
 import { LANE_BAND, laneRuns } from "./shapes";
+import { addTopic, movedBetween } from "./tree-edit";
+import { TOPIC_KIND, isTopicKind } from "./trees";
 import { zoneAt } from "./zones";
 
 /** The side of the box the new one goes on. */
@@ -134,6 +136,16 @@ export function addConnected(
   const byId = new Map(template.nodes.map((n) => [n.id, n]));
   const anchor = byId.get(anchorId);
   if (!anchor) return null;
+  // Under a topic of a mind map is another one, which the map places (tree-edit.ts).
+  if (isTopicKind(anchor.kind) && (options.node?.kind ?? anchor.kind) === anchor.kind) {
+    const side = options.side === "left" || options.side === "right" ? options.side : undefined;
+    const added = addTopic(template, anchorId, options.direction === "after" ? "under" : "over", options.node, { ...(options.containerKinds ? { containerKinds: options.containerKinds } : {}), ...(side && anchor.kind === TOPIC_KIND && options.direction === "after" ? { side } : {}) });
+    if (added) {
+      const edgeId = options.direction === "after" ? added.edgeId! : added.template.edges.find((e) => e.source === added.nodeId && e.target === anchorId)!.id;
+      const [from, to] = [added.template.nodes.find((n) => n.id === anchorId)!, added.template.nodes.find((n) => n.id === added.nodeId)!];
+      return { template: added.template, nodeId: added.nodeId, edgeId, side: to.x + to.w / 2 < from.x + from.w / 2 ? "left" : "right", moved: movedBetween(template, added.template) };
+    }
+  }
 
   const cards = cardParentIdsOf(template, options.containerKinds);
   const frameOf = frameResolver(template, cards);

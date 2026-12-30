@@ -8,6 +8,7 @@
  * diagrams: `.json` files that are one, or that aren't there yet.
  */
 import { CHART_USES } from "../contract/charts";
+import { TREE_STARTERS } from "../contract/tree-edit";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { displayOf, isDir, isFile, isInside, lstatOrNull, realOrResolved, writeFileAtomic } from "../disk/files";
@@ -432,7 +433,7 @@ export function folderTools({ root: folder, home, documents }: FolderToolsOption
       name: "build_better_diagram",
       title: "Add to a diagram",
       description:
-        "Adds to or reshapes an existing architecture diagram or task flow by box id, places each new or moved box beside what it hangs from, and leaves the rest of the person's arrangement alone. Prefer it to rewriting the file. A line runs from what uses to what is used, so a box hangs under the boxes that lead to it. Operations: add_beside (a sibling, fed by what feeds id), add_below (a new box id leads to), move_under (hang id under parent, its branch with it), reorder (sibling boxes in the order of ids), connect (a line from from to to), group (frame ids in a new group), add_outline (an indented list, one box per line, each under the one it's indented under), open (draw a box open, with what is inside it on this canvas), close (draw it as one box again, what is inside it a level down), put_inside (move the boxes ids into the box frame, drawn open or closed), add_chart (a frame whose boxes stand on values: a quadrant, a Wardley map, a journey map, a service blueprint, or axes of its own), put_on_chart (a new box, or the one with id, worth at on a chart), change_bands (add, rename, move or remove a chart's columns or rows, its boxes going along). They apply all together or not at all: when one can't be done nothing is written, and the answer says which and why. A later one may name a box an earlier one made: give it newId.",
+        "Adds to or reshapes an existing architecture diagram or task flow by box id, places each new or moved box beside what it hangs from, and leaves the rest of the person's arrangement alone. Prefer it to rewriting the file. A line runs from what uses to what is used, so a box hangs under the boxes that lead to it. Operations: add_beside (a sibling, fed by what feeds id), add_below (a new box id leads to), move_under (hang id under parent, its branch with it), reorder (sibling boxes in the order of ids), connect (a line from from to to), group (frame ids in a new group), add_outline (an indented list, one box per line, each under the one it's indented under), open (draw a box open, with what is inside it on this canvas), close (draw it as one box again, what is inside it a level down), put_inside (move the boxes ids into the box frame, drawn open or closed), add_chart (a frame whose boxes stand on values: a quadrant, a Wardley map, a journey map, a service blueprint, or axes of its own), put_on_chart (a new box, or the one with id, worth at on a chart), change_bands (add, rename, move or remove a chart's columns or rows, its boxes going along), add_map (a mind map or a fishbone from an indented list, which places itself), change_map (draw a map in the other style, move its branches to one side, or fold it to a number of levels). In a map, add_below, add_beside, move_under, reorder and add_outline grow and change its branches, and open and close unfold and fold what is under a topic. They apply all together or not at all: when one can't be done nothing is written, and the answer says which and why. A later one may name a box an earlier one made: give it newId.",
       inputSchema: {
         type: "object",
         properties: {
@@ -444,18 +445,18 @@ export function folderTools({ root: folder, home, documents }: FolderToolsOption
               type: "object",
               properties: {
                 op: { type: "string", enum: BUILD_OPS },
-                id: { type: "string", description: "add_beside, add_below: the box to add beside or below. move_under: the box to move. open, close: the box to draw open or closed." },
-                label: { type: "string", description: "add_beside, add_below: the new box's name (required). connect: the line's words. group: the group's name. add_chart: its title. put_on_chart: the new box's name." },
+                id: { type: "string", description: "add_beside, add_below: the box to add beside or below. move_under: the box to move. open, close: the box to draw open or closed, or the topic to unfold or fold. change_map: any topic of the map." },
+                label: { type: "string", description: "add_beside, add_below: the new box's name (required). connect: the line's words. group: the group's name. add_chart: its title. put_on_chart: the new box's name. add_map: what is in the middle (a fishbone's problem); without it, the list's one top line is." },
                 kind: { type: "string", description: "add_beside, add_below, add_outline: the new boxes' kind (see get_better_diagrams_schema). Default: the kind of the box they're added at, or most of the diagram's. close: what a plain group becomes, such as system; an element drawn open goes back to its own kind." },
-                newId: { type: "string", description: "add_beside, add_below, group, add_chart, put_on_chart: the new box's id, for a later operation to name. Default: made from its label." },
+                newId: { type: "string", description: "add_beside, add_below, group, add_chart, put_on_chart, add_map (its middle): the new box's id, for a later operation to name. Default: made from its label." },
                 side: { type: "string", enum: ["before", "after"], description: "add_beside: before or after the box. Default after." },
                 parent: { type: "string", description: "move_under: the box to hang it under." },
                 ids: { type: "array", items: { type: "string" }, description: "reorder: sibling boxes in their new order. group: the boxes to frame, all in one frame. put_inside: the boxes to move." },
                 from: { type: "string", description: "connect: the box the line leads from (the one that uses)." },
                 to: { type: "string", description: "connect: the box the line leads to (the one used)." },
-                text: { type: "string", description: "add_outline: the indented list, one box per line." },
+                text: { type: "string", description: "add_outline: the indented list, one box per line. add_map: the map as an indented list, one topic per line; a fishbone without one starts with its style's usual categories." },
                 under: { type: "string", description: "add_outline: the box its top lines hang under. Default: they're new top boxes." },
-                frame: { type: "string", description: "add_outline without under: the group or box whose inside the new top boxes go in. Default: the top of the diagram. put_inside: the box to move them into. Default: the top canvas. add_chart: the box to put the chart in. Default: the top canvas." },
+                frame: { type: "string", description: "add_outline without under: the group or box whose inside the new top boxes go in. Default: the top of the diagram. put_inside: the box to move them into. Default: the top canvas. add_chart, add_map: the box to put it in. Default: the top canvas." },
                 axes: { type: ["string", "object"], description: `add_chart: ${CHART_USES.join(", ")}, or { "use"?, "x", "y", "quadrants"? }, each of x and y a scale { "label"?, "from"?, "to"?, "min"?, "max"? } or named columns or rows { "bands": ["…"] }. With "use": "journey" or "blueprint", give x's bands: the stages.` },
                 chart: { type: "string", description: "put_on_chart, change_bands: the chart. put_on_chart leaves it out for a box that is on one already." },
                 at: { type: "object", description: "put_on_chart: what the box is worth, { \"x\", \"y\", \"level\"? }: a number on a scale (0 to 1 unless the axis says otherwise, y going up), a column's or row's name on bands, and in a row with a curve a level from 0 to 1. What it leaves out stays as it was." },
@@ -464,6 +465,9 @@ export function folderTools({ root: folder, home, documents }: FolderToolsOption
                 band: { type: "string", description: "change_bands: the column or row to rename, move or remove, by name." },
                 name: { type: "string", description: "change_bands: the new name, for add and rename." },
                 after: { type: "string", description: "change_bands: the column or row it goes after, for add and move. Default: add at the end, move to the start." },
+                style: { type: "string", enum: TREE_STARTERS.map((s) => s.id), description: "add_map: mind-map, fishbone (people, process, equipment, materials, measurement, environment), fishbone-service (policy, process, people, place) or fishbone-support (surroundings, suppliers, systems, skills). Default mind-map. change_map: mind-map or fishbone." },
+                sides: { type: "string", enum: ["both", "left", "right"], description: "change_map: where a mind map's main branches go." },
+                levels: { type: ["integer", "string"], description: "change_map: how many levels to show, the rest folded away, or \"all\"." },
               },
               required: ["op"],
             },

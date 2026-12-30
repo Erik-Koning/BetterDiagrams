@@ -291,6 +291,9 @@ import { arrangeBest, arrangeSelection, autoPlace, polishLayout, straightenLines
 import { lintLayout } from "../contract/layout-lint";
 import { besideDates, hasRoadmapWork, isRoadmap, roadmapAxisOf, roadmapDragPatch, settleRoadmap, unscheduledEdge } from "../contract/roadmap";
 import { chartSize, hasCharts, isBanded, isChartKind, type ChartAt, type ChartAxes } from "../contract/charts";
+import { isBranch, isTopicKind, topicsOf, treeStyleOf } from "../contract/trees";
+import { TREE_STARTERS, foldTopics, treeHolding } from "../contract/tree-edit";
+import { roomForTrees } from "../contract/tree-room";
 import { CHART_STARTERS, changeBands, chartFromLanes, roomForCharts, wardleyLanes, type BandChange } from "../contract/chart-edit";
 import { collapseJunctions, junctionTables } from "../contract/junctions";
 import {
@@ -327,6 +330,7 @@ import { drawnFrames } from "../contract/schema";
 import { wayOut } from "../contract/through";
 import { BOUNDARY_VIEW_TEXT, LevelAbsent, LevelAddControls, LevelPickBar, LevelPlaceControl, levelSideText } from "./LevelControls";
 import { levelDrift, useLevelAdding, type LevelPick } from "./use-level-adding";
+import { useTreeEditing } from "./use-tree-editing";
 import { addOutside, clearLevelPlaces, dropOnLevel, leaveLevel, levelSidesOf, linesBetween, setLevelSide, showOnLevel, showOnLevelAbove, sideOfFrame, unjoinedBy } from "../contract/level-edit";
 import { StudioContext, type NodeDecoration } from "./context";
 import { useToday } from "./today";
@@ -373,6 +377,8 @@ import {
   shownFrom,
   applyTimelineView,
   canvasBoxes,
+  drawsTrees,
+  topicsPicked,
   sameCharts,
   sortByDepth,
 } from "./studio-utils";
@@ -409,6 +415,7 @@ const SELECTED_EDGE_ELEVATION = SELECT_ELEVATION * 2;
 const FIT_MAX_ZOOM = 1.25;
 /** No folds stepped into: one array, so a level without any keeps its identity. */
 const NO_FOLDS: readonly string[] = [];
+const NO_TOPICS: ReadonlyMap<string, boolean> = new Map();
 /** The margin a fit leaves: a share of the view, or that with one side given in pixels. */
 type FitPadding = NonNullable<FitViewOptions["padding"]>;
 /** A canvas narrower than this has no room to give the legend; the fit ignores it. */
@@ -1771,10 +1778,26 @@ function StudioInner({
    */
   const [foldOverride, setFoldOverride] = useState<GroupContents | null>(null);
   useEffect(() => {
-    if (!readOnly) setFoldOverride(null);
+    if (!readOnly) {
+      setFoldOverride(null);
+      setTopicOverrides(NO_TOPICS);
+    }
   }, [readOnly]);
   /** What the canvas is rendered under — the override while it stands, else nothing. */
   const viewFold: GroupContents | null = readOnly ? foldOverride : null;
+  /** The same for the topics of a mind map: what a viewer folded or unfolded, for themselves. */
+  const [topicOverrides, setTopicOverrides] = useState(NO_TOPICS);
+  const viewTopics = readOnly ? topicOverrides : NO_TOPICS;
+  /** The document as a viewer has folded its maps, what is beside one moved out of the way of what they opened. */
+  const asFolded = useCallback(
+    (doc: DiagramTemplate): DiagramTemplate => {
+      if (!viewTopics.size) return doc;
+      const opts = { containerKinds: registry.containerKinds };
+      const those = (folded: boolean) => [...viewTopics].flatMap(([id, is]) => (is === folded ? [id] : []));
+      return roomForTrees(doc, foldTopics(foldTopics(doc, those(false), false, opts), those(true), true, opts), opts);
+    },
+    [viewTopics, registry.containerKinds],
+  );
   /**
    * A read-only viewer's own say on the assignees' name tabs (see
    * `settings.assignees`), the way `foldOverride` is on the fold: a view,
@@ -2239,6 +2262,8 @@ function StudioInner({
    * while passing every non-StrictMode test.
    */
   const baseRef = useRef<DiagramTemplate>(initialTemplate);
+  /** Whether the canvas has a viewer's own folds in it (`viewTopics`). */
+  const rfTopicsRef = useRef(false);
 
   /**
    * The latest derived document, for event handlers (copy, tidy, export…).
@@ -2267,6 +2292,13 @@ function StudioInner({
       // round the frame is where that document put it, and against any other
       // everything the level moved by itself would read as moved by hand.
       const focus = rfFocusRef.current;
+      // A viewer folded a map for themselves: what that hides is not gone, and nothing here is an edit but a group they closed.
+      if (rfTopicsRef.current) {
+        const shut = new Map(n.map((node) => [node.id, !!(node.data as { collapsed?: boolean }).collapsed]));
+        const other = (b: DiagramNode) => shut.has(b.id) && !isTopicKind(b.kind) && shut.get(b.id) !== !!b.collapsed;
+        const base = baseRef.current;
+        return base.nodes.some(other) ? { ...base, nodes: base.nodes.map((b) => (other(b) ? { ...b, collapsed: shut.get(b.id) } : b)) } : base;
+      }
       if (focus && drawnForReader(n)) return assignZonesByGeometry(shownFrom(n) ?? baseRef.current, { containerKinds: registry.containerKinds });
       const lifted = focus
         ? liftScopedReactFlow(n, e, focus, {
@@ -2327,7 +2359,8 @@ function StudioInner({
    * geometry (see the `measured` carry below).
    */
   const canvasOf = useCallback(
-    (doc: DiagramTemplate, focus: string | null): { nodes: Node[]; edges: Edge[] } => {
+    (whole: DiagramTemplate, focus: string | null): { nodes: Node[]; edges: Edge[] } => {
+      const doc = asFolded(whole);
       const scoped = !focus ? doc : viewLevel ? scopedView(doc, focus, levelOptions) : levelView(doc, focus, registry.containerKinds, showHidden);
       // A viewer's fold override is applied to the VIEW document only — the
       // base the canvas is judged against stays the document as written.
@@ -2337,7 +2370,7 @@ function StudioInner({
       const rf = toReactFlow(viewDoc, registryKinds(registry, showHidden)) as { nodes: Node[]; edges: Edge[] };
       return focus ? decorateLevel(rf, doc, levelOwnLines(doc, focus, levelOptions), !!viewLevel) : rf;
     },
-    [registry, showHidden, viewFold, viewLevel, levelOptions],
+    [registry, showHidden, viewFold, viewLevel, levelOptions, asFolded],
   );
 
   const materializeTemplate = useCallback(
@@ -2366,9 +2399,10 @@ function StudioInner({
       meta.current = doc.meta;
       baseRef.current = doc; // materialization point
       templateRef.current = doc;
-      zoneSignatureRef.current = viewSignatureOf(doc, showHidden, top, registry.containerKinds, viewFold, viewLevelKey);
+      zoneSignatureRef.current = viewSignatureOf(doc, showHidden, top, registry.containerKinds, viewFold, viewLevelKey, viewTopics);
       rfIncludesHiddenRef.current = showHidden;
       rfFocusRef.current = top;
+      rfTopicsRef.current = viewTopics.size > 0;
       const rf = canvasOf(doc, top);
       const fresh = rf.nodes;
 
@@ -2418,7 +2452,7 @@ function StudioInner({
       setEdges(outEdges);
       return { nodes: outNodes, edges: outEdges };
     },
-    [registry, showHidden, viewFold, viewLevelKey, flow, setNodes, setEdges, setSelection, canvasOf],
+    [registry, showHidden, viewFold, viewLevelKey, viewTopics, flow, setNodes, setEdges, setSelection, canvasOf],
   );
 
   // ── What the host hears beside onChange ───────────────────────────────────
@@ -2546,7 +2580,9 @@ function StudioInner({
       // And a chart that had to grow for what was put on it makes room round itself.
       const opts = { containerKinds: registry.containerKinds };
       const onCanvas = hasCharts(edited.nodes) ? canvasBoxes(n, edited) : edited;
-      const next = askHost(settleRoadmap(onCanvas === edited ? edited : roomForCharts(onCanvas, edited, opts), opts));
+      // So does a mind map that grew.
+      const roomy = roomForTrees(baseRef.current, onCanvas === edited ? edited : roomForCharts(onCanvas, edited, opts), opts);
+      const next = askHost(settleRoadmap(roomy, opts));
       if (next === null) {
         // Refused: the canvas already shows the edit, so put back the
         // document it was made on — what an undo does, with nothing to undo.
@@ -2556,7 +2592,8 @@ function StudioInner({
       // The boxes of a chart stand on their values, wherever on it one was let
       // go of: the canvas shows the document, not the hand. And the document
       // the next edit is read against is this one.
-      if (next !== edited || onCanvas !== edited || !sameCharts(baseRef.current, next)) ({ nodes: n, edges: e } = materializeTemplate(next));
+      // A mind map places itself, so an edit to one moves what nobody touched.
+      if (next !== edited || onCanvas !== edited || !sameCharts(baseRef.current, next) || !drawsTrees(n, baseRef.current, next)) ({ nodes: n, edges: e } = materializeTemplate(next));
       // The snapshot carries the full document so undo can re-materialize it
       // instead of re-deriving against whatever frame is current by then —
       // undoing across a provider toggle must not re-judge (and lose) nodes.
@@ -2744,7 +2781,7 @@ function StudioInner({
     // and commit it into the new one.
     const live = templateRef.current;
     if (live !== template) return;
-    const signature = viewSignatureOf(template, showHidden, focusId, registry.containerKinds, viewFold, viewLevelKey);
+    const signature = viewSignatureOf(template, showHidden, focusId, registry.containerKinds, viewFold, viewLevelKey, viewTopics);
     if (signature === zoneSignatureRef.current) return;
     // The document part alone decides whether this rebuild is an EDIT
     // (provider switch, collapse — belongs in undo, host must hear) or a pure
@@ -2793,7 +2830,7 @@ function StudioInner({
       deferredCommit.current = null;
       commit(next.nodes, next.edges, doc, pending?.coalesce);
     }
-  }, [template, focusId, materializeTemplate, showHidden, viewFold, viewLevelKey, commit, flow, setNodes, registry]);
+  }, [template, focusId, materializeTemplate, showHidden, viewFold, viewLevelKey, viewTopics, commit, flow, setNodes, registry]);
 
   /**
    * Keep a level's own work up with its contents.
@@ -2858,14 +2895,9 @@ function StudioInner({
       // The declaration is truth on import: a generated document usually gets
       // membership right and coordinates approximately right, so move the node
       // to match its declared zone rather than dropping the membership.
-      const validated = askHost(
-        settleRoadmap(
-          snapNodesIntoZones(validateTemplate(incoming, registryValidateOptions(registry)), {
-            containerKinds: registry.containerKinds,
-          }),
-          { containerKinds: registry.containerKinds },
-        ),
-      );
+      const opts = { containerKinds: registry.containerKinds };
+      const inZones = snapNodesIntoZones(validateTemplate(incoming, registryValidateOptions(registry)), opts);
+      const validated = askHost(settleRoadmap(roomForTrees(baseRef.current, inZones, opts), opts));
       if (validated === null) return false;
       const next = materializeTemplate(validated, select);
       commitHistory(
@@ -2943,6 +2975,9 @@ function StudioInner({
     [registry],
   );
 
+  /** Growing a mind map or a fishbone: use-tree-editing.ts, set up further down with what it needs. */
+  const treesRef = useRef<ReturnType<typeof useTreeEditing> | null>(null);
+
   /** Put a chart on the canvas, ready made or bare, clear of what is there. */
   const addChart = useCallback(
     (axes: ChartAxes, label: string) => {
@@ -2973,6 +3008,8 @@ function StudioInner({
     (kind: string) => {
       if (readOnly) return;
       if (isChartKind(kind)) return addChart(CHART_STARTERS[0].axes, "New chart");
+      // A topic is the middle of a map, ready to grow.
+      if (isTopicKind(kind)) return treesRef.current?.insert(treeStyleOf(kind) === "mind" ? "mind-map" : "fishbone");
       const node = freshNode(kind);
       const w = node.width!;
       const h = node.height!;
@@ -3125,6 +3162,8 @@ function StudioInner({
           // With the registry, or an extension kind pasted from another tab
           // is coerced back to a plain "service".
           source = parseFragment(text, registryValidateOptions(registry));
+          // A list, as an outline or a note has one: topics.
+          if (!source && treesRef.current?.pasteText(text, selectionRef.current.nodes)) return;
           if (!source) {
             // Text on the clipboard, but not ours. A run of pastes from
             // elsewhere must not keep cascading either.
@@ -3137,6 +3176,8 @@ function StudioInner({
         }
       }
       if (!source?.nodes.length && !source?.zones?.length) return;
+      // Topics go under the topic that is picked, as a list pasted there does.
+      const under = source.nodes.some((n) => isTopicKind(n.kind)) ? (treesRef.current?.topicOf(selectionRef.current.nodes) ?? null) : null;
 
       // The cascade is about repeat pastes of the SAME thing. A different
       // fragment — copied in another tab, or a second copy here — starts over,
@@ -3153,13 +3194,14 @@ function StudioInner({
         ...registryValidateOptions(registry),
         offset: PASTE_OFFSET * ++pasteStep.current,
         into: rfFocusRef.current,
+        under,
       });
       // Selected as it lands, so it can be dragged away immediately. Never
       // as a follow-up `setNodes` on a timer: that second write is what
       // stripped every line off the canvas (see materializeTemplate).
       const beside = next.nodes.filter((n) => n.outside && newNodeIds.includes(n.id));
-      // Beside a level's frame a copy goes to the end of its side, which may be off the screen.
-      applyTemplate(next, { fit: beside.length > 0, select: { nodes: newNodeIds } });
+      // Beside a level's frame a copy goes to the end of its side, and a whole map below what is there: off the screen, it may be.
+      applyTemplate(next, { fit: beside.length > 0 || newNodeIds.some((id) => treeHolding(next, id)?.root === id), select: { nodes: topicsPicked(next, newNodeIds) } });
       const parts = [
         newNodeIds.length ? `${newNodeIds.length} node${newNodeIds.length === 1 ? "" : "s"}` : "",
         newZoneIds.length ? `${newZoneIds.length} zone${newZoneIds.length === 1 ? "" : "s"}` : "",
@@ -3189,7 +3231,7 @@ function StudioInner({
     });
     // Selected as they land, so they can be dragged away immediately (and not
     // by a deferred `setNodes` — see materializeTemplate for why that broke).
-    applyTemplate(next, { fit: next.nodes.some((n) => n.outside && newNodeIds.includes(n.id)), select: { nodes: newNodeIds } });
+    applyTemplate(next, { fit: next.nodes.some((n) => n.outside && newNodeIds.includes(n.id)) || newNodeIds.some((id) => treeHolding(next, id)?.root === id), select: { nodes: topicsPicked(next, newNodeIds) } });
     const what = zoneIds.length
       ? `${zoneIds.length} zone${zoneIds.length === 1 ? "" : "s"} + ${newNodeIds.length} node${newNodeIds.length === 1 ? "" : "s"}`
       : `${newNodeIds.length} node${newNodeIds.length === 1 ? "" : "s"}`;
@@ -5596,6 +5638,7 @@ function StudioInner({
       if (readOnly) return;
       const source = flow.getNode(sourceId);
       if (!source) return;
+      if (treesRef.current?.addOnSide(sourceId, side)) return;
       const blank = freshNode((source.data as DiagramNodeData).kind);
       // Beside a level's frame, the next one goes beside it too.
       const besides = (source.data as DiagramNodeData).outside;
@@ -5985,7 +6028,7 @@ function StudioInner({
    * commit re-derives it from geometry, and a set that changed every frame
    * would enrol whatever the region swept over on its way past.
    */
-  const zoneDrag = useRef<{ ids: string[]; last: { x: number; y: number } } | null>(null);
+  const zoneDrag = useRef<{ ids: string[]; last: { x: number; y: number }; lines?: ReadonlySet<string> } | null>(null);
 
   const altDragOrigins = useRef<Map<string, { x: number; y: number }> | null>(null);
   /** Ties an alt-drag's clone and its move into one undo entry. */
@@ -6006,6 +6049,11 @@ function StudioInner({
           new Set(flow.getNodes().map((n) => n.id)),
         );
         if (ids.length) zoneDrag.current = { ids, last: { ...node.position } };
+      }
+      // A topic takes what is under it along, and the lines between them.
+      const riders = readOnly ? [] : (treesRef.current?.ridersOf(dragged) ?? []);
+      if (riders.length || (!readOnly && dragged.some((n) => treesRef.current?.topicOf([n.id])))) {
+        zoneDrag.current = { ids: riders, last: { ...node.position }, lines: new Set([...riders, ...dragged.map((n) => n.id)]) };
       }
       roadmapDragFrom.current =
         !readOnly && isRoadmap(templateRef.current)
@@ -6047,6 +6095,8 @@ function StudioInner({
       const dy = node.position.y - state.last.y;
       if (!dx && !dy) return;
       state.last = { ...node.position };
+      if (state.lines) treesRef.current?.carryLines(state.lines, dx, dy);
+      if (!state.ids.length) return;
       const ids = new Set(state.ids);
       setNodes((current) =>
         current.map((n) =>
@@ -6196,7 +6246,7 @@ function StudioInner({
   );
 
   const onNodeDrag = useCallback(
-    (_event: unknown, node: Node, dragged: Node[]) => {
+    (event: unknown, node: Node, dragged: Node[]) => {
       if (readOnly) return;
       dragZoneMembers(node);
       const boxOf = (id: string) => {
@@ -6216,7 +6266,16 @@ function StudioInner({
       // answer from the one the drop gives.
       const cx = self.x + self.w / 2;
       const cy = self.y + self.h / 2;
-      const movingIds = new Set(dragged.map((n) => n.id));
+      const movingIds = new Set([...dragged.map((n) => n.id), ...(zoneDrag.current?.lines ?? [])]);
+      // A topic goes where the map has room for it: under the one it is held over, or between two.
+      const topicDrop = zoneDrag.current?.lines ? treesRef.current?.dropOf(event, node, dragged) : null;
+      if (topicDrop || (zoneDrag.current?.lines && treesRef.current?.allBranches(dragged))) {
+        const by = topicDrop && topicDrop.place !== "under" ? boxOf(topicDrop.at) : null;
+        setDropTargetId(topicDrop?.place === "under" ? topicDrop.at : null);
+        setDragGuides(by ? { axis: "y", at: topicDrop!.place === "before" ? by.y - 4 : by.y + by.h + 4, from: by.x, to: by.x + by.w } : null);
+        pendingSnap.current = null;
+        return;
+      }
       const holding = roadmapDragFrom.current ? framesAround(flow.getNodes(), node.id) : null;
       let over: string | null = null;
       let overRank = -1;
@@ -6267,7 +6326,7 @@ function StudioInner({
   );
 
   const onNodeDragStop = useCallback(
-    (_event: unknown, node: Node, dragged: Node[]) => {
+    (event: unknown, node: Node, dragged: Node[]) => {
       // The last pointer move can land after the final `onNodeDrag`, so the
       // members settle here too before the gesture is forgotten.
       dragZoneMembers(node);
@@ -6284,6 +6343,7 @@ function StudioInner({
       altDragCommitKey.current = null;
       finishAltDrag();
       const dragKey = altDragCommitKey.current ?? undefined;
+      if (treesRef.current?.drop(event, node, dragged)) return;
 
       // Let go of over a closed element: inside it, on the level a click down.
       const closed = roadmapFrom || dragKey ? null : closedUnder(node, new Set(dragged.map((n) => n.id)));
@@ -9389,7 +9449,8 @@ function StudioInner({
     const counts = new Map<string, number>();
     for (const edge of viewEdges) {
       const relation = (edge.data as DiagramEdgeData | undefined)?.relation;
-      if (!relation || edge.hidden) continue;
+      // What a branch of a mind map says, its place says.
+      if (!relation || edge.hidden || isBranch(relation)) continue;
       counts.set(relation, (counts.get(relation) ?? 0) + 1);
     }
     const ids = [
@@ -9493,6 +9554,26 @@ function StudioInner({
     // hierarchy is up there is no canvas to report it.
     setSelection([], []);
   }, [setNodes, setEdges, setSelection]);
+
+  // ── Growing a mind map or a fishbone: use-tree-editing.ts ───────────────
+  const trees = useTreeEditing({
+    readOnly,
+    registry,
+    templateRef,
+    focusRef: rfFocusRef,
+    dateRef: timelineAtRef,
+    canvasRef,
+    flow,
+    setNodes,
+    setEdges,
+    applyTemplate,
+    asFolded,
+    foldInView: useCallback((id: string, folded: boolean) => setTopicOverrides((was) => new Map(was).set(id, folded)), []),
+    setRenamingId,
+    showToast,
+    undoKey: `${isMac() ? "⌘" : "Ctrl+"}Z`,
+  });
+  treesRef.current = trees;
 
   // ── Filling the sides of a box's own level: use-level-adding.ts ─────────
   const levelAdd = useLevelAdding({
@@ -10134,6 +10215,9 @@ function StudioInner({
         }
       }
 
+      // ── A topic picked: Tab, Enter and the arrows grow and walk its map ──
+      if (!activeDiffBase && !hierarchyOnRef.current && !hotspotsOnRef.current && !selectedEdgeIds.length && treesRef.current?.handleKey(event, selectedNodeIds, editing)) return;
+
       // ── Rename the selection in place — on the hierarchy's cell, too ──
       if (
         (editing || (hierarchyOnRef.current && !readOnly && !activeDiffBase)) &&
@@ -10566,6 +10650,8 @@ function StudioInner({
       renamingId,
       setRenamingId,
       addMoreLike: focusId && !readOnly ? addMoreLike : undefined,
+      topics: readOnly ? undefined : trees,
+      foldTopic: trees.fold,
       showToast,
       // No menu to open leaves a row inert: a click selects its table and a
       // right-click is the browser's, as on any other part of the card.
@@ -10591,7 +10677,7 @@ function StudioInner({
       ruleEdgeStyles: ruleMatches.edges,
       resizeIcons,
     }),
-    [resizeIcons, registry, readOnly, studioMode, tagFilter, showTeams, assigneesShown, fitNames, showLinks, commitLater, beginZoneResize, endZoneResize, onNavigateFile, focusContext, drillInto, navigateToNode, childCounts, captionSideOf, numbers, renamingId, addMoreLike, focusId, showToast, openFieldMenu, pinnedFields, shownHighlights, dimmedIds, pickDims, analysis.tint, blockedIds, sharedTaskStates, nodeDecorations, taskLabelOf, assigneeColorOf, personPreview, personFocus, taskGraph, taskFilterIds, today, notation, ruleMatches, currentUser, fieldLabelOf],
+    [resizeIcons, registry, readOnly, studioMode, tagFilter, showTeams, assigneesShown, fitNames, showLinks, commitLater, beginZoneResize, endZoneResize, onNavigateFile, focusContext, drillInto, navigateToNode, childCounts, captionSideOf, numbers, renamingId, addMoreLike, trees, focusId, showToast, openFieldMenu, pinnedFields, shownHighlights, dimmedIds, pickDims, analysis.tint, blockedIds, sharedTaskStates, nodeDecorations, taskLabelOf, assigneeColorOf, personPreview, personFocus, taskGraph, taskFilterIds, today, notation, ruleMatches, currentUser, fieldLabelOf],
   );
   /** Right-clicked: a level's own frame alone, or nothing but elements from elsewhere. */
   const onlyFrame = selectedNodeIds.length === 1 && isBoundaryNodeId(selectedNodeIds[0]!);
@@ -10928,6 +11014,23 @@ function StudioInner({
                   >
                     <div className="as-menu__label">{label}</div>
                     <div className="as-menu__hint">{hint}</div>
+                  </button>
+                ))}
+                <div className="as-menu__sep" role="separator" />
+                {/* A map that grows from its middle, and places itself. */}
+                {TREE_STARTERS.map(({ id, label, description }) => (
+                  <button
+                    key={id}
+                    type="button"
+                    role="menuitem"
+                    className="as-menu__item"
+                    onClick={() => {
+                      trees.insert(id);
+                      setOpenMenu(null);
+                    }}
+                  >
+                    <div className="as-menu__label">{label}</div>
+                    <div className="as-menu__hint">{description}</div>
                   </button>
                 ))}
                 <div className="as-menu__sep" role="separator" />
@@ -12342,7 +12445,8 @@ function StudioInner({
                       : `Everything is saved (${modKey}S)`
                 }
               >
-                {saving ? "Saving…" : dirty ? "Save •" : "Save"}
+                {/* The dot keeps its room when there is none, so that the first edit doesn't rewrap the toolbar and move the canvas under the pointer. */}
+                {saving ? "Saving…" : dirty ? <>Save<span className="as-btn__dot"> •</span></> : "Save"}
               </button>
             ) : null}
           </div>
@@ -12950,8 +13054,9 @@ function StudioInner({
                 key={quickAddFrom.id}
                 nodeId={quickAddFrom.id}
                 kindLabel={kindDef(registry, (quickAddFrom.data as DiagramNodeData).kind).label}
-                // A task's assignee tabs hang one 16px row under its box.
-                hangBelow={hasAssigneeStrip(quickAddFrom.data as DiagramNodeData) ? 16 : 0}
+                // A task's assignee tabs hang one 16px row under its box, and a topic's fold mark stands off its outer side.
+                hang={hasAssigneeStrip(quickAddFrom.data as DiagramNodeData) ? { bottom: 16 } : trees.foldSide(quickAddFrom.data as DiagramNodeData)}
+                titles={trees.sideTitles(quickAddFrom.id)}
                 // Zones don't apply on a drilled-in canvas (see onNodeDragStop).
                 tint={containerInk(quickAddFrom, nodes, focusId ? [] : (template.zones ?? []), registry)}
                 onAdd={(side) => quickAdd(quickAddFrom.id, side)}
@@ -13075,7 +13180,7 @@ function StudioInner({
                 nodeColor={(node) =>
                   isZoneNodeId(node.id)
                     ? zoneInk(registry, (node.data as unknown as ZoneNodeData).zone)
-                    : kindDef(registry, (node.data as DiagramNodeData).kind).accent
+                    : ((node.data as DiagramNodeData).topic?.color ?? kindDef(registry, (node.data as DiagramNodeData).kind).accent)
                 }
               />
             ) : null}
@@ -13983,6 +14088,69 @@ function StudioInner({
                           close={closeContext}
                         />
                       ))}
+                      <hr className="as-context__rule" />
+                    </>
+                  );
+                })()}
+                {(() => {
+                  // A topic's menu leads with growing its map.
+                  if (contextMenu.kind !== "node" || selectedDocNodeIds.length !== 1) return null;
+                  const id = selectedDocNodeIds[0]!;
+                  const tree = treeHolding(template, id);
+                  if (!tree) return null;
+                  const root = tree.root === id;
+                  const word = tree.style === "mind" ? "topic" : "cause";
+                  const main = tree.parent.get(id) === tree.root;
+                  const under = tree.children.get(id)?.length ?? 0;
+                  const folded = !!template.nodes.find((n) => n.id === id)?.collapsed;
+                  return (
+                    <>
+                      <ContextItem label={root && tree.style === "fish" ? "Add a category" : `Add a ${word} under it`} hint="Tab" onPick={() => trees.add(id, "under")} close={closeContext} />
+                      {root ? null : (
+                        <>
+                          <ContextItem label={main && tree.style === "fish" ? "Add a category after it" : `Add a ${word} after it`} hint="Enter" onPick={() => trees.add(id, "after")} close={closeContext} />
+                          <ContextItem label={`Put a ${word} over it`} hint={`${modKey}Enter`} onPick={() => trees.add(id, "over")} close={closeContext} />
+                        </>
+                      )}
+                      {under ? <ContextItem label={folded ? "Unfold" : "Fold away what is under it"} hint="/" onPick={() => trees.fold(id)} close={closeContext} /> : null}
+                      {root && topicsOf(tree).some((t) => tree.parent.get(t) !== undefined && tree.children.get(t)?.length) ? (
+                        <>
+                          <ContextItem label="Fold to the main branches" onPick={() => trees.foldTo(id, 1)} close={closeContext} />
+                          <ContextItem label="Unfold everything" onPick={() => trees.foldTo(id, null)} close={closeContext} />
+                        </>
+                      ) : null}
+                      {root && tree.style === "mind" && under > 1 ? (
+                        <div className="as-context__chips" role="group" aria-label="Which side the branches are on">
+                          <span className="as-context__chips-label">Branches</span>
+                          {([["left", "Left"], ["both", "Both sides"], ["right", "Right"]] as const).map(([how, label]) => (
+                            <button
+                              key={how}
+                              type="button"
+                              role="menuitem"
+                              className="as-context__chip"
+                              onClick={() => {
+                                trees.balance(id, how);
+                                closeContext();
+                              }}
+                            >
+                              {label}
+                            </button>
+                          ))}
+                        </div>
+                      ) : null}
+                      <ContextItem label="Copy as a list" hint="Indented" onPick={() => void trees.copyOutline(id)} close={closeContext} />
+                      {root ? (
+                        <ContextItem
+                          label={tree.style === "mind" ? "Turn into a fishbone" : "Turn into a mind map"}
+                          onPick={() => trees.restyle(id, tree.style === "mind" ? "fish" : "mind")}
+                          close={closeContext}
+                        />
+                      ) : (
+                        <>
+                          <ContextItem label="Make it a map of its own" onPick={() => trees.detach(id)} close={closeContext} />
+                          {under ? <ContextItem label="Remove it, keep what is under it" onPick={() => trees.lift(id)} close={closeContext} /> : null}
+                        </>
+                      )}
                       <hr className="as-context__rule" />
                     </>
                   );

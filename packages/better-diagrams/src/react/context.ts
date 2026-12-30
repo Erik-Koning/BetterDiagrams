@@ -162,6 +162,20 @@ export interface StudioContextValue {
    */
   addMoreLike?: ((id: string, name: string, names: string[]) => void) | undefined;
   /**
+   * What a topic of a mind map or a fishbone does for itself: takes a name, a
+   * key pressed while it is typed, and more like it. Absent where the canvas
+   * can't be edited.
+   */
+  topics?:
+    | {
+        rename: (id: string, label: string) => void;
+        named: (id: string, key: "enter" | "tab" | "shift-tab") => void;
+        more: (id: string, name: string, names: readonly string[]) => void;
+      }
+    | undefined;
+  /** Fold or unfold what is under a topic: in the document, or for a reader in what they see of it. */
+  foldTopic?: ((id: string) => void) | undefined;
+  /**
    * Say something in the editor's status strip.
    *
    * Renderers need it for the gestures they own: a refused bend, a drop that

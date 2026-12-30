@@ -18,6 +18,8 @@ import {
 } from "./schema";
 
 import { besideOnChart, isChartKind, type ChartAt } from "./charts";
+import { standTreesClear, withBranches } from "./trees";
+import { moveTopics } from "./tree-edit";
 
 /** Marks a template as a clipboard fragment rather than a whole document. */
 export const FRAGMENT_MARKER = "better-diagrams/fragment";
@@ -56,7 +58,8 @@ export interface FragmentHome {
  * that set.
  *
  * Descendants come along automatically: copying a group without its children
- * would paste an empty box, which is never what was meant. Edges with only one
+ * would paste an empty box, which is never what was meant. So does what is
+ * under a topic of a mind map or a fishbone. Edges with only one
  * end in the selection are dropped — the other end won't exist in the paste.
  *
  * `opts.zones` copies zones as SUBJECTS: the zone itself plus every node
@@ -78,7 +81,7 @@ export function copyFragment(
   const subjects = (opts.zones ?? []).filter((id) => zoneById.has(id));
   const subjectSet = new Set(subjects);
 
-  const selected = new Set(selectedIds);
+  const selected = new Set(withBranches(template, selectedIds));
   // A subject zone brings its members — before descendant growth, so a
   // member group's children come along too.
   for (const node of template.nodes) {
@@ -177,8 +180,21 @@ export function pasteFragment(
     makeId?: (prefix: string) => string;
     /** The box whose own level the copies land on; the top level when left out. */
     into?: string | null;
+    /** A topic of a mind map or a fishbone the pasted topics go under. */
+    under?: string | null;
   } & ValidateOptions = {},
 ): PasteResult {
+  const pasted = pasteAsIs(template, fragment, options);
+  const { under } = options;
+  // A tree that lands whole stands clear of what is there; one put on another is placed by that.
+  const kinds = options.containerKinds ?? CONTAINER_KINDS;
+  const clear = standTreesClear(pasted.template, pasted.newNodeIds, kinds);
+  const grown = under ? moveTopics(clear, pasted.newNodeIds, under, "under", { containerKinds: kinds }) : null;
+  return { ...pasted, template: grown?.template ?? clear };
+}
+
+/** The paste itself: everything a step along from where it was, trees too. */
+function pasteAsIs(template: DiagramTemplate, fragment: DiagramTemplate, options: Parameters<typeof pasteFragment>[2] = {}): PasteResult {
   const offset = options.offset ?? 28;
   let counter = 0;
   const makeId =
@@ -416,7 +432,7 @@ export function duplicateWithConnections(
 
   // Those lines are among the boundary ones here, and are not to be copied twice.
   for (const home of Object.values(fragment.meta?.homes ?? {})) delete home.lines;
-  const pasted = pasteFragment(template, fragment, options);
+  const pasted = pasteAsIs(template, fragment, options);
 
   const taken = new Set([
     ...pasted.template.nodes.map((n) => n.id),
@@ -465,9 +481,10 @@ export function duplicateWithConnections(
 
   return {
     ...pasted,
-    template: validateTemplate(
-      { ...pasted.template, meta, edges: [...pasted.template.edges, ...reattached] },
-      options,
+    template: standTreesClear(
+      validateTemplate({ ...pasted.template, meta, edges: [...pasted.template.edges, ...reattached] }, options),
+      pasted.newNodeIds,
+      options.containerKinds ?? CONTAINER_KINDS,
     ),
   };
 }

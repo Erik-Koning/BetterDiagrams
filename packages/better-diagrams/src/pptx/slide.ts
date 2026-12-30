@@ -312,10 +312,11 @@ export function buildSlide(input: SlideInput): BuiltSlide {
       return { body, extras: [...rest(), ...iconEls, captionEl] };
     }
 
-    // A card: one shape, its name and description its own text.
+    // A card: one shape, its name and description its own text. A topic out along a branch is set lighter.
+    const titleWeight = ((node as ViewNode).topic?.level ?? 0) > 1 ? 500 : 600;
     const paint = bodyPaint();
     const iconEls = icon(true);
-    const titleAt = cmds.flatMap((c, i) => (!used.has(i) && c.op === "text" && c.weight === 600 && pieceOf(c.text, node.label) ? [i] : []));
+    const titleAt = cmds.flatMap((c, i) => (!used.has(i) && c.op === "text" && c.weight === titleWeight && pieceOf(c.text, node.label) ? [i] : []));
     const titleCmds = titleAt.map((i) => cmds[i] as TextCmd).filter((c, _i, all) => c.size === all[0]!.size);
     titleCmds.forEach((c) => used.add(cmds.indexOf(c)));
     const afterTitle = titleAt.length ? Math.max(...titleAt) : -1;

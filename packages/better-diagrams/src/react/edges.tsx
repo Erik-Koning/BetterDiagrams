@@ -196,6 +196,7 @@ function endSlotsOf(
               startField: data?.startField,
               endField: data?.endField,
               points: data?.points,
+              relation: data?.relation,
               direction: data?.direction,
               startHead: data?.startHead,
               endHead: data?.endHead,
@@ -654,9 +655,10 @@ export const LabeledEdge = memo(function LabeledEdge({
   // The document's style rules for this line — Compare's colours say more,
   // and win.
   const ruled = diffStroke ? edgeRuleStroke(undefined) : edgeRuleStroke(ruleEdgeStyles?.get(id));
-  const color = diffStroke ?? ruled.color ?? (EDGE_COLOR_HEX[data?.color ?? "slate"] ?? EDGE_COLOR_HEX.slate);
+  const color = diffStroke ?? ruled.color ?? data?.branch ?? (EDGE_COLOR_HEX[data?.color ?? "slate"] ?? EDGE_COLOR_HEX.slate);
   // A rule's colour goes inline: the palette classes outrank an attribute.
-  const ruleStroke: CSSProperties = ruled.color ? { stroke: ruled.color } : {};
+  const ownStroke = diffStroke ? undefined : (ruled.color ?? data?.branch);
+  const ruleStroke: CSSProperties = ownStroke ? { stroke: ownStroke } : {};
   const ruleFill: CSSProperties = ruled.color ? { fill: ruled.color } : {};
   // Colour arrives twice: the hex as an SVG attribute (jsdom, no-CSS
   // fallback), and a class the stylesheet resolves through --as-edge-* /

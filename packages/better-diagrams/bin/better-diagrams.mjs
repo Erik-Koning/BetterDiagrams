@@ -14,9 +14,10 @@
  *   better-diagrams check docs/arch.json     # what the editor would drop or change in it
  *   better-diagrams render docs/arch.json    # the picture of it, docs/arch.png
  *   better-diagrams compare docs/arch.json   # its arrangements side by side, to pick one
+ *   better-diagrams import notes.md          # an indented list as a mind map or a fishbone
  *   better-diagrams mcp docs                 # tools for an agent, on that folder's diagrams
  *
- * Those five are agent-commands.mjs. A folder of one of those names opens as ./check.
+ * Those six are agent-commands.mjs. A folder of one of those names opens as ./check.
  *
  * Serves the built editor on 127.0.0.1 with the disk store behind it: files
  * open live — edits save back to them, formatted the way their repo formats

@@ -18,6 +18,7 @@
 import { ATTACHED_SIDES } from "./attached";
 import { CHART_AT_KEYS, CHART_AXES_KEYS, CHART_AXIS_KEYS, CHART_BAND_KEYS, CHART_USES, isBanded, isChartKind } from "./charts";
 import { NODE_MARKERS } from "./markers";
+import { isTopicKind } from "./trees";
 import {
   ANNOTATION_KINDS,
   c4LevelFrom,
@@ -334,7 +335,8 @@ export function validateTemplateReport(raw: unknown, opts: ValidateOptions = {})
     const isContainer = containers.has(out.kind);
     if (isContainer) vocab(node, "outline", NODE_OUTLINES, at, `the frame is dashed`);
     const frameOnly: Array<[string, boolean]> = [
-      ["collapsed", node.collapsed === true],
+      // A topic of a mind map or a fishbone folds what is under it.
+      ["collapsed", node.collapsed === true && !isTopicKind(out.kind)],
       ["fill", node.fill === false],
       ["outline", given(node.outline)],
       ["capacity", given(node.capacity)],

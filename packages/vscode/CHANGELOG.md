@@ -15,6 +15,9 @@
 - **Charts.** A quadrant, a Wardley map, a customer journey and a service blueprint, under Insert. A box stands where
   its value says: drag it to change the value, or type the value to move it. `#betterDiagramsBuild` can add one, put
   boxes on it and change its columns and rows.
+- **Mind maps and fishbones**, under Insert, or paste an indented list on an empty canvas. Type to grow one: Tab for a
+  topic under, Enter for the next, `/` to fold; drag a topic to move its branch. `#betterDiagramsBuild` can add one and
+  change it.
 - **Fixed:** double-clicking a box could type into the inspector that opened under the pointer.
 - **Fixed:** ⌘S while a box is being named saves the name too. The file was saved without it.
 - **Fixed:** PowerPoint reported some exported decks as damaged and lost the slide.

@@ -25,6 +25,7 @@ import { fieldKey } from "../contract/fields";
 import { defaultFrameOutline, frameKeyword } from "../contract/open-frames";
 import { SvgIcon } from "./icons";
 import { chartPlan, isChartKind } from "../contract/charts";
+import { topicStyle, wordsOnly } from "../contract/trees";
 import { ChartFrame, chartFloor } from "./ChartFrame";
 import { useStudio, type NodeDecoration } from "./context";
 import { groupRuleClasses, groupRuleVars, nodeRuleClasses, nodeRuleVars } from "./rule-style";
@@ -405,13 +406,16 @@ function nodeFillVars(data: { fillColor?: string; opacity?: number }): Record<st
 
 export const ShapeNode = memo(function ShapeNode({
   id,
-  data,
+  data: stored,
   selected,
   width,
   height,
 }: NodeProps<ShapeNodeType>) {
-  const { registry, readOnly, mode, tagFilter, showTeams, showAssignees, fitNames, showLinks, requestCommit, navigateFile, drillInto, navigateToNode, setRenamingId, childCounts, captionSides, numbers, dimmedIds, pinnedFields, highlightFields, domainTint, blockedIds, taskStates, taskLabelOf, personPreview, personFocus, overdueIds, reachedIds, taskFilterIds, today, nodeDecorations, ruleStyles, gated, openLinks, currentUser, fieldLabelOf, addMoreLike } = useStudio();
+  const { registry, readOnly, mode, tagFilter, showTeams, showAssignees, fitNames, showLinks, requestCommit, navigateFile, drillInto, navigateToNode, setRenamingId, childCounts, captionSides, numbers, dimmedIds, pinnedFields, highlightFields, domainTint, blockedIds, taskStates, taskLabelOf, personPreview, personFocus, overdueIds, reachedIds, taskFilterIds, today, nodeDecorations, ruleStyles, gated, openLinks, currentUser, fieldLabelOf, addMoreLike, topics, foldTopic } = useStudio();
   const { updateNodeData, updateNode } = useReactFlow();
+  // A topic of a mind map looks as its place in the map says (contract/trees.ts).
+  const topic = stored.topic;
+  const data = useMemo(() => (topic ? topicStyle(stored, topic) : stored), [stored, topic]);
   const def = kindDef(registry, data.kind);
   // What the document's style rules say about this node: on a level, about the
   // node a stand-in is of, which looks here as it does where it lives. One the
@@ -459,7 +463,7 @@ export const ShapeNode = memo(function ShapeNode({
       : !readOnly
         ? () => setRenamingId(id)
         : undefined;
-  const handles = useResizeHandles(!readOnly && !data.locked && !scopeGhost, selected);
+  const handles = useResizeHandles(!readOnly && !data.locked && !scopeGhost && !topic, selected);
   // Stable, like `requestCommit` alone was: React Flow rebuilds a resizer
   // whenever its callbacks change identity, and this renders every frame of
   // a resize.
@@ -628,6 +632,8 @@ export const ShapeNode = memo(function ShapeNode({
     room?.centred || stepCentred ? "as-node--wrap-centred" : "",
     // A process's kinds set their titles at one size in every presentation.
     isProcessKind(data.kind) && !glyph ? "as-node--flowtext" : "",
+    topic ? `as-node--topic as-node--topic-${Math.min(topic.level, 2)}` : "",
+    topic && wordsOnly(stored, topic) ? "as-node--words" : "",
   ]
     .filter(Boolean)
     .join(" ");
@@ -823,8 +829,11 @@ export const ShapeNode = memo(function ShapeNode({
             className="as-node__title"
             value={data.label}
             title={data.label}
-            onMore={data.outside && addMoreLike ? (name, names) => addMoreLike(id, name, names) : undefined}
+            onMore={topic && topics ? (name, names) => topics.more(id, name, names) : data.outside && addMoreLike ? (name, names) => addMoreLike(id, name, names) : undefined}
+            onKey={topic && topics ? (key) => topics.named(id, key) : undefined}
             onCommit={(label) => {
+              // Its box, and the map round it, follow at once.
+              if (topic && topics) return topics.rename(id, label);
               updateNodeData(id, { label });
               // A wrapped card fits its text, as the inspector's edits keep it
               // (`patchNodes`): a longer name needs a taller box, or a
@@ -856,6 +865,25 @@ export const ShapeNode = memo(function ShapeNode({
             {data.description ? <div className="as-node__desc">{data.description}</div> : null}
             {dateChip}
           </div>
+        ) : null}
+        {topic?.under && (topic.level > 0 || topic.folded) ? (
+          // Folds away what is under it, on the side that stands on.
+          <button
+            type="button"
+            className={`as-node__fold as-node__fold--${topic.outward === "left" ? "left" : "right"}${topic.folded ? " as-node__fold--shut" : ""} nodrag`}
+            title={topic.folded ? `Show the ${topic.folded} under it (/)` : "Fold away what is under it (/)"}
+            aria-label={topic.folded ? `Show the ${topic.folded} under ${data.label}` : `Fold away what is under ${data.label}`}
+            aria-expanded={!topic.folded}
+            onPointerDown={(event) => event.stopPropagation()}
+            onDoubleClick={(event) => event.stopPropagation()}
+            onClick={(event) => {
+              event.stopPropagation();
+              if (foldTopic) foldTopic(id);
+              else updateNodeData(id, { collapsed: !topic.folded });
+            }}
+          >
+            {topic.folded || "−"}
+          </button>
         ) : null}
         {!showLinks || !allLinks.length ? null : allLinks.length > 1 ? (
           <button

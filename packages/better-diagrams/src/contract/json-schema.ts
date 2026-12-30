@@ -250,7 +250,7 @@ export function diagramJsonSchema(options: JsonSchemaOptions = {}): JsonSchema {
       startDate: ref("date", "Tasks: when work starts. With `date`, a bar on a roadmap."),
       locked: bool("Pinned in place in the editor."),
       plain: bool("Text notes: bare text without a box."),
-      collapsed: bool("Containers: folded into a chip."),
+      collapsed: bool("Containers: folded into a chip. On a topic of a mind map or a fishbone: what is under it folded away."),
       trustBoundary: bool("Containers: a trust boundary. Data that crosses its edge has to say how it is protected."),
       data: ref("data", "The host's own metadata. Never drawn."),
     },

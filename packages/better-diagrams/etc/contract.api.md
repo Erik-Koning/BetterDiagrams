@@ -124,6 +124,33 @@ export interface AddSiblingResult {
 }
 
 // @public
+export function addTopic(template: DiagramTemplate, at: string, place: TopicPlace, node?: NodeInput, options?: TreeEditOptions & {
+    side?: TreeSide;
+}): AddTopicResult | null;
+
+// @public (undocumented)
+export interface AddTopicResult {
+    edgeId?: string;
+    // (undocumented)
+    nodeId: string;
+    // (undocumented)
+    template: DiagramTemplate;
+}
+
+// @public
+export function addTopics(template: DiagramTemplate, items: readonly OutlineItem[], at: string, options?: TreeEditOptions): AddTopicsResult | null;
+
+// @public (undocumented)
+export interface AddTopicsResult {
+    // (undocumented)
+    edgeIds: string[];
+    // (undocumented)
+    nodeIds: string[];
+    // (undocumented)
+    template: DiagramTemplate;
+}
+
+// @public
 export function addZone(template: DiagramTemplate, input?: ZoneInput): DiagramTemplate;
 
 // @public
@@ -256,6 +283,9 @@ export function autoPlace(template: DiagramTemplate, options?: ArrangeOptions): 
 
 // @public
 export function badgeText(template: string, read: (path: string) => unknown): string | null;
+
+// @public
+export function balanceTree(template: DiagramTemplate, id: string, how?: "both" | "right" | "left", options?: TreeEditOptions): DiagramTemplate;
 
 // @public (undocumented)
 export type BandChange = {
@@ -968,6 +998,7 @@ export type DiagramEdgeData = {
     relation?: string;
     hush?: EdgeHush;
     bundle?: boolean;
+    branch?: string;
     secondary?: boolean;
     direction?: EdgeDirection;
     startHead?: EdgeHead;
@@ -1106,6 +1137,7 @@ export type DiagramNodeData = {
     data?: Record<string, unknown>;
     ghost?: boolean;
     folded?: boolean;
+    topic?: TopicLook;
 };
 
 // @public (undocumented)
@@ -2098,6 +2130,9 @@ export interface FolderTree {
     root: FolderEntry;
 }
 
+// @public
+export function foldTopics(template: DiagramTemplate, ids: readonly string[], folded: boolean, options?: TreeEditOptions): DiagramTemplate;
+
 // @public (undocumented)
 export interface ForeignKey {
     // (undocumented)
@@ -2832,6 +2867,9 @@ export function isPointedShape(shape: NodeShape | undefined): boolean;
 export function isTaskLink(edge: TaskDocument["edges"][number]): boolean;
 
 // @public
+export const isTopicKind: (kind: unknown) => boolean;
+
+// @public
 export function isWorkItem(n: {
     kind?: string;
 }): boolean;
@@ -3249,7 +3287,7 @@ export interface LineageTrace {
 }
 
 // @public
-export function lineEndSlots(edges: ReadonlyArray<Pick<DiagramEdge, "id" | "source" | "target" | "start" | "end" | "startField" | "endField" | "points"> & Partial<Pick<DiagramEdge, "direction" | "startHead" | "endHead" | "startLabel" | "endLabel" | "startBadge" | "endBadge" | "label" | "labelAlign" | "tech" | "date" | "seq"> & Pick<ViewEdge, "hush">>>, nodeOf: (id: string) => UncrossNode | undefined, notation?: Notation,
+export function lineEndSlots(edges: ReadonlyArray<Pick<DiagramEdge, "id" | "source" | "target" | "start" | "end" | "startField" | "endField" | "points"> & Partial<Pick<DiagramEdge, "direction" | "startHead" | "endHead" | "startLabel" | "endLabel" | "startBadge" | "endBadge" | "label" | "labelAlign" | "tech" | "date" | "seq" | "relation"> & Pick<ViewEdge, "hush">>>, nodeOf: (id: string) => UncrossNode | undefined, notation?: Notation,
 framesOf?: (id: string) => readonly SurroundingFrame[]): Map<string, EndSlots>;
 
 // @public
@@ -3450,7 +3488,7 @@ export const METHOD_FAMILIES: readonly ["software", "process", "data", "domain",
 export const METHOD_FAMILY_NAMES: Readonly<Record<MethodFamily, string>>;
 
 // @public (undocumented)
-export const METHOD_PACK_IDS: readonly ["bpmn", "idef0", "dfd", "archimate", "uml", "sysml", "ddd", "event-storming", "wardley", "team-topologies", "agentic", "gsn", "fault-tree", "causal-loop", "discovery", "chart"];
+export const METHOD_PACK_IDS: readonly ["bpmn", "idef0", "dfd", "archimate", "uml", "sysml", "ddd", "event-storming", "wardley", "team-topologies", "agentic", "gsn", "fault-tree", "causal-loop", "discovery", "chart", "mind-map", "fishbone"];
 
 // @public
 export const METHOD_PACKS: Readonly<Record<MethodPackId, MethodPack>>;
@@ -3624,6 +3662,19 @@ export function moveMessage(t: SequenceTemplate, id: string, toIndex: number): S
 export function moveParticipant(t: SequenceTemplate, id: string, toIndex: number): SequenceTemplate;
 
 // @public
+export function moveTopics(template: DiagramTemplate, ids: readonly string[], at: string, place: Exclude<TopicPlace, "over">, options?: TreeEditOptions & {
+    side?: TreeSide;
+}): MoveTopicsResult | null;
+
+// @public (undocumented)
+export interface MoveTopicsResult {
+    edges: Record<string, string>;
+    moved: string[];
+    // (undocumented)
+    template: DiagramTemplate;
+}
+
+// @public
 export function moveUnder(template: DiagramTemplate, nodeId: string, parentId: string, options?: MoveUnderOptions): MoveUnderResult | null;
 
 // @public (undocumented)
@@ -3662,6 +3713,22 @@ export interface NestOptions {
     containerKinds?: readonly string[];
     icon?: string;
     kind?: string;
+}
+
+// @public
+export function newTree(template: DiagramTemplate, style: TreeStyle, items: readonly OutlineItem[], options?: NewTreeOptions): AddTopicsResult & {
+    rootId: string;
+};
+
+// @public (undocumented)
+export interface NewTreeOptions extends TreeEditOptions {
+    at?: {
+        x: number;
+        y: number;
+    };
+    id?: string;
+    label?: string;
+    parentId?: string | null;
 }
 
 // @public (undocumented)
@@ -3933,6 +4000,9 @@ export interface OutlineItem {
 }
 
 // @public
+export function outlineOf(template: Pick<DiagramTemplate, "nodes" | "edges">, id: string): string;
+
+// @public
 export function overdueWork(doc: TaskDocument, today?: string): Set<string>;
 
 // @public (undocumented)
@@ -4012,6 +4082,7 @@ export function pasteFragment(template: DiagramTemplate, fragment: DiagramTempla
     offset?: number;
     makeId?: (prefix: string) => string;
     into?: string | null;
+    under?: string | null;
 } & ValidateOptions): PasteResult;
 
 // @public (undocumented)
@@ -4326,6 +4397,9 @@ export function resolveRelationKinds(extensions: Record<string, (Partial<Relatio
 
 // @public
 export function restyleLines(template: DiagramTemplate, routing: EdgeRouting, opts?: SettleOptions): DiagramTemplate;
+
+// @public
+export function restyleTree(template: DiagramTemplate, id: string, style: TreeStyle, options?: TreeEditOptions): DiagramTemplate;
 
 // @public (undocumented)
 export type RFEdge = {
@@ -5697,6 +5771,9 @@ export function titleWidthBound(text: string, size: number): number;
 export const TODAY_TOKEN = "$today";
 
 // @public
+export type TopicPlace = "under" | "before" | "after" | "over";
+
+// @public
 export function topLevel(template: DiagramTemplate, opts?: C4Options): {
     level: C4Level | null;
     stated: boolean;
@@ -5727,8 +5804,45 @@ export function traceLineage(lineage: readonly LineageLink[], subject: FieldRef,
     maxDepth?: number;
 }): LineageTrace;
 
+// @public (undocumented)
+export interface Tree {
+    children: Map<string, string[]>;
+    edge: Map<string, string>;
+    parent: Map<string, string>;
+    // (undocumented)
+    root: string;
+    side: Map<string, TreeSide>;
+    // (undocumented)
+    style: TreeStyle;
+}
+
+// @public
+export const TREE_STARTERS: ReadonlyArray<{
+    id: string;
+    label: string;
+    description: string;
+    style: TreeStyle;
+    root: string;
+    items: OutlineItem[];
+}>;
+
+// @public (undocumented)
+export interface TreeEditOptions {
+    // (undocumented)
+    containerKinds?: readonly string[];
+}
+
 // @public
 export function treeFiles(tree: FolderTree): FileMap;
+
+// @public (undocumented)
+export type TreeSide = "left" | "right" | "top" | "bottom";
+
+// @public
+export function treesOf(nodes: readonly NodeLike[], edges: readonly EdgeLike[], fresh?: ReadonlySet<string>): Tree[];
+
+// @public (undocumented)
+export type TreeStyle = "mind" | "fish";
 
 // @public (undocumented)
 export interface TypeFamily {

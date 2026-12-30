@@ -62,6 +62,7 @@ import { DEPENDENCY_RELATION } from "./tasks";
 import { captionRect, captionSides } from "./captions";
 import { frameKeyword } from "./open-frames";
 import { aimedOnChart, isChartKind } from "./charts";
+import { foldedTopics, isBranch, isTopicKind } from "./trees";
 import { cardParentIdsOf, frameResolver } from "./layout-frames";
 import type { LintFinding, LintIssue, LintRuleDef, LintSeverity } from "./lint";
 
@@ -236,8 +237,10 @@ export function buildScene(
     ),
   );
 
-  /** Hidden when a closed container sits between this box and its canvas. */
+  const folded = foldedTopics(template.nodes, template.edges);
+  /** Hidden when a closed container sits between this box and its canvas, or a topic it is under is folded. */
   const insideClosed = (n: DiagramNode): boolean => {
+    if (folded.has(n.id)) return true;
     let cursor = n.parentId ? byId.get(n.parentId) : undefined;
     const guard = new Set<string>([n.id]);
     while (cursor && !guard.has(cursor.id) && !cardParents.has(cursor.id)) {
@@ -927,7 +930,9 @@ const PAIRWISE_LIMIT = 400;
 const CROSSING_LIMIT = 500;
 
 function lintScene(scene: Scene, emit: Emit): void {
-  const { boxes, lines, zones } = scene;
+  const { boxes, zones } = scene;
+  // A mind map's branches and a fishbone's bones run as their notation runs them.
+  const lines = scene.lines.filter((l) => !isBranch(l.edge.relation));
   const solids = boxes.filter((b) => !b.frame);
   const frames = boxes.filter((b) => b.frame);
   const textual = (b: SceneBox) => b.node.kind === "text";
@@ -945,8 +950,8 @@ function lintScene(scene: Scene, emit: Emit): void {
         if (b.x > a.x + a.w + 10) break;
         // A mark on a box's edge is meant to be there.
         if (a.node.attached?.to === b.id || b.node.attached?.to === a.id) continue;
-        // On a chart a box is where its value is, and those of near values are near.
-        const charted = !!a.node.at && !!b.node.at && siblings(a, b);
+        // On a chart a box is where its value is, and those of near values are near; a tree's topics stand in close rows.
+        const charted = (!!a.node.at && !!b.node.at && siblings(a, b)) || (isTopicKind(a.node.kind) && isTopicKind(b.node.kind));
         // Provider alternates stacked on purpose are never visible together,
         // and the scene only holds what is visible.
         if (rectsOverlap(a, b)) {
@@ -1260,7 +1265,7 @@ function lintScene(scene: Scene, emit: Emit): void {
       for (let j = i + 1; j < solids.length; j += 1) {
         const a = solids[i]!;
         const b = solids[j]!;
-        if (!siblings(a, b) || textual(a) || textual(b) || point(a) || point(b) || a.node.attached || b.node.attached || a.node.at || b.node.at) continue;
+        if (!siblings(a, b) || textual(a) || textual(b) || point(a) || point(b) || a.node.attached || b.node.attached || a.node.at || b.node.at || isTopicKind(a.node.kind) || isTopicKind(b.node.kind)) continue;
         // A box only reads as "meant to line up" with what is next to it.
         const dx = Math.abs(a.x + a.w / 2 - b.x - b.w / 2);
         const dy = Math.abs(a.y + a.h / 2 - b.y - b.h / 2);
@@ -1277,7 +1282,7 @@ function lintScene(scene: Scene, emit: Emit): void {
     const bands = (key: "x" | "y", size: "w" | "h", along: "x" | "y", span: "w" | "h") => {
       const groups = new Map<string, SceneBox[]>();
       for (const b of solids) {
-        if (textual(b) || point(b) || b.node.attached || b.node.at) continue;
+        if (textual(b) || point(b) || b.node.attached || b.node.at || isTopicKind(b.node.kind)) continue;
         const k = `${b.ancestors[0] ?? ""}|${Math.round((b[key] + b[size] / 2) / 2)}`;
         const g = groups.get(k);
         if (g) g.push(b);
@@ -1453,7 +1458,7 @@ function lintScene(scene: Scene, emit: Emit): void {
 
   // ── Is the canvas earning its space? ────────────────────────────────────────
   const spread = extentOf(scene);
-  if (solids.length >= 4 && spread.w * spread.h > 0 && !frames.some((f) => isChartKind(f.node.kind))) {
+  if (solids.length >= 4 && spread.w * spread.h > 0 && !frames.some((f) => isChartKind(f.node.kind)) && !solids.some((b) => isTopicKind(b.node.kind))) {
     const covered = solids.reduce((sum, b) => sum + b.w * b.h, 0);
     if (covered / (spread.w * spread.h) < 0.07) {
       emit("sparse-canvas", { message: "The boxes cover very little of the canvas they are spread over" });
