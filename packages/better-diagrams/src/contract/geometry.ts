@@ -14,6 +14,7 @@
  * always was.
  */
 
+import { isotonic } from "./isotonic";
 import {
   cubeDepth,
   cylinderLidRadius,
@@ -1394,7 +1395,18 @@ export interface BundleEnd {
   room?: { before: number; after: number; gap: number };
   /** Where the line heads first, along the axis the side runs — the bundle's order. */
   far: number;
+  /** Nobody has said where on the box it goes, so on a wide side it is where the line is heading. */
+  floats?: boolean;
 }
+
+/**
+ * A side this long is no longer one place: a line meets it where it is heading.
+ * Twenty lines to the middle of a frame a screen wide all cross each other on
+ * the way there, and whatever stands in front of it.
+ */
+export const WIDE_SIDE = 340;
+/** Clear space between neighbouring ends there. */
+const WIDE_GAP = 10;
 
 /** Clear space between neighbouring ends of a bundle. */
 const BUNDLE_GAP = 1;
@@ -1441,6 +1453,8 @@ export function endGlyphSpan(head: EdgeHeadSpec | undefined, marker: Cardinality
  * along the side. A bundle wider than the side is squeezed to fit it.
  *
  * Only sides two or more ends share are bundled; a lone end keeps floating.
+ * A side too wide to be one place (`WIDE_SIDE`) is the exception: the ends
+ * nobody has placed stand along it where their lines are heading.
  * Returns each bundled end's fraction along its side, and the side.
  */
 export function bundleSideEnds(
@@ -1457,25 +1471,28 @@ export function bundleSideEnds(
 
   const out = new Map<string, EndSlots>();
   for (const group of groups.values()) {
-    if (group.length < 2) continue;
     const { node, side } = group[0].end;
     const box = boxOf(node);
     const [start, size] = !box ? [0, 0] : isHorizontal(side) ? [box.y, box.height] : [box.x, box.width];
-    if (!(size > 0)) continue;
-    const order = [...group].sort((a, b) => a.end.far - b.end.far || a.index - b.index);
+    const wide = size >= WIDE_SIDE && group.some(({ end }) => end.floats);
+    if (!(size > 0) || (group.length < 2 && !wide)) continue;
+    const wish = ({ far, floats }: BundleEnd) => (wide && !floats ? start + size / 2 : far);
+    const order = [...group].sort((a, b) => wish(a.end) - wish(b.end) || a.end.far - b.end.far || a.index - b.index);
     // Centre to centre, each neighbour sits half of each glyph plus the gap apart.
     const roomOf = ({ span, room }: BundleEnd) => room ?? { before: span / 2, after: span / 2, gap: BUNDLE_GAP };
     const offsets = [0];
     for (let i = 1; i < order.length; i++) {
       const a = roomOf(order[i - 1].end);
       const b = roomOf(order[i].end);
-      offsets.push(offsets[i - 1] + a.after + b.before + Math.max(a.gap, b.gap));
+      offsets.push(offsets[i - 1] + a.after + b.before + Math.max(a.gap, b.gap, wide ? WIDE_GAP : 0));
     }
     const total = offsets[offsets.length - 1];
     const [lo, hi] = usableSpan(start, size);
     const squeeze = total > hi - lo ? (hi - lo) / total : 1;
-    const first = start + size / 2 - (total * squeeze) / 2;
+    const middle = start + size / 2 - (total * squeeze) / 2;
+    const slid = wide ? isotonic(order.map(({ end }, i) => wish(end) - offsets[i] * squeeze), order.map(() => 1)) : [];
     order.forEach(({ end }, i) => {
+      const first = wide ? Math.min(hi - total * squeeze, Math.max(lo, slid[i])) : middle;
       const entry = out.get(end.id) ?? {};
       entry[end.which] = (first + offsets[i] * squeeze - start) / size;
       entry[end.which === "start" ? "startSide" : "endSide"] = side;

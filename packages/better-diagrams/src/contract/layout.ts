@@ -32,8 +32,10 @@ import { roadmapLayout } from "./roadmap";
 import { arrangeFunctionModels, hasFunctionModel } from "./function-model";
 import { LANE_BAND, laneRuns } from "./shapes";
 import { fitLanes, isLane, levelsIn } from "./lane-fit";
+import { tiersLayout } from "./tiers";
 import { hasLanes, laneLayout, lanesOnLevel } from "./lanes";
-import { bilayerCrossings, cardParentIdsOf, frameResolver, isotonic, variantGroups } from "./layout-frames";
+import { isotonic } from "./isotonic";
+import { bilayerCrossings, cardParentIdsOf, frameResolver, variantGroups } from "./layout-frames";
 import { autoPlace, draftsWorthIt, finishLines, roomForWords, type ArrangeOptions } from "./arrange";
 import { besideOutside, standsAside } from "./outside";
 import { contextMapLayout } from "./context-map";
@@ -1009,6 +1011,10 @@ function facingEnds(before: DiagramTemplate, placed: DiagramTemplate, lanes: rea
  * two ranked pictures is the linter's noise, not a better picture.
  */
 const CLEARLY_BETTER = 0.6;
+/** The same for rows of groups, which readers choose over what the linter calls as good. */
+const PLAINLY_BETTER_ROWS = 0.9;
+/** A picture with this little against it is as good as any: readers would sooner have it than rows. */
+const NOTHING_AGAINST = 20;
 /**
  * Past this many boxes and lines the comparison isn't made: each is a full
  * arrangement, and Directed flow's is several. At 100 a Tidy that took a third
@@ -1060,10 +1066,9 @@ export function bestFit(template: DiagramTemplate, options: ArrangeOptions = {})
     });
     return { ...flow, ...(template.settings ? { settings: template.settings } : {}) };
   }
-  const alone =
-    chose(asked.algorithm, "auto") || chose(asked.direction, "auto") || chose(asked.shape, "any") || chose((asked as { inner?: string }).inner, "auto") ||
-    template.nodes.length + template.edges.length > COMPARE_ANYWAY || template.edges.length < 3;
-  if (alone) return autoPlace(template, options);
+  if (chose(asked.algorithm, "auto") || chose(asked.direction, "auto") || chose(asked.shape, "any") || chose((asked as { inner?: string }).inner, "auto") || template.edges.length < 3) {
+    return autoPlace(template, options);
+  }
   // Three pictures to compare, so each is a draft, and the one kept is finished.
   const drafts = options.draft === true || draftsWorthIt(template);
   const drafting = drafts ? { ...options, draft: true } : options;
@@ -1073,7 +1078,18 @@ export function bestFit(template: DiagramTemplate, options: ArrangeOptions = {})
     const { cost, metrics } = lintLayout(template, lintOptions);
     return { template, cost, zoom: metrics.zoom };
   };
+  // Whichever drew it, the document still says Best fit: the next Tidy compares again.
+  const finished = (best: DiagramTemplate) => {
+    const kept = best === own ? own : { ...best, ...(template.settings ? { settings: template.settings } : {}) };
+    return options.draft || !drafts ? kept : finishLines(kept, options);
+  };
   const mine = measured(own);
+  // A system of groups reads best in rows of them (see tiers.ts), which are found
+  // by trying and not by ranking: where there are any, that is what the
+  // auto-placer's own picture is measured against, and nothing else.
+  const rows = mine.cost < NOTHING_AGAINST ? null : tiersLayout(own, drafting);
+  if (rows) return finished(measured(rows).cost < mine.cost * PLAINLY_BETTER_ROWS ? rows : own);
+  if (template.nodes.length + template.edges.length > COMPARE_ANYWAY) return finished(own);
   const large = template.nodes.length + template.edges.length > COMPARE_PAST;
   const others: Array<() => DiagramTemplate> = [
     () => directedLayout(template, drafting),
@@ -1095,10 +1111,7 @@ export function bestFit(template: DiagramTemplate, options: ArrangeOptions = {})
     mine.zoom < HARD_TO_READ
       ? compared.filter((c) => c.cost <= mine.cost && c.zoom >= mine.zoom * MORE_COMPACT).sort((a, b) => b.zoom - a.zoom)[0]
       : undefined;
-  const best = (better ?? larger ?? mine).template;
-  // Whichever drew it, the document still says Best fit: the next Tidy compares again.
-  const kept = best === own ? own : { ...best, ...(template.settings ? { settings: template.settings } : {}) };
-  return options.draft || !drafts ? kept : finishLines(kept, options);
+  return finished((better ?? larger ?? mine).template);
 }
 
 /** The "flow" and "untangle" arrangements: boxes placed by rank, lines left as drawn. */

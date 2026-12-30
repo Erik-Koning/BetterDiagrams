@@ -3545,12 +3545,14 @@ export function lineEndSlots(
   notation?: Notation,
   /** The frames drawn round a node, innermost first (`framesRound`): what an end that goes `through` comes out of. */
   framesOf?: (id: string) => readonly SurroundingFrame[],
+  /** What the document says of ends that share a side: bundled, they stand together however wide the side is. */
+  sharing?: LayoutEnds,
 ): Map<string, EndSlots> {
   if (edges.some((e) => e.hush === "line")) {
-    const slots = lineEndSlots(edges.filter((e) => e.hush !== "line"), nodeOf, notation, framesOf);
+    const slots = lineEndSlots(edges.filter((e) => e.hush !== "line"), nodeOf, notation, framesOf, sharing);
     for (const e of edges) {
       if (e.hush !== "line") continue;
-      for (const [id, entry] of lineEndSlots([{ ...e, hush: undefined }], nodeOf, notation, framesOf)) slots.set(id, entry);
+      for (const [id, entry] of lineEndSlots([{ ...e, hush: undefined }], nodeOf, notation, framesOf, sharing)) slots.set(id, entry);
     }
     return slots;
   }
@@ -3614,6 +3616,7 @@ export function lineEndSlots(
         side,
         span: endGlyphSpan(drawn.head, drawn.marker),
         ...(roomy ? { room: { before, after, gap } } : {}),
+        ...(!placed.anchor && sharing !== "bundled" ? { floats: true } : {}),
         far: side === "left" || side === "right" ? y : x,
       });
     };

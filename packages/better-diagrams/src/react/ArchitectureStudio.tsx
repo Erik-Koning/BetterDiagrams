@@ -4772,6 +4772,7 @@ function StudioInner({
 
   /** The document's `settings.notation`, "both" when it says nothing. */
   const notation: Notation = template.settings?.notation ?? "both";
+  const sharedEnds = template.settings?.layout?.ends;
 
   /**
    * A document setting, like the default routing: through applyTemplate so
@@ -10742,11 +10743,12 @@ function StudioInner({
       taskFilterIds,
       today,
       notation,
+      sharedEnds,
       ruleStyles: ruleMatches.nodes,
       ruleEdgeStyles: ruleMatches.edges,
       resizeIcons,
     }),
-    [resizeIcons, registry, readOnly, studioMode, tagFilter, showTeams, assigneesShown, fitNames, showLinks, commitLater, beginZoneResize, endZoneResize, onNavigateFile, focusContext, drillInto, navigateToNode, childCounts, captionSideOf, numbers, renamingId, addMoreLike, trees, focusId, showToast, openFieldMenu, pinnedFields, shownHighlights, dimmedIds, pickDims, analysis.tint, blockedIds, sharedTaskStates, nodeDecorations, taskLabelOf, assigneeColorOf, personPreview, personFocus, taskGraph, stretchDates, ruledByDate, taskFilterIds, today, notation, ruleMatches, currentUser, fieldLabelOf],
+    [resizeIcons, registry, readOnly, studioMode, tagFilter, showTeams, assigneesShown, fitNames, showLinks, commitLater, beginZoneResize, endZoneResize, onNavigateFile, focusContext, drillInto, navigateToNode, childCounts, captionSideOf, numbers, renamingId, addMoreLike, trees, focusId, showToast, openFieldMenu, pinnedFields, shownHighlights, dimmedIds, pickDims, analysis.tint, blockedIds, sharedTaskStates, nodeDecorations, taskLabelOf, assigneeColorOf, personPreview, personFocus, taskGraph, stretchDates, ruledByDate, taskFilterIds, today, notation, sharedEnds, ruleMatches, currentUser, fieldLabelOf],
   );
   /** Right-clicked: a level's own frame alone, or nothing but elements from elsewhere. */
   const onlyFrame = selectedNodeIds.length === 1 && isBoundaryNodeId(selectedNodeIds[0]!);

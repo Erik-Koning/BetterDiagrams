@@ -8,7 +8,7 @@
 import type { BandChange } from "../contract/chart-edit";
 import type { ChartAt } from "../contract/charts";
 import type { NodeGate } from "../contract/gates";
-import type { Notation } from "../contract/schema";
+import type { LayoutEnds, Notation } from "../contract/schema";
 import type { CaptionSide } from "../contract/captions";
 import { createContext, useContext, type ReactNode } from "react";
 import { createRegistry } from "./create-registry";
@@ -253,6 +253,8 @@ export interface StudioContextValue {
    * `settings.notation`, "both" when it says nothing. See `NOTATIONS`.
    */
   notation: Notation;
+  /** Whether lines that meet one side of a box stand together, however wide it is: `settings.layout.ends`. */
+  sharedEnds?: LayoutEnds;
   /**
    * What the style rules (`settings.styleRules`, then the host's) add up to,
    * by document node id. Absent or missing an id: the node looks as it would.

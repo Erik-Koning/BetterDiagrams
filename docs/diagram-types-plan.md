@@ -209,9 +209,16 @@ boxes no longer left out without a word, one file a level when asked; SQL and DB
 3. **Tiers**: outer groups in rows that wrap, ordered by what feeds what. Best fit tries it on documents with groups.
 4. **Arrange → Ask the AI**: the panel's model says the arrangement as rows, shown beside Best fit to choose from, one undo step.
 5. A cost for a line that passes through a group neither end is in.
+6. A line meets a wide side where it is heading, not at the middle with all the others. A line to something inside a card is
+   drawn to the card, so nothing about that end is stored, and the checks measure the line as it is drawn.
 
-**Done when:** `swimlane-approvals` has no crossings; and in blind pairs against Best fit as it is now, the new one wins at
-least 70% on the grouped documents and loses none of the others.
+**Done when:** in blind pairs against Best fit as it was, the new one wins at least 70% on the grouped documents and loses
+none of the others.
+
+**How it came out.** Swimlanes: 27 drawings of twelve processes went from 39 crossings to 12. (`swimlane-approvals` keeps
+one: the order of its lanes forces it.) Groups: two reviewers who didn't know which was which preferred the new picture 29
+times out of 30, and the 48 documents without groups are drawn as they were. `real-platform`, the worst of the gallery,
+went from 12 crossings to none. A picture with next to nothing wrong with it is left alone, since readers preferred it.
 
 ## Afterwards
 

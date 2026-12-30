@@ -18,7 +18,8 @@
  * zones, groups or documents; `arrange.ts` drives it once per container.
  */
 import type { LayoutAlgorithm, LayoutShape } from "./schema";
-import { bilayerCrossings, isotonic } from "./layout-frames";
+import { isotonic } from "./isotonic";
+import { bilayerCrossings } from "./layout-frames";
 
 export type Flow = "right" | "down" | "left" | "up";
 export type PlaceFamily = Exclude<LayoutAlgorithm, "auto">;

@@ -11,7 +11,7 @@
  * its boxes move. A route is added only where the drawn line would hit a box.
  */
 import { withHeldSides } from "./relations";
-import { edgeGeometryFor, endSides, type Box } from "./geometry";
+import { WIDE_SIDE, edgeGeometryFor, endSides, type Box } from "./geometry";
 import {
   boundsOf,
   crossingsBetween,
@@ -33,6 +33,7 @@ import { CONTAINER_KINDS, fieldAnchors, KIND_SHAPES, resolveRouting, runsThrough
 import { routeOrthogonal } from "./route-orthogonal";
 import { endOffsets, stepBetween } from "./line-ends";
 import { isDiamondShape, isPointedShape } from "./shapes";
+import { isotonic } from "./isotonic";
 import { cardParentIdsOf } from "./layout-frames";
 import { aimedOnChart } from "./charts";
 import { retraceTrees } from "./trees";
@@ -308,7 +309,7 @@ function routeCanvas(doc: DiagramTemplate, frame: string | null, opts: SettleOpt
     const reach = boundsOf(line.samples);
     return obstaclesFor(line, scene).filter((b) => rectsOverlap(reach, b) && polylineHitsRect(line.samples, b, 2));
   };
-  const offenders = scene.lines.filter((line) => line.source.id !== line.target.id && !runsThrough(line.edge) && hitsOf(line).length > 0);
+  const offenders = scene.lines.filter((line) => !line.lifted && line.source.id !== line.target.id && !runsThrough(line.edge) && hitsOf(line).length > 0);
   /** Whether a real box is in the way, rather than only a container's name. */
   const blockedByBox = (line: SceneLine) => hitsOf(line).some((b) => "id" in b);
   const effort = offenders.length * scene.boxes.length;
@@ -701,7 +702,7 @@ function segmentCrossesOpenRect(a: Pt, b: Pt, r: Rect): boolean {
 /** Space between the ends sharing a side, within what the side has room for. */
 const END_SPACING = 20;
 const END_MIN_SPACING = 10;
-const END_INSET = 12;
+export const END_INSET = 12;
 /** Ends nearer each other than this on one side read as one: past it, some go round the corner. */
 const END_CLEAR = 13;
 /** How far an end will slide along its side so its line runs dead level. */
@@ -742,7 +743,8 @@ function spreadEnds(doc: DiagramTemplate, frame: string | null, opts: SettleOpti
   const freeToMove = (a: EdgeAnchor | undefined) => !a || (a.auto === true && !a.through);
   for (const line of scene.lines) {
     const { edge, source, target } = line;
-    if (source.id === target.id || squared.has(edge.id)) continue;
+    // An end inside a box that is shut here is drawn to that box, wherever its line heads.
+    if (line.lifted || source.id === target.id || squared.has(edge.id)) continue;
     const sides = endSides(asBox(source), asBox(target), { start: edge.start, end: edge.end, points: edge.points });
     const points = edge.points ?? [];
     const consider = (which: "start" | "end", box: SceneBox, other: SceneBox) => {
@@ -822,9 +824,10 @@ function spreadEnds(doc: DiagramTemplate, frame: string | null, opts: SettleOpti
   }
 
   for (const group of groups.values()) {
-    if (group.length < 2) continue;
     const { box, side } = group[0]!;
     const length = side === "left" || side === "right" ? box.h : box.w;
+    const wide = length >= WIDE_SIDE;
+    if (group.length < 2 && !wide) continue;
     const usable = Math.max(0, length - END_INSET * 2);
     const alongCentre = side === "left" || side === "right" ? box.y + box.h / 2 : box.x + box.w / 2;
     const reachOf = (end: End) => {
@@ -842,6 +845,16 @@ function spreadEnds(doc: DiagramTemplate, frame: string | null, opts: SettleOpti
     // A badge, or words that stand by the box, take more of the side than an arrowhead.
     const offsets = endOffsets(order.map(roomOf), END_SPACING, usable);
     const total = offsets[offsets.length - 1]!;
+    if (wide) {
+      const low = side === "left" || side === "right" ? box.y : box.x;
+      const room = length - END_INSET - total;
+      const slid = isotonic(order.map((end, i) => end.far - low - offsets[i]!), order.map(() => 1));
+      order.forEach((end, i) => {
+        const at = Math.min(Math.max(room, END_INSET), Math.max(END_INSET, slid[i]!)) + offsets[i]!;
+        set(end, { side, t: Math.round((at / length) * 10000) / 10000, auto: true });
+      });
+      continue;
+    }
     let first = length / 2 - total / 2;
     // A line going straight across to a box level with this one is the main line:
     // it stays dead centre, and the rest sit around it. Spreading them evenly would
@@ -1027,10 +1040,6 @@ function placeWords(doc: DiagramTemplate, frame: string | null, opts: SettleOpti
   for (const [id, t] of chosen) {
     change.set(id, (e) => {
       if (t === (e.labelT ?? 0.5)) return e;
-      if (t === 0.5) {
-        const { labelT: _dropped, ...rest } = e;
-        return rest;
-      }
       return { ...e, labelT: t };
     });
   }

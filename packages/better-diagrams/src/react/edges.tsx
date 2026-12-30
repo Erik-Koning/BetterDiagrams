@@ -63,6 +63,7 @@ import {
   type DiagramEdgeData,
   type DiagramNodeData,
   type EndSlots,
+  type LayoutEnds,
   type Notation,
 } from "../contract/schema";
 import { sidesMeant } from "../contract/relations";
@@ -162,15 +163,16 @@ const LABEL_LAYER_STYLE: CSSProperties = {
  */
 const endSlotsCache = new WeakMap<
   NodesStore["nodes"],
-  { edges: EdgesStore["edges"]; notation: Notation | undefined; slots: Map<string, EndSlots> }
+  { edges: EdgesStore["edges"]; notation: Notation | undefined; sharing: LayoutEnds | undefined; slots: Map<string, EndSlots> }
 >();
 function endSlotsOf(
   { nodes, nodeLookup }: NodesStore,
   { edges }: EdgesStore,
   notation: Notation | undefined,
+  sharing: LayoutEnds | undefined,
 ): Map<string, EndSlots> {
   const hit = endSlotsCache.get(nodes);
-  if (hit && hit.edges === edges && hit.notation === notation) return hit.slots;
+  if (hit && hit.edges === edges && hit.notation === notation && hit.sharing === sharing) return hit.slots;
   const nodeOf = (id: string) => {
     const node = nodeLookup.get(id);
     if (!node || node.hidden) return undefined;
@@ -222,8 +224,9 @@ function endSlotsOf(
           (id) => nodeOf(id)?.box,
         )
       : undefined,
+    sharing,
   );
-  endSlotsCache.set(nodes, { edges, notation, slots });
+  endSlotsCache.set(nodes, { edges, notation, sharing, slots });
   return slots;
 }
 
@@ -235,7 +238,7 @@ const NO_SLOTS: EndSlots = {};
  * is a primitive, so they are the same object for as long as none of it
  * changes — an edge the pass left alone never re-renders for it.
  */
-function useEndSlots(id: string, notation: Notation | undefined): EndSlots {
+function useEndSlots(id: string, notation: Notation | undefined, sharing: LayoutEnds | undefined): EndSlots {
   const { nodesStore, edgesStore } = useReactFlowStoreApi();
   const subscribe = useCallback(
     (onChange: () => void) => {
@@ -248,7 +251,7 @@ function useEndSlots(id: string, notation: Notation | undefined): EndSlots {
     },
     [nodesStore, edgesStore],
   );
-  const select = useShallow(() => endSlotsOf(nodesStore.getState(), edgesStore.getState(), notation).get(id) ?? NO_SLOTS);
+  const select = useShallow(() => endSlotsOf(nodesStore.getState(), edgesStore.getState(), notation, sharing).get(id) ?? NO_SLOTS);
   const read = () => select(undefined);
   return useSyncExternalStore(subscribe, read, read);
 }
@@ -285,14 +288,14 @@ export const LabeledEdge = memo(function LabeledEdge({
   data,
   selected,
 }: EdgeProps<LabeledEdgeType>) {
-  const { readOnly, requestCommit, registry, showToast, notation, mode, ruleEdgeStyles } = useStudio();
+  const { readOnly, requestCommit, registry, showToast, notation, sharedEnds, mode, ruleEdgeStyles } = useStudio();
   const { screenToFlowPosition, setEdges, setNodes, getEdges, getNodes, getInternalNode } =
     useReactFlow();
   const sourceNode = useInternalNode(source);
   const targetNode = useInternalNode(target);
   // Where the document-wide pass puts this edge's ends: a traded row, or a
   // place in the bundle on a side it shares.
-  const { start: startSlot, end: endSlot, startSide, endSide, startThrough, endThrough, bend } = useEndSlots(id, notation);
+  const { start: startSlot, end: endSlot, startSide, endSide, startThrough, endThrough, bend } = useEndSlots(id, notation, sharedEnds);
   const draggingRef = useRef(false);
   /**
    * An endpoint mid-drag: its end of the line follows the pointer instead of

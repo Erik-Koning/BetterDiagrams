@@ -1078,6 +1078,7 @@ function routeEdges(
     },
     template.settings?.notation,
     drawnFrames(template.nodes, (id) => laid.byId.get(id)?.box),
+    template.settings?.layout?.ends,
   );
   return laid.edges.map((edge) => {
     const s = laid.byId.get(edge.source);

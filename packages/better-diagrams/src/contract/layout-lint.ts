@@ -90,6 +90,8 @@ export interface SceneLine {
   edge: DiagramEdge;
   source: SceneBox;
   target: SceneBox;
+  /** An end of it is inside a box that is shut here: the line is drawn to that box, and keeps no side or route of its own. */
+  lifted?: boolean;
   /** It joins two places on a chart, middle to middle. */
   aimed?: boolean;
   geo: EdgeGeometry;
@@ -321,7 +323,7 @@ export function buildScene(
     return undefined;
   };
 
-  const drawn: Array<{ edge: DiagramEdge; source: SceneBox; target: SceneBox }> = [];
+  const drawn: Array<{ edge: DiagramEdge; source: SceneBox; target: SceneBox; lifted: boolean }> = [];
   const seenPairs = new Set<string>();
   const levelOnly = levelOnlyEdges(template);
   for (const given of template.edges) {
@@ -333,13 +335,16 @@ export function buildScene(
     const s = anchor(edge.source);
     const t = anchor(edge.target);
     if (!s || !t) continue;
-    if (s.id !== edge.source || t.id !== edge.target) {
+    const lifted = s.id !== edge.source || t.id !== edge.target;
+    if (lifted) {
       // A folded end: every line into a chip draws as one.
       const key = `${s.id}\u0000${t.id}`;
       if (s.id === t.id || seenPairs.has(key)) continue;
       seenPairs.add(key);
     }
-    drawn.push({ edge, source: s, target: t });
+    // Sides, rows and a route describe the boxes the line is really between, as `rollUpLines`'s callers have it.
+    const own: DiagramEdge = lifted ? { ...edge, start: undefined, end: undefined, startField: undefined, endField: undefined, points: undefined } : edge;
+    drawn.push({ edge: own, source: s, target: t, lifted });
   }
 
   const asBox = (b: SceneBox): Box => ({ x: b.x, y: b.y, width: b.w, height: b.h });
@@ -355,6 +360,7 @@ export function buildScene(
       const b = boxById.get(id);
       return b && asBox(b);
     }),
+    template.settings?.layout?.ends,
   );
   const routing = resolveRouting(template.meta?.routing);
   const anchorNode = (b: SceneBox) => ({
@@ -364,7 +370,7 @@ export function buildScene(
     centerX: b.x + b.w / 2,
   });
 
-  const lines: SceneLine[] = drawn.map(({ edge, source, target }) => {
+  const lines: SceneLine[] = drawn.map(({ edge, source, target, lifted }) => {
     const labelT = edge.labelT ?? 0.5;
     const aimed = (edge.routing ?? routing) === "straight" && !edge.points?.length && aimedOnChart(edge, source.node, target.node);
     const geo = edgeGeometryFor(edge.routing ?? routing, asBox(source), asBox(target), labelT, {
@@ -387,6 +393,7 @@ export function buildScene(
       edge,
       source,
       target,
+      ...(lifted ? { lifted } : {}),
       ...(aimed ? { aimed } : {}),
       geo,
       samples,
@@ -765,6 +772,7 @@ export const LAYOUT_RULE_IDS = [
   "intruder",
   "uneven-lanes",
   "line-over-title",
+  "line-through-group",
   "line-on-border",
   "almost-level",
   "text-clipped",
@@ -820,6 +828,7 @@ export const LAYOUT_RULES: Record<LayoutRuleId, RuleMeta> = {
   "words-on-border": { label: "Words on a frame's edge", description: "A label straddling a group's or zone's border reads as neither inside nor out.", severity: "info", penalty: 1, cap: 6, cost: 4 },
   "box-too-close": { label: "Boxes nearly touch", description: "Boxes this close read as one object.", severity: "warning", penalty: 1, cap: 8, cost: 4 },
   "line-over-title": { label: "Line over a container's title", description: "A line crosses the name of a group or zone, so the name can't be read.", severity: "warning", penalty: 2, cap: 10, cost: 7 },
+  "line-through-group": { label: "Line runs through a group", description: "A line passes through a group neither of its ends is in, which reads as if it stopped there.", severity: "info", penalty: 0.5, cap: 5, cost: 5 },
   "line-on-border": { label: "Line runs along a frame's edge", description: "A line running on top of a group's or zone's border reads as part of the border.", severity: "info", penalty: 1, cap: 5, cost: 4 },
   "almost-level": { label: "Line is almost straight", description: "A long line a few pixels off level looks like a mistake. Exactly level, or plainly sloped, reads as intent.", severity: "info", penalty: 0.5, cap: 4, cost: 3 },
   "text-clipped": { label: "Text is cut off", description: "A box is too small for its words, so they are cut short.", severity: "warning", penalty: 1, cap: 8, cost: 1.5 },
@@ -886,6 +895,8 @@ const DENSE_LINES = 20;
 
 /** Lanes this near to one length, or to touching, are one length and touching. */
 const LANE_SLACK = 4;
+/** A line this near a group's edge is running along it, not through it. */
+const EDGE_BAND = 10;
 
 /**
  * What is out of line among the lanes of one pool. Read both ways, as rows (one
@@ -1089,6 +1100,16 @@ function lintScene(scene: Scene, emit: Emit): void {
       if (rectsOverlap(bounds, title) && polylineHitsRect(line.samples, title)) {
         emit("line-over-title", {
           message: `The line from ${name(line.source)} to ${name(line.target)} crosses the title of ${name(f)}`,
+          nodeIds: [f.id],
+          edgeIds: [line.edge.id],
+        });
+      }
+      // A line has to cross the lanes between the two it joins. Of a group in a group, the outer one says it.
+      if (exempt.has(f.id) || LANE_KINDS.includes(f.node.kind as string) || f.ancestors.some((id) => !exempt.has(id))) continue;
+      const within = { x: f.x + EDGE_BAND, y: f.y + EDGE_BAND, w: f.w - EDGE_BAND * 2, h: f.h - EDGE_BAND * 2 };
+      if (within.w > 0 && within.h > 0 && rectsOverlap(bounds, within) && polylineHitsRect(line.samples, within)) {
+        emit("line-through-group", {
+          message: `The line from ${name(line.source)} to ${name(line.target)} runs through ${name(f)}, which neither is in`,
           nodeIds: [f.id],
           edgeIds: [line.edge.id],
         });
