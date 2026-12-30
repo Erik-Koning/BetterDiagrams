@@ -163,7 +163,7 @@ if (own.kind !== "hsm" || own.icon !== "hsm-mark") fail("bd-state fix should kee
 if (`${answer.kept?.kinds}|${answer.kept?.icons}` !== "hsm|hsm-mark" || answer.issues?.length !== 1 || answer.issues[0].code !== "missing-reference") fail("bd-state fix should list what it kept apart from what it lost", kept.stdout + kept.stderr);
 const once = readFileSync(theirs, "utf8");
 const twice = state("fix", theirs);
-if (readFileSync(theirs, "utf8") !== once || !twice.stdout.includes('Kept the kind "hsm"')) fail("bd-state fix should leave a sound file as it is, and still say what it kept", twice.stdout + twice.stderr);
+if (readFileSync(theirs, "utf8") !== once || !twice.stdout.includes('The kind "hsm" isn\'t known here: it is kept')) fail("bd-state fix should leave a sound file as it is, and still say what it kept", twice.stdout + twice.stderr);
 
 // For an agent with no editor: the prompt alone on stdout, and a check that changes nothing.
 const agent = (...args) => spawnSync("npx", [...command, ...args], { cwd: work, env, encoding: "utf8" });
