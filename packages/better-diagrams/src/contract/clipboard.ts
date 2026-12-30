@@ -182,6 +182,8 @@ export function pasteFragment(
     into?: string | null;
     /** A topic of a mind map or a fishbone the pasted topics go under. */
     under?: string | null;
+    /** A diagram from somewhere else, whole: its places are its own, so it goes to the right of all there is. */
+    beside?: boolean;
   } & ValidateOptions = {},
 ): PasteResult {
   const pasted = pasteAsIs(template, fragment, options);
@@ -251,11 +253,11 @@ function pasteAsIs(template: DiagramTemplate, fragment: DiagramTemplate, options
   const into = options.into && template.nodes.some((n) => n.id === options.into) ? options.into : null;
   const homes = (fragment as Fragment).meta?.homes ?? {};
   const isRoot = (node: DiagramNode) => !node.parentId || !inFragment.has(node.parentId);
-  const strangers = into ? fragment.nodes.filter((n) => isRoot(n) && homes[n.id]?.parentId !== into && !homes[n.id]?.outside) : [];
-  const there = template.nodes.filter((n) => n.parentId === into && !n.outside);
+  const strangers = into || options.beside ? fragment.nodes.filter((n) => isRoot(n) && (!into || homes[n.id]?.parentId !== into) && !homes[n.id]?.outside) : [];
+  const there = [...template.nodes.filter((n) => n.parentId === into && !n.outside), ...(into ? [] : (template.zones ?? []))];
   const shift = strangers.length
     ? {
-        x: (there.length ? Math.max(...there.map((n) => n.x + n.w)) + offset : 0) - Math.min(...strangers.map((n) => n.x)),
+        x: (there.length ? Math.max(...there.map((n) => n.x + n.w)) + (options.beside ? 80 : offset) : 0) - Math.min(...strangers.map((n) => n.x)),
         y: (there.length ? Math.min(...there.map((n) => n.y)) : 0) - Math.min(...strangers.map((n) => n.y)),
       }
     : { x: 0, y: 0 };
@@ -273,6 +275,7 @@ function pasteAsIs(template: DiagramTemplate, fragment: DiagramTemplate, options
     }
   }
   const rootPlace = (node: DiagramNode): Partial<DiagramNode> => {
+    if (!into && options.beside) return { x: node.x + shift.x, y: node.y + shift.y };
     if (!into) return open.get(node.id) ?? { x: node.x + offset, y: node.y + offset };
     const home = homes[node.id];
     if (home?.outside) return { x: 0, y: 0, outside: home.outside };

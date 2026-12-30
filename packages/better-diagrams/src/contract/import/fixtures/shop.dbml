@@ -1,0 +1,60 @@
+Project shop {
+  database_type: 'PostgreSQL'
+  Note: 'A small shop'
+}
+
+Table core.customers as C [headercolor: #3498db] {
+  id integer [pk, increment]
+  email varchar(255) [not null, unique, note: 'How we reach them']
+  tier customer_tier [default: 'basic']
+  created_at timestamp [default: `now()`]
+  Note: 'Somebody who buys'
+}
+
+Table orders {
+  id integer [primary key]
+  customer_id integer [not null, ref: > C.id]
+  total "decimal(10, 2)" [note: '''
+    With tax,
+    in euros
+  ''']
+  Indexes {
+    (customer_id, id) [unique]
+    total
+  }
+}
+
+Table order_lines {
+  order_id integer [ref: > orders.id]
+  product_id integer
+  quantity int [not null, default: 1]
+  indexes {
+    (order_id, product_id) [pk]
+  }
+}
+
+Table products {
+  id integer [pk]
+  "display name" varchar
+}
+
+Table passports {
+  customer_id integer [pk, ref: - core.customers.id]
+}
+
+Table tags {
+  id integer [pk]
+}
+
+Enum customer_tier {
+  basic [note: 'Everybody']
+  gold
+}
+
+Ref line_product: order_lines.product_id > products.id [delete: cascade, update: no action]
+Ref: products.id <> tags.id
+
+TableGroup selling {
+  orders
+  order_lines
+}

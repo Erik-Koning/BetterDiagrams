@@ -1,0 +1,86 @@
+/**
+ * xml-text.ts — reading an XML file without a browser: the command line and an
+ * extension's host have no `DOMParser`.
+ *
+ * Elements, attributes, text and entities, with the line each element is on.
+ * No namespaces are resolved: a name is given without its prefix, and with it.
+ */
+export interface XmlElement {
+  /** Without its prefix: `task` of `bpmn:task`. */
+  name: string;
+  prefix: string;
+  attrs: Readonly<Record<string, string>>;
+  children: XmlElement[];
+  text: string;
+  line: number;
+}
+
+const NAMED: Readonly<Record<string, string>> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
+const decode = (s: string): string =>
+  s.replace(/&(?:#x([0-9a-f]+)|#(\d+)|(\w+));/gi, (all, hex: string | undefined, dec: string | undefined, name: string | undefined) => {
+    if (name) return NAMED[name] ?? all;
+    const code = hex ? Number.parseInt(hex, 16) : Number(dec);
+    return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : "";
+  });
+
+export const escapeXml = (s: string): string =>
+  s
+    // eslint-disable-next-line no-control-regex
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/\r?\n/g, "&#10;");
+
+export class XmlProblem extends Error {
+  constructor(
+    message: string,
+    readonly line: number,
+  ) {
+    super(message);
+    this.name = "XmlProblem";
+  }
+}
+
+/** The root element of an XML text. Throws `XmlProblem` for one that doesn't close what it opens. */
+export function parseXml(source: string): XmlElement {
+  const root: XmlElement = { name: "", prefix: "", attrs: {}, children: [], text: "", line: 1 };
+  const open = [root];
+  let at = 0;
+  let line = 1;
+  const re = /<!--[\s\S]*?-->|<\?[\s\S]*?\?>|<!\[CDATA\[([\s\S]*?)\]\]>|<!DOCTYPE(?:[^[>]|\[[\s\S]*?\])*>|<(\/)?([^\s/>]+)((?:\s+(?:"[^"]*"|'[^']*'|[^"'/>]|\/(?!>))*)?)(\/)?>/gi;
+  const upTo = (to: number) => {
+    for (; at < to; at++) if (source[at] === "\n") line++;
+  };
+  for (let m = re.exec(source); m; m = re.exec(source)) {
+    const top = open[open.length - 1]!;
+    top.text += decode(source.slice(at, m.index));
+    upTo(m.index);
+    const [all, data, closes, name, attrs = "", alone] = m;
+    if (data !== undefined) top.text += data;
+    else if (closes) {
+      if (open.length < 2 || `${top.prefix ? `${top.prefix}:` : ""}${top.name}` !== name) throw new XmlProblem(`</${name}> closes nothing that is open`, line);
+      open.pop();
+    } else if (name) {
+      const found: Record<string, string> = {};
+      for (const a of attrs.matchAll(/([^\s=]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g)) found[a[1]!] = decode(a[2] ?? a[3] ?? "");
+      const cut = name.indexOf(":");
+      const el: XmlElement = { name: name.slice(cut + 1), prefix: cut < 0 ? "" : name.slice(0, cut), attrs: found, children: [], text: "", line };
+      top.children.push(el);
+      if (!alone) open.push(el);
+    }
+    upTo(m.index + all.length);
+  }
+  if (open.length > 1) throw new XmlProblem(`<${open[open.length - 1]!.name}> is never closed`, open[open.length - 1]!.line);
+  if (!root.children.length) throw new XmlProblem("There is no XML in this", 1);
+  return root.children[0]!;
+}
+
+/** Everything of one name inside an element, however deep. */
+export function* allNamed(el: XmlElement, name: string): Generator<XmlElement> {
+  for (const c of el.children) {
+    if (c.name === name) yield c;
+    yield* allNamed(c, name);
+  }
+}

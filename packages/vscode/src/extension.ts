@@ -10,6 +10,7 @@
  *   Better Diagrams: Show JSON                                  (from the diagram)
  *   Better Diagrams: Save Diagram As…                           (⇧⌘S with a diagram in front: the copy stays a diagram)
  *   Better Diagrams: New Diagram File… / New Diagram from Example…
+ *   Better Diagrams: Import Diagram… / Export Diagram…          (Mermaid, BPMN, SQL…: src/exchange.ts)
  *   Better Diagrams: Derive Sequence…                           (a sequence from an architecture's numbered flow)
  *   Better Diagrams: Copy Schema                                (the format, for an AI agent elsewhere)
  *   Better Diagrams: Toggle Light/Dark                          (the editor's theme)
@@ -31,6 +32,7 @@ import {
 import { kindOf, validateDoc } from "@app/documents.js";
 import { schemaPrompt } from "./agent";
 import { offerFreshInstructions, registerAgentTools } from "./agent-tools";
+import { registerExchange } from "./exchange";
 import { FileRecords } from "./history";
 import { DiagramEditorProvider, EditorProbe, VIEW_TYPE, readView, writeView } from "./editor";
 import { createDiagramFile, diagramText, fileName, folderNear } from "./files";
@@ -343,6 +345,7 @@ export function activate(context: vscode.ExtensionContext): void {
     // field is the field's (leaveHistoryToVsCode in src/webview/shims.ts).
     vscode.commands.registerCommand("betterDiagrams.canvasKey", () => undefined),
     registerAgentTools(records, version),
+    registerExchange(log),
     // A diagram renamed or moved keeps what's known of who arranged it.
     vscode.workspace.onDidRenameFiles((event) => {
       for (const { oldUri, newUri } of event.files) {

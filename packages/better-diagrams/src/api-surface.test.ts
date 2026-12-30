@@ -759,6 +759,10 @@ const DISK_EXPORTS = [
 // for a headless script — the editor reaches it through a dynamic import.
 const PPTX_EXPORTS = ["renderTemplateToPptx", "renderSequenceToPptx"];
 
+// Other formats in and out (`@mosphere/better-diagrams/formats`): the editor
+// loads the same readers and writers through a dynamic import.
+const FORMATS_EXPORTS = ["DIAGRAM_FORMATS", "SEQUENCE_TEXT_FORMATS", "TEXT_FORMATS", "UnreadableDiagram", "diagramFormatOf", "noteText", "placeImported", "readDiagrams", "writeDiagram"];
+
 describe("public API surface", () => {
   it("contract entry exports exactly the curated list", async () => {
     const actual = Object.keys(await import("./contract/index")).sort();
@@ -784,6 +788,12 @@ describe("public API surface", () => {
     const actual = Object.keys(await import("./pptx/index")).sort();
     expect(actual).toEqual([...PPTX_EXPORTS].sort());
     expect(Object.keys(await import("./index")).filter((n) => PPTX_EXPORTS.includes(n))).toEqual([]);
+  });
+
+  it("formats entry exports exactly the curated list, and the root entry none of it", async () => {
+    const actual = Object.keys(await import("./formats/index")).sort();
+    expect(actual).toEqual([...FORMATS_EXPORTS].sort());
+    expect(Object.keys(await import("./index")).filter((n) => FORMATS_EXPORTS.includes(n))).toEqual([]);
   });
 
   // The root barrel is a double `export *`; a name collision between the

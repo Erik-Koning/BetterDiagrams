@@ -1,0 +1,53 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+/// Somebody who buys
+model Customer {
+  id        Int       @id @default(autoincrement())
+  email     String    @unique /// How we reach them
+  name      String?   @db.VarChar(80)
+  tier      Tier      @default(BASIC)
+  passport  Passport?
+  orders    Order[]
+  invited   Customer[] @relation("Invites")
+  invitedBy Customer?  @relation("Invites", fields: [invitedById], references: [id])
+  invitedById Int?
+  createdAt DateTime  @default(now()) @map("created_at") // when
+
+  @@map("customers")
+}
+
+model Passport {
+  id         Int      @id
+  customer   Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  customerId Int      @unique
+}
+
+model Order {
+  id         Int       @id
+  customer   Customer  @relation(fields: [customerId], references: [id])
+  customerId Int
+  products   Product[]
+  parts      String[]
+
+  @@index([customerId])
+}
+
+model Product {
+  shop   String
+  code   String
+  orders Order[]
+
+  @@id([shop, code])
+}
+
+enum Tier {
+  BASIC
+  GOLD /// Those who come back
+}

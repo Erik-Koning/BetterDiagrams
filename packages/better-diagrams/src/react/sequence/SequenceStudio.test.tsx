@@ -183,7 +183,7 @@ describe("SequenceStudio", () => {
     const lone = validateSequence({ version: 1, participants: [{ id: "a", label: "A" }], messages: [] });
     mount(<SequenceStudio defaultValue={lone} onChange={onChange} onOpenFile={onOpenFile} />);
     await user.click(screen.getByRole("button", { name: "Import" }));
-    expect(screen.getByRole("menuitem", { name: /^Open file…/ })).toHaveTextContent("A sequence .json is linked, so edits save to it");
+    expect(screen.getByRole("menuitem", { name: /^Open file…/ })).toHaveTextContent("A diagram .json is linked, so edits save to it");
     // The host linked what it picked (or the person cancelled): nothing to read.
     await user.click(screen.getByRole("menuitem", { name: /^Open file…/ }));
     expect(onOpenFile).toHaveBeenCalledTimes(1);
@@ -206,7 +206,7 @@ describe("SequenceStudio", () => {
       });
 
     const full = mount(<SequenceStudio defaultValue={example} files={files} activeFileId="f1" onFileCreate={onFileCreate} onChange={onChange} />);
-    expect(screen.getByRole("button", { name: "Import" })).toHaveAttribute("title", "Opens as a new file: a sequence .json");
+    expect(screen.getByRole("button", { name: "Import" })).toHaveAttribute("title", "Opens as a new file: a sequence .json, Mermaid, PlantUML or a Markdown page");
     pick(full.container);
     await waitFor(() => expect(onFileCreate).toHaveBeenCalledTimes(1));
     expect(onFileCreate.mock.calls[0][0]).toMatchObject({ name: "Login", kind: "sequence", doc: { participants: [expect.objectContaining({ id: "u" })] } });
@@ -216,7 +216,7 @@ describe("SequenceStudio", () => {
     const lone = mount(<SequenceStudio defaultValue={validateSequence(incoming)} files={files} activeFileId="f1" onFileCreate={onFileCreate} onChange={onChange} />);
     // The editor mounted after the import says what was read.
     expect(await screen.findByText("Loaded login.json · in a new file")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Import" })).toHaveAttribute("title", "Replaces this diagram: a sequence .json");
+    expect(screen.getByRole("button", { name: "Import" })).toHaveAttribute("title", "Replaces this diagram: a sequence .json, Mermaid, PlantUML or a Markdown page");
     pick(lone.container);
     await waitFor(() => expect(onChange).toHaveBeenCalled());
     expect(onFileCreate).toHaveBeenCalledTimes(1);

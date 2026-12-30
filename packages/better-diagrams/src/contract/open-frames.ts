@@ -5,7 +5,8 @@
  * the other way to say it: its children are drawn inside its frame. For most
  * boxes that is a choice of what the box IS, but some notations draw the same
  * element both ways: a UML node with its artifacts in it, a package, a block
- * with its parts, an application component with its functions. Each of those
+ * with its parts, an application component with its functions, a state with
+ * states of its own. Each of those
  * kinds has a frame of its own, the same element drawn open:
  *
  *     uml-node  ⇄  uml-node-frame
@@ -22,6 +23,7 @@ const LAYERED = ["process", "function", "service", "collaboration", "interaction
 
 /** Every kind that has a frame of its own. */
 export const OPENING_KINDS: readonly string[] = /* @__PURE__ */ (() => [
+  "state",
   "bpmn-subprocess",
   "uml-component",
   "uml-package",

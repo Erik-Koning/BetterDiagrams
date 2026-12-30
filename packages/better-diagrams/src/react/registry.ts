@@ -131,6 +131,7 @@ export const BUILTIN_NODE_KINDS: Record<string, NodeKindDef> = {
   subprocess: { label: "Subprocess", fill: "#083344", accent: "#22d3ee", text: "#a5f3fc", icon: "none", shape: "subroutine" },
   document: { label: "Document", fill: "#1e293b", accent: "#94a3b8", text: "#e2e8f0", icon: "none", shape: "document" },
   state: { label: "State", fill: "#3b0764", accent: "#c084fc", text: "#e9d5ff", icon: "none", shape: "rounded" },
+  "state-frame": { label: "State, open", fill: "#3b0764", accent: "#c084fc", text: "#e9d5ff", icon: "none", shape: "rounded", container: true, frameOf: "state" },
   // Glyphs: a mark with its name under it. Green starts, rose ends, amber
   // happens on the way, and a gateway wears a decision's orange.
   start: { label: "Start event", fill: "#052e16", accent: "#4ade80", text: "#bbf7d0", icon: "none", shape: "circle" },
@@ -184,6 +185,7 @@ const BUILTIN_KIND_ORDER = [
   "subprocess",
   "document",
   "state",
+  "state-frame",
   "start",
   "end",
   "event",

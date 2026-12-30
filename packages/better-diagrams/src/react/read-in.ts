@@ -1,0 +1,70 @@
+/**
+ * read-in.ts — text in another format, on its way into an editor.
+ *
+ * A file opened or dropped, a block pasted on the canvas or into the start
+ * screen: each door asks here what a text is, and gets back documents that are
+ * placed and ready to show, with what to say of them. The readers themselves
+ * are fetched the first time there is something for them.
+ */
+import type { ArrangeOptions } from "../contract/arrange";
+import { DIAGRAM_FORMATS, diagramFormatOf, kindOfText, type DiagramFormat } from "../contract/import/format-of";
+import { validateTemplate, type DiagramTemplate, type ValidateOptions } from "../contract/schema";
+import type { SequenceTemplate } from "../contract/sequence";
+
+/** One diagram out of a text, ready for an editor. */
+export type ReadIn = {
+  /** What to call it: its title, the heading it stood under, or its file. */
+  name: string;
+  /** "Mermaid flow chart". */
+  what: string;
+  /** "7 boxes · 9 lines". */
+  said: string;
+  /** What couldn't be brought, a line each. */
+  notes: string[];
+} & ({ kind: "architecture"; doc: DiagramTemplate } | { kind: "sequence"; doc: SequenceTemplate });
+
+export interface TextRead {
+  diagrams: ReadIn[];
+  /** Blocks of a page that couldn't be read. */
+  unread: string[];
+}
+
+export interface OtherFormat {
+  id: DiagramFormat;
+  label: string;
+  /** Which editor it is for; null when a page has some for each. */
+  kind: "architecture" | "sequence" | null;
+}
+
+/** What a file dialog lets through, beside this package's own .json. */
+export const OPENS = [".json", "application/json", ...DIAGRAM_FORMATS.flatMap((f) => f.extensions.map((e) => `.${e}`)), "text/csv", "application/sql", "text/markdown"].join(",");
+/** The same in words, for a menu's hint. */
+export const OPENS_SAID = "a diagram .json, Mermaid, PlantUML, BPMN, DBML, Prisma, SQL, dbt, a task CSV or a Markdown page";
+
+/** The other format a text is in, or null: it is a document of this editor's own, or something else altogether. */
+export function otherFormat(text: string, file = ""): OtherFormat | null {
+  // An assistant's answer: the document it was asked for, whatever else is in it.
+  if (/```json/i.test(text) && /"(?:nodes|participants)"\s*:/.test(text)) return null;
+  const id = diagramFormatOf(text, file);
+  return id ? { id, label: DIAGRAM_FORMATS.find((f) => f.id === id)!.label, kind: kindOfText(text, id) } : null;
+}
+
+/** Read everything a text has to draw. Rejects, with why, when nothing could be. */
+export async function readIn(text: string, file: string, { arrange, validate }: { arrange?: ArrangeOptions; validate?: ValidateOptions } = {}): Promise<TextRead> {
+  const [{ readDiagrams, noteText }, { placeImported }] = await Promise.all([import("../contract/import/read"), import("../contract/import/place")]);
+  const read = readDiagrams(text, { name: file });
+  const diagrams = read.diagrams.map((d): ReadIn => {
+    const title = typeof d.doc.meta?.title === "string" ? d.doc.meta.title.trim() : "";
+    const about = {
+      name: title || d.name || d.what.replace(/^./, (c) => c.toUpperCase()),
+      what: d.what,
+      said: d.said.replace(/, | and /g, " · "),
+      notes: d.notes.map(noteText),
+    };
+    return d.kind === "sequence" ? { ...about, kind: d.kind, doc: d.doc } : { ...about, kind: d.kind, doc: placeImported(validateTemplate(d.doc, validate), arrange) };
+  });
+  return { diagrams, unread: read.unread.map((n) => `Not read, ${noteText(n)}`) };
+}
+
+/** What to say once one has landed. */
+export const saidOf = ({ said, notes }: ReadIn, source: string): string => `Imported ${said}${source ? ` from ${source}` : ""}${notes.length ? ` · ${notes.length} note${notes.length === 1 ? "" : "s"}` : ""}`;

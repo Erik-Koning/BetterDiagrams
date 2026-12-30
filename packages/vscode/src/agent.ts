@@ -15,12 +15,20 @@ export {
   ARRANGE_SCOPES,
   BUILD_OPS,
   CLOUDS,
+  DIAGRAM_FORMATS,
   NoRaster,
   PICTURE_LOOKS,
   PICTURE_THEMES,
   DIAGRAM_KINDS,
+  EXPORT_FORMATS,
+  IMPORT_FORMATS,
   committedAt,
+  diagramFormatOf,
+  fileNameFor,
   fittedScale,
+  formatFor,
+  importReport,
+  importSource,
   optionLines,
   standingOf,
   svgToPng,
@@ -34,6 +42,9 @@ export {
   type DiagramHistory,
   type DiagramKind,
   type DiagramStanding,
+  type ExportFormat,
+  type ImportArgs,
+  type ImportedFile,
   type LayoutOption,
   type PictureRequest,
   type SchemaRequest,
@@ -66,6 +77,10 @@ export const arrangeDiagram = here(tools.arrangeDiagram);
 export const buildDiagram = here(tools.buildDiagram);
 export const drawDiagram = here(tools.drawDiagram);
 export const compareLayouts = here(tools.compareLayouts);
+export const importDiagrams = here(tools.importDiagrams);
+export const planImport = here(tools.planImport);
+export const formatsOf = here(tools.formatsOf);
+export const exportDiagram = here(tools.exportDiagram);
 
 /**
  * The one stretch of text `longer` adds to `base`: the task-flow prompt is

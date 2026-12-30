@@ -1,9 +1,11 @@
 /**
- * `better-diagrams prompt`, `check`, `render`, `compare`, `import` and `mcp` — for an agent, or a CI
- * job, that writes diagrams without the editor: the format to write, what the
- * editor would make of a file once it is written, and the picture it shows.
- * None of them changes a diagram but `compare --pick` and `check --fix`, and `import` makes a new one. `mcp` offers the same, and the tools
- * that do change one, to an agent that has no shell to run these in.
+ * `better-diagrams prompt`, `check`, `render`, `compare`, `import`, `export` and
+ * `mcp` — for an agent, or a CI job, that writes diagrams without the editor:
+ * the format to write, what the editor would make of a file once it is written,
+ * the picture it shows, and the way in from other formats and out to them.
+ * None of them changes a diagram but `compare --pick` and `check --fix`, and
+ * `import` makes new ones. `mcp` offers the same, and the tools that do change
+ * one, to an agent that has no shell to run these in.
  *
  *   better-diagrams prompt [architecture | tasks | sequence]
  *       The system prompt the editor gives its own AI, on stdout.
@@ -40,13 +42,29 @@
  *         --out <picture.png | .svg>   somewhere else, or as an SVG
  *         --theme light|dark           default light
  *
- *   better-diagrams import <list.md>
- *       A new diagram from an indented list, or Markdown's headings and bullets,
- *       beside the file as a .json. A file that is there already is left alone.
- *         --as mind-map|fishbone|boxes default mind-map; boxes is a hierarchy
+ *   better-diagrams import <file>
+ *       A new diagram from a file in another format, beside it as a .json: Mermaid,
+ *       PlantUML, BPMN, DBML, a Prisma schema, SQL, a dbt manifest, a task list
+ *       (CSV), or an indented list. Of a Markdown file, every diagram in it, a file
+ *       each. A file that is there already is left alone. What couldn't be brought
+ *       is said, by line.
+ *         --pick <n>                   only the nth of a Markdown file's diagrams
+ *         --as mind-map|fishbone|boxes read it as an indented list, or Markdown's headings
+ *                                      and bullets, drawn so. What a list is without it:
+ *                                      a mind-map; boxes is a hierarchy
  *         --label <words>              what is in the middle, or the problem. Default:
  *                                      the list's one top line, or the file's name
  *         --out <file.json>            somewhere else
+ *
+ *   better-diagrams export <file.json> --as <format>
+ *       The diagram in another format, beside the file: mermaid, markdown (a page
+ *       with a Mermaid diagram for each level), plantuml, bpmn, sql, dbml, tasks-csv,
+ *       tasks-md, dictionary-md, dictionary-csv, pptx or html.
+ *         --out <file>                 somewhere else; its ending says the format too.
+ *                                      - is stdout
+ *         --level <id>                 the inside of that box (mermaid, plantuml)
+ *         --theme light|dark, --look marketing|technical   for pptx and html
+ *         --force                      write over a file that is there
  *
  *   better-diagrams mcp [folder]
  *       A Model Context Protocol server on stdin and stdout, whose tools read,
@@ -57,14 +75,15 @@ import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { extname, join, resolve } from "node:path";
 
-export const COMMANDS = ["prompt", "check", "render", "compare", "import", "mcp"];
+export const COMMANDS = ["prompt", "check", "render", "compare", "import", "export", "mcp"];
 
 export const COMMAND_USAGE = [
   "better-diagrams prompt [architecture | tasks | sequence] [--clouds aws,azure,gcp] [--methods <a,b>] [--kinds <a,b>] [--no-geometry] [--out <format.md>]",
   "better-diagrams check <file.json>... [--kinds <a,b>] [--icons <a,b>] [--fix] [--json]",
   "better-diagrams render <file.json> [--out <picture.png | picture.svg>] [--level <id>] [--theme light|dark] [--look marketing|technical] [--scale <n>]",
   "better-diagrams compare <file.json> [--rows <rows.txt>] [--pick <letter>] [--out <picture.png | picture.svg>] [--theme light|dark]",
-  "better-diagrams import <list.md> [--as mind-map|fishbone|boxes] [--label <words>] [--out <file.json>]",
+  "better-diagrams import <file> [--pick <n>] [--as mind-map|fishbone|boxes] [--label <words>] [--out <file.json>]",
+  "better-diagrams export <file.json> --as <format> [--out <file>] [--level <id>] [--theme light|dark] [--look marketing|technical] [--force]",
   "better-diagrams mcp [folder]",
 ];
 
@@ -76,7 +95,8 @@ const FLAGS = {
   check: { lists: ["kinds", "icons"], values: [], switches: ["fix", "json", "help"] },
   render: { lists: [], values: ["out", "level", "theme", "look", "scale"], switches: ["help"] },
   compare: { lists: [], values: ["rows", "pick", "out", "theme"], switches: ["help"] },
-  import: { lists: [], values: ["as", "label", "out"], switches: ["help"] },
+  import: { lists: [], values: ["as", "label", "out", "pick"], switches: ["help"] },
+  export: { lists: [], values: ["as", "out", "level", "theme", "look"], switches: ["force", "help"] },
   mcp: { lists: [], values: [], switches: ["help"] },
 };
 
@@ -345,23 +365,75 @@ async function compare(words, flags) {
   return { code: 0, out: `${resolve(out)}\n`, note: [...lines, `To keep one: better-diagrams compare ${file}${given} --pick <letter>`].join("\n") };
 }
 
+/** What an import or an export had to say, a line each, and no more of them than anyone reads. */
+const some = (found) => [...found.slice(0, MOST).map((line) => `  ${line}`), ...(found.length > MOST ? [`  …and ${found.length - MOST} more`] : [])];
+
 /** `import` is a word of the language, so the function has another. */
 async function bringIn(words, flags) {
-  if (words.length !== 1) throw new Misuse("import wants one file: an indented list");
+  if (words.length !== 1) throw new Misuse("import wants one file");
   const { tools, documents } = await agentTools();
   const [file] = words;
   // "mindmap" is how half the world writes it.
   const as = oneOf(flags.as === "mindmap" ? { as: "mind-map" } : flags, "as", tools.OUTLINE_STYLES);
   if (as === "boxes" && flags.label !== undefined) throw new Misuse("--label names the middle of a map: boxes have none");
-  const out = flags.out ?? `${file.replace(/\.[^./\\]*$/, "")}.json`;
-  if (extname(out).toLowerCase() !== ".json") throw new Misuse(`--out is a .json, not ${out}`);
-  if (existsSync(out)) throw new Misuse(`${out} is there already: name another with --out`);
+  if (flags.out !== undefined && extname(flags.out).toLowerCase() !== ".json") throw new Misuse(`--out is a .json, not ${flags.out}`);
   const text = await textOf(file);
   const host = { ...documents, says: { confirm: "", undo: false } };
-  const made = tools.importOutline(host, file, text, { as, label: flags.label });
+  const read = tools.importDiagrams(host, file, text, { as, label: flags.label });
+  if (read.report) return { code: 2, out: "", note: read.report };
+  let { diagrams } = read;
+  const found = diagrams.map((d, i) => `${i + 1}. ${d.name} (${d.said})`);
+  if (flags.pick !== undefined) {
+    const nth = Number(flags.pick);
+    if (!Number.isInteger(nth) || !diagrams[nth - 1]) throw new Misuse(`--pick is a number up to ${diagrams.length}, not ${flags.pick}:\n${found.join("\n")}`);
+    diagrams = [diagrams[nth - 1]];
+  }
+  const several = diagrams.length > 1;
+  if (several && flags.out !== undefined) throw new Misuse(`${file} has ${diagrams.length} diagrams, and --out is one file. Choose one with --pick:\n${found.join("\n")}`);
+  // A manifest.json's own name is taken, by itself.
+  const stem = file.replace(/\.[^./\\]*$/, "") + (/\.json$/i.test(file) ? "-diagram" : "");
+  const outs = diagrams.map((d) => flags.out ?? tools.fileNameFor(stem, d.name, several || flags.pick !== undefined));
+  const there = outs.filter((out) => existsSync(out));
+  // All of them or none: half of a file brought in is no use to anyone.
+  if (there.length) throw new Misuse(`${there.join(", ")} ${there.length === 1 ? "is" : "are"} there already${flags.out === undefined && !several ? ": name another with --out" : ""}`);
+  for (const [i, d] of diagrams.entries()) save(outs[i], await tools.formatDiagram(resolve(outs[i]), d.doc));
+  return {
+    code: 0,
+    out: `${outs.map((out) => resolve(out)).join("\n")}\n`,
+    note: [
+      ...diagrams.flatMap((d, i) => [`${several ? `${outs[i]}: ` : ""}${d.said}`, ...some(d.notes)]),
+      ...(read.notes.length ? ["Not read:", ...some(read.notes)] : []),
+      `To see ${several ? "one" : "it"}: better-diagrams ${outs[0]}`,
+    ].join("\n"),
+  };
+}
+
+/** `export` is one too. */
+async function sendOut(words, flags) {
+  if (words.length !== 1) throw new Misuse("export wants one diagram file");
+  const { tools, documents } = await agentTools();
+  const [file] = words;
+  const theme = oneOf(flags, "theme", tools.PICTURE_THEMES);
+  const look = oneOf(flags, "look", tools.PICTURE_LOOKS);
+  if (/\.(png|svg)$/i.test(flags.out ?? "") || ["png", "svg"].includes(flags.as)) throw new Misuse(`a picture is render's to make: better-diagrams render ${file}${flags.out ? ` --out ${flags.out}` : ""}`);
+  const asked = { mmd: "mermaid", md: "markdown", puml: "plantuml", c4puml: "plantuml", csv: "tasks-csv", powerpoint: "pptx" }[flags.as] ?? flags.as;
+  if (asked !== undefined && !tools.EXPORT_FORMATS.includes(asked)) throw new Misuse(`--as is one of ${tools.EXPORT_FORMATS.join(", ")}, not ${flags.as}`);
+  const as = asked ?? (flags.out && flags.out !== "-" ? tools.formatFor(flags.out) : undefined);
+  if (!as) throw new Misuse(`say the format with --as: ${tools.EXPORT_FORMATS.join(", ")}`);
+  const text = await textOf(file);
+  const host = { ...documents, says: { confirm: "", undo: false } };
+  const made = await tools.exportDiagram(host, file, text, { as, theme, look, level: flags.level });
   if (made.report) return { code: 2, out: "", note: made.report };
-  save(out, await tools.formatDiagram(resolve(out), made.doc));
-  return { code: 0, out: `${resolve(out)}\n`, note: `Made ${made.said}. To see it: better-diagrams ${out}` };
+  const note = made.notes.join("\n");
+  if (flags.out === "-") {
+    if (typeof made.data !== "string") throw new Misuse(`${made.label} isn't text: name a file with --out`);
+    return { code: 0, out: made.data.endsWith("\n") ? made.data : `${made.data}\n`, note };
+  }
+  const out = flags.out ?? `${file.replace(/\.json$/i, "")}${flags.level ? `-${flags.level.replace(/[^\w.-]+/g, "-")}` : ""}${made.ending}`;
+  // The file a schema came from may well have the name its export would.
+  if (existsSync(out) && !flags.force) throw new Misuse(`${out} is there already: name another with --out, or write over it with --force`);
+  save(out, made.data);
+  return { code: 0, out: `${resolve(out)}\n`, note };
 }
 
 async function mcp(words) {
@@ -395,7 +467,7 @@ export async function runCommand(command, argv) {
       await write(process.stderr, `usage: ${COMMAND_USAGE[COMMANDS.indexOf(command)]}\n`);
       return 0;
     }
-    const { code, out, note } = await { prompt, check, render, compare, import: bringIn, mcp }[command](words, flags);
+    const { code, out, note } = await { prompt, check, render, compare, import: bringIn, export: sendOut, mcp }[command](words, flags);
     await write(process.stdout, out);
     if (note) await write(process.stderr, `${note}\n`);
     return code;

@@ -2596,7 +2596,7 @@ export interface Fragment extends DiagramTemplate {
 }
 
 // @public (undocumented)
-export const FRAGMENT_KINDS: readonly ["loop", "alt", "opt", "par", "break"];
+export const FRAGMENT_KINDS: readonly ["loop", "alt", "opt", "par", "break", "critical"];
 
 // @public
 export const FRAGMENT_MARKER = "better-diagrams/fragment";
@@ -4729,6 +4729,7 @@ export function paletteFromTheme(theme: Theme | undefined, scope?: Element): Rec
 
 // @public (undocumented)
 export interface ParsedDdl {
+    enums: EnumSpec[];
     skipped: Record<string, number>;
     // (undocumented)
     tables: TableSpec[];
@@ -4794,6 +4795,7 @@ export function pasteFragment(template: DiagramTemplate, fragment: DiagramTempla
     makeId?: (prefix: string) => string;
     into?: string | null;
     under?: string | null;
+    beside?: boolean;
 } & ValidateOptions): PasteResult;
 
 // @public (undocumented)
@@ -6806,6 +6808,19 @@ export interface TableMetrics {
 // @public (undocumented)
 export interface TableModelOptions {
     defaultSchemas?: string[];
+    enums?: readonly EnumSpec[];
+    groups?: ReadonlyArray<{
+        name: string;
+        tables: readonly string[];
+        description?: string;
+    }>;
+    manyToMany?: ReadonlyArray<{
+        a: string;
+        b: string;
+        aColumn?: string;
+        bColumn?: string;
+        name?: string;
+    }>;
     // (undocumented)
     title?: string;
 }
@@ -7631,6 +7646,7 @@ export interface WelcomeModalProps {
     // (undocumented)
     onInsert: (doc: unknown, name: string) => void;
     onInsertOther?: (doc: unknown, name: string) => void;
+    onInsertText?: (text: string, name: string) => Promise<void>;
     onLinkFile?: () => void;
     onNewFileOnDisk?: () => void;
     onOpenPath?: (path: string) => Promise<void>;

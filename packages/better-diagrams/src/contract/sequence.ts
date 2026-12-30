@@ -48,8 +48,14 @@ export type ParticipantKind = (typeof PARTICIPANT_KINDS)[number];
 export const MESSAGE_STYLES = ["sync", "async", "reply"] as const;
 export type MessageStyle = (typeof MESSAGE_STYLES)[number];
 
-export const FRAGMENT_KINDS = ["loop", "alt", "opt", "par", "break"] as const;
+export const FRAGMENT_KINDS = ["loop", "alt", "opt", "par", "break", "critical"] as const;
 export type FragmentKind = (typeof FRAGMENT_KINDS)[number];
+/**
+ * The frames that are divided into branches: one of several, all at once, or
+ * what has to happen and what is done when it can't. A divider in any other
+ * exports as text no renderer will parse, so none is offered.
+ */
+export const BRANCHING_FRAGMENTS: readonly FragmentKind[] = ["alt", "par", "critical"];
 
 export const NOTE_SIDES = ["left", "right", "over"] as const;
 export type NoteSide = (typeof NOTE_SIDES)[number];
@@ -100,7 +106,7 @@ export interface SeqActivation {
   to?: string;
 }
 
-/** A combined fragment (loop/alt/opt/par/break) framing a message range. */
+/** A combined fragment (loop/alt/opt/par/break/critical) framing a message range. */
 export interface SeqFragment {
   id: string;
   kind: FragmentKind;
@@ -108,7 +114,7 @@ export interface SeqFragment {
   label: string;
   from: string;
   to: string;
-  /** alt/par branch dividers: `at` = first message of that branch. */
+  /** alt/par/critical branch dividers: `at` = first message of that branch. */
   elses?: Array<{ label: string; at: string }>;
 }
 
@@ -1008,7 +1014,7 @@ Rules:
 - "from"/"to" are participant ids. from === to is a self-message. null "from" = a message arriving from outside the system (found); null "to" = one leaving it (lost).
 - "style": sync = a blocking call (solid, filled arrow), async = fire-and-forget (dashed, open arrow), reply = a response (dashed).
 - "tech" = protocol/format ("JSON/HTTPS", "gRPC", "SQL"); omit when obvious.
-- Activations mark the span a participant is busy: "from"/"to" are MESSAGE ids (the call that starts the work and the reply that ends it). Fragments frame a message range; "elses" split alt/par branches, where "at" is the first message of that branch.
+- Activations mark the span a participant is busy: "from"/"to" are MESSAGE ids (the call that starts the work and the reply that ends it). Fragments frame a message range; "elses" split alt/par branches, where "at" is the first message of that branch. "critical" is what has to be done as one, its "elses" what is done instead when something stops it.
 - Notes sit beside the message named in "at", or above the first one without it; rows make room for them. "across" (a second participant's id) stretches a note over both and everyone between; use it for something that concerns them together.
 - Participant "status" = lifecycle stage when stated ("stubbed" scaffolding only, "dark" built but not enabled, "deprecated" being sunset); omit for normal active participants.
 - "date" ("YYYY-MM-DD") is WHEN a participant or step joins the flow, not where it sits in it — ordering is still array order. Set it only when the user describes a rollout, phases, or a migration; omit it otherwise. Undated means always present, so date the new steps and leave the existing flow undated.

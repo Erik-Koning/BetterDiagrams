@@ -9,7 +9,30 @@ export { ARRANGE_SCOPES, arrangeDiagram, arrangePlan, type ArrangePlan, type Arr
 export { BUILD_OPS, buildDiagram, type BuildRefusal, type BuildRequest, type BuildResult } from "./build";
 export { checkDiagram, fixDiagram, unplacedIds, updateDiagramState } from "./check";
 export { compareLayouts, optionLines, type LayoutComparison, type LayoutOption, type LayoutPick } from "./compare";
-export { OUTLINE_STYLES, importOutline, type ImportRequest, type ImportResult, type OutlineStyle } from "./exchange";
+export {
+  EXPORT_FORMATS,
+  IMPORT_FORMATS,
+  OUTLINE_STYLES,
+  exportDiagram,
+  fileNameFor,
+  formatFor,
+  formatsOf,
+  importDiagrams,
+  importOutline,
+  importReport,
+  importSource,
+  planImport,
+  type ExportFormat,
+  type ExportRequest,
+  type Exported,
+  type ImportArgs,
+  type ImportRequest,
+  type ImportResult,
+  type ImportedFile,
+  type OutlineStyle,
+  type PlannedImport,
+} from "./exchange";
+export { DIAGRAM_FORMATS, diagramFormatOf, type DiagramFormat } from "../contract/import/read";
 export { committedAt, standingOf, type DiagramHistory, type DiagramStanding } from "./history";
 export { formatDiagram } from "../disk/format";
 export type { AgentDocuments, AgentHost } from "./host";

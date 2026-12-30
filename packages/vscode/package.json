@@ -48,6 +48,8 @@
     "onLanguageModelTool:build_better_diagram",
     "onLanguageModelTool:render_better_diagram",
     "onLanguageModelTool:compare_better_diagram_layouts",
+    "onLanguageModelTool:import_better_diagram",
+    "onLanguageModelTool:export_better_diagram",
     "onUri"
   ],
   "extensionKind": [
@@ -643,6 +645,124 @@
             "file"
           ]
         }
+      },
+      {
+        "name": "import_better_diagram",
+        "displayName": "Import a Better Diagram",
+        "toolReferenceName": "betterDiagramsImport",
+        "canBeReferencedInPrompt": true,
+        "icon": "$(sign-in)",
+        "tags": [
+          "better-diagrams",
+          "diagrams"
+        ],
+        "userDescription": "Make a diagram from Mermaid, PlantUML, BPMN, DBML, Prisma, SQL, dbt, a task CSV, a Markdown page or an indented list.",
+        "modelDescription": "Makes a new diagram from a file or a text in another format: Mermaid, PlantUML, BPMN 2.0, DBML, Prisma schema, SQL schema, dbt manifest, Task list (CSV), Markdown with diagrams in it, and an indented list. Use it rather than redrawing one by hand: it keeps names, links, groups, colours and the kind of each box, places everything, and lists by line what couldn't be brought. A Markdown file may hold several diagrams: each becomes a file. Never writes over a file.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "file": {
+              "type": "string",
+              "description": "The file to read, by its path in the workspace, or absolute: docs/flow.mmd, README.md, db/schema.sql. Or give text."
+            },
+            "text": {
+              "type": "string",
+              "description": "The source itself, instead of file: a Mermaid diagram, SQL, an indented list."
+            },
+            "to": {
+              "type": "string",
+              "description": "The .json to write. Default: beside file, under its name. Needed with text. Several diagrams of one file each add their own name to it."
+            },
+            "pick": {
+              "type": "integer",
+              "description": "Only the nth of a Markdown file's diagrams. Default: all of them, a file each."
+            },
+            "as": {
+              "type": "string",
+              "enum": [
+                "mind-map",
+                "fishbone",
+                "boxes"
+              ],
+              "description": "Read it as an indented list, or Markdown's headings and bullets, and draw it as this. Without it, a list is a mind-map."
+            },
+            "label": {
+              "type": "string",
+              "description": "For a list: what is in the middle, or the problem."
+            }
+          }
+        }
+      },
+      {
+        "name": "export_better_diagram",
+        "displayName": "Export a Better Diagram",
+        "toolReferenceName": "betterDiagramsExport",
+        "canBeReferencedInPrompt": true,
+        "icon": "$(sign-out)",
+        "tags": [
+          "better-diagrams",
+          "diagrams"
+        ],
+        "userDescription": "Write a diagram as Mermaid, Markdown, PlantUML, BPMN, SQL, DBML, a task or field list, PowerPoint or a web page.",
+        "modelDescription": "Writes a diagram in another format: mermaid (the type that suits the diagram: flow chart, ER, class, state, Gantt, mind map, quadrant, journey or sequence), markdown (a page with a Mermaid diagram for each level), plantuml, bpmn (a process, with its drawing), sql or dbml (a data model's tables and keys), tasks-csv, tasks-md, dictionary-md, dictionary-csv, pptx (a deck with a slide per level) or html (an interactive page). Without to, answers with the text, to paste into a README or a pull request. Mermaid and BPMN carry, in comments and attributes, what the format has no words for, so import_better_diagram gives the same diagram back: leave those lines in.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "file": {
+              "type": "string",
+              "description": "The diagram's path: in the workspace, or absolute."
+            },
+            "as": {
+              "type": "string",
+              "enum": [
+                "mermaid",
+                "markdown",
+                "plantuml",
+                "bpmn",
+                "sql",
+                "dbml",
+                "tasks-csv",
+                "tasks-md",
+                "dictionary-md",
+                "dictionary-csv",
+                "pptx",
+                "html"
+              ],
+              "description": "The format. Default: what the ending of to asks for."
+            },
+            "to": {
+              "type": "string",
+              "description": "The file to write, by its path in the workspace, or absolute. Without it the answer is the text itself; pptx and html need it."
+            },
+            "replace": {
+              "type": "boolean",
+              "description": "true to write over a file that is there already."
+            },
+            "level": {
+              "type": "string",
+              "description": "For mermaid and plantuml: the id of a box to write the inside of. Default: the top level."
+            },
+            "theme": {
+              "type": "string",
+              "enum": [
+                "light",
+                "dark"
+              ],
+              "description": "For pptx and html. Default light."
+            },
+            "look": {
+              "type": "string",
+              "enum": [
+                "marketing",
+                "technical"
+              ],
+              "description": "For pptx and html. Default marketing."
+            }
+          },
+          "required": [
+            "file"
+          ]
+        }
       }
     ],
     "commands": [
@@ -687,6 +807,16 @@
       {
         "command": "betterDiagrams.newFromExample",
         "title": "New Diagram from Example…",
+        "category": "Better Diagrams"
+      },
+      {
+        "command": "betterDiagrams.import",
+        "title": "Import Diagram…",
+        "category": "Better Diagrams"
+      },
+      {
+        "command": "betterDiagrams.export",
+        "title": "Export Diagram…",
         "category": "Better Diagrams"
       },
       {
@@ -735,6 +865,16 @@
           "command": "betterDiagrams.open",
           "when": "resourceExtname == .json",
           "group": "navigation@20"
+        },
+        {
+          "command": "betterDiagrams.export",
+          "when": "resourceExtname == .json",
+          "group": "navigation@21"
+        },
+        {
+          "command": "betterDiagrams.import",
+          "when": "resourceExtname =~ /^\\.(mmd|mermaid|puml|plantuml|iuml|pu|bpmn|bpmn2|dbml|prisma|sql|ddl|csv|tsv|md|markdown|mdx)$/i",
+          "group": "navigation@20"
         }
       ],
       "commandPalette": [
@@ -756,6 +896,10 @@
         },
         {
           "command": "betterDiagrams.deriveSequence",
+          "when": "betterDiagrams.activeIsDiagram || activeCustomEditorId == betterDiagrams.editor"
+        },
+        {
+          "command": "betterDiagrams.export",
           "when": "betterDiagrams.activeIsDiagram || activeCustomEditorId == betterDiagrams.editor"
         },
         {

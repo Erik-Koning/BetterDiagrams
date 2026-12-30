@@ -1,0 +1,98 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`Mermaid > reads the whole of architecture.mmd 1`] = `
+{
+  "notes": [],
+  "said": "5 boxes, 2 groups and 4 lines",
+}
+`;
+
+exports[`Mermaid > reads the whole of c4.mmd 1`] = `
+{
+  "notes": [],
+  "said": "6 boxes, 2 groups and 3 lines",
+}
+`;
+
+exports[`Mermaid > reads the whole of classes.mmd 1`] = `
+{
+  "notes": [],
+  "said": "16 classes, 1 package, 15 relationships and 2 notes",
+}
+`;
+
+exports[`Mermaid > reads the whole of er.mmd 1`] = `
+{
+  "notes": [],
+  "said": "12 entities and 8 relationships",
+}
+`;
+
+exports[`Mermaid > reads the whole of flow.mmd 1`] = `
+{
+  "notes": [
+    "line 22: A group that reads another way than the chart is laid out with it",
+    "line 47: What a click calls in a web page isn't brought in",
+  ],
+  "said": "38 boxes, 2 groups and 31 lines",
+}
+`;
+
+exports[`Mermaid > reads the whole of gantt.mmd 1`] = `
+{
+  "notes": [],
+  "said": "8 tasks, 2 milestones, 2 sections and 3 dependencies",
+}
+`;
+
+exports[`Mermaid > reads the whole of journey.mmd 1`] = `
+{
+  "notes": [],
+  "said": "2 stages and 5 tasks",
+}
+`;
+
+exports[`Mermaid > reads the whole of mindmap.mmd 1`] = `
+{
+  "notes": [
+    "line 5: There is no "leaf" icon here",
+    "line 13: A topic's class isn't brought in: a branch has one colour here",
+  ],
+  "said": "12 topics",
+}
+`;
+
+exports[`Mermaid > reads the whole of quadrant.mmd 1`] = `
+{
+  "notes": [],
+  "said": "4 points",
+}
+`;
+
+exports[`Mermaid > reads the whole of sequence.mmd 1`] = `
+{
+  "notes": [
+    "line 10: A box round participants isn't brought in",
+    "line 21: A cross at the end of a message isn't brought in (and 1 more like it)",
+    "line 23: A message that goes both ways goes the way it is written here (and 1 more like it)",
+    "line 53: A coloured ground behind messages isn't brought in",
+    "line 56: A participant that is made on the way is there from the start here",
+    "line 58: A participant that is ended on the way stays to the end here",
+  ],
+  "said": "6 participants, 28 messages, 6 frames and 2 notes",
+}
+`;
+
+exports[`Mermaid > reads the whole of states.mmd 1`] = `
+{
+  "notes": [],
+  "said": "18 states, 26 transitions and 2 notes",
+}
+`;
+
+exports[`Mermaid > reads the whole of wardley.mmd 1`] = `
+{
+  "notes": [],
+  "said": "5 components and 4 lines",
+}
+`;

@@ -198,6 +198,7 @@ import {
   ToolPicker,
   VersionTagChip,
   handOffImportReport,
+  ImportNotesBar,
   takeImportReport,
   LINK_FILE_HINT,
   NEW_FILE_HINT,
@@ -235,8 +236,6 @@ import { readAnalysis } from "./saved-analyses";
 import { SaveAnalysisDialog, SavedAnalysesMenu } from "./SavedAnalyses";
 import { importOpenLineage, mergeLineage } from "../contract/lineage";
 import { LineageOverlay } from "./LineageOverlay";
-import { importSqlDdl, looksLikeSqlDdl } from "../contract/import/sql-ddl";
-import { importTaskCsv, looksLikeTaskCsv, type TaskCsvImport } from "../contract/import/task-csv";
 import { importDbt, isDbtManifest } from "../contract/import/dbt";
 import type { SchemaImport } from "../contract/import/table-model";
 import { CoveragePanel } from "./CoveragePanel";
@@ -310,6 +309,8 @@ import {
   validatePresentation,
 } from "../contract/presentation";
 import { buildSequencePrompt, parseLlmSequence } from "../contract/sequence";
+import { OPENS, OPENS_SAID, otherFormat } from "./read-in";
+import { useReadIn } from "./use-read-in";
 import { layoutIfUnpositioned, parseArchitectureText } from "./welcome-parse";
 import {
   copyFragment,
@@ -3143,8 +3144,30 @@ function StudioInner({
     return fragment;
   }, [selectedNodeIds, showToast]);
 
+  /** Reading other formats in, once it is declared (`useReadIn`, further down). */
+  const readingRef = useRef<ReturnType<typeof useReadIn> | null>(null);
+  /** A block in another format, off the clipboard: beside what is here, or as the document where there is nothing yet. */
+  const pasteOther = useCallback(
+    async (text: string, label: string) => {
+      try {
+        const { read: readText, offer } = readingRef.current!;
+        const read = await readText(text);
+        const [only] = read.diagrams;
+        if (read.diagrams.length > 1 || only!.kind === "sequence" || !templateRef.current.nodes.length) {
+          offer(read, { source: "the clipboard" });
+          return;
+        }
+        await pasteClipboardRef.current(only!.doc as DiagramTemplate, `Pasted ${only!.said} from ${only!.what}`);
+        setImportNotes([...only!.notes, ...read.unread]);
+      } catch (err) {
+        showToast(`Couldn't read that as ${label}: ${(err as Error).message}`);
+      }
+    },
+    [showToast],
+  );
+  const pasteClipboardRef = useRef<(fragment?: DiagramTemplate | null, whole?: string) => Promise<void>>(async () => undefined);
   const pasteClipboard = useCallback(
-    async (fragment?: DiagramTemplate | null) => {
+    async (fragment?: DiagramTemplate | null, whole?: string) => {
       if (readOnly) return;
       let source = fragment ?? null;
       if (!source) {
@@ -3172,6 +3195,9 @@ function StudioInner({
           // With the registry, or an extension kind pasted from another tab
           // is coerced back to a plain "service".
           source = parseFragment(text, registryValidateOptions(registry));
+          // Mermaid, a schema, a page with diagrams in it: asked before a list, which much of that would read as.
+          const other = source ? null : otherFormat(text);
+          if (other) return void (await pasteOther(text, other.label));
           // A list, as an outline or a note has one: topics.
           if (!source && treesRef.current?.pasteText(text, selectionRef.current.nodes)) return;
           if (!source) {
@@ -3205,21 +3231,23 @@ function StudioInner({
         offset: PASTE_OFFSET * ++pasteStep.current,
         into: rfFocusRef.current,
         under,
+        beside: !!whole,
       });
       // Selected as it lands, so it can be dragged away immediately. Never
       // as a follow-up `setNodes` on a timer: that second write is what
       // stripped every line off the canvas (see materializeTemplate).
       const beside = next.nodes.filter((n) => n.outside && newNodeIds.includes(n.id));
       // Beside a level's frame a copy goes to the end of its side, and a whole map below what is there: off the screen, it may be.
-      applyTemplate(next, { fit: beside.length > 0 || newNodeIds.some((id) => treeHolding(next, id)?.root === id), select: { nodes: topicsPicked(next, newNodeIds) } });
+      applyTemplate(next, { fit: !!whole || beside.length > 0 || newNodeIds.some((id) => treeHolding(next, id)?.root === id), select: { nodes: topicsPicked(next, newNodeIds) } });
       const parts = [
         newNodeIds.length ? `${newNodeIds.length} node${newNodeIds.length === 1 ? "" : "s"}` : "",
         newZoneIds.length ? `${newZoneIds.length} zone${newZoneIds.length === 1 ? "" : "s"}` : "",
       ].filter(Boolean);
-      showToast(`Pasted ${parts.join(" + ")}${beside.length === 1 && newNodeIds.length === 1 ? " · F2 to name it" : ""}`);
+      showToast(whole ?? `Pasted ${parts.join(" + ")}${beside.length === 1 && newNodeIds.length === 1 ? " · F2 to name it" : ""}`);
     },
-    [readOnly, registry, applyTemplate, showToast],
+    [readOnly, registry, applyTemplate, showToast, pasteOther],
   );
+  pasteClipboardRef.current = pasteClipboard;
 
   const duplicateSelection = useCallback(() => {
     if (readOnly) return;
@@ -6851,6 +6879,11 @@ function StudioInner({
     deleteSelection,
     // The keyboard handler's own test, declared further down with it.
     ownsKeyboard: () => ownsKeyboardOf(rootRef.current, studioId),
+    pasteOther: (text) => {
+      const other = otherFormat(text);
+      if (other) void pasteOther(text, other.label);
+      return !!other;
+    },
     active: hierarchyOn && !readOnly,
   });
   /** Read by the keyboard handler through a ref, so its long dependency list stays as it is. */
@@ -8288,55 +8321,11 @@ function StudioInner({
     [landImport, studioMode],
   );
 
-  /**
-   * A tracker's CSV export (Jira, Linear, GitHub…) as the document: its
-   * issues as tasks, its blocking links as prerequisites, its sprints or
-   * epics as groups — laid out, with what couldn't be read noted.
-   */
-  const applyTaskImport = useCallback(
-    (result: TaskCsvImport, name: string, into: ImportTarget) => {
-      if (!result.stats.tasks) {
-        showToast(`No tasks could be read from ${name}`);
-        return;
-      }
-      const { tasks, links, groups } = result.stats;
-      landImport(
-        layoutIfUnpositioned(validateTemplate(result.template, registryValidateOptions(registry)), modeLayoutOptions(studioMode)),
-        into,
-        name.replace(/\.[^.]+$/, ""),
-        {
-          message: `Imported ${tasks} task${tasks === 1 ? "" : "s"} · ${links} link${links === 1 ? "" : "s"}${groups ? ` · ${groups} group${groups === 1 ? "" : "s"}` : ""}`,
-          notes: result.warnings.map((w) => (w.line ? `line ${w.line}: ${w.message}` : w.message)),
-        },
-      );
-    },
-    [landImport, registry, studioMode, showToast],
-  );
-
   const loadFile = useCallback(
     async (file: File, into: ImportTarget) => {
       try {
         const text = await file.text();
-        // A tracker's export: tasks, not tables — read by its columns.
-        if (/\.(csv|tsv)$/i.test(file.name)) {
-          applyTaskImport(importTaskCsv(text, { title: file.name.replace(/\.(csv|tsv)$/i, "") }), file.name, into);
-          return;
-        }
-        // A schema script: its tables and keys become the document.
-        if (/\.sql$/i.test(file.name) || (!/^\s*[{[]/.test(text) && looksLikeSqlDdl(text))) {
-          applySchemaImport(importSqlDdl(text, { title: file.name.replace(/\.sql$/i, "") }), file.name, into);
-          return;
-        }
-        if (looksLikeTaskCsv(text)) {
-          applyTaskImport(importTaskCsv(text, { title: file.name.replace(/\.[^.]+$/, "") }), file.name, into);
-          return;
-        }
         const raw = JSON.parse(text);
-        // A dbt manifest on its own (no catalog: the project's declared types).
-        if (isDbtManifest(raw)) {
-          applySchemaImport(importDbt({ manifest: raw }), file.name, into);
-          return;
-        }
         // A sequence diagram isn't this editor's to draw: the host opens it
         // in the one that does, as a new file, as the start screen has it.
         if (Array.isArray(raw?.participants) && !Array.isArray(raw.nodes)) {
@@ -8394,7 +8383,7 @@ function StudioInner({
         setPanelOpen(true);
       }
     },
-    [registry, applyTemplate, showToast, applySchemaImport, applyTaskImport, landImport, studioMode, onLinkFile, onFileCreate],
+    [registry, applyTemplate, showToast, landImport, studioMode, onLinkFile, onFileCreate],
   );
 
   /**
@@ -8507,6 +8496,36 @@ function StudioInner({
     },
     [importsAsNewFile],
   );
+
+  const reading = useReadIn({
+    draws: "architecture",
+    onFileCreate,
+    showToast,
+    setNotes: setImportNotes,
+    arrange: () => modeLayoutOptions(studioModeRef.current),
+    validate: registryValidateOptions(registry),
+    land: (one, source, report) => runImport(source, (into) => landImport(one.doc as DiagramTemplate, into, one.name, report)),
+  });
+  readingRef.current = reading;
+  const { bringIn } = reading;
+
+  /** A file picked or dropped, whatever it is in. */
+  const openText = useCallback(
+    async (file: File) => {
+      try {
+        const text = await file.text();
+        // A .json is one of ours, broken or not; anything else is read as what it looks like.
+        const other = otherFormat(text, file.name) !== null || (!/\.json$/i.test(file.name) && !/^\s*[[{]/.test(text));
+        if (other) await bringIn(text, { source: file.name, file: file.name });
+        else runImport(file.name, (into) => void loadFile(file, into));
+      } catch (err) {
+        setError(`Could not load ${file.name}: ${(err as Error).message}`);
+        setPanelOpen(true);
+      }
+    },
+    [bringIn, runImport, loadFile],
+  );
+
   /** Where Import puts what it reads, as its menu rows say it. */
   const importLanding = importsAsNewFile(template)
     ? "Opens as a new file"
@@ -8525,7 +8544,7 @@ function StudioInner({
     }
     onOpenFile().then(
       (file) => {
-        if (file) runImport(file.name, (into) => void loadFile(file, into));
+        if (file) void openText(file);
       },
       (err: unknown) => {
         const message = `Could not open the file: ${(err as Error).message}`;
@@ -8533,10 +8552,10 @@ function StudioInner({
         onErrorRef.current?.(message);
       },
     );
-  }, [onOpenFile, runImport, loadFile, showToast]);
+  }, [onOpenFile, openText, showToast]);
 
   importFileRef.current = (file) => {
-    if (!readOnly) runImport(file.name, (into) => void loadFile(file, into));
+    if (!readOnly) void openText(file);
   };
 
   const onDrop = useCallback(
@@ -8545,10 +8564,9 @@ function StudioInner({
       setDropActive(false);
       if (readOnly || !ui.import) return;
       const file = event.dataTransfer?.files?.[0];
-      if (!file) return;
-      runImport(file.name, (into) => void loadFile(file, into));
+      if (file) void openText(file);
     },
-    [readOnly, loadFile, runImport, ui.import],
+    [readOnly, openText, ui.import],
   );
 
   const onDragOver = useCallback(
@@ -8784,6 +8802,26 @@ function StudioInner({
       setWelcomeOpen(false);
     },
     [zeroFiles, onFileCreate, applyTemplate, activeFile, onFileRename],
+  );
+
+  /** The start screen's box held another format: read, it goes where a document typed there would. */
+  const handleWelcomeText = useCallback(
+    (text: string, name: string) => {
+      // "Untitled 1" is nobody's name for it: what the text calls it is better.
+      const typed = name !== welcomeName || !/^Untitled/.test(name) ? name : undefined;
+      return readingRef.current!.bringIn(text, {
+        source: "",
+        ...(typed ? { name: typed } : {}),
+        land: (one, _source, report) => {
+          if (zeroFiles && onFileCreate) handOffImportReport(report);
+          setImportNotes(report.notes ?? []);
+          showToast(report.message);
+          handleWelcomeInsert(one.doc, typed ?? one.name);
+        },
+        then: () => setWelcomeOpen(false),
+      });
+    },
+    [welcomeName, zeroFiles, onFileCreate, showToast, handleWelcomeInsert],
   );
 
   /**
@@ -10023,7 +10061,7 @@ function StudioInner({
   // they could not, and why, are commented at the point of divergence.
 
   /** Any dialog is up, so the canvas is not what the keyboard is aimed at. */
-  const modalOpen = welcomeOpen || !!pendingExport || !!pendingNest || !!fieldGrid || capacityOpen || htmlSettingsOpen;
+  const modalOpen = welcomeOpen || reading.asking || !!pendingReplace || !!pendingExport || !!pendingNest || !!fieldGrid || capacityOpen || htmlSettingsOpen;
 
   /** Whether a keystroke on `window` was meant for THIS editor — see keys.ts. */
   const ownsKeyboard = useCallback((): boolean => ownsKeyboardOf(rootRef.current, studioId), [studioId]);
@@ -12362,8 +12400,8 @@ function StudioInner({
                     <div className="as-menu__label">Open file…</div>
                     <div className="as-menu__hint">
                       {onOpenFile
-                        ? `A diagram .json is linked, so edits save to it. A .sql schema, dbt manifest or tracker CSV ${importLanding.toLowerCase()}`
-                        : `${importLanding}: a diagram .json, .sql schema, dbt manifest or tracker CSV${onLinkFile ? ", read in as a copy" : ""}`}
+                        ? `A diagram .json is linked, so edits save to it. Mermaid, PlantUML, BPMN, DBML, Prisma, SQL, dbt, a task CSV or a Markdown page ${importLanding.toLowerCase()}`
+                        : `${importLanding}: ${OPENS_SAID}${onLinkFile ? ", read in as a copy" : ""}`}
                     </div>
                   </button>
                   {/* Beside Open file…, since it is the choice a diagram that
@@ -12417,11 +12455,11 @@ function StudioInner({
                 <input
                   ref={fileInputRef}
                   type="file"
-                  accept="application/json,.json,.sql,application/sql,.csv,text/csv,.tsv"
+                  accept={OPENS}
                   className="as-sr-only"
                   onChange={(event) => {
                     const file = event.target.files?.[0];
-                    if (file) runImport(file.name, (into) => void loadFile(file, into));
+                    if (file) void openText(file);
                     event.target.value = "";
                   }}
                 />
@@ -13883,29 +13921,7 @@ function StudioInner({
               </button>
             </div>
           ) : null}
-          {importNotes.length ? (
-            <div className="as-errorbar as-errorbar--notes" role="status">
-              <div className="as-errorbar__text">
-                <strong>
-                  {importNotes.length} import note{importNotes.length === 1 ? "" : "s"}
-                </strong>
-                <ul className="as-errorbar__list">
-                  {importNotes.map((note, i) => (
-                    <li key={i}>{note}</li>
-                  ))}
-                </ul>
-              </div>
-              <button
-                type="button"
-                className="as-btn as-btn--icon"
-                onClick={() => setImportNotes([])}
-                aria-label="Dismiss import notes"
-                title="Dismiss"
-              >
-                <UiIcon name="close" size={13} />
-              </button>
-            </div>
-          ) : null}
+          <ImportNotesBar notes={importNotes} onDismiss={() => setImportNotes([])} />
           {error && !aiPanelVisible ? (
             <div className="as-errorbar" role="alert">
               <span className="as-errorbar__text">{error}</span>
@@ -13982,6 +13998,7 @@ function StudioInner({
             initialMethods={usedMethods}
             parse={parseWelcomeJson}
             onInsert={handleWelcomeInsert}
+            onInsertText={handleWelcomeText}
             parseOther={onFileCreate ? parseLlmSequence : undefined}
             onInsertOther={onFileCreate ? handleWelcomeInsertOther : undefined}
             systemPromptOther={sequencePromptForCopy}
@@ -14535,6 +14552,7 @@ function StudioInner({
             onClose={() => setHtmlSettingsOpen(false)}
           />
         ) : null}
+        {reading.dialog}
         {pendingReplace ? (
           <Modal
             title={`Replace this diagram with “${pendingReplace.name}”?`}

@@ -73,6 +73,8 @@ export interface HierarchyBuildingHost {
   deleteSelection: () => void;
   /** Whether a key or a paste is this editor's to answer: the pointer or the focus is in it. */
   ownsKeyboard: () => boolean;
+  /** Take a pasted text that is a diagram in another format; false when it isn't one. */
+  pasteOther: (text: string) => boolean;
   /** Whether the hierarchy is up and editable, for the paste listener. */
   active: boolean;
 }
@@ -583,7 +585,8 @@ export function useHierarchyBuilding(host: HierarchyBuildingHost) {
    *  - Boxes copied in this editor (here or in the diagram): copies of them,
    *    hung under the picked box and placed beside it.
    *  - Text: an outline — each line a box, indented lines under the line
-   *    above them; one line is one box, named by it.
+   *    above them; one line is one box, named by it. Mermaid and the like
+   *    come in as the diagram they are.
    */
   const paste = useCallback(
     (text: string | null, underId: string | null) => {
@@ -617,6 +620,7 @@ export function useHierarchyBuilding(host: HierarchyBuildingHost) {
         showToast(`Pasted ${what}${under ? ` under ${labelOf(under)}` : ""} · ${undoKey} to undo`);
         return;
       }
+      if (text && hostRef.current.pasteOther(text)) return;
       const items = text ? parseOutline(text) : [];
       if (!items.length) {
         showToast("Nothing on the clipboard to paste here");

@@ -8,9 +8,8 @@
  * through `onInsert`. Escape and the backdrop behave like "Insert Node
  * Manually" — this can never trap the user.
  */
-import { Suspense, lazy, useEffect, useRef, useState } from "react";
-import { looksLikeSqlDdl } from "../contract/import/sql-ddl";
-import { looksLikeTaskCsv } from "../contract/import/task-csv";
+import { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
+import { otherFormat } from "./read-in";
 import { BrandMark, Modal } from "./chrome";
 import type { JsonCodeEditorProps } from "./JsonCodeEditor";
 import { CloudScopePicker, MethodPicker, scopeFor, type CloudScope } from "./CloudScopePicker";
@@ -118,6 +117,12 @@ export interface WelcomeModalProps {
   methods?: MethodOption[];
   /** The methods ticked at mount: the ones the open document uses. */
   initialMethods?: readonly string[];
+  /**
+   * Take what the box holds when it is in another format — Mermaid, a schema,
+   * a page with diagrams in it — and insert it; reject with why it can't be
+   * read. Without it such text goes to `parse`, like everything else.
+   */
+  onInsertText?: (text: string, name: string) => Promise<void>;
   /**
    * Parse + validate for the OTHER kind. Together with `onInsertOther` this
    * enables the type picker's other option; without both, the option renders
@@ -243,10 +248,9 @@ const ARCHITECTURE_ONLY_KEYS = ["nodes", "edges", "zones"];
  * (ambiguous, empty, or not JSON-shaped enough for the regex fallback).
  */
 export function sniffKind(text: string): WelcomeModalProps["kind"] | null {
-  // A schema script is a data model: an architecture document.
-  if (looksLikeSqlDdl(text)) return "architecture";
-  // A tracker's CSV export: a task graph, which is an architecture document.
-  if (looksLikeTaskCsv(text)) return "architecture";
+  // Mermaid, a schema, a tracker's CSV: each is one kind or the other.
+  const other = otherFormat(text);
+  if (other) return other.kind;
   try {
     const raw = JSON.parse(text) as Record<string, unknown> | null;
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
@@ -282,6 +286,7 @@ export function WelcomeModal({
   initialClouds,
   methods,
   initialMethods,
+  onInsertText,
   parseOther,
   onInsertOther,
   systemPromptOther,
@@ -326,6 +331,8 @@ export function WelcomeModal({
    * Never while the dialog edits the current file: that isn't a way in.
    */
   const path = onOpenPath && !lockKind ? pastedFilePath(text) : null;
+  /** The box holds a diagram in another format, which the host reads. */
+  const other = useMemo(() => (onInsertText ? otherFormat(text) : null), [onInsertText, text]);
   /** The host is opening that file: a second click would open it twice. */
   const [opening, setOpening] = useState(false);
   const mounted = useRef(true);
@@ -388,6 +395,14 @@ export function WelcomeModal({
   };
 
   const handleInsert = () => {
+    if (other && onInsertText) {
+      setOpening(true);
+      setError(null);
+      onInsertText(text, finalName())
+        .catch((err: unknown) => mounted.current && setError(`Couldn't read that as ${other.label}: ${err instanceof Error ? err.message : String(err)}`))
+        .finally(() => mounted.current && setOpening(false));
+      return;
+    }
     try {
       if (pickedDocKind === kind) onInsert(parse(text), finalName());
       else onInsertOther?.(parseOther?.(text), finalName());
@@ -452,6 +467,7 @@ export function WelcomeModal({
           : DEFAULT_ARCH_LINT,
     onDiagnostics: setNotices,
     acceptsPath: !!onOpenPath && !lockKind,
+    acceptsFormats: !!onInsertText,
   };
 
   return (
@@ -616,7 +632,13 @@ export function WelcomeModal({
           </div>
         ) : null}
 
-        {notices.length && !path ? (
+        {other && !path ? (
+          <div className="as-welcome__path">
+            {other.label}. Insert diagram reads it in as {other.kind === "sequence" ? "a sequence diagram" : other.id === "markdown" ? "diagrams" : "a diagram"} you can edit.
+          </div>
+        ) : null}
+
+        {notices.length && !path && !other ? (
           <ul className="as-welcome__notices">
             {notices.slice(0, MAX_NOTICES).map((notice, i) => (
               <li key={`${notice.message}-${i}`} className={`as-welcome__notice as-welcome__notice--${notice.severity}`}>
@@ -685,8 +707,8 @@ export function WelcomeModal({
                 {opening ? "Opening…" : "Open file"}
               </button>
             ) : text.trim() ? (
-              <button type="button" className="as-btn as-btn--primary" onClick={handleInsert}>
-                Insert diagram
+              <button type="button" className="as-btn as-btn--primary" disabled={opening} onClick={handleInsert}>
+                {opening ? "Reading…" : "Insert diagram"}
               </button>
             ) : null}
           </div>

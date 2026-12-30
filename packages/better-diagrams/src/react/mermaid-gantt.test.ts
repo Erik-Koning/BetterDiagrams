@@ -37,6 +37,14 @@ describe("a roadmap in Mermaid", () => {
       "    %% Someday: no date",
       "    %% “Title page” -> Copy – draft, edit no. 2",
       "    %% Copy – draft, edit no. 2 -> Live: finish to finish, +1 day",
+      // What it takes to read it back as the same plan.
+      "    %% box later: Someday",
+      "    %% label of section-phase-1-build: Phase 1: build",
+      "    %% label of w1: Title page",
+      "    %% label of w2: Copy: draft; edit #2",
+      "    %% stage of w2: -",
+      "    %% progress of w2: 20",
+      "    %% kind of later: task",
     ]);
   });
 

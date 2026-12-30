@@ -874,6 +874,28 @@ export function takeImportReport(): ImportReport | null {
   return report && Date.now() < report.until ? { message: report.message, notes: report.notes } : null;
 }
 
+/** What an import couldn't bring, or brought another way, over the canvas until it is dismissed. */
+export function ImportNotesBar({ notes, onDismiss }: { notes: readonly string[]; onDismiss: () => void }) {
+  if (!notes.length) return null;
+  return (
+    <div className="as-errorbar as-errorbar--notes" role="status">
+      <div className="as-errorbar__text">
+        <strong>
+          {notes.length} import note{notes.length === 1 ? "" : "s"}
+        </strong>
+        <ul className="as-errorbar__list">
+          {notes.map((note, i) => (
+            <li key={i}>{note}</li>
+          ))}
+        </ul>
+      </div>
+      <button type="button" className="as-btn as-btn--icon" onClick={onDismiss} aria-label="Dismiss import notes" title="Dismiss">
+        <UiIcon name="close" size={13} />
+      </button>
+    </div>
+  );
+}
+
 /**
  * A window-centred dialog over a dimmed canvas. Escape and a backdrop click
  * both dismiss, so nothing can trap the user behind it.

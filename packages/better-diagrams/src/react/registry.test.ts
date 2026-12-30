@@ -165,6 +165,7 @@ describe("resolveRegistry", () => {
       "subprocess",
       "document",
       "state",
+      "state-frame",
       "start",
       "end",
       "event",

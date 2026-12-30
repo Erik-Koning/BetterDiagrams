@@ -120,7 +120,7 @@ describe("in Mermaid", () => {
     const text = renderTemplateToMermaid(
       doc([topic("Plan"), topic("a", { label: "Beds (cedar #2;)" }), topic("b", { label: "Water", description: "From the roof" }), topic("c", { label: 'The "big" one' })], [branch("Plan", "a"), branch("Plan", "b"), branch("a", "c"), { id: "l", source: "c", target: "b", label: "needs", relation: "mind-link" }]),
     );
-    expect(text.split("\n")).toEqual(["mindmap", '  root(("Plan"))', '    t1["Beds (cedar no. 2;)"]', `      t2["The 'big' one"]`, "    Water", "  %% Water: From the roof", `  %% The "big" one -> Water: needs`]);
+    expect(text.split("\n")).toEqual(["mindmap", '  root(("Plan"))', '    t1["Beds (cedar no. 2;)"]', `      t2["The 'big' one"]`, "    Water", "  %% Water: From the roof", `  %% The "big" one -> Water: needs`, "  %% label of beds-cedar-no-2: Beds (cedar #35;2;)", '  %% label of the-big-one: The "big" one']);
   });
 
   it("a fishbone is an ishikawa, folded parts and all", () => {

@@ -43,6 +43,7 @@ import {
 import {
   ACT_ID_PREFIX,
   EMPTY_SEQUENCE,
+  BRANCHING_FRAGMENTS,
   FRAGMENT_KINDS,
   FRAG_ID_PREFIX,
   MESSAGE_STYLES,
@@ -99,6 +100,8 @@ import {
   type NodeStatus,
   type VersionTagPosition,
 } from "../../contract/schema";
+import { OPENS, otherFormat } from "../read-in";
+import { useReadIn } from "../use-read-in";
 import { parseArchitectureText } from "../welcome-parse";
 import type { AiModelOption, DiagramGenerator, GenerateTurn } from "../../contract/llm";
 import { sequenceReplyLosses } from "../../contract/reply-losses";
@@ -129,7 +132,9 @@ import {
   ToolbarMenu,
   VersionTagChip,
   handOffImportReport,
+  ImportNotesBar,
   takeImportReport,
+  type ImportReport,
   LINK_FILE_HINT,
   NEW_FILE_HINT,
   copyNote,
@@ -558,6 +563,8 @@ function SequenceInner({
     hasRedo,
   } = history;
 
+  const [importNotes, setImportNotes] = useState<string[]>([]);
+  const [dropActive, setDropActive] = useState(false);
   const showToast = useCallback((message: string) => {
     setToast(message);
     // Long enough to read: a sentence of advice needs longer than "Saved".
@@ -567,7 +574,9 @@ function SequenceInner({
   // which a host keyed per file has just unmounted; say it here.
   useEffect(() => {
     const report = takeImportReport();
-    if (report) showToast(report.message);
+    if (!report) return;
+    showToast(report.message);
+    setImportNotes(report.notes ?? []);
   }, [showToast]);
 
   /** Re-materialize the canvas from a validated document. The one write path. */
@@ -1730,7 +1739,20 @@ function SequenceInner({
   }, [studioId]);
 
   /** A dialog is up, so the canvas is not what the keyboard is aimed at. */
-  const modalOpen = welcomeOpen || !!pendingExport || !!pendingDelete;
+  /** `landImport`, declared further down with what it needs. */
+  const landRef = useRef<(doc: SequenceTemplate, name: string, report: ImportReport) => void>(() => undefined);
+  const reading = useReadIn({
+    draws: "sequence",
+    onFileCreate,
+    showToast,
+    setNotes: setImportNotes,
+    arrange: () => modeLayoutOptions(mode),
+    land: (one, _source, report) => landRef.current(one.doc as SequenceTemplate, one.name, report),
+  });
+  const { bringIn } = reading;
+  const modalOpen = welcomeOpen || reading.asking || !!pendingExport || !!pendingDelete;
+  const modalOpenRef = useRef(modalOpen);
+  modalOpenRef.current = modalOpen;
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -2051,50 +2073,101 @@ function SequenceInner({
   );
 
   /**
-   * Import a sequence document. Once this diagram has more than one
-   * participant it is work of its own, so — when the host can make files —
-   * the import opens as a new file beside it, as the architecture editor's
-   * does. Otherwise it replaces this one (undoably).
+   * Put an imported sequence diagram where it goes. Once this one has more
+   * than one participant it is work of its own, so — when the host can make
+   * files — the import opens as a new file beside it, as the architecture
+   * editor's does. Otherwise it replaces this one (undoably).
    */
+  const landImport = useCallback(
+    (doc: SequenceTemplate, name: string, report: ImportReport) => {
+      if (onFileCreate && templateRef.current.participants.length > 1) {
+        const landed = { message: `${report.message} · in a new file`, notes: report.notes ?? [] };
+        handOffImportReport(landed);
+        setImportNotes(landed.notes);
+        showToast(landed.message);
+        const title = typeof doc.meta?.title === "string" ? doc.meta.title.trim() : "";
+        onFileCreate({ name: title || name, kind: "sequence", doc });
+        return;
+      }
+      applyTemplate(doc);
+      setImportNotes(report.notes ?? []);
+      showToast(report.message);
+    },
+    [applyTemplate, showToast, onFileCreate],
+  );
+  landRef.current = landImport;
+
   const loadFile = useCallback(
     async (file: File) => {
       try {
         const text = await file.text();
+        // A .json is one of ours, broken or not; anything else is read as what it looks like.
+        if (otherFormat(text, file.name) || (!/\.json$/i.test(file.name) && !/^\s*[[{]/.test(text))) {
+          await bringIn(text, { source: file.name, file: file.name });
+          return;
+        }
         const raw = JSON.parse(text);
-        // With a way to edit the file itself on offer, say this isn't it (this editor has no notes bar).
-        const copy = onLinkFile ? ` — ${copyNote(file.name)}` : "";
+        // With a way to edit the file itself on offer, say this isn't it.
+        const notes = onLinkFile ? [copyNote(file.name)] : [];
         // An architecture diagram isn't this editor's to draw: the host opens
         // it in the one that does, as a new file, as the start screen has it.
         if (Array.isArray(raw?.nodes) && !Array.isArray(raw.participants)) {
           if (!onFileCreate) throw new Error("it is an architecture diagram, which this editor doesn't draw");
           const other = parseArchitectureText(text, {}, modeLayoutOptions(mode));
-          const message = `Loaded ${file.name} · in a new file${copy}`;
-          handOffImportReport({ message });
+          const message = `Loaded ${file.name} · in a new file`;
+          handOffImportReport({ message, notes });
           showToast(message);
           const title = typeof other.meta?.title === "string" ? other.meta.title.trim() : "";
           onFileCreate({ name: title || file.name.replace(/\.json$/i, ""), kind: "architecture", doc: other });
           return;
         }
-        const doc = validateSequence(raw);
-        if (onFileCreate && templateRef.current.participants.length > 1) {
-          const message = `Loaded ${file.name} · in a new file${copy}`;
-          handOffImportReport({ message });
-          showToast(message);
-          const title = typeof doc.meta?.title === "string" ? doc.meta.title.trim() : "";
-          onFileCreate({ name: title || file.name.replace(/\.json$/i, ""), kind: "sequence", doc });
-          return;
-        }
-        applyTemplate(doc);
-        showToast(`Loaded ${file.name}${copy}`);
+        landImport(validateSequence(raw), file.name.replace(/\.json$/i, ""), { message: `Loaded ${file.name}`, notes });
       } catch (err) {
         showToast(`Could not load ${file.name}: ${(err as Error).message}`);
       }
     },
-    [applyTemplate, showToast, onFileCreate, onLinkFile, mode],
+    [bringIn, landImport, showToast, onFileCreate, onLinkFile, mode],
   );
   importFileRef.current = (file) => {
     if (!readOnly) void loadFile(file);
   };
+
+  /** ⌘V off the clipboard, of a sequence diagram as text: Mermaid, PlantUML, a page with some in it. */
+  const pasteRef = useRef<(text: string) => boolean>(() => false);
+  pasteRef.current = (text) => {
+    const other = otherFormat(text);
+    if (!other) return false;
+    bringIn(text, { source: "the clipboard" }).catch((err: unknown) => showToast(`Couldn't read that as ${other.label}: ${(err as Error).message}`));
+    return true;
+  };
+  useEffect(() => {
+    if (readOnly || !ui.import) return;
+    const onPaste = (event: ClipboardEvent) => {
+      if (modalOpenRef.current || isTypingTarget(event.target) || !ownsKeyboardOf(rootRef.current, studioId)) return;
+      if (pasteRef.current(event.clipboardData?.getData("text/plain") ?? "")) event.preventDefault();
+    };
+    window.addEventListener("paste", onPaste);
+    return () => window.removeEventListener("paste", onPaste);
+  }, [readOnly, ui.import, studioId]);
+
+  /** The start screen's box held another format: read, it goes where a document typed there would. */
+  const handleWelcomeText = useCallback(
+    (text: string, name: string) => {
+      const typed = name !== welcomeName || !/^Untitled/.test(name) ? name : undefined;
+      return bringIn(text, {
+        source: "",
+        ...(typed ? { name: typed } : {}),
+        land: (one, _source, report) => {
+          if (zeroFiles && onFileCreate) handOffImportReport(report);
+          setImportNotes(report.notes ?? []);
+          showToast(report.message);
+          handleWelcomeInsert(one.doc, typed ?? one.name);
+        },
+        then: () => setWelcomeOpen(false),
+      });
+    },
+    [bringIn, welcomeName, zeroFiles, onFileCreate, showToast, handleWelcomeInsert],
+  );
 
   const patchMeta = useCallback(
     (patch: Record<string, unknown>) => {
@@ -2576,7 +2649,9 @@ function SequenceInner({
                     >
                       <div className="as-menu__label">Open file…</div>
                       <div className="as-menu__hint">
-                        {onOpenFile ? "A sequence .json is linked, so edits save to it" : `${importLanding}: a sequence .json, read in as a copy`}
+                        {onOpenFile
+                          ? `A diagram .json is linked, so edits save to it. Mermaid, PlantUML or a Markdown page ${importLanding.toLowerCase()}`
+                          : `${importLanding}: a sequence .json, Mermaid, PlantUML or a Markdown page, read in as a copy`}
                       </div>
                     </button>
                     {onLinkFile ? (
@@ -2612,7 +2687,7 @@ function SequenceInner({
                   <button
                     type="button"
                     className="as-btn"
-                    title={`${importLanding}: a sequence .json`}
+                    title={`${importLanding}: a sequence .json, Mermaid, PlantUML or a Markdown page`}
                     onClick={() => fileInputRef.current?.click()}
                   >
                     Import
@@ -2621,7 +2696,7 @@ function SequenceInner({
                 <input
                   ref={fileInputRef}
                   type="file"
-                  accept="application/json,.json"
+                  accept={OPENS}
                   className="as-sr-only"
                   onChange={(event) => {
                     const file = event.target.files?.[0];
@@ -2653,7 +2728,22 @@ function SequenceInner({
           />
         ) : null}
 
-        <div className="as-canvas">
+        <div
+          className={`as-canvas${dropActive ? " as-canvas--dropping" : ""}`}
+          onDrop={(event) => {
+            event.preventDefault();
+            setDropActive(false);
+            const file = event.dataTransfer?.files?.[0];
+            if (file && !readOnly && ui.import) void loadFile(file);
+          }}
+          onDragOver={(event) => {
+            if (readOnly || !ui.import || !event.dataTransfer?.types.includes("Files")) return;
+            event.preventDefault();
+            setDropActive(true);
+          }}
+          onDragLeave={() => setDropActive(false)}
+        >
+          <ImportNotesBar notes={importNotes} onDismiss={() => setImportNotes([])} />
           {checksPanel && ui.checks ? (
             <ChecksPanel
               state={checksPanel}
@@ -2910,6 +3000,7 @@ function SequenceInner({
             systemPrompt={sequencePrompt}
             parse={parseLlmSequence}
             onInsert={handleWelcomeInsert}
+            onInsertText={handleWelcomeText}
             parseOther={
               onFileCreate
                 ? (text) => parseArchitectureText(text, {}, modeLayoutOptions(studioMode))
@@ -2927,6 +3018,7 @@ function SequenceInner({
           />
         ) : null}
 
+        {reading.dialog}
         {pendingExport ? (
           <ExportStatesModal
             format={pendingExport}
@@ -3265,13 +3357,6 @@ function MessageInspector({
   );
 }
 
-/**
- * Kinds that can carry a branch divider. Mermaid takes `else` only inside
- * `alt` and `and` only inside `par`; a divider anywhere else exports as text
- * no renderer will parse, so it is not offered.
- */
-const BRANCHING_KINDS: ReadonlyArray<SeqFragment["kind"]> = ["alt", "par"];
-
 function FragmentInspector({
   node,
   messages,
@@ -3284,7 +3369,7 @@ function FragmentInspector({
 }) {
   const f = (node.data as { fragment: SeqFragment }).fragment;
   const branches = f.elses ?? [];
-  const canBranch = BRANCHING_KINDS.includes(f.kind);
+  const canBranch = BRANCHING_FRAGMENTS.includes(f.kind);
   const index = new Map(messages.map((m, i) => [m.id, i]));
   const fromIdx = index.get(f.from) ?? 0;
   const toIdx = index.get(f.to) ?? fromIdx;
@@ -3305,7 +3390,7 @@ function FragmentInspector({
             // A loop with an `else` in it is not exportable, so the branches
             // leave with the kind that could hold them.
             onPatch(
-              BRANCHING_KINDS.includes(kind) ? { kind } : { kind, elses: undefined },
+              BRANCHING_FRAGMENTS.includes(kind) ? { kind } : { kind, elses: undefined },
             );
           }}
           aria-label="Fragment kind"

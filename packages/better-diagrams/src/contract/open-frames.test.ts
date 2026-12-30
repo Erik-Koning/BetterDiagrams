@@ -44,8 +44,9 @@ describe("the kinds that open", () => {
       const frame = frameKindOf(kind)!;
       expect(cardKindOf(frame)).toBe(kind);
       expect(CONTAINER_KINDS).toContain(frame);
-      expect(ALL_METHOD_KIND_IDS).toContain(kind);
-      expect(ALL_METHOD_KIND_IDS).toContain(frame);
+      // A state is a built-in, and so is its frame; the rest are a method's.
+      expect(ALL_METHOD_KIND_IDS.includes(kind)).toBe(kind !== "state");
+      expect(ALL_METHOD_KIND_IDS.includes(frame)).toBe(kind !== "state");
       expect(methodOfKind(frame)?.id).toBe(methodOfKind(kind)?.id);
     }
     expect(METHOD_KIND_SHAPES["uml-node-frame"]).toBe("cube");

@@ -851,7 +851,7 @@ describe("Mermaid says what kind of diagram it is", () => {
         { id: "5", source: "a", target: "b", label: "asks", seq: 2 },
       ],
     );
-    const lines = renderTemplateToMermaid(ends).split("\n").slice(-5);
+    const lines = renderTemplateToMermaid(ends).split("\n").filter((l) => !l.includes("%%")).slice(-5);
     expect(lines).toEqual(["  a --- b", "  a -.- b", "  a <--> b", '  a <-.->|"sync"| b', '  a -->|"2: asks"| b']);
   });
 });

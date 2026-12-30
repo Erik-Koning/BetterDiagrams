@@ -258,6 +258,7 @@ export const LIGHT_THEME: Theme = {
     subprocess: "#0e7490",
     document: "#475569",
     state: "#7e22ce",
+    "state-frame": "#7e22ce",
     start: "#15803d",
     end: "#be123c",
     event: "#b45309",

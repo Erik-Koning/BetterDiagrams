@@ -92,7 +92,8 @@ function journey(title: string, x: ChartAxis, y: ChartAxis, curve: number, boxes
   // The first row that isn't the curve is what is done.
   const doing = y.bands!.findIndex((_, i) => i !== curve);
   const tasksRow = boxes.some((n) => rowOf(n) === doing) ? doing : done;
-  const lines = ["journey", ...(title ? [`    title ${bare(title)}`] : [])];
+  // Mermaid's has no rows: what ours are called, and which of them is a curve, is for reading it back.
+  const lines = ["journey", ...(title ? [`    title ${bare(title)}`] : []), `    ${comment(`rows: ${y.bands!.map((b) => `${oneLine(b.name).replace(/;/g, ",")}${b.curve ? " ~" : ""}`).join("; ")}`)}`];
   for (const [i, stage] of x.bands!.entries()) {
     const here = boxes.filter((n) => Math.max(0, bandNamed(x.bands, n.at?.x)) === i);
     if (!here.length) continue;
@@ -104,7 +105,7 @@ function journey(title: string, x: ChartAxis, y: ChartAxis, curve: number, boxes
     if (tasks.length) {
       lines.push(...tasks.map((n) => `      ${bare(n.label)}: ${score(level)}`));
       lines.push(...felt.map((n) => `      ${comment(`${y.bands![curve]!.name}: ${n.label}`)}`));
-    } else lines.push(...felt.map((n) => `      ${bare(n.label)}: ${score(n.at?.level ?? 0.5)}`));
+    } else if (felt.length) lines.push(`      ${comment(`as ${y.bands![curve]!.name}`)}`, ...felt.map((n) => `      ${bare(n.label)}: ${score(n.at?.level ?? 0.5)}`));
     lines.push(...here.filter((n) => rowOf(n) !== tasksRow && rowOf(n) !== curve).map((n) => `      ${comment(`${y.bands![rowOf(n)]!.name}: ${n.label}`)}`));
   }
   return [...lines, ...left.map((l) => `    ${l}`)].join("\n");

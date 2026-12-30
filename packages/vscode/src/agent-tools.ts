@@ -129,17 +129,17 @@ async function writeText(uri: vscode.Uri, text: string): Promise<void> {
   if (!wasDirty) await document.save();
 }
 
-const answer = (text: string) => new vscode.LanguageModelToolResult([new vscode.LanguageModelTextPart(text)]);
+export const answer = (text: string) => new vscode.LanguageModelToolResult([new vscode.LanguageModelTextPart(text)]);
 
 /** A URI or an absolute path as one; undefined for a path relative to the workspace. */
-const fixedUri = (path: string) =>
+export const fixedUri = (path: string) =>
   /^[a-z][a-z0-9+.-]+:\/\//i.test(path) ? vscode.Uri.parse(path) : isAbsolute(path) ? vscode.Uri.file(path) : undefined;
 
 /**
  * Before a tool reads a file outside the workspace's folders, the person is
  * asked: inside them it reads what the agent could read anyway.
  */
-function askToReadOutside(path: string | undefined) {
+export function askToReadOutside(path: string | undefined) {
   const uri = path ? fixedUri(path) : undefined;
   if (!uri || vscode.workspace.getWorkspaceFolder(uri)) return {};
   return {
@@ -151,7 +151,7 @@ function askToReadOutside(path: string | undefined) {
 }
 
 /** A file an agent named: a URI, an absolute path, or a path in one of the workspace's folders. */
-async function resolveFile(path: string): Promise<vscode.Uri> {
+export async function resolveFile(path: string): Promise<vscode.Uri> {
   const fixed = fixedUri(path);
   const candidates = fixed ? [fixed] : (vscode.workspace.workspaceFolders ?? []).map((folder) => vscode.Uri.joinPath(folder.uri, path));
   for (const uri of candidates) {
@@ -167,7 +167,7 @@ async function resolveFile(path: string): Promise<vscode.Uri> {
 }
 
 /** A file's text as VS Code has it: an open document's, unsaved edits included, else what's on disk. */
-async function textOf(uri: vscode.Uri): Promise<string> {
+export async function textOf(uri: vscode.Uri): Promise<string> {
   const open = vscode.workspace.textDocuments.find((document) => document.uri.toString() === uri.toString());
   if (open) return open.getText();
   return new TextDecoder().decode(await vscode.workspace.fs.readFile(uri));
@@ -336,7 +336,7 @@ async function pictured(picture: { svg: string; width: number; height: number },
   }
 }
 
-function allowed<T extends string>(value: T | undefined, list: readonly T[], name: string): T | undefined {
+export function allowed<T extends string>(value: T | undefined, list: readonly T[], name: string): T | undefined {
   if (value !== undefined && !list.includes(value)) throw new Error(`${name} is one of ${list.join(", ")}, not ${value}.`);
   return value;
 }
@@ -534,7 +534,7 @@ class BuildTool implements vscode.LanguageModelTool<BuildInput> {
   }
 }
 
-async function exists(uri: vscode.Uri): Promise<boolean> {
+export async function exists(uri: vscode.Uri): Promise<boolean> {
   try {
     await vscode.workspace.fs.stat(uri);
     return true;

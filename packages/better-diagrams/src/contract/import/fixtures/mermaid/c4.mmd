@@ -1,0 +1,17 @@
+C4Context
+    title A bank and those who use it
+    Enterprise_Boundary(b0, "The bank") {
+      Person(customer, "Customer", "Has an account")
+      Person_Ext(visitor, "Visitor")
+      System(app, "Online banking", "Shows accounts, takes payments")
+      SystemDb(core, "Core", "All that is known")
+      System_Boundary(b2, "Back office") {
+        SystemQueue_Ext(jobs, "Jobs")
+      }
+    }
+    System_Ext(mail, "Mail", "Sends mail")
+    Rel(customer, app, "Uses", "HTTPS")
+    BiRel(app, core, "Reads and writes")
+    Rel_Back(customer, mail, "Sends to")
+    UpdateElementStyle(customer, $fontColor="red", $bgColor="grey", $borderColor="red")
+    UpdateLayoutConfig($c4ShapeInRow="3", $c4BoundaryInRow="1")

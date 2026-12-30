@@ -1511,7 +1511,7 @@
 }
 
 .as-canvas--dropping::after {
-  content: "Drop a .json template to load it";
+  content: "Drop a diagram file to open it";
   position: absolute;
   inset: 12px;
   z-index: 50;
@@ -7014,6 +7014,51 @@ input.as-lane__name {
   flex-direction: column;
   gap: 8px;
   margin: 12px 0;
+}
+
+/* A page with several diagrams in it: which of them. */
+.as-pick-diagrams {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: min(46vh, 380px);
+  margin: 12px 0;
+  overflow-y: auto;
+}
+
+.as-pick-diagrams__row {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 1px 9px;
+  padding: 7px 8px;
+  border-radius: var(--as-radius-md);
+}
+
+.as-pick-diagrams__row:hover {
+  background: var(--as-surface-2);
+}
+
+.as-pick-diagrams__row--off {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.as-pick-diagrams__name {
+  overflow-wrap: anywhere;
+  font-size: 0.8125rem;
+  color: var(--as-text);
+}
+
+.as-pick-diagrams__said {
+  grid-column: 2;
+}
+
+.as-pick-diagrams__unread {
+  margin: 0 0 12px;
+  padding-left: 18px;
+  font-size: 0.75rem;
+  line-height: 1.5;
+  color: var(--as-text-dim);
 }
 
 /* Indented under the "Custom…" radio it belongs to. */

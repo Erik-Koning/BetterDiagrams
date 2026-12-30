@@ -119,6 +119,11 @@ describe("in Mermaid and PlantUML", () => {
       "a: [0.25, 0.75]",
       `"Say 'hi': now": [1, 0]`,
       '"title": [0, 1]',
+      // The scale it was given, and a name's own quotes, for reading it back.
+      expect.stringMatching(/^%% axes of chart: #123;"use":"quadrant",.*"max":200/),
+      "%% at of a: x=50; y=0.75",
+      '%% label of say-hi-now: Say "hi": now',
+      "%% at of say-hi-now: x=200; y=0",
     ]);
   });
 
@@ -137,7 +142,8 @@ describe("in Mermaid and PlantUML", () => {
     expect(text).toContain("anchor Public [0.94, 0.62]");
     expect(text).toContain("Cup of tea -> Hot water");
     expect(text).toContain("evolve Kettle 0.57");
-    expect(text).not.toContain("Electric kettle");
+    expect(text.replace(/%%.*/g, "")).not.toContain("Electric kettle");
+    expect(text).toContain("%% label of kettle-next: Electric kettle");
   });
 
   it("any other chart is a flowchart, a subgraph to a row; and so is a quadrant beside something else", () => {

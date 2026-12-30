@@ -1,0 +1,65 @@
+---
+title: Every form of a sequence
+---
+sequenceDiagram
+    autonumber
+    actor Ana
+    participant W as Web app
+    participant S@{ "type": "database" } as Store
+    participant J@{ "type": "queue" }
+    box Aqua Behind the counter
+      participant P as Printer
+    end
+    %% A remark
+    Ana->W: opens
+    W-->Ana: a page
+    Ana->>+W: buys
+    W->>+S: saves
+    S-->>-W: saved
+    W-)J: print this
+    J--)P: later
+    W-xS: too late
+    S--xW: gone
+    Ana<<->>W: both
+    Ana<<-->>W: both, dotted
+    Note right of Ana: Ana waits
+    Note over Ana,W: Two of them<br/>talk
+    loop Every minute
+      J->>P: any paper?
+    end
+    alt there is
+      P->>J: yes
+    else there isn't
+      P->>J: no
+    end
+    opt Sometimes
+      W->>W: tidies up
+    end
+    par Tell Ana
+      W->>Ana: done
+    and Tell the store
+      W->>S: done
+    end
+    critical Take the money
+      W->>S: charge
+    option The network is down
+      W->>W: try again
+    option The card is refused
+      W->>Ana: another card?
+    end
+    break when it all fails
+      W->>Ana: sorry
+    end
+    rect rgb(200, 220, 255)
+      W-->>-Ana: a receipt
+    end
+    create participant C as Courier
+    W->>C: collect
+    destroy C
+    C-->>W: collected
+    activate P
+    P->>Ana: a label
+    deactivate P
+    Ana->>()W: to the middle
+    W()->>Ana: from the middle
+    Ana->>W: a semicolon #59; and a heart #9829;

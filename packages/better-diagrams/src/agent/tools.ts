@@ -27,6 +27,7 @@ import { listed, type AgentDocuments, type AgentHost } from "./host";
 import type { McpContent, McpTool } from "./mcp";
 import { CLOUDS, DIAGRAM_KINDS, methodsOf, schemaAnswer } from "./prompt";
 import { NoRaster, fittedScale, svgToPng } from "./raster";
+import { EXPORT_FORMATS, IMPORT_FORMATS, OUTLINE_STYLES, exportDiagram, formatFor, importReport, importSource, planImport } from "./exchange";
 import { PICTURE_LOOKS, PICTURE_THEMES, drawDiagram } from "./render";
 
 export interface FolderToolsOptions {
@@ -42,6 +43,8 @@ export interface FolderToolsOptions {
 const PICTURE_SIDE = 2000;
 /** A diagram is never megabytes: as the disk store has it. */
 const MAX_BYTES = 5_000_000;
+/** A database's dump or a dbt manifest may be. */
+const MAX_SOURCE_BYTES = 100_000_000;
 
 const ROWS =
   "Where everything goes, said as rows of box ids, like CSS grid-template-areas: boxes on one line stand side by side, a name repeated spans, a dot is an empty cell. Lines before any [frame] are the top level, where a group or zone is one name; [groupId] starts the rows inside that one. Example: \"web api\\ncore core\\n[core]\\norders billing\\n. ledger\". The sizes, gaps and lines are worked out for you. A frame without rows keeps its arrangement; a swimlane takes none (its pool's rows say the order of the lanes); a box left out goes beside what it's wired to. Put what is joined next to each other: a line between two boxes in one row runs behind any box between them. Aim for five or six boxes across the whole picture, counting those side by side inside groups.";
@@ -58,6 +61,11 @@ To change one that is there: read_better_diagram first, since the person may hav
 
 The person sees and edits it with: npx @mosphere/better-diagrams <file>. That page updates by itself as the file changes, so they can keep it open while you work.`;
 
+/** What the two are for, said the same to every agent. */
+export const IMPORT_DESCRIPTION = `Makes a new diagram from a file or a text in another format: ${IMPORT_FORMATS}. Use it rather than redrawing one by hand: it keeps names, links, groups, colours and the kind of each box, places everything, and lists by line what couldn't be brought. A Markdown file may hold several diagrams: each becomes a file. Never writes over a file.`;
+export const EXPORT_DESCRIPTION =
+  "Writes a diagram in another format: mermaid (the type that suits the diagram: flow chart, ER, class, state, Gantt, mind map, quadrant, journey or sequence), markdown (a page with a Mermaid diagram for each level), plantuml, bpmn (a process, with its drawing), sql or dbml (a data model's tables and keys), tasks-csv, tasks-md, dictionary-md, dictionary-csv, pptx (a deck with a slide per level) or html (an interactive page). Without to, answers with the text, to paste into a README or a pull request. Mermaid and BPMN carry, in comments and attributes, what the format has no words for, so import_better_diagram gives the same diagram back: leave those lines in.";
+
 export function folderTools({ root: folder, home, documents }: FolderToolsOptions): McpTool[] {
   const root = realOrResolved(folder);
   const host: AgentHost = {
@@ -68,9 +76,9 @@ export function folderTools({ root: folder, home, documents }: FolderToolsOption
   /** The text of each file as this agent last had it from read or write: it may write over that text, and no other. */
   const known = new Map<string, string>();
 
-  /** A diagram's path, held to the folder: through a link on the way, too. */
-  const locate = (file: unknown): { path: string; name: string } => {
-    if (typeof file !== "string" || !file.trim()) throw new Error("Give the diagram's path as file.");
+  /** A path held to the folder: through a link on the way, too. */
+  const within = (file: unknown, what = "file"): { path: string; name: string } => {
+    if (typeof file !== "string" || !file.trim()) throw new Error(`Give the path as ${what}.`);
     const asked = isAbsolute(file) ? file : join(root, file);
     let there = resolve(asked);
     const missing: string[] = [];
@@ -82,14 +90,19 @@ export function folderTools({ root: folder, home, documents }: FolderToolsOption
     if (!existsSync(there)) throw new Error(`${file} goes through a link to something that isn't there.`);
     const path = join(realOrResolved(there), ...missing);
     if (!isInside(path, root)) throw new Error(`${file} is outside ${displayOf(root)}, the folder these tools work in.`);
-    if (!path.endsWith(".json")) throw new Error(`${file} isn't a .json file: a diagram is one.`);
     return { path, name: relative(root, path).split(sep).join("/") };
   };
+  /** A diagram's path. */
+  const locate = (file: unknown, what?: string): { path: string; name: string } => {
+    const there = within(file, what);
+    if (!there.path.endsWith(".json")) throw new Error(`${String(file)} isn't a .json file: a diagram is one.`);
+    return there;
+  };
 
-  const read = (path: string, name: string): string => {
-    if (!isFile(path)) throw new Error(`There's no file at ${name}. read_better_diagram without a file lists the diagrams in the folder.`);
+  const read = (path: string, name: string, most = MAX_BYTES): string => {
+    if (!isFile(path)) throw new Error(`There's no file at ${name}.${name.endsWith(".json") ? " read_better_diagram without a file lists the diagrams in the folder." : ""}`);
     const said = readFileSync(path, "utf8");
-    if (said.length > MAX_BYTES) throw new Error(`${name} is too large to be a diagram.`);
+    if (said.length > most) throw new Error(`${name} is too large to be a diagram.`);
     return said;
   };
 
@@ -523,6 +536,83 @@ export function folderTools({ root: folder, home, documents }: FolderToolsOption
         const result = updateDiagramState(name, said, patch);
         if (result.text !== undefined) save(path, name, said, result.text);
         return text(result.report);
+      },
+    },
+    {
+      name: "import_better_diagram",
+      title: "Make a diagram from another format",
+      description: IMPORT_DESCRIPTION,
+      inputSchema: {
+        type: "object",
+        properties: {
+          file: { type: "string", description: "The file to read, by its path in the folder: docs/flow.mmd, README.md, db/schema.sql. Or give text." },
+          text: { type: "string", description: "The source itself, instead of file: a Mermaid diagram, SQL, an indented list." },
+          to: { type: "string", description: "The .json to write. Default: beside file, under its name. Needed with text. Several diagrams of one file each add their own name to it." },
+          pick: { type: "integer", description: "Only the nth of a Markdown file's diagrams. Default: all of them, a file each." },
+          as: { type: "string", enum: OUTLINE_STYLES, description: "Read it as an indented list, or Markdown's headings and bullets, and draw it as this. Without it, a list is a mind-map." },
+          label: { type: "string", description: "For a list: what is in the middle, or the problem." },
+        },
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+      async run(args) {
+        const given = importSource(args);
+        const from = "file" in given ? within(given.file) : undefined;
+        const plan = planImport(host, args, from ? read(from.path, from.name, MAX_SOURCE_BYTES) : (given as { text: string }).text, {
+          ...(from ? { from: from.name } : {}),
+          ...(args.to === undefined ? {} : { to: locate(args.to, "to").name }),
+        });
+        const outs = plan.planned.map((d) => locate(d.to));
+        const there = outs.filter((out) => lstatOrNull(out.path));
+        if (there.length) throw new Error(`Nothing was written: ${there.map((out) => out.name).join(", ")} ${there.length === 1 ? "is" : "are"} there already. Name another place as to.`);
+        for (const [i, { path }] of outs.entries()) {
+          const next = await formatDiagram(path, plan.planned[i]!.doc);
+          mkdirSync(dirname(path), { recursive: true });
+          writeFileAtomic(path, next);
+          known.set(path, next);
+        }
+        const said = importReport(plan);
+        const [only] = outs;
+        if (outs.length === 1 && only) said.push("", checkDiagram(host, only.name, readFileSync(only.path, "utf8"), await historyOf(only.path)));
+        return text(said.join("\n"));
+      },
+    },
+    {
+      name: "export_better_diagram",
+      title: "A diagram in another format",
+      description: EXPORT_DESCRIPTION,
+      inputSchema: {
+        type: "object",
+        properties: {
+          file: FILE,
+          as: { type: "string", enum: EXPORT_FORMATS, description: "The format. Default: what the ending of to asks for." },
+          to: { type: "string", description: "The file to write, by its path in the folder. Without it the answer is the text itself; pptx and html need it." },
+          replace: { type: "boolean", description: "true to write over a file that is there already." },
+          level: { type: "string", description: "For mermaid and plantuml: the id of a box to write the inside of. Default: the top level." },
+          theme: { type: "string", enum: PICTURE_THEMES, description: "For pptx and html. Default light." },
+          look: { type: "string", enum: PICTURE_LOOKS, description: "For pptx and html. Default marketing." },
+        },
+        required: ["file"],
+      },
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+      async run(args) {
+        const { path, name } = locate(args.file);
+        const to = args.to === undefined ? undefined : within(args.to, "to");
+        const as = oneOf(args.as, EXPORT_FORMATS, "as") ?? (to && formatFor(to.name));
+        if (!as) throw new Error(`Say the format, as one of ${EXPORT_FORMATS.join(", ")}.${to && /\.(png|svg)$/i.test(to.name) ? " A picture is render_better_diagram's to make." : ""}`);
+        if (args.level !== undefined && typeof args.level !== "string") throw new Error("level is a box's id.");
+        // A diagram, or anything else that is JSON, is never what an export writes.
+        if (to?.path.endsWith(".json")) throw new Error(`${to.name} is a .json: no format here is one.`);
+        const made = await exportDiagram(host, name, read(path, name), { as, level: args.level || undefined, theme: oneOf(args.theme, PICTURE_THEMES, "theme"), look: oneOf(args.look, PICTURE_LOOKS, "look") });
+        if ("report" in made) throw new Error(made.report);
+        const notes = made.notes.length ? text(made.notes.join("\n")) : [];
+        if (!to) {
+          if (as === "html" || typeof made.data !== "string") throw new Error(`${made.label} isn't for reading here: give a file to write, as to.`);
+          return [...text(made.data), ...notes];
+        }
+        if (lstatOrNull(to.path) && args.replace !== true) throw new Error(`${to.name} is there already, so it wasn't written over. Name another, or give replace: true if it is yours to replace.`);
+        mkdirSync(dirname(to.path), { recursive: true });
+        writeFileAtomic(to.path, made.data);
+        return [...text(`Wrote ${to.name}: ${name} as ${made.label}.`), ...notes];
       },
     },
   ];
