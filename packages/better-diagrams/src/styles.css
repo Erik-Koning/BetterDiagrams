@@ -7017,6 +7017,102 @@ input.as-lane__name {
 }
 
 /* A page with several diagrams in it: which of them. */
+.as-ask-arrange {
+  width: min(520px, 100%);
+}
+
+/* Two pictures side by side need all the room there is. */
+.as-ask-arrange--answered {
+  width: min(1180px, 100%);
+  max-height: 94%;
+}
+
+.as-ask-arrange__wish {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0 0 12px;
+}
+
+.as-ask-arrange__wish .as-textarea {
+  min-height: 0;
+  height: auto;
+  font-family: inherit;
+  font-size: 0.8125rem;
+}
+
+.as-ask-arrange .as-panel__model {
+  margin: 0 0 12px;
+}
+
+.as-ask-arrange__error {
+  margin: 0 0 12px;
+  font-size: 0.75rem;
+  line-height: 1.5;
+  color: var(--as-danger);
+}
+
+.as-ask-arrange .as-modal__actions {
+  margin-top: 14px;
+}
+
+.as-ask-arrange__options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr));
+  gap: 12px;
+  margin: 0 0 14px;
+}
+
+.as-ask-arrange__option {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--as-border);
+  border-radius: var(--as-radius-md);
+  background: var(--as-surface-2);
+  color: var(--as-text);
+  font: inherit;
+  font-size: 0.75rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.as-ask-arrange__option:hover,
+.as-ask-arrange__option:focus-visible {
+  border-color: var(--as-accent);
+  background: var(--as-hover);
+}
+
+.as-ask-arrange__name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 2px 8px;
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.as-ask-arrange__name .as-layout__cardscore {
+  font-size: 0.6875rem;
+  font-weight: 400;
+}
+
+.as-ask-arrange__picture {
+  display: block;
+  width: 100%;
+  height: min(46vh, 420px);
+  object-fit: contain;
+  border-radius: var(--as-radius-sm);
+  background: var(--as-bg);
+}
+
+.as-ask-arrange__said {
+  line-height: 1.5;
+  color: var(--as-text-dim);
+}
+
 .as-pick-diagrams {
   display: flex;
   flex-direction: column;

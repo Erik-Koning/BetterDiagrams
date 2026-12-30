@@ -87,8 +87,24 @@ All notable changes to `@mosphere/better-diagrams`. The public API is pinned in
   `export_better_diagram`. New entry `@mosphere/better-diagrams/formats`, with `readDiagrams`, `placeImported` and
   `diagramFormatOf`; `onInsertText` on `WelcomeModal`.
 
+- **Arrange → Ask the AI…** The panel's model reads the names and says what should stand where; its arrangement is
+  shown beside Best fit to pick from. Say what you want of it, or ask for a change. `askForArrangement`,
+  `arrangementBrief`, `readArrangement` and `ARRANGE_PROMPT` in the contract. A request for it has the new
+  `mode: "arrange"`, and its answer is text: a host whose route parses replies as JSON should pass that one through.
+- **Rows, untangled.** `untangle` in the agents' arrange tool and `bd-layout place --rows --untangle` keep what rows put
+  over what, and put the boxes side by side in the order that crosses fewest lines; a row that starts with `>` keeps its
+  own. `better-diagrams compare` shows it too. `arrangeAsSaid` and `parseArrangement` from code.
+- The layout check tells of a line that passes through a group neither of its ends is in (`line-through-group`).
+
 ### Changed
 
+- **Best fit sets out a system of groups in rows.** What comes in stands at the top, what it relies on below, and the
+  boxes of each group on the side their lines leave by. Readers who weren't told which was which preferred it 29 times
+  in 30. A diagram without groups is arranged as before, and so is one with next to nothing wrong with it.
+- **Swimlanes stay even, and their steps in their lane, under every arranging command**, Arrange selection and Polish
+  among them, and far fewer of their lines cross: 12 where there were 39, over 27 drawings.
+- Several lines meeting one wide side stand where each is heading, not bunched at its middle. `settings.layout.ends`
+  set to `bundled` keeps them together.
 - A Markdown or text file opened or dropped on the editor is read as the diagrams in it, or as a mind map of its
   headings and bullets. It was refused before.
 - Clicking a finding shows everything it names, clear of the panel, where it went to the first box alone.

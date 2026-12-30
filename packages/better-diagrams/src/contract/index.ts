@@ -528,6 +528,20 @@ export {
 } from "./arrange";
 // An arrangement said in rows of box ids, for whoever knows what belongs beside what.
 export { SketchError, parseSketch, sketchLayout, type LayoutSketch, type SketchResult, type SketchRows } from "./sketch";
+// Asking a model for those rows, through the host's own generator.
+export {
+  ARRANGE_PROMPT,
+  arrangeAsSaid,
+  arrangementBrief,
+  askForArrangement,
+  parseArrangement,
+  readArrangement,
+  type ArrangementAnswer,
+  type ArrangementBrief,
+  type ArrangementRequest,
+  type ArrangementScope,
+  type SaidArrangement,
+} from "./ask-arrange";
 export {
   buildScene,
   LAYOUT_LINT_RULES,

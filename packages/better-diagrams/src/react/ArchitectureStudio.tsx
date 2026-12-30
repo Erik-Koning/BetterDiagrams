@@ -288,6 +288,9 @@ import {
   type PromptScopeOptions,
 } from "./template-prompt";
 import { autoLayout, hasOverlaps, type LayoutOptions } from "../contract/layout";
+import { arrangeAsSaid } from "../contract/ask-arrange";
+import { SketchError } from "../contract/sketch";
+import { AskArrangeModal, type ArrangementPick } from "./AskArrangeModal";
 import { contextMapHub } from "../contract/context-map";
 import { isFunctionLevel } from "../contract/function-model";
 import { methodNumbers } from "../contract/method-numbers";
@@ -1766,6 +1769,8 @@ function StudioInner({
   const [busy, setBusy] = useState(false);
   const [saving, setSaving] = useState(false);
   const [createInput, setCreateInput] = useState("");
+  /** Arrange → Ask the AI: the document it was opened on, or null while it is closed. */
+  const [askingArrange, setAskingArrange] = useState<{ on: DiagramTemplate; from: DiagramTemplate } | null>(null);
   /** The Adjust with AI message being typed. */
   const [refineInput, setRefineInput] = useState("");
   /** The Adjust with AI conversation — this editor's own; a new mount starts fresh. */
@@ -3610,6 +3615,7 @@ function StudioInner({
     arrangeSelected: () => {},
     straighten: () => {},
     useLayoutCandidate: (_candidate: LayoutCandidate) => {},
+    askArrange: () => {},
   });
   const layoutFocus = focusId ?? null;
   const layoutPanelOptions = useMemo(
@@ -3656,6 +3662,7 @@ function StudioInner({
       onArrangeSelection: () => layoutActionsRef.current.arrangeSelected(),
       onStraighten: () => layoutActionsRef.current.straighten(),
       onCandidate: (candidate) => layoutActionsRef.current.useLayoutCandidate(candidate),
+      ...(generate && ui.ai ? { onAsk: () => layoutActionsRef.current.askArrange() } : {}),
       onJump: analysisJump,
     },
   });
@@ -5299,6 +5306,44 @@ function StudioInner({
     [readOnly, applyTemplate, levelLayoutOptions],
   );
 
+  /** What Arrange → Ask the AI starts from: this level with nothing on it held to a date or a side. */
+  const readyToArrange = useCallback(() => unplaced(offRoadmap(templateRef.current)), [unplaced]);
+  const bestFitNow = useCallback(() => {
+    const from = readyToArrange();
+    return autoLayout({ ...from, settings: { ...from.settings, arrange: "auto" } }, { ...levelLayoutOptions(), mode: "auto" });
+  }, [readyToArrange, levelLayoutOptions]);
+  const askArrange = useCallback(() => {
+    if (!readOnly && generate) setAskingArrange({ on: templateRef.current, from: readyToArrange() });
+  }, [readOnly, generate, readyToArrange]);
+  /** Use what was chosen there, on the document as it is by now, in one undo step. */
+  const useAsked = useCallback(
+    (pick: ArrangementPick) => {
+      // What was drawn to choose from is what is used, unless the diagram has changed since (a linked file can).
+      const same = askingArrange?.on === templateRef.current;
+      setAskingArrange(null);
+      if (readOnly) return;
+      const mod = isMac() ? "⌘" : "Ctrl+";
+      if (pick.by === "best-fit") {
+        applyTemplate(same ? pick.drawn : bestFitNow(), { fit: true });
+        showToast(`Arranged with Best fit · ${mod}Z to undo`);
+        return;
+      }
+      try {
+        const scope = { frame: rfFocusRef.current ?? null, containerKinds: registry.containerKinds };
+        const next = same ? pick.drawn : arrangeAsSaid(readyToArrange(), pick.said, scope, levelLayoutOptions()).template;
+        // An arrangement that means something by where things stand is no longer the one on the canvas.
+        const mode = templateRef.current.settings?.arrange;
+        const stale = mode === "roadmap" || mode === "context-map";
+        applyTemplate(stale ? { ...next, settings: { ...next.settings, arrange: "auto" } } : next, { fit: true });
+        showToast(`Arranged as the AI said · ${mod}Z to undo`);
+      } catch (error) {
+        if (!(error instanceof SketchError)) throw error;
+        showToast("The diagram changed while you were choosing, so that arrangement no longer fits it. Ask again");
+      }
+    },
+    [readOnly, applyTemplate, showToast, bestFitNow, readyToArrange, levelLayoutOptions, askingArrange, registry],
+  );
+
   /** Arrange only the selected boxes, around where they are now. */
   const arrangeSelected = useCallback(() => {
     if (readOnly) return;
@@ -5331,7 +5376,7 @@ function StudioInner({
     showToast(`Straightened · ${mod}Z to undo`);
   }, [readOnly, flow, applyTemplate, showToast]);
 
-  layoutActionsRef.current = { setLayoutPrefs, setDirectedPrefs, resetLayoutPrefs, tidy, polishNow, arrangeSelected, straighten, useLayoutCandidate };
+  layoutActionsRef.current = { setLayoutPrefs, setDirectedPrefs, resetLayoutPrefs, tidy, polishNow, arrangeSelected, straighten, useLayoutCandidate, askArrange };
 
   const addZone = useCallback(() => {
     if (readOnly) return;
@@ -8094,6 +8139,22 @@ function StudioInner({
       return legend && on !== symbolsShown(viewed.settings) ? setLegendSymbols(viewed, on) : viewed;
     },
     [readOnly, assigneesOverride, viewLevel, legend, symbolsOverride],
+  );
+
+  /** The level on screen of a document, as a picture's address: what Ask the AI shows to choose from. */
+  const pictureOf = useCallback(
+    (doc: DiagramTemplate): string => {
+      const whole = pictureSource(doc);
+      const view = focusId ? scopedView(whole, focusId, { containerKinds: registry.containerKinds }) : whole;
+      const svg = renderTemplateToSvg(view, registry, exportPalette(), {
+        mode: studioMode,
+        gradients,
+        ...(hostRules.length ? { styleRules: hostRules } : {}),
+        ...(view !== whole ? { wholeDocument: whole } : {}),
+      });
+      return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+    },
+    [pictureSource, focusId, registry, exportPalette, studioMode, gradients, hostRules],
   );
 
   const produceExport = useCallback(
@@ -11191,6 +11252,21 @@ function StudioInner({
                   <div className="as-menu__label">Layout panel…</div>
                   <div className="as-menu__hint">A score for this picture, what's behind it, and other arrangements to compare</div>
                 </button>
+                {generate && ui.ai ? (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="as-menu__item"
+                    disabled={template.nodes.length < 2}
+                    onClick={() => {
+                      setOpenMenu(null);
+                      askArrange();
+                    }}
+                  >
+                    <div className="as-menu__label">Ask the AI…</div>
+                    <div className="as-menu__hint">It reads the names and says what should stand where. Choose between that and Best fit</div>
+                  </button>
+                ) : null}
                 <div className="as-menu__sep" role="separator" />
                 <label
                   className="as-menu__check"
@@ -14519,6 +14595,22 @@ function StudioInner({
               </>
             )}
           </div>
+        ) : null}
+        {askingArrange && generate ? (
+          <AskArrangeModal
+            template={askingArrange.from}
+            scope={{ frame: focusId ?? null, containerKinds: registry.containerKinds }}
+            options={layoutPanelOptions}
+            bestFit={bestFitNow}
+            generate={generate}
+            {...(aiLabel ? { aiLabel } : {})}
+            {...(aiModels ? { aiModels } : {})}
+            {...(aiModel ? { aiModel } : {})}
+            {...(onAiModelChange ? { onAiModelChange } : {})}
+            picture={pictureOf}
+            onPick={useAsked}
+            onCancel={() => setAskingArrange(null)}
+          />
         ) : null}
         {shortcutsOpen ? <ShortcutsModal onClose={() => setShortcutsOpen(false)} /> : null}
         {linksFor ? (

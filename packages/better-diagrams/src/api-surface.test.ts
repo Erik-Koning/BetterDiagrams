@@ -358,6 +358,13 @@ const CONTRACT_EXPORTS = [
   "SketchError",
   "parseSketch",
   "sketchLayout",
+  // the same, asked of a model
+  "ARRANGE_PROMPT",
+  "arrangeAsSaid",
+  "arrangementBrief",
+  "askForArrangement",
+  "parseArrangement",
+  "readArrangement",
   "settleLines",
   "restyleLines",
   "rerouteAfterMove",

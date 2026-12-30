@@ -101,6 +101,9 @@ bd compare docs/<name>.json --rows <tmp>/<name>-rows.txt --out <tmp>/<name>-layo
 
 It also says what is plainly wrong with your rows, what they leave out, and how tall names come out in a
 window: under 7px nobody can read them, so go narrower, or give a box an inside of its own to open.
+Where it helps, one of the pictures is *Your rows, untangled*: what you put over what, with the boxes side by
+side in the order that crosses fewest lines. That order is a sum, so don't work it out yourself: say the rows,
+and start one with `>` where its order says something and must stay.
 Judge the rest by eye. The score finds faults; it doesn't know what the diagram is for. Write the one
 that reads best by its letter:
 

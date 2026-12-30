@@ -183,6 +183,27 @@ describe("arrange_better_diagram", () => {
     expect(await call("arrange_better_diagram", { file: "a.json", rows: "web api" })).toContain("confirmed: true");
   });
 
+  it("untangles the rows when asked, keeps the order of a row marked for it, and says so without rows", async () => {
+    const names = ["a", "b", "c", "d"];
+    const node = (id: string) => ({ id, kind: "service", label: id });
+    const crossed = { version: 1, meta: { title: "Pairs" }, nodes: [...names, ...names.map((n) => `${n}2`)].map(node), edges: names.map((n) => ({ id: `e${n}`, source: n, target: `${n}2` })) };
+    const call = session();
+    const order = () => { const at = spots("p.json"); return names.map((n) => `${n}2`).sort((x, y) => at[x]![0] - at[y]![0]).join(" "); };
+    const rows = "a b c d\nd2 c2 b2 a2";
+    put("p.json", crossed);
+    await call("arrange_better_diagram", { file: "p.json", rows });
+    expect(order()).toBe("d2 c2 b2 a2");
+    put("p.json", crossed);
+    expect(await call("arrange_better_diagram", { file: "p.json", rows, untangle: true, confirmed: true })).toContain("the order that crosses fewest lines");
+    const at = spots("p.json");
+    // Each stands under its own, in whatever order that leaves them.
+    for (const n of names) expect(Math.abs(at[n]![0] - at[`${n}2`]![0])).toBeLessThan(60);
+    put("p.json", crossed);
+    await call("arrange_better_diagram", { file: "p.json", rows: "> a b c d\n> d2 c2 b2 a2", untangle: true, confirmed: true });
+    expect(order()).toBe("d2 c2 b2 a2");
+    expect(await call("arrange_better_diagram", { file: "p.json", untangle: true, confirmed: true })).toContain("rows");
+  });
+
   it("compares arrangements without choosing one, and says what to ask for to get each", async () => {
     put("a.json", placed());
     const was = readFileSync(join(root, "a.json"), "utf8");

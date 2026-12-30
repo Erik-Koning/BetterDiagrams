@@ -19,8 +19,13 @@ import { parseLlmTemplate, type DiagramTemplate, type ValidateOptions } from "./
 import type { DiagramContent } from "./presentation";
 
 export interface GenerateRequest {
-  /** `create` replaces the diagram; `refine` edits the one in `current`. */
-  mode: "create" | "refine";
+  /**
+   * `create` replaces the diagram; `refine` edits the one in `current`;
+   * `arrange` asks where the boxes go. The answer to that is a few lines of
+   * text and no diagram, so a route that reads replies as JSON must pass this
+   * one through as it came (`ask-arrange.ts`).
+   */
+  mode: "create" | "refine" | "arrange";
   /** The user's prompt — requirements, source code, or an edit instruction. */
   input: string;
   /** The schema contract, generated from the live registry. Send as the system prompt. */

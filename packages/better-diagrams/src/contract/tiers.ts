@@ -23,12 +23,14 @@ import { acyclicOrder, type PlacedBox } from "./autoplace";
 import { LEGIBILITY_WEIGHT, ILLEGIBLE_WEIGHT, READABLE_ZOOM, fitZoom, lintLayout } from "./layout-lint";
 import { WIDE_SIDE } from "./geometry";
 import { isotonic } from "./isotonic";
+import { hasLanes } from "./lanes";
 import { cardParentIdsOf, variantGroups } from "./layout-frames";
 import { lineWordsRoom } from "./line-ends";
 import { besideOutside, standsAside } from "./outside";
 import { withHeldSides } from "./relations";
 import { END_INSET, settleLines } from "./route-lines";
 import { COLLAPSED_SIZE, CONTAINER_KINDS, DEFAULT_FONT_SIZE, levelOnlyEdges, captionReach, hangAbove, hangBelow, type DiagramEdge, type DiagramTemplate } from "./schema";
+import type { LayoutSketch } from "./sketch";
 import { DEPENDENCY_RELATION } from "./tasks";
 import { approxTextWidth } from "./text";
 
@@ -104,6 +106,17 @@ interface Board {
   ends: Float64Array;
   /** The usual size of a box: what a line's length is counted in. */
   unit: number;
+  /** What somebody said about who stands above or left of whom, for a search that keeps to it. */
+  said?: readonly Said[];
+}
+
+/** `first` was said to stand over `then`, or before it in a row. */
+interface Said {
+  first: Item;
+  then: Item;
+  across: boolean;
+  /** Somebody asked for just this, so it isn't given up for anything. */
+  held: boolean;
 }
 
 function boardOf(doc: DiagramTemplate, model: CanvasModel, containerKinds: readonly string[]): Board | null {
@@ -356,6 +369,7 @@ function costOf(board: Board): number {
       }
     }
   }
+  if (board.said) cost += departures(board.said);
   const n = links.length;
   const { ends } = board;
   readEnds(board);
@@ -402,6 +416,32 @@ function costOf(board: Board): number {
       const d4 = (dx - cx) * (by - cy) - (dy - cy) * (bx - cx);
       if (d3 > 0 !== d4 > 0) cost += CROSSING;
     }
+  }
+  return cost;
+}
+
+/** More than any number of crossings. */
+const HELD = 400;
+/** Two that were said to be over one another and have changed places; and two that now stand side by side. */
+const TURNED_OVER = 26;
+const LEVELLED = 9;
+/** Two in one row that have changed places, where nothing was said about their order: only ever a tie-break. */
+const CHANGED_PLACES = 0.4;
+/** Two in one row that no longer are. */
+const PARTED = 2;
+
+function departures(said: readonly Said[]): number {
+  let cost = 0;
+  for (const { first, then, across, held } of said) {
+    // Asked for: to the left stays to the left, and over stays over, so that leaving the row is no way round it.
+    if (held && (across ? first.left + first.w > then.left : first.top + first.h / 2 >= then.top + then.h / 2)) cost += HELD;
+    // Where the groups stand is the shape of the picture, and that is what was asked for.
+    const firm = first.frame && then.frame ? TURNED_OVER : 0;
+    if (across) {
+      if (then.left + then.w <= first.left) cost += firm || CHANGED_PLACES;
+      if (first.top + first.h <= then.top || then.top + then.h <= first.top) cost += firm || PARTED;
+    } else if (then.top + then.h <= first.top) cost += TURNED_OVER;
+    else if (first.top + first.h > then.top) cost += firm || LEVELLED;
   }
   return cost;
 }
@@ -539,7 +579,7 @@ function change(rows: Item[][][], next: () => number): void {
 }
 
 /** Move things about for as long as it pays; what is found is left on the board. */
-function search(board: Board, tries: number, seed: number): number {
+function search(board: Board, tries: number, seed: number, hot = 14): number {
   const next = random(seed);
   const open = board.frames.filter((f) => f.cluster.members.length > 1);
   // A frame with more in it has more ways to be: it is tried as much oftener.
@@ -548,7 +588,7 @@ function search(board: Board, tries: number, seed: number): number {
   let best = now;
   let kept = board.frames.map((f) => copyRows(f.rows));
   if (!turns.length) return best;
-  const [hot, cold] = [14, 0.25];
+  const cold = 0.25;
   for (let i = 0; i < tries; i += 1) {
     const heat = hot * (cold / hot) ** (i / tries);
     const frame = turns[Math.floor(next() * turns.length)]!;
@@ -812,17 +852,32 @@ function onCanvas(template: DiagramTemplate, frame: string | null, options: Arra
   if (clusters.some((c) => c.members.some((m) => m.pinned))) return null;
   const board = boardOf(sized, model, containerKinds);
   if (!board) return null;
+  const best = bestDrawn(sized, board, model, frame, options, containerKinds, STARTS.map((wide) => () => begin(board, wide)));
+  return options.draft ? best.doc : settleLines(best.placed, { containerKinds, frames });
+}
 
+/** The search run from each start, and the best of what it finds, as drawn. */
+function bestDrawn(
+  sized: DiagramTemplate,
+  board: Board,
+  model: CanvasModel,
+  frame: string | null,
+  options: ArrangeOptions,
+  containerKinds: readonly string[],
+  starts: ReadonlyArray<() => void>,
+  hot?: number,
+): { cost: number; placed: DiagramTemplate; doc: DiagramTemplate } {
+  const frames = frame === null ? ("root" as const) : { drill: frame };
   const { links, items } = board;
-  const each = (links.length * links.length) / 2 + links.length * items.length + items.length * 6;
+  const each = (links.length * links.length) / 2 + links.length * items.length + items.length * 6 + (board.said?.length ?? 0);
   const tries = Math.min(MOST_TRIES, Math.max(LEAST_TRIES, Math.round(WORK / each)), items.length * TRIES_EACH);
   const { nodeGap } = layoutGaps(sized, options);
   const seen = new Set<string>();
-  let best: { cost: number; doc: DiagramTemplate } | null = null;
+  let best: { cost: number; placed: DiagramTemplate; doc: DiagramTemplate } | null = null;
   // The model is a sketch of the picture, so each of the best it finds is drawn, and the drawings compared.
-  for (const [i, wide] of STARTS.entries()) {
-    begin(board, wide);
-    search(board, tries, 7919 * (i + 1));
+  for (const [i, start] of starts.entries()) {
+    start();
+    search(board, tries, 7919 * (i + 1), hot);
     const key = board.frames.map((f) => f.rows.map((row) => row.map((cell) => cell.map((item) => item.member.id).join("+")).join(" ")).join("/")).join("|");
     if (seen.has(key)) continue;
     seen.add(key);
@@ -836,10 +891,118 @@ function onCanvas(template: DiagramTemplate, frame: string | null, options: Arra
     const placed = write(sized, board, frame);
     const doc = settleLines(placed, { containerKinds, frames, draft: true });
     const { cost } = lintLayout(doc, { containerKinds, frames });
-    if (!best || cost < best.cost) best = { cost, doc: options.draft ? doc : placed };
+    if (!best || cost < best.cost) best = { cost, placed, doc };
     for (const f of board.frames) delete f.gapAbove, delete f.gapBefore;
   }
-  return options.draft ? best!.doc : settleLines(best!.doc, { containerKinds, frames });
+  return best!;
+}
+
+// ─── Rows somebody else said ─────────────────────────────────────────────────
+
+/** Rows whose order from left to right was asked for, by the frame they are in (as a sketch keys them) and their number from the top. */
+export type RowsInOrder = Readonly<Record<string, readonly number[]>>;
+
+/** How freely what was said is moved about in: enough to change places in a row, not to start again. */
+const WARM = 7;
+/** How many times over it is tried. */
+const RETRIES = 3;
+
+/**
+ * One canvas arranged as `sketch` says from top to bottom, with what stands
+ * side by side put in the order that keeps its lines from crossing. A person,
+ * or a model, knows what belongs above what; which of six boxes in a row goes
+ * first is a sum. Groups keep their places: they are the shape of the picture.
+ * `ordered` says which rows of which frame keep their order from left to right
+ * as well, by their number from the top.
+ *
+ * Null where there is nothing to do it with: a frame the sketch leaves as it
+ * is, lanes, trees, a locked box, or more than can be searched while somebody
+ * waits.
+ */
+export function rowsUntangled(
+  template: DiagramTemplate,
+  sketch: LayoutSketch,
+  frame: string | null,
+  ordered: RowsInOrder,
+  options: ArrangeOptions = {},
+): { cost: number; template: DiagramTemplate } | null {
+  const containerKinds = options.containerKinds ?? CONTAINER_KINDS;
+  if (template.nodes.length + template.edges.length > MOST || hasLanes(template) || standsAside(template)) return null;
+  const frames = frame === null ? ("root" as const) : { drill: frame };
+  const sized = roomForWords(template, { ...options, containerKinds, frames });
+  const model = canvasModel(sized, frame, containerKinds);
+  if ([...model.clusters.values()].some((c) => c.members.some((m) => m.pinned))) return null;
+  const board = boardOf(sized, model, containerKinds);
+  if (!board || !board.links.length) return null;
+
+  const itemOf = new Map(board.items.map((i) => [i.member.id, i]));
+  const said: Said[] = [];
+  const rowsOf = new Map<Frame, Item[][][]>();
+  for (const f of board.frames) {
+    const { cluster } = f;
+    const key = cluster.kind === "root" ? (frame ?? "") : (cluster.node?.id ?? cluster.zone!.id);
+    const grid = sketch[key];
+    if (!grid) {
+      // It is to stay as somebody arranged it, and this would arrange it.
+      if (cluster.members.length > 1) return null;
+      continue;
+    }
+    const areas = new Map<Item, { top: number; bottom: number; left: number; right: number }>();
+    grid.forEach((row, r) =>
+      row.forEach((id, c) => {
+        const member = id === null ? undefined : cluster.members.find((m) => m.id === id || m.id === `zone:${id.replace(/^zone:/, "")}`);
+        const item = member && itemOf.get(member.id);
+        if (!item) return;
+        const area = areas.get(item);
+        if (!area) areas.set(item, { top: r, bottom: r, left: c, right: c });
+        else (area.bottom = Math.max(area.bottom, r)), (area.left = Math.min(area.left, c)), (area.right = Math.max(area.right, c));
+      }),
+    );
+    const kept = ordered[key] ?? [];
+    const drawn = [...areas];
+    for (const [first, a] of drawn)
+      for (const [then, b] of drawn) {
+        const across = a.right < b.left && a.top <= b.bottom && b.top <= a.bottom;
+        if (across) said.push({ first, then, across, held: kept.some((r) => r >= Math.max(a.top, b.top) && r <= Math.min(a.bottom, b.bottom)) });
+        else if (a.bottom < b.top) said.push({ first, then, across, held: kept.some((r) => (r >= a.top && r <= a.bottom) || (r >= b.top && r <= b.bottom)) });
+      }
+    // It is a list to the search only where nobody said how it goes.
+    delete f.list;
+    for (const m of cluster.members) delete itemOf.get(m.id)!.loose;
+    const missing = cluster.members.map((m) => itemOf.get(m.id)!).filter((i) => !areas.has(i));
+    rowsOf.set(f, [...rowsInGrid(drawn), ...(missing.length ? [missing.map((i) => [i])] : [])]);
+  }
+  board.said = said;
+  const start = () => {
+    begin(board, STARTS[0]!);
+    for (const [f, rows] of rowsOf) (f.rows = copyRows(rows)), changed(f);
+  };
+  const { cost, placed, doc } = bestDrawn(sized, board, model, frame, options, containerKinds, Array.from({ length: RETRIES }, () => start), WARM);
+  return { cost, template: options.draft ? doc : settleLines(placed, { containerKinds, frames }) };
+}
+
+/** A grid's cells as rows of cells: what spans several rows makes one row of them, with what stands beside it stacked. */
+function rowsInGrid(areas: ReadonlyArray<[Item, { top: number; bottom: number; left: number; right: number }]>): Item[][][] {
+  const rows: Item[][][] = [];
+  const rest = [...areas].sort(([, a], [, b]) => a.top - b.top || a.left - b.left);
+  while (rest.length) {
+    // Everything that reaches into the rows this one covers, however far down that goes.
+    let foot = rest[0]![1].bottom;
+    let n = 1;
+    while (n < rest.length && rest[n]![1].top <= foot) foot = Math.max(foot, rest[n++]![1].bottom);
+    const cells: Array<{ left: number; right: number; items: Item[] }> = [];
+    for (const [item, a] of rest.splice(0, n).sort(([, a], [, b]) => a.left - b.left)) {
+      const cell = cells.find((c) => a.left <= c.right && c.left <= a.right);
+      if (!cell) cells.push({ left: a.left, right: a.right, items: [item] });
+      else {
+        cell.items.push(item);
+        cell.right = Math.max(cell.right, a.right);
+      }
+    }
+    const topOf = new Map(areas.map(([item, a]) => [item, a.top]));
+    rows.push(cells.map((c) => c.items.sort((a, b) => topOf.get(a)! - topOf.get(b)!)));
+  }
+  return rows;
 }
 
 function write(sized: DiagramTemplate, board: Board, frame: string | null): DiagramTemplate {

@@ -304,6 +304,8 @@ export interface LayoutPanelProps {
   onArrangeSelection: () => void;
   onStraighten: () => void;
   onCandidate: (candidate: LayoutCandidate) => void;
+  /** Ask the panel's model for an arrangement. Absent where there is no model to ask. */
+  onAsk?: () => void;
   onJump: (finding: LayoutFinding) => void;
   /** Show this finding on the canvas, or stop. */
   onPoint: (finding: LayoutFinding | null) => void;
@@ -342,6 +344,7 @@ export function LayoutPanel({
   onArrangeSelection,
   onStraighten,
   onCandidate,
+  onAsk,
   onJump,
   onPoint,
   onClose,
@@ -497,6 +500,14 @@ export function LayoutPanel({
             </button>
           </div>
         </>
+      ) : null}
+
+      {canEdit && onAsk ? (
+        <div className="as-layout__actions">
+          <button type="button" className="as-btn" onClick={onAsk} title="The model reads the names and says what should stand where. You see it beside Best fit before anything changes">
+            Ask the AI…
+          </button>
+        </div>
       ) : null}
 
       {canEdit ? <Gallery template={measured} options={options} onPick={onCandidate} onDirected={mode === "directed" ? undefined : () => onDirected({})} /> : null}

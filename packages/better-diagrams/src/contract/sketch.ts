@@ -503,7 +503,13 @@ function sketched(template: DiagramTemplate, sketch: LayoutSketch, options: Arra
   };
   const out = left.filter((id) => ends.has(id));
   if (out.length) doc = placeAdded(doc, out, { containerKinds, ...(options.rankGap ? { rankGap: options.rankGap } : {}), nodeGap }).template;
-  if (doc.nodes.some((n) => n.locked) || doc.zones?.some((z) => z.locked)) return { template: polishLayout(doc, everywhere), left: out, locked };
-  for (const frame of drawn) doc = settleLines(doc, { containerKinds, frames: frame === null ? "root" : { drill: frame }, ...(pooled && frame === null ? { keepSides: true } : {}) });
+  const held = doc.nodes.some((n) => n.locked) || !!doc.zones?.some((z) => z.locked);
+  // Only the canvases the sketch draws: the others are arranged as somebody left them.
+  for (const frame of drawn) {
+    const frames = frame === null ? "root" : { drill: frame };
+    doc = held
+      ? polishLayout(doc, { ...options, frames })
+      : settleLines(doc, { containerKinds, frames, ...(pooled && frame === null ? { keepSides: true } : {}) });
+  }
   return { template: doc, left: out, locked };
 }

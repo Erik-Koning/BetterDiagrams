@@ -39,6 +39,18 @@ describe("compareLayouts", () => {
     expect(new Set(ids).size).toBe(ids.length);
   });
 
+  it("shows the rows untangled as well, where that crosses fewer lines", async () => {
+    const names = ["a", "b", "c", "d"];
+    const text = doc([...names, ...names.map((n) => `${n}2`)].map((id) => box(id)), names.map((n) => line(n, `${n}2`)));
+    const { options } = await compare(text, { rows: "a b c d\nd2 c2 b2 a2" });
+    expect(options.slice(0, 2).map((o) => o.name)).toEqual(["Your rows", "Your rows, untangled"]);
+    expect(options[1]!.pick).toEqual({ rows: "a b c d\nd2 c2 b2 a2", untangle: true });
+    expect(options[1]!.score).toBeGreaterThan(options[0]!.score);
+    // Rows whose order was asked for are left in it.
+    const kept = await compare(text, { rows: "> a b c d\n> d2 c2 b2 a2" });
+    expect(kept.options.map((o) => o.name)).not.toContain("Your rows, untangled");
+  });
+
   it("draws what the arrange tool then does", async () => {
     const text = JSON.stringify({ ...ARRANGE_FIXTURES.webApp!(), settings: {} });
     const { options } = await compare(text);

@@ -93,6 +93,8 @@ interface ArrangeInput {
   direction?: LayoutDirection;
   /** Who stands beside whom, a row a line: text, or a list of lines. */
   rows?: unknown;
+  /** With rows: the boxes side by side in the order that crosses fewest lines. */
+  untangle?: boolean;
 }
 
 interface RenderInput extends Pick<PictureRequest, "level" | "theme" | "look"> {
@@ -364,7 +366,7 @@ class RenderTool implements vscode.LanguageModelTool<RenderInput> {
 
 /** What to ask the arrange tool for to get an option. */
 const askFor = ({ pick }: LayoutOption) =>
-  !pick ? "Leave it as it is." : pick.rows ? `${ARRANGE_TOOL} with these rows.` : `${ARRANGE_TOOL} with ${Object.entries(pick).map(([key, value]) => `${key} "${value}"`).join(", ")}.`;
+  !pick ? "Leave it as it is." : pick.rows ? `${ARRANGE_TOOL} with these rows${pick.untangle ? " and untangle: true" : ""}.` : `${ARRANGE_TOOL} with ${Object.entries(pick).map(([key, value]) => `${key} "${value}"`).join(", ")}.`;
 
 /** One diagram arranged several ways, side by side, for an agent to choose between by looking. */
 class CompareTool implements vscode.LanguageModelTool<CompareInput> {
@@ -406,6 +408,7 @@ class ArrangeTool implements vscode.LanguageModelTool<ArrangeInput> {
       ...(direction ? { direction } : {}),
       ...(ids ? { ids } : {}),
       ...(rows ? { rows } : {}),
+      ...(input.untangle === true ? { untangle: true } : {}),
       history: await historyOf(this.records, uri),
       presentation: readView().presentation,
     };

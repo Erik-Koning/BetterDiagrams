@@ -48,6 +48,8 @@ const MAX_SOURCE_BYTES = 100_000_000;
 
 const ROWS =
   "Where everything goes, said as rows of box ids, like CSS grid-template-areas: boxes on one line stand side by side, a name repeated spans, a dot is an empty cell. Lines before any [frame] are the top level, where a group or zone is one name; [groupId] starts the rows inside that one. Example: \"web api\\ncore core\\n[core]\\norders billing\\n. ledger\". The sizes, gaps and lines are worked out for you. A frame without rows keeps its arrangement; a swimlane takes none (its pool's rows say the order of the lanes); a box left out goes beside what it's wired to. Put what is joined next to each other: a line between two boxes in one row runs behind any box between them. Aim for five or six boxes across the whole picture, counting those side by side inside groups.";
+const UNTANGLE =
+  "With rows: true keeps what your rows put over what, and where the groups stand, and puts the boxes side by side in the order that crosses fewest lines. Start a row with > to keep its order. Working out which of six boxes goes first is a sum: leave it to this unless the order says something.";
 const FILE = { type: "string", description: "The diagram's path in the folder: docs/architecture.json" };
 const text = (said: string): McpContent[] => [{ type: "text", text: said }];
 
@@ -161,7 +163,7 @@ export function folderTools({ root: folder, home, documents }: FolderToolsOption
   /** What to ask arrange_better_diagram for to get an option. */
   const askFor = ({ pick }: LayoutOption) => {
     if (!pick) return "Leave it as it is.";
-    if (pick.rows) return "arrange_better_diagram with these rows.";
+    if (pick.rows) return `arrange_better_diagram with these rows${pick.untangle ? " and untangle: true" : ""}.`;
     return `arrange_better_diagram with ${Object.entries(pick).map(([key, value]) => `${key} "${value}"`).join(", ")}.`;
   };
 
@@ -386,6 +388,7 @@ export function folderTools({ root: folder, home, documents }: FolderToolsOption
           },
           direction: { type: "string", enum: LAYOUT_DIRECTIONS, description: "For scope all: the way the picture reads." },
           rows: { type: "string", description: ROWS },
+          untangle: { type: "boolean", description: UNTANGLE },
           confirmed: { type: "boolean", description: "true once the person has said yes to having all of their diagram arranged again. Only after you have asked them." },
         },
         required: ["file"],
@@ -400,6 +403,7 @@ export function folderTools({ root: folder, home, documents }: FolderToolsOption
           mode: oneOf(args.mode, ARRANGE_MODES, "mode"),
           direction: oneOf(args.direction, LAYOUT_DIRECTIONS, "direction"),
           ...rowsOf(args.rows),
+          ...(args.untangle === true ? { untangle: true } : {}),
           ...(ids ? { ids } : {}),
           history: await historyOf(path),
           presentation: "marketing",
@@ -423,7 +427,7 @@ export function folderTools({ root: folder, home, documents }: FolderToolsOption
       name: "compare_better_diagram_layouts",
       title: "Compare arrangements of a diagram",
       description:
-        "Returns one picture of an architecture diagram or task flow arranged up to four ways, lettered, with how each measures and what to ask arrange_better_diagram for to get it: the rows you give, the diagram as it stands, and the best of the editor's own arrangements. Changes nothing. Look at it and choose by eye: which one shows what belongs together, reads in order, and keeps its words clear. The score finds what is wrong with a picture, not which one says it best.",
+        "Returns one picture of an architecture diagram or task flow arranged up to four ways, lettered, with how each measures and what to ask arrange_better_diagram for to get it: the rows you give, those rows untangled, the diagram as it stands, and the best of the editor's own arrangements. Changes nothing. Look at it and choose by eye: which one shows what belongs together, reads in order, and keeps its words clear. The score finds what is wrong with a picture, not which one says it best.",
       inputSchema: {
         type: "object",
         properties: { file: FILE, rows: { type: "string", description: ROWS }, theme: { type: "string", enum: PICTURE_THEMES, description: "Default light." } },

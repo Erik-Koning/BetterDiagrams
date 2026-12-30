@@ -28,7 +28,8 @@ from crossing first and running one way second, reading left to right unless the
 plainly the better picture. Under it in the menu: **Priority** (fewer crossings or one direction),
 **Method** and **Direction**. **Layout panel…** scores the picture, says what's behind the score,
 polishes it, and shows the other arrangements to pick from; **Reset** puts the layout choices back
-to their defaults. The choice is stored in the file (`settings.arrange`, `settings.directed`,
+to their defaults. **Ask the AI…**, where VS Code has a language model, has it read the names and say what
+should stand where, and shows that beside Best fit for you to pick from. The choice is stored in the file (`settings.arrange`, `settings.directed`,
 `settings.layout`), so the next Tidy, the web app and `bd-layout` arrange it the same way.
 
 ## Opening a diagram
@@ -143,14 +144,15 @@ plus the diagram's **Checks**.
     Undo takes back. `scope: "all"` arranges the whole diagram: Best fit, which keeps a
     placement that already measures well, or the `mode` named (`flow`, `untangle`, `directed`,
     `roadmap`, `context-map`), which is recorded so Tidy keeps it. With `rows` it is arranged as the
-    agent says: which boxes stand beside which, row by row, and the editor works out the rest. `scope: "new"` places only the boxes in `ids`,
+    agent says: which boxes stand beside which, row by row, and the editor works out the rest; `untangle` puts the boxes side by side in the order
+    that crosses fewest lines. `scope: "new"` places only the boxes in `ids`,
     and any with no position, beside what they're wired to; nothing else moves. `scope: "polish"`
     keeps the arrangement and fixes it by the smallest moves.
   - `#betterDiagramsRender`: a picture of a `file` for the agent to look at, or of the inside of one
     box (`level`), light or dark. It needs Chrome, Edge, Chromium or Brave on the machine, and a VS Code
     and a model that take pictures; without them the agent is told to go by `#betterDiagramsValidate` instead.
   - `#betterDiagramsCompare`: the same `file` arranged up to four ways on one sheet, the agent's own
-    `rows` first, for it to choose by eye. It changes nothing.
+    `rows` first, as given and untangled, for it to choose by eye. It changes nothing.
   - `#betterDiagramsBuild`: builds up a `file`'s hierarchy by box id, the way the hierarchy view
     does: add a box beside another or below it, move a box under another, reorder siblings,
     connect two boxes, group some, add an indented outline under a box, draw a box open with what

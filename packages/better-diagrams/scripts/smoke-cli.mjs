@@ -210,6 +210,8 @@ if (sheet.status !== 0 || !readFileSync(join(work, "sheet.svg"), "utf8").include
 const picked = agent("compare", "rough.json", "--rows", "rows.txt", "--pick", "a");
 const [first, second] = JSON.parse(readFileSync(rough, "utf8")).nodes;
 if (picked.status !== 0 || !(second.x + 170 <= first.x) || second.y !== first.y) fail("better-diagrams compare --pick should write the rows", `${JSON.stringify([first, second])}\n${picked.stderr}`);
+const untangled = layout("place", rough, "--rows", "rows.txt", "--untangle", "--out", join(work, "untangled.json"));
+if (untangled.status !== 0 || !untangled.stderr.includes("untangled")) fail("bd-layout place --rows --untangle failed", untangled.stdout + untangled.stderr);
 writeFileSync(join(work, "rows.txt"), "a\nb nobody\n");
 const misfit = layout("place", rough, "--rows", "rows.txt", "--write");
 if (misfit.status !== 2 || !misfit.stderr.includes("There's no box nobody")) fail("bd-layout place --rows should say what doesn't fit", misfit.stdout + misfit.stderr);

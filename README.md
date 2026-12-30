@@ -2974,7 +2974,9 @@ const generate = createProxyGenerator({ endpoint: "/api/diagram" });
 ```
 
 Your route receives `{ mode, input, systemPrompt, current, history, model }` and returns `{ text }`
-or `{ template }`.
+or `{ template }`. `mode` is `create`, `refine` or `arrange`. The answer to the last is a few lines of
+[rows](#rows-an-arrangement-in-words) and no JSON, so a route that parses replies should send that one back
+as `{ text }`. Where one doesn't, Arrange → *Ask the AI…* says it got no arrangement, and the diagram stays as it is.
 
 To let people choose the model, pass `aiModels`, `aiModel` and `onAiModelChange`: two or more models
 show a **Model** picker in the panel, and the chosen `id` arrives as `model`. It comes from the
@@ -2991,6 +2993,13 @@ turn. A route that ignores `history` still works; the model just forgets the ear
 cut off by its token limit is refused rather than merged, since the parts that never arrived would
 land as deletions. On an empty canvas the first message draws the diagram; **New diagram from a
 description** below the chat replaces a diagram outright.
+
+**Arrange → Ask the AI…** (in the Layout panel too) asks the same model where everything on the level goes. It is
+sent the names, descriptions, groups and lines, with what you want if you say it ("customers at the top"), and answers
+in rows. You see its arrangement beside Best fit, both drawn, and pick one, ask for a change, or keep what you have;
+nothing moves before that, and one undo puts it back. What the model says should stand over what is kept. Which of the
+boxes side by side goes first is worked out by the editor, so that fewer lines cross, unless you asked for an order.
+Rows that don't fit the diagram go back to the model once, with what is wrong with them. `askForArrangement` does it from code.
 
 The route ships with the package, as `@mosphere/better-diagrams/server`. It picks the provider
 from the server's environment (Anthropic first, OpenAI as the fallback), streams the reply, checks
@@ -3081,7 +3090,7 @@ The schema and editor cover C4's notational essentials:
 | **Search** | ⌘K, matches id/label/description/kind/tags, Enter cycles and centres |
 | **Snap & align** | Arrange: snap-to-grid, align left/centre/right/top/middle/bottom (2+ selected), distribute (3+), clear routes |
 | **Arrange modes** | Arrange: *Best fit* (default: the layout that measures best, in whatever shape that is), *Left to right* (proximity-based), *Untangle lines* (fewest crossings, lanes for long lines), *Directed flow* (a flow's lines kept from crossing first and running one way second, with a Priority slider for what to give up for what and a Method to look with; `settings.directed`), *Context map* (one box in the middle, sources left, interfaces right, technology below; `settings.contextMap`) or, for a dated plan, *By date* (a roadmap); stored as `settings.arrange`, applied on pick, one `⌘Z` undoes both |
-| **Layout panel** | Arrange → *Layout panel…*: a score out of 100 and what's behind it, *Polish* (keep the arrangement, fix what's wrong), *Selection* (arrange only what's selected), *Straighten* (the selected lines), Style, Direction, Inside groups, Shape, Spacing, Line ends and the two gaps, and thumbnails of the other arrangements to compare. Each one undo step. See [Auto-placement and layout lint](#auto-placement-and-layout-lint) |
+| **Layout panel** | Arrange → *Layout panel…*: a score out of 100 and what's behind it, *Polish* (keep the arrangement, fix what's wrong), *Selection* (arrange only what's selected), *Straighten* (the selected lines), Style, Direction, Inside groups, Shape, Spacing, Line ends and the two gaps, and thumbnails of the other arrangements to compare. *Ask the AI…*, with a model connected: it reads the names and says what stands where, shown beside Best fit to pick from. Each one undo step. See [Auto-placement and layout lint](#auto-placement-and-layout-lint) |
 | **Notation** — symbols and numbers / crow's foot / UML | View: how a line's ends draw cardinality; `settings.notation`. UML shows the end glyphs a crow's-foot symbol would replace |
 | **HTML page** — how it opens | Export ▸ Interactive HTML ▸ Page settings…: every line shown or a box's lines on hover (with or without the lines to groups), the legend, and for a dated diagram the timeline bar, the date it opens on, and later elements ghosted or hidden; `settings.htmlLines`, `htmlLegend`, `htmlTimeline`, `htmlTimelineDate`, `htmlLater` |
 | **Enumerations** | Kind `enum`: a record whose rows are the allowed values, «enumeration» style; Insert ▸ Enumeration |
@@ -4100,7 +4109,8 @@ render "the architecture as of 2026-06-15" without React.
 
 **Tidy** places the document the way that measures best, whatever shape that comes out: see
 [Auto-placement and layout lint](#auto-placement-and-layout-lint). That's *Best fit* (`"auto"`), the
-default. The **arrange modes** live in the Arrange menu and are stored in the document as
+default. A system of groups it sets out in rows: what comes in at the top, what it goes to under that, what is kept
+at the bottom, each group with rows of its own, and the boxes in one standing on the side their lines leave by. The **arrange modes** live in the Arrange menu and are stored in the document as
 `settings.arrange`, so every later Tidy keeps arranging the same way. The others arrange nodes within
 each zone and group using a layered (Sugiyama-style) layout, growing containers to fit but never
 moving them. (*By date* lays a plan out on a calendar instead — see
@@ -4398,6 +4408,13 @@ of the pool say the order of its lanes.
 doesn't fit), `bd-layout place --rows` and `better-diagrams compare --rows` from a terminal, and an agent's
 arrange tool takes them as `rows`. The next Tidy arranges over them, as it does over any placement by hand.
 
+**Untangled**, rows keep what they put over what, and where the groups stand, and the boxes side by side are put in
+the order that crosses fewest lines. That order is a sum, and one a person or a model gets wrong: a small model's rows
+for an invented shop crossed 39 times as written and 4 times untangled. Start a row with `>` to keep its order.
+`arrangeAsSaid(doc, parseArrangement(text))` does it from code, `--untangle` from a terminal, `untangle` in an agent's
+arrange tool; `compare` shows it as a picture of its own where it makes a difference. Rows with little wrong with them
+are left as they are.
+
 **A model that places well keeps what it placed.** After a generation, `arrangeBest` measures both:
 the model's arrangement is polished and kept unless the auto-placer's scores clearly better, so a
 model that gets better at this keeps more of its choices, with no setting to flip, and one that
@@ -4413,7 +4430,7 @@ bd-layout add diagram.json --write           # Place only the boxes with no posi
 bd-layout place diagram.json --direction down --algorithm tree --out placed.json
 bd-layout place diagram.json --mode directed --priority balanced --write
 bd-layout place diagram.json --mode context-map --hub orders --write
-bd-layout place diagram.json --rows rows.txt --write   # In the rows you wrote.
+bd-layout place diagram.json --rows rows.txt --write   # In the rows you wrote. --untangle: fewer lines cross.
 bd-layout best diagram.json --write          # What to run after a model writes a diagram.
 ```
 

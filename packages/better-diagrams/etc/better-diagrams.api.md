@@ -319,8 +319,51 @@ export interface ArchitectureStudioProps {
 // @public
 export const ARRANGE_MODES: readonly ["auto", "flow", "untangle", "directed", "roadmap", "context-map"];
 
+// @public (undocumented)
+export const ARRANGE_PROMPT = "You arrange diagrams so that a person can read them. You are given a diagram's boxes, groups and lines. You answer with where everything goes, as rows of ids. The editor works out the sizes, the gaps and the routes of the lines.\n\nTHE FORMAT\nOne line of text is one row. The ids on a line stand side by side in that order, with spaces between them. A dot is an empty cell. An id repeated in neighbouring cells spans them; the cells of one id must make one rectangle.\nThe first rows are the canvas itself, where a whole group is one id. A line with [groupId] starts the rows inside that group. A zone is a group too, and so is any box that is listed with boxes in it.\nExample, of a canvas with a phone app, a group \"core\" and two outside services:\n# The app at the top, what it calls below it, outside services down the right.\napp app mail\ncore core mail\ncore core bank\n[core]\norders billing\n. ledger\n\nWHAT READS WELL\n- Say what the diagram is about: who or what starts it stands at the top or the left, and what it relies on further down or to the right.\n- Put what is joined next to each other. A line between two boxes in one row runs behind any box between them, so join neighbours, or put them in different rows.\n- Let lines run straight down or straight across: stand a box under the one it answers to.\n- Keep things of one sort together: the databases, the outside services, the clients.\n- Make the whole picture about the shape of a screen. Aim for no more than five or six boxes across, counting the ones side by side inside groups, and put a group's boxes in two or three rows rather than one long one.\n- Where the boxes of a row stand in no particular order, the editor may change places among them, so that fewer lines cross. Start the row with > where its order, left to right, is to stay as you give it: the person asked for it, or it says something.\n- A note goes beside what it is about. A box marked large takes the room of several: give it a row to itself, or repeat its id.\n\nTHE RULES\n- Use every id exactly once in the rows of the place it is listed under (\"On the canvas\", or \"In [groupId]\"), written as it is given, and nowhere else. Repeating it to span cells counts as once.\n- Give rows for the canvas and for every group that is listed with its boxes.\n- Where lanes are listed, the rows of what holds them say their order, one lane a row, and the lanes themselves take no rows.\n\nYOUR ANSWER\nThe first line is # and one plain sentence for the person looking at it, saying how it is laid out. Then the rows. Nothing else: no JSON, no code fence, no explanation.";
+
+// @public
+export function arrangeAsSaid(template: DiagramTemplate, said: SaidArrangement, scope?: ArrangementScope, options?: ArrangeOptions): Pick<ArrangementAnswer, "template" | "left" | "locked">;
+
 // @public
 export function arrangeBest(template: DiagramTemplate, options?: ArrangeOptions): ArrangeResult;
+
+// @public (undocumented)
+export interface ArrangementAnswer extends SaidArrangement {
+    idea: string;
+    left: string[];
+    // (undocumented)
+    locked: string[];
+    rows: string;
+    template: DiagramTemplate;
+}
+
+// @public (undocumented)
+export interface ArrangementBrief {
+    boxes: number;
+    // (undocumented)
+    lines: number;
+    names: ReadonlyMap<string, string>;
+    text: string;
+}
+
+// @public
+export function arrangementBrief(template: DiagramTemplate, scope?: ArrangementScope): ArrangementBrief;
+
+// @public (undocumented)
+export interface ArrangementRequest extends ArrangementScope {
+    history?: GenerateTurn[];
+    model?: string;
+    options?: ArrangeOptions;
+    wish?: string;
+}
+
+// @public (undocumented)
+export interface ArrangementScope {
+    // (undocumented)
+    containerKinds?: readonly string[];
+    frame?: string | null;
+}
 
 // @public (undocumented)
 export type ArrangeMode = (typeof ARRANGE_MODES)[number];
@@ -358,13 +401,18 @@ export interface ArrangeResult {
 }
 
 // @public
-export function arrangeSelection(template: DiagramTemplate, ids: readonly string[], options?: ArrangeOptions): DiagramTemplate;
+export function arrangeSelection(whole: DiagramTemplate, ids: readonly string[], options?: ArrangeOptions): DiagramTemplate;
 
 // @public (undocumented)
 export type ArrangeSource = "kept" | "polished" | "placed";
 
 // @public
 export function asC4Level(value: unknown): C4Level | undefined;
+
+// @public
+export function askForArrangement(generate: DiagramGenerator, template: DiagramTemplate, request: ArrangementRequest, signal: AbortSignal): Promise<ArrangementAnswer & {
+    history: GenerateTurn[];
+}>;
 
 // @public
 export const ASSIGNEE_DISPLAYS: readonly ["show", "hide"];
@@ -2664,7 +2712,7 @@ export interface GenerateRequest {
     current?: DiagramTemplate | DiagramContent;
     history?: GenerateTurn[];
     input: string;
-    mode: "create" | "refine";
+    mode: "create" | "refine" | "arrange";
     model?: string;
     systemPrompt: string;
 }
@@ -3578,6 +3626,9 @@ export interface LaneOptions {
     direction?: LayoutDirection;
     draft?: boolean;
     fitText?: boolean;
+    frames?: "root" | "all" | {
+        drill: string;
+    };
     nodeGap?: number;
     order?: readonly string[];
     rankGap?: number;
@@ -3615,7 +3666,7 @@ export const LAYOUT_GAP_RANGE: {
 export const LAYOUT_LINT_RULES: Record<string, LintRuleDef>;
 
 // @public
-export const LAYOUT_RULE_IDS: readonly ["box-overlap", "line-through-box", "line-crossing", "line-overlap", "words-collision", "words-on-line", "words-on-border", "box-too-close", "outside-container", "region-collision", "intruder", "uneven-lanes", "line-over-title", "line-on-border", "almost-level", "text-clipped", "near-alignment", "uneven-spacing", "against-the-flow", "long-line", "line-detour", "loose-container", "sparse-canvas", "shallow-crossing", "close-lines", "line-hook", "curve-bulge", "ambiguous-words", "crowded-ends", "too-dense"];
+export const LAYOUT_RULE_IDS: readonly ["box-overlap", "line-through-box", "line-crossing", "line-overlap", "words-collision", "words-on-line", "words-on-border", "box-too-close", "outside-container", "region-collision", "intruder", "uneven-lanes", "line-over-title", "line-through-group", "line-on-border", "almost-level", "text-clipped", "near-alignment", "uneven-spacing", "against-the-flow", "long-line", "line-detour", "loose-container", "sparse-canvas", "shallow-crossing", "close-lines", "line-hook", "curve-bulge", "ambiguous-words", "crowded-ends", "too-dense"];
 
 // @public
 export const LAYOUT_RULES: Record<LayoutRuleId, RuleMeta>;
@@ -3867,7 +3918,8 @@ export interface LineageTrace {
 
 // @public
 export function lineEndSlots(edges: ReadonlyArray<Pick<DiagramEdge, "id" | "source" | "target" | "start" | "end" | "startField" | "endField" | "points"> & Partial<Pick<DiagramEdge, "direction" | "startHead" | "endHead" | "startLabel" | "endLabel" | "startBadge" | "endBadge" | "label" | "labelAlign" | "tech" | "date" | "seq" | "relation"> & Pick<ViewEdge, "hush">>>, nodeOf: (id: string) => UncrossNode | undefined, notation?: Notation,
-framesOf?: (id: string) => readonly SurroundingFrame[]): Map<string, EndSlots>;
+framesOf?: (id: string) => readonly SurroundingFrame[],
+sharing?: LayoutEnds): Map<string, EndSlots>;
 
 // @public
 export function LineSwatch(input: {
@@ -4727,6 +4779,9 @@ export function ownVocabulary(raw: unknown, opts?: ValidateOptions): OwnVocabula
 // @public
 export function paletteFromTheme(theme: Theme | undefined, scope?: Element): Record<string, string> | undefined;
 
+// @public
+export function parseArrangement(text: string): SaidArrangement;
+
 // @public (undocumented)
 export interface ParsedDdl {
     enums: EnumSpec[];
@@ -5019,6 +5074,11 @@ export interface ReachableResult {
     edges: string[];
     nodes: Map<string, number>;
 }
+
+// @public
+export function readArrangement(reply: string, template: DiagramTemplate, scope?: ArrangementScope, options?: ArrangeOptions & {
+    keepOrder?: boolean;
+}): ArrangementAnswer;
 
 // @public
 export function readsAsPlan(doc: {
@@ -5475,6 +5535,13 @@ export function ruleHex(color: string): string;
 
 // @public (undocumented)
 export function safeUrl(raw: unknown): string;
+
+// @public
+export interface SaidArrangement {
+    ordered: RowsInOrder;
+    // (undocumented)
+    sketch: LayoutSketch;
+}
 
 // @public (undocumented)
 export const sameFieldRef: (a: Pin, b: Pin) => boolean;

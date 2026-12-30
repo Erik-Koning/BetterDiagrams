@@ -29,6 +29,10 @@
   DBML, Prisma, SQL, dbt, a task list, or a Markdown page with several. Out: Mermaid, BPMN 2.0, SQL, DBML, PlantUML,
   PowerPoint and more, without opening the diagram. Paste any of them on the canvas too. Agents have
   `#betterDiagramsImport` and `#betterDiagramsExport`.
+- **Arrange → Ask the AI…**, where VS Code has a language model: it reads the names and says what should stand where,
+  and you pick between that and Best fit, both drawn. `#betterDiagramsArrange` takes `untangle` with an agent's `rows`.
+- **Best fit sets out a system of groups in rows**, from what comes in down to what is kept, with far fewer lines
+  crossing. Swimlanes stay even and steps in their lane whatever arranges them.
 - **Fixed:** double-clicking a box could type into the inspector that opened under the pointer.
 - **Fixed:** ⌘S while a box is being named saves the name too. The file was saved without it.
 - **Fixed:** PowerPoint reported some exported decks as damaged and lost the slide.

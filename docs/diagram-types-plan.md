@@ -213,12 +213,17 @@ boxes no longer left out without a word, one file a level when asked; SQL and DB
    drawn to the card, so nothing about that end is stored, and the checks measure the line as it is drawn.
 
 **Done when:** in blind pairs against Best fit as it was, the new one wins at least 70% on the grouped documents and loses
-none of the others.
+none of the others; and Ask the AI does the same thing in the web app and in VS Code, from the question to one undo.
 
 **How it came out.** Swimlanes: 27 drawings of twelve processes went from 39 crossings to 12. (`swimlane-approvals` keeps
 one: the order of its lanes forces it.) Groups: two reviewers who didn't know which was which preferred the new picture 29
 times out of 30, and the 48 documents without groups are drawn as they were. `real-platform`, the worst of the gallery,
 went from 12 crossings to none. A picture with next to nothing wrong with it is left alone, since readers preferred it.
+
+Ask the AI: a model is good at what belongs above what and bad at which of six boxes goes first, so it says the rows and the
+engine orders them. On eight documents a small model's rows went from 31–79 out of 100 to 55–99, a strong one's from 58–96 to
+85–96, and a reader who didn't know which was which chose the strong model's picture over Best fit four times in eight. That is
+why both are shown. Agents have the same as `untangle`.
 
 ## Afterwards
 
