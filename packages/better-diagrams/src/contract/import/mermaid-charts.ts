@@ -78,7 +78,7 @@ export function readQuadrant(text: MermaidText): ImportedDiagram {
     const color = cssColor(look.color ?? (worn ? classes.get(worn)?.color : undefined));
     return { ...p, ...(color ? { color } : {}) };
   }));
-  return { kind: "architecture", doc: chartDoc(text, title, axes, nodes, edges), what: "Mermaid quadrant chart", said: counted(["point", points.length]), notes: notes.list };
+  return { kind: "architecture", doc: chartDoc(text, title, axes, nodes, edges), what: "Mermaid quadrant chart", said: points.length ? counted(["point", points.length]) : "no points yet", notes: notes.list };
 }
 
 /** What a journey's rows are called when it is this package's own: "%% rows: Doing; Feeling ~", the wave after the one that is a curve. */

@@ -371,7 +371,7 @@ exports[`Mermaid > reads what Mermaid documents: quadrant-3.mmd 1`] = `
 exports[`Mermaid > reads what Mermaid documents: quadrant-4.mmd 1`] = `
 {
   "notes": [],
-  "said": "nothing",
+  "said": "no points yet",
 }
 `;
 

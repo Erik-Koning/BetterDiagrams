@@ -35,6 +35,13 @@ function tables(what: string, { template, warnings, stats }: SchemaImport): Impo
 }
 
 function readOne(format: DiagramFormat, text: string, title: string | undefined): ImportedDiagram {
+  const read = readIt(format, text, title);
+  // A heading alone, or one with nothing under it that could be read, isn't a diagram to open.
+  if (!("nodes" in read.doc ? read.doc.nodes.length : read.doc.participants.length)) throw new UnreadableDiagram(read.notes[0]?.message ?? `there is nothing in this ${read.what}`, read.notes[0]?.line);
+  return read;
+}
+
+function readIt(format: DiagramFormat, text: string, title: string | undefined): ImportedDiagram {
   const named = title ? { title } : {};
   switch (format) {
     case "mermaid":

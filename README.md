@@ -2819,7 +2819,7 @@ A diagram that is already in another format opens as one of ours, laid out and e
 
 - **In the editors**: **Import → Open file…**, drop the file on the canvas, or paste its text on the canvas or in the box a
   new file starts with. Pasted into a diagram that has something in it, boxes land beside what is there; a file
-  opens as a new one. A page with several diagrams asks which to take.
+  opens as a new one where the app keeps several, and asks before it replaces anything. A page with several diagrams asks which to take.
 - **From a terminal**: `better-diagrams import docs/flow.mmd` writes `docs/flow.json`. Of a Markdown page it takes every
   diagram, each into a file named after its heading, or one with `--pick 2`.
 - **For an agent**: `import_better_diagram`, which `better-diagrams mcp` serves.

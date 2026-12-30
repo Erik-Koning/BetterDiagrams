@@ -34,6 +34,8 @@ describe("which format a text is in", () => {
     expect(diagramFormatOf("- a\n  - b", "list.md")).toBeNull();
     expect(diagramFormatOf("The graph shows how it went.")).toBeNull();
     expect(() => readDiagrams("just words", { name: "a.txt" })).toThrow(/isn't in a format this reads: Mermaid, PlantUML/);
+    expect(() => readDiagrams("sequenceDiagram\n")).toThrow("there is nothing in this Mermaid sequence diagram");
+    expect(() => readDiagrams("classDiagram\n  ??? !!!\n")).toThrow(/line 2: Couldn't read/);
     expect(() => readDiagrams("# Notes\n\nNothing here.", { name: "a.md" })).toThrow(/no diagram in it/);
   });
 });
