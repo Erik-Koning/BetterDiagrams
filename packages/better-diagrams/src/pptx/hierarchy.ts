@@ -38,7 +38,6 @@ import type { Relationship } from "./package";
 import { mapSegs, type Pt, type Seg } from "./path";
 import { nearestSite, presetSites, prstGeomXml, roundRectAdj } from "./presets";
 import { txBody, type Para } from "./text";
-import { angle, esc } from "./xml";
 
 /** One level of the hierarchy, as a slide. */
 interface Level {
@@ -326,23 +325,19 @@ function buildHierarchySlide(input: HierarchySlideInput): BuiltHierarchySlide {
     // PowerPoint's head is the line's start, its tail the end.
     const head = (on: boolean, tag: "headEnd" | "tailEnd") => (on ? `<a:${tag} type="triangle" w="med" len="med"/>` : `<a:${tag} type="none"/>`);
     const ends = head(link.heads === "both", "headEnd") + head(link.heads !== "none", "tailEnd");
-    const geom =
-      g.prst === null
-        ? kit.custGeom([{ segs: g.custom!, fill: false }], { x: g.x, y: g.y, w: g.w, h: g.h })
-        : prstGeomXml({ prst: g.prst, ...(g.adj ? { adj: g.adj } : {}) });
     const from = cellById.get(link.from);
     const to = cellById.get(link.to);
     const firstPt = slideRoute[0]!.op === "M" ? (slideRoute[0] as Extract<Seg, { op: "M" }>).p : undefined;
     const lastSeg = slideRoute[slideRoute.length - 1] as Exclude<Seg, { op: "Z" }>;
     lineEls.push({
-      xml:
-        `<p:cxnSp><p:nvCxnSpPr><p:cNvPr id="${id}" name="${esc(`${from ? nameOf(from) : link.from} → ${to ? nameOf(to) : link.to}`)}"${link.label ? ` descr="${esc(link.label)}"` : ""}/>` +
-        `<p:cNvCxnSpPr>${glue(link.from, firstPt, "stCxn")}${glue(link.to, lastSeg.p, "endCxn")}</p:cNvCxnSpPr><p:nvPr/></p:nvCxnSpPr>` +
-        `<p:spPr><a:xfrm${g.rot ? ` rot="${angle(g.rot)}"` : ""}${g.flipH ? ' flipH="1"' : ""}${g.flipV ? ' flipV="1"' : ""}>` +
-        `<a:off x="${g.x}" y="${g.y}"/><a:ext cx="${Math.max(0, g.w)}" cy="${Math.max(0, g.h)}"/></a:xfrm>` +
-        geom +
-        lineOf(stroke ?? { stroke: palette.textDim, strokeWidth: 1.25, strokeAlpha: 0.5 }, 1, ends) +
-        "</p:spPr></p:cxnSp>",
+      xml: kit.lineXml({
+        id,
+        name: `${from ? nameOf(from) : link.from} → ${to ? nameOf(to) : link.to}`,
+        descr: link.label,
+        glue: glue(link.from, firstPt, "stCxn") + glue(link.to, lastSeg.p, "endCxn"),
+        g,
+        line: lineOf(stroke ?? { stroke: palette.textDim, strokeWidth: 1.25, strokeAlpha: 0.5 }, 1, ends),
+      }),
       box: null,
     });
   }

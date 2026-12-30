@@ -24,8 +24,9 @@
  * eight orientations a square has. The adjust values are then the route's
  * own elbows read back into the preset's box. A route none of them can draw
  * — a loop back to its own box, a polyline with more than four elbows, a
- * line through waypoints at angles — keeps its exact path as custom geometry
- * on the connector, still glued at both ends.
+ * line through waypoints at angles — keeps its exact path as custom geometry,
+ * on a plain shape (`lineXml`): PowerPoint calls a file damaged, and blanks
+ * the slide, when a connector has geometry that isn't a preset.
  */
 import type { Pt, Seg } from "./path";
 import { emu } from "./xml";
@@ -55,6 +56,17 @@ export interface ConnectorGeometry {
  * adjust value well inside a 32-bit integer.
  */
 const MIN_SIDE = 12700;
+
+/**
+ * How far off level a run may be and still count as level: a thousandth of
+ * the line, and never more than a quarter of a point, which nobody can see. A
+ * route's ends come from boxes measured in fractions of a pixel, and a run a
+ * hair off is still an elbow's.
+ */
+function levelWithin(pts: readonly Pt[]): number {
+  const span = (of: (p: Pt) => number) => (pts.length ? Math.max(...pts.map(of)) - Math.min(...pts.map(of)) : 0);
+  return Math.min(3175, Math.max(2, Math.max(span((p) => p.x), span((p) => p.y)) / 1000));
+}
 
 const near = (a: number, b: number, tol: number) => Math.abs(a - b) <= tol;
 
@@ -93,6 +105,7 @@ export function polylineVertices(segs: readonly Seg[]): Pt[] | null {
 
 /** Drop repeated points and points lying on the straight run between their neighbours. */
 function simplify(pts: Pt[]): Pt[] {
+  const within = levelWithin(pts) / 2;
   const out: Pt[] = [];
   for (const p of pts) {
     const last = out[out.length - 1];
@@ -103,7 +116,7 @@ function simplify(pts: Pt[]): Pt[] {
       const cross = (b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x);
       const len = Math.hypot(c.x - a.x, c.y - a.y) || 1;
       const between = (b.x - a.x) * (c.x - b.x) + (b.y - a.y) * (c.y - b.y) >= 0;
-      if (Math.abs(cross) / len <= 1 && between) out.splice(out.length - 2, 1);
+      if (Math.abs(cross) / len <= within && between) out.splice(out.length - 2, 1);
       else break;
     }
   }
@@ -205,7 +218,7 @@ export function connectorFor(segs: readonly Seg[], opts: { elbow?: boolean } = {
   if (vertices && vertices.length >= 2) {
     const p0 = vertices[0]!;
     const pn = vertices[vertices.length - 1]!;
-    const tol = 2;
+    const tol = levelWithin(vertices);
     if (vertices.length === 2) {
       const level = near(p0.y, pn.y, tol);
       if (opts.elbow && (level || near(p0.x, pn.x, tol))) return placed(widen(frameFor(p0, pn, level ? 0 : 90), "w"), "bentConnector3", { adj1: 50000 });
@@ -213,7 +226,7 @@ export function connectorFor(segs: readonly Seg[], opts: { elbow?: boolean } = {
     }
     const axisAligned = vertices.every((p, i) => i === 0 || near(p.x, vertices[i - 1]!.x, tol) || near(p.y, vertices[i - 1]!.y, tol));
     if (!axisAligned || vertices.length > 6) return custom();
-    const firstAcross = !near(vertices[1]!.x, p0.x, tol);
+    const firstAcross = Math.abs(vertices[1]!.x - p0.x) >= Math.abs(vertices[1]!.y - p0.y);
     const rot: 0 | 90 = firstAcross ? 0 : 90;
     let f = frameFor(p0, pn, rot);
     const elbows = vertices.length - 2;

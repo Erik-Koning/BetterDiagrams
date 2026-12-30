@@ -33,7 +33,7 @@ import { ASCENT, createKit, LINE, pieceOf, slideXml, titleEl, type El, type Path
 import { mapSegs, parsePath, segsBounds, type Pt, type Seg } from "./path";
 import { prstGeomXml, roundRectAdj } from "./presets";
 import { txBody, type Para } from "./text";
-import { angle, EMU_PER_PT, esc, parseColor, type Rgba } from "./xml";
+import { EMU_PER_PT, parseColor, type Rgba } from "./xml";
 
 /** What the tests read: the bytes, the slide's number, and its maps from element to shape. */
 export interface BuiltSequenceDeck {
@@ -230,18 +230,14 @@ export function buildSequenceDeck(template: SequenceTemplate, paletteOverride: P
       const cid = kit.newId();
       messageShapes.set(id, cid);
       const head = HEAD[m?.style ?? "sync"] ?? "triangle";
-      const geom =
-        g.prst === null
-          ? kit.custGeom([{ segs: g.custom!, fill: false }], { x: g.x, y: g.y, w: g.w, h: g.h })
-          : prstGeomXml({ prst: g.prst, ...(g.adj ? { adj: g.adj } : {}) });
       els.push({
-        xml:
-          `<p:cxnSp><p:nvCxnSpPr><p:cNvPr id="${cid}" name="${esc(`${from} → ${to}`)}"${label ? ` descr="${esc(label)}"` : ""}/><p:cNvCxnSpPr/><p:nvPr/></p:nvCxnSpPr>` +
-          `<p:spPr><a:xfrm${g.rot ? ` rot="${angle(g.rot)}"` : ""}${g.flipH ? ' flipH="1"' : ""}${g.flipV ? ' flipV="1"' : ""}>` +
-          `<a:off x="${g.x}" y="${g.y}"/><a:ext cx="${Math.max(0, g.w)}" cy="${Math.max(0, g.h)}"/></a:xfrm>` +
-          geom +
-          lineOf(line, 1, `<a:headEnd type="none"/><a:tailEnd type="${head}" w="lg" len="lg"/>`) +
-          "</p:spPr></p:cxnSp>",
+        xml: kit.lineXml({
+          id: cid,
+          name: `${from} → ${to}`,
+          descr: label,
+          g,
+          line: lineOf(line, 1, `<a:headEnd type="none"/><a:tailEnd type="${head}" w="lg" len="lg"/>`),
+        }),
         box: segsBounds(mapSegs(route, P)),
       });
     }

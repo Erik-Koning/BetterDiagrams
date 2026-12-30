@@ -121,6 +121,8 @@ function checkPackage(bytes: Uint8Array) {
     expect(new Set(ids).size, `${name}: shape ids are unique`).toBe(ids.length);
     const spIds = new Set([...doc.getElementsByTagNameNS(NS_P, "sp")].map((sp) => sp.getElementsByTagNameNS(NS_P, "cNvPr")[0]!.getAttribute("id")));
     for (const cxn of doc.getElementsByTagNameNS(NS_P, "cxnSp")) {
+      // PowerPoint calls the file damaged, and blanks the slide, over a connector with an outline of its own.
+      expect(cxn.getElementsByTagNameNS(NS_A, "custGeom").length, `${name}: a connector is one of PowerPoint's own`).toBe(0);
       for (const tag of ["stCxn", "endCxn"]) {
         const glue = cxn.getElementsByTagNameNS(NS_A, tag)[0];
         if (glue) expect(spIds.has(glue.getAttribute("id")), `${name}: ${tag} → a shape`).toBe(true);
@@ -246,7 +248,7 @@ describe("the .pptx package", () => {
 
 // ─── The content ─────────────────────────────────────────────────────────────
 
-/** The checks every deck passes: one shape per drawn node, one glued connector per drawn line. */
+/** The checks every deck passes: one shape per drawn node, one line per drawn line, glued where it is a connector. */
 function checkContent(doc: DiagramTemplate, palette = {}, options = {}) {
   const deck = buildDeck(doc, registry, palette, options);
   const checked = checkPackage(deck.bytes);
@@ -268,9 +270,13 @@ function checkContent(doc: DiagramTemplate, palette = {}, options = {}) {
       if (own) expect(shapes[0]!.getElementsByTagNameNS(NS_A, "cxn").length, nodeId).toBeGreaterThanOrEqual(4);
     }
     expect([...slide.edgeShapes.keys()].sort()).toEqual(drawn.edges.map((e) => e.edge.id).sort());
-    expect(slides[i]!.getElementsByTagNameNS(NS_P, "cxnSp").length).toBe(drawn.edges.length);
     for (const [edgeId, shapeId] of slide.edgeShapes) {
       const [cxn] = shapeById(slides[i]!, shapeId);
+      // A route no connector draws is a plain shape with that outline: drawn right, and glued to nothing.
+      if (cxn?.localName === "sp") {
+        expect(cxn.getElementsByTagNameNS(NS_A, "custGeom").length, edgeId).toBe(1);
+        continue;
+      }
       expect(cxn?.localName, edgeId).toBe("cxnSp");
       const edge = drawn.edges.find((e) => e.edge.id === edgeId)!.edge;
       const glue = (tag: string) => cxn!.getElementsByTagNameNS(NS_A, tag)[0]?.getAttribute("id");
@@ -620,7 +626,7 @@ describe("the speaker notes", () => {
 
 // ─── The hierarchy deck ──────────────────────────────────────────────────────
 
-/** Every hierarchy slide's cells one shape each, every line a connector glued to the cells it joins. */
+/** Every hierarchy slide's cells one shape each, every line a connector glued to the cells it joins (or, for some curves, a plain shape). */
 function checkHierarchy(doc: DiagramTemplate, palette = {}, options = {}) {
   const deck = buildHierarchyDeck(doc, registry, palette, options);
   const { parts, slides } = checkPackage(deck.bytes);
@@ -638,9 +644,13 @@ function checkHierarchy(doc: DiagramTemplate, palette = {}, options = {}) {
       }
     }
     const drawnLinks = slide.view.links.filter((l) => l.points.length >= 2);
-    expect(xml.getElementsByTagNameNS(NS_P, "cxnSp").length).toBe(drawnLinks.length);
     for (const link of drawnLinks) {
       const [cxn] = shapeById(xml, slide.linkShapes.get(link.id)!);
+      // A curve no connector draws, as on the diagram's own slides.
+      if (link.curve && cxn?.localName === "sp") {
+        expect(cxn.getElementsByTagNameNS(NS_A, "custGeom").length, link.id).toBe(1);
+        continue;
+      }
       expect(cxn?.localName).toBe("cxnSp");
       expect(cxn!.getElementsByTagNameNS(NS_A, "stCxn")[0]?.getAttribute("id"), link.id).toBe(String(slide.cellShapes.get(link.from)));
       expect(cxn!.getElementsByTagNameNS(NS_A, "endCxn")[0]?.getAttribute("id"), link.id).toBe(String(slide.cellShapes.get(link.to)));

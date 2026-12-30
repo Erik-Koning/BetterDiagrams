@@ -12,6 +12,7 @@
  */
 import { approxTextWidth } from "../contract/text";
 import type { DrawCmd, Gradient } from "../react/draw";
+import type { ConnectorGeometry } from "./connector";
 import { mapSegs, parsePath, primitiveOf, segsBounds, transformSegs, drawingPath, type Pt, type Rect, type Seg } from "./path";
 import { primitivePreset, prstGeomXml } from "./presets";
 import { REL_TYPE, type Relationship } from "./package";
@@ -251,6 +252,25 @@ export function createKit(fit: SlideFit, palette: KitPalette) {
     paths.map((p) => drawingPath(p.segs, { x: box.x, y: box.y }, box, { fill: p.fill })).join("") +
     "</a:pathLst></a:custGeom>";
 
+  /**
+   * A line along the route `g` draws: a connector glued to its shapes where one
+   * of PowerPoint's own draws it, else the same outline as a plain shape.
+   * PowerPoint takes no other geometry on a connector: it calls the file
+   * damaged and opens the slide blank.
+   */
+  const lineXml = (o: { id: number; name: string; descr?: string; glue?: string; g: ConnectorGeometry; line: string }): string => {
+    const { g } = o;
+    const own = g.prst === null;
+    const [tag, nv, cNv] = own ? ["p:sp", "p:nvSpPr", "<p:cNvSpPr/>"] : ["p:cxnSp", "p:nvCxnSpPr", o.glue ? `<p:cNvCxnSpPr>${o.glue}</p:cNvCxnSpPr>` : "<p:cNvCxnSpPr/>"];
+    const geom = g.prst === null ? custGeom([{ segs: g.custom!, fill: false }], { x: g.x, y: g.y, w: g.w, h: g.h }) : prstGeomXml({ prst: g.prst, ...(g.adj ? { adj: g.adj } : {}) });
+    return (
+      `<${tag}><${nv}><p:cNvPr id="${o.id}" name="${esc(o.name)}"${o.descr ? ` descr="${esc(o.descr)}"` : ""}/>${cNv}<p:nvPr/></${nv}>` +
+      `<p:spPr><a:xfrm${g.rot ? ` rot="${angle(g.rot)}"` : ""}${g.flipH ? ' flipH="1"' : ""}${g.flipV ? ' flipV="1"' : ""}>` +
+      `<a:off x="${g.x}" y="${g.y}"/><a:ext cx="${Math.max(0, g.w)}" cy="${Math.max(0, g.h)}"/></a:xfrm>` +
+      `${geom}${own ? "<a:noFill/>" : ""}${o.line}</p:spPr></${tag}>`
+    );
+  };
+
   // ── Text ──
   const runOf = (c: TextCmd, text = c.text): Run => ({
     text,
@@ -422,6 +442,7 @@ export function createKit(fit: SlideFit, palette: KitPalette) {
     sp,
     group,
     custGeom,
+    lineXml,
     runOf,
     alignOf,
     textBox,

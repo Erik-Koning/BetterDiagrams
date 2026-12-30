@@ -36,7 +36,7 @@ import { ASCENT, createKit, LINE, pieceOf, slideXml, titleEl, type CircleCmd, ty
 import { mapSegs, parsePath, segsBounds, type Pt, type Seg } from "./path";
 import { nearestSite, nodePreset, presetSites, presetTextRect, prstGeomXml, roundRectAdj, type Preset } from "./presets";
 import { txBody, type Para } from "./text";
-import { angle, EMU_PER_PT, esc, parseColor } from "./xml";
+import { EMU_PER_PT, parseColor } from "./xml";
 import type { Relationship } from "./package";
 
 export type { SlideFit, SlideLink } from "./kit";
@@ -468,18 +468,14 @@ export function buildSlide(input: SlideInput): BuiltSlide {
     const id = newId();
     edgeShapes.set(edge.id, id);
     const label = (nid: string) => geometry.nodes.find((n) => n.node.id === nid)?.node.label.trim() || nid;
-    const geom =
-      g.prst === null
-        ? custGeom([{ segs: g.custom!, fill: false }], { x: g.x, y: g.y, w: g.w, h: g.h })
-        : prstGeomXml({ prst: g.prst, ...(g.adj ? { adj: g.adj } : {}) });
-    const xml =
-      `<p:cxnSp><p:nvCxnSpPr><p:cNvPr id="${id}" name="${esc(`${label(edge.source)} → ${label(edge.target)}`)}"${edge.label ? ` descr="${esc(edge.label)}"` : ""}/>` +
-      `<p:cNvCxnSpPr>${glue(edge.source, first?.p, "stCxn")}${glue(edge.target, lastSeg?.p, "endCxn")}</p:cNvCxnSpPr><p:nvPr/></p:nvCxnSpPr>` +
-      `<p:spPr><a:xfrm${g.rot ? ` rot="${angle(g.rot)}"` : ""}${g.flipH ? ' flipH="1"' : ""}${g.flipV ? ' flipV="1"' : ""}>` +
-      `<a:off x="${g.x}" y="${g.y}"/><a:ext cx="${Math.max(0, g.w)}" cy="${Math.max(0, g.h)}"/></a:xfrm>` +
-      geom +
-      lineOf(stroke ?? { stroke: "#64748b", strokeWidth: 1.8 }, 1, headXml + tailXml) +
-      "</p:spPr></p:cxnSp>";
+    const xml = kit.lineXml({
+      id,
+      name: `${label(edge.source)} → ${label(edge.target)}`,
+      descr: edge.label,
+      glue: glue(edge.source, first?.p, "stCxn") + glue(edge.target, lastSeg?.p, "endCxn"),
+      g,
+      line: lineOf(stroke ?? { stroke: "#64748b", strokeWidth: 1.8 }, 1, headXml + tailXml),
+    });
     const routeBox = segsBounds(route);
     const els: Array<El | null> = [{ xml, box: routeBox }];
 
