@@ -7,10 +7,11 @@ import { describe, expect, it } from "vitest";
 import { arrangeBest, arrangeSelection, autoPlace, drawnBox, layoutCandidates, polishLayout } from "./arrange";
 import { directedLayout } from "./directed";
 import { fitLanes, poolRuns, poolsOn } from "./lane-fit";
-import { lintLayout } from "./layout-lint";
+import { boundsOf, buildScene, lintLayout, rectsOverlap } from "./layout-lint";
 import { autoLayout, placeUnpositioned } from "./layout";
 import { laneLayout } from "./lanes";
 import { placeAdded } from "./place-added";
+import { settleLines } from "./route-lines";
 import { validateTemplate, type DiagramNode, type DiagramTemplate } from "./schema";
 import { LANE_BAND, laneRuns } from "./shapes";
 
@@ -245,5 +246,100 @@ describe("fitLanes", () => {
     expect(fitLanes({ ...short, nodes: short.nodes.map((n) => (n.id === "ask" ? { ...n, locked: true } : n)) }).nodes.find((n) => n.id === "back")!.w).toBe(300);
     expect(fitLanes(short, { touching: new Set(["elsewhere"]) })).toBe(short);
     expectLanes(fitLanes(short, { touching: new Set(["pay"]) }));
+  });
+});
+
+describe("lines in a swimlane", () => {
+  /** "lane: id id?" a line, then "a>b". A name with "?" is a decision, "." an end, "*" a start. */
+  const chartOf = (lanes: string, lines: string, direction?: "down") => {
+    const nodes: Array<Record<string, unknown>> = [{ id: "pool", label: "Pool", kind: "group" }];
+    for (const row of lanes.split("\n")) {
+      const [lane, steps] = row.split(":") as [string, string];
+      nodes.push({ id: lane.trim(), label: lane.trim(), kind: "lane", parentId: "pool" });
+      for (const s of steps.trim().split(/\s+/)) {
+        const kind = { "?": "decision", ".": "end", "*": "start" }[s.slice(-1)];
+        nodes.push({ id: kind ? s.slice(0, -1) : s, label: kind ? s.slice(0, -1) : s, kind: kind ?? "process", parentId: lane.trim() });
+      }
+    }
+    return validateTemplate({
+      version: 1,
+      meta: { title: "Process", routing: "orthogonal" },
+      ...(direction ? { settings: { layout: { direction } } } : {}),
+      nodes,
+      edges: lines.trim().split(/\s+/).map((l) => ({ id: l, source: l.split(">")[0], target: l.split(">")[1] })),
+    });
+  };
+  const HIRING = ["candidate: apply* interview accept? joined. told.\nrecruiter: screen fits? invite reject offer close\nlead: meet match? terms", "apply>screen screen>fits fits>invite fits>reject invite>interview interview>meet meet>match match>terms match>reject terms>offer offer>accept accept>joined accept>close reject>told"] as const;
+  const RELEASE = ["developer: code* repair\npipeline: build pass? stage prod watch bad? back\ntester: try okay?\nproduct: notes told.", "code>build build>pass pass>repair repair>build pass>stage stage>try try>okay okay>repair okay>prod prod>watch watch>watch watch>bad bad>back back>repair bad>notes notes>told"] as const;
+  const PARTS = ["planner: plan* split? join? open.\nvenue: hall seats\nfood: menu cook\nspeakers: invite slides", "plan>split split>hall split>menu split>invite hall>seats menu>cook invite>slides seats>join cook>join slides>join join>open"] as const;
+
+  it.each([
+    ["hiring", HIRING, 2],
+    ["a release", RELEASE, 0],
+    ["work side by side", PARTS, 0],
+  ] as const)("cross as little as %s allows, whichever way the lanes run", (_name, [lanes, lines], most) => {
+    for (const way of [undefined, "down"] as const) {
+      const laid = laneLayout(chartOf(lanes, lines, way));
+      const { counts } = lintLayout(laid);
+      expect(counts["line-crossing"] ?? 0, way ?? "across").toBeLessThanOrEqual(way ? Math.max(most, 2) : most);
+      expect(counts["line-through-box"] ?? 0).toBe(0);
+      expectLanes(laid, lanes.split("\n").map((l) => l.split(":")[0]!.trim()));
+    }
+  });
+
+  it("don't cross where two decisions lead to one step", () => {
+    const laid = laneLayout(chartOf(...HIRING));
+    const crossed = lintLayout(laid).findings.filter((f) => f.rule === "line-crossing").map((f) => f.edgeIds);
+    expect(crossed).not.toContainEqual(expect.arrayContaining(["fits>reject", "match>reject"]));
+  });
+
+  it("stay inside the outer lanes when they go round the steps nearest the edge", () => {
+    const laid = laneLayout(chartOf(...PARTS));
+    const scene = buildScene(laid);
+    const box = (id: string) => scene.boxes.find((b) => b.id === id)!;
+    const ys = scene.lines.flatMap((l) => l.samples.map((p) => p.y));
+    expect(Math.min(...ys)).toBeGreaterThan(box("planner").y);
+    expect(Math.max(...ys)).toBeLessThan(box("speakers").y + box("speakers").h);
+  });
+
+  it("keep one role's own work on one line, whatever a late reminder would gain by it", () => {
+    const t = chartOf("desk: claim* check damaged? explain down. remind reminded.\nmoney: pay paid.", "claim>check check>damaged damaged>explain explain>down damaged>pay pay>paid check>remind remind>reminded");
+    const laid = laneLayout({ ...t, edges: t.edges.map((e) => (e.id === "check>remind" ? { ...e, secondary: true } : e)) });
+    const middle = (id: string) => node(laid, id).y + node(laid, id).h / 2;
+    for (const id of ["check", "damaged", "explain", "down"]) expect(Math.abs(middle(id) - middle("claim")), id).toBeLessThanOrEqual(0.5);
+    expect(middle("remind")).toBeGreaterThan(middle("check"));
+  });
+});
+
+describe("a loop on one box", () => {
+  const looped = (extra: DiagramNode[] = [], edges: Array<Record<string, unknown>> = [], loop: Record<string, unknown> = {}) =>
+    validateTemplate({
+      version: 1,
+      meta: { title: "Loop", routing: "orthogonal" },
+      nodes: [{ id: "poll", label: "Poll", kind: "service", x: 0, y: 0, w: 160, h: 70 }, ...extra],
+      edges: [{ id: "again", source: "poll", target: "poll", label: "5 min", ...loop }, ...edges],
+    });
+  const above = [{ id: "up", label: "Up", kind: "service", x: 90, y: -90, w: 160, h: 70 }] as DiagramNode[];
+  const again = (t: DiagramTemplate) => t.edges.find((e) => e.id === "again")!;
+
+  it("stands at the top right, and says nothing of it, where that is free", () => {
+    expect(again(settleLines(looped()))).toMatchObject({ source: "poll", target: "poll" });
+    expect(again(settleLines(looped())).start).toBeUndefined();
+  });
+
+  it("takes a free corner where something is in its place, and goes back when it is gone", () => {
+    const settled = settleLines(looped(above));
+    expect(again(settled).start?.auto).toBe(true);
+    const scene = buildScene(settled);
+    const loop = scene.lines.find((l) => l.edge.id === "again")!;
+    const up = scene.boxes.find((b) => b.id === "up")!;
+    expect(rectsOverlap(boundsOf(loop.samples), up)).toBe(false);
+    expect(rectsOverlap(loop.words!, up)).toBe(false);
+    expect(again(settleLines({ ...settled, nodes: settled.nodes.filter((n) => n.id === "poll") })).start).toBeUndefined();
+  });
+
+  it("stays where somebody put it", () => {
+    const t = looped(above, [], { start: { side: "right" }, end: { side: "top" } });
+    expect(again(settleLines(t))).toEqual(again(t));
   });
 });

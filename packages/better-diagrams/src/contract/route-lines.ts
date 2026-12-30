@@ -29,7 +29,7 @@ import {
   type SceneBox,
   type SceneLine,
 } from "./layout-lint";
-import { CONTAINER_KINDS, fieldAnchors, KIND_SHAPES, resolveRouting, runsThrough, type DiagramEdge, type DiagramTemplate, type EdgeAnchor, type EdgeRouting } from "./schema";
+import { CONTAINER_KINDS, fieldAnchors, KIND_SHAPES, resolveRouting, runsThrough, type DiagramEdge, type DiagramTemplate, type EdgeAnchor, type EdgeAnchorSide, type EdgeRouting } from "./schema";
 import { routeOrthogonal } from "./route-orthogonal";
 import { endOffsets, stepBetween } from "./line-ends";
 import { isDiamondShape, isPointedShape } from "./shapes";
@@ -113,6 +113,7 @@ function settled(template: DiagramTemplate, opts: SettleOptions): DiagramTemplat
     // Giving lines their own places can walk one into a box it was only just
     // clearing, so what that broke gets a route of its own.
     doc = routeCanvas(doc, frame, opts);
+    doc = turnLoops(doc, frame, opts);
     if (!opts.keepWords) doc = placeWords(doc, frame, opts);
   }
   return doc;
@@ -181,7 +182,8 @@ export function rerouteAfterMove(template: DiagramTemplate, moved: Iterable<stri
   };
   const placed = (a: EdgeAnchor | undefined) => !a || (a.auto === true && !a.through);
   const stale = (e: DiagramEdge) =>
-    (e.routing ?? routing) === "orthogonal" && placed(e.start) && placed(e.end) && !!(e.points?.length || e.start || e.end) && (carried(e.source) || carried(e.target));
+    // A loop on one box goes where the box goes.
+    e.source !== e.target && (e.routing ?? routing) === "orthogonal" && placed(e.start) && placed(e.end) && !!(e.points?.length || e.start || e.end) && (carried(e.source) || carried(e.target));
   const containerKinds = opts.containerKinds ?? CONTAINER_KINDS;
   if (!template.edges.some(stale)) return retraceTrees(template, containerKinds);
   const boxes = new Map(template.nodes.map((n) => [n.id, n]));
@@ -209,6 +211,81 @@ function withEdges(
   if (!change.size) return doc;
   const edges = doc.edges.map((e) => change.get(e.id)?.(e) ?? e);
   return edges.every((e, i) => e === doc.edges[i]) ? doc : { ...doc, edges };
+}
+
+// ─── Loops ──────────────────────────────────────────────────────────────────
+
+/** The places a loop on one box can stand, the one it takes of itself first. */
+const LOOP_PLACES: ReadonlyArray<readonly [EdgeAnchorSide, EdgeAnchorSide]> = [
+  ["right", "top"],
+  ["top", "top"],
+  ["left", "top"],
+  ["right", "bottom"],
+  ["bottom", "bottom"],
+  ["left", "bottom"],
+  ["right", "right"],
+  ["left", "left"],
+];
+/** A loop end this near another line's end reads as the same line. */
+const LOOP_CLEAR = 10;
+
+/**
+ * A loop on one box stands at its top right corner, unless something is there:
+ * then at the freest of the other corners and sides. One somebody placed or
+ * shaped stays.
+ */
+function turnLoops(doc: DiagramTemplate, frame: string | null, opts: SettleOptions): DiagramTemplate {
+  const free = (e: DiagramEdge) => e.source === e.target && !e.points?.length && (!e.start || e.start.auto) && (!e.end || e.end.auto);
+  if (!doc.edges.some(free)) return doc;
+  const sceneOf = (d: DiagramTemplate) => buildScene(d, { containerKinds: opts.containerKinds, frame });
+  let out = doc;
+  for (const line of sceneOf(doc).lines.filter((l) => free(l.edge))) {
+    const at = (place: (typeof LOOP_PLACES)[number], first: boolean) => {
+      const { start: _start, end: _end, ...bare } = line.edge;
+      const edge: DiagramEdge = first ? bare : { ...bare, start: { side: place[0], auto: true }, end: { side: place[1], auto: true } };
+      return withEdges(out, new Map([[edge.id, () => edge]]));
+    };
+    let best: { doc: DiagramTemplate; trouble: number } | null = null;
+    for (const [i, place] of LOOP_PLACES.entries()) {
+      const turned = at(place, i === 0);
+      const trouble = loopTrouble(line.edge.id, sceneOf(turned));
+      if (!best || trouble < best.trouble) best = { doc: turned, trouble };
+      if (!best.trouble) break;
+    }
+    const was = line.edge;
+    const now = best!.doc.edges.find((e) => e.id === was.id)!;
+    if (now.start?.side !== was.start?.side || now.end?.side !== was.end?.side) out = best!.doc;
+  }
+  return out;
+}
+
+/** What a loop, as it is drawn, is in the way of. */
+function loopTrouble(id: string, scene: Scene): number {
+  const line = scene.lines.find((l) => l.edge.id === id);
+  if (!line) return 0;
+  const mine = [boundsOf(line.samples), ...(line.words ? [line.words] : [])];
+  const hits = (r: Rect) => mine.some((m) => rectsOverlap(m, r));
+  let trouble = 0;
+  for (const b of scene.boxes) {
+    if (b.id === line.source.id) continue;
+    if (!b.frame) trouble += hits(b) ? 3 : 0;
+    else if (line.source.ancestors.includes(b.id)) {
+      // Out of the frame its box is in, or over that frame's name.
+      if (mine.some((m) => m.x < b.x || m.y < b.y || m.x + m.w > b.x + b.w || m.y + m.h > b.y + b.h)) trouble += 2;
+      if (hits(titleRect(b))) trouble += 2;
+    }
+  }
+  for (const c of scene.captions) trouble += hits(c) ? 2 : 0;
+  const ends = [line.samples[0]!, line.samples[line.samples.length - 1]!];
+  for (const other of scene.lines) {
+    if (other === line) continue;
+    trouble += 2 * crossingsBetween(line.samples, other.samples);
+    if (line.words && polylineHitsRect(other.samples, line.words, 0)) trouble += 2;
+    if (other.words && hits(other.words)) trouble += 2;
+    const near = [other.samples[0]!, other.samples[other.samples.length - 1]!];
+    if (ends.some((a) => near.some((b) => Math.hypot(a.x - b.x, a.y - b.y) < LOOP_CLEAR))) trouble += 1;
+  }
+  return trouble;
 }
 
 // ─── Routes ──────────────────────────────────────────────────────────────────

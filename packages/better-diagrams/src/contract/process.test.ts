@@ -384,10 +384,11 @@ describe("swimlanes", () => {
     expect(x("review")).toBeLessThan(x("ok"));
     expect(x("ok")).toBeLessThan(x("revise"));
     expect(x("review")).toBeLessThan(x("revise"));
-    // It leaves and arrives by the sides that face each other across the lanes.
+    // It goes round over the answer that sent the work back, and crosses nothing.
     const back = edge(laid, "revise", "review");
-    expect(back.start?.side).toBe("bottom");
+    expect(back.start?.side).toBe("top");
     expect(back.end?.side).toBe("top");
+    expect(lintLayout(laid).counts["line-crossing"] ?? 0).toBe(0);
   });
 
   it("is how a document with lanes is arranged, whichever way of arranging it asks for", () => {

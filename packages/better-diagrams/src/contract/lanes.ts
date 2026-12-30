@@ -19,6 +19,7 @@ import { acyclicOrder, separateBoxes } from "./autoplace";
 import { drawnBox, roomForWords } from "./arrange";
 import { MIN_ACROSS, POOL_HEAD, POOL_INSET, fitLanes, isLane, levelsIn, poolHeld, poolRuns, poolsOn } from "./lane-fit";
 import { cardParentIdsOf, frameResolver } from "./layout-frames";
+import { buildScene, lintLayout, type LayoutReport, type LayoutRuleId } from "./layout-lint";
 import { badgeDepth } from "./line-ends";
 import { settleLines } from "./route-lines";
 import {
@@ -168,11 +169,143 @@ export function laneLayout(template: DiagramTemplate, options: LaneOptions = {})
   return levelsIn(template, options.frames, containerKinds).reduce((doc, level) => (lanesOnLevel(doc, level, containerKinds) ? laneLevel(doc, level, { ...options, containerKinds }) : doc), template);
 }
 
-function laneLevel(template: DiagramTemplate, level: string | null, options: LaneOptions & { containerKinds: readonly string[] }): DiagramTemplate {
+type LevelOptions = LaneOptions & { containerKinds: readonly string[] };
+
+/** What is tried in place of the rule: the line of its lane a step stands on, and the sides a line leaves and arrives by. */
+interface Choice {
+  rows: ReadonlyMap<string, number>;
+  sides: ReadonlyMap<string, Sides>;
+  /** Room at a lane's two edges, over what its steps need, for the lines that go round them. */
+  room: ReadonlyMap<string, { before: number; after: number }>;
+}
+
+/** What the lines of a process are set out again to be rid of. */
+const TANGLES: ReadonlySet<LayoutRuleId> = new Set(["line-crossing", "shallow-crossing", "line-through-box", "line-overlap", "close-lines", "line-on-border", "words-on-border", "ambiguous-words"]);
+/** The most other ways that are set out and measured, and the size of a document (boxes and lines) past which there are fewer. */
+const TRIES = 48;
+const TRY_SIZE = 45;
+/** Less than this is no reason to leave the plain rule. */
+const WORTH = 3;
+/** What it costs for the work of one role to leave its line: near enough a crossing. */
+const LEAVES_LINE = 8;
+/** How far inside its lane's edge a line that goes round the steps runs. */
+const LINE_ROOM = 14;
+/** A line nearer a pool's edge than this is on it. */
+const LINE_EDGE = 5;
+
+/**
+ * One level's pools, set out by the rule and then, where lines still cross or
+ * run into something, with those lines' own steps and sides tried another way.
+ * A change is kept when the whole level measures better for it.
+ */
+function laneLevel(template: DiagramTemplate, level: string | null, options: LevelOptions): DiagramTemplate {
+  const { containerKinds } = options;
+  const frames = level === null ? ("root" as const) : { drill: level };
+  const sized = roomForWords(template, { containerKinds, frames, fitText: options.fitText });
+  const plain = setOut(sized, level, options, { rows: new Map(), sides: new Map(), room: new Map() });
+  if (!plain) return template;
+  if (options.draft) return plain.doc;
+  const frameOf = frameResolver(sized, cardParentIdsOf(sized, containerKinds));
+  const size = sized.nodes.filter((n) => frameOf(n.id) === level).length + sized.edges.filter((e) => frameOf(e.source) === level).length;
+  let left = Math.min(TRIES, Math.floor((TRIES * TRY_SIZE) / Math.max(1, size)));
+
+  const measured = (made: SetOut, choice: Choice) => {
+    const report = lintLayout(made.doc, { containerKinds, frames });
+    return { made, choice, report, cost: report.cost + LEAVES_LINE * made.turns };
+  };
+  /** From one way of setting it out to a better, one change at a time, until none helps. */
+  const improved = (from: ReturnType<typeof measured>) => {
+    let best = from;
+    const tried = new Set<string>();
+    search: for (;;) {
+      for (const next of otherWays(best.made, best.choice, best.report)) {
+        const key = JSON.stringify([[...next.rows].sort(), [...next.sides].sort((a, b) => (a[0] < b[0] ? -1 : 1))]);
+        if (tried.has(key)) continue;
+        if (left-- <= 0) break search;
+        tried.add(key);
+        const made = setOut(sized, level, options, next);
+        const other = made && measured(made, next);
+        if (!other || other.cost > best.cost - WORTH) continue;
+        best = other;
+        continue search;
+      }
+      break;
+    }
+    return best;
+  };
+  const best = improved(measured(plain, { rows: new Map(), sides: new Map(), room: new Map() }));
+  // A line that goes round the steps nearest the pool's edge stays inside its lane.
+  const choice = { ...best.choice, room: roomForLines(best.made, level, containerKinds) };
+  if (!choice.room.size) return best.made.doc;
+  const made = setOut(sized, level, options, choice);
+  if (!made) return best.made.doc;
+  left = Math.max(left, TRIES / 4);
+  const roomy = improved(measured(made, choice));
+  return (roomy.cost <= best.cost + WORTH ? roomy : best).made.doc;
+}
+
+/** The room the outer lanes of each pool lack for the lines of their own that run past them. */
+function roomForLines(now: SetOut, level: string | null, containerKinds: readonly string[]): Map<string, { before: number; after: number }> {
+  const scene = buildScene(now.doc, { containerKinds, frame: level });
+  const boxes = new Map(scene.boxes.map((b) => [b.id, b]));
+  const across = now.runs === "across";
+  const room = new Map<string, { before: number; after: number }>();
+  for (const pool of poolsOn(now.doc, level, containerKinds)) {
+    const lanes = pool.lanes.flatMap((l) => boxes.get(l.id) ?? []).sort((a, b) => (across ? a.y - b.y : a.x - b.x));
+    if (!lanes.length) continue;
+    const ids = new Set(lanes.map((l) => l.id));
+    const [first, final] = [lanes[0]!, lanes[lanes.length - 1]!];
+    const within = scene.lines.filter((l) => l.source.ancestors.some((id) => ids.has(id)) && l.target.ancestors.some((id) => ids.has(id)));
+    const at = within.flatMap((l) => l.samples.map((p) => (across ? p.y : p.x)));
+    if (!at.length) continue;
+    const lack = (past: number) => (past > -LINE_EDGE ? Math.round(past + LINE_ROOM) : 0);
+    const before = lack((across ? first.y : first.x) - Math.min(...at));
+    const after = lack(Math.max(...at) - (across ? final.y + final.h : final.x + final.w));
+    if (before) room.set(first.id, { before, after: 0 });
+    if (after) room.set(final.id, { before: room.get(final.id)?.before ?? 0, after });
+  }
+  return room;
+}
+
+/** The changes worth trying: another side for each line that is in trouble, then another row for each step it joins. */
+function otherWays(now: SetOut, choice: Choice, report: LayoutReport): Choice[] {
+  const byId = new Map(now.doc.edges.map((e) => [e.id, e]));
+  const across = now.runs === "across";
+  const out: EdgeAnchorSide = across ? "right" : "bottom";
+  const into: EdgeAnchorSide = across ? "left" : "top";
+  const turns: EdgeAnchorSide[] = across ? ["top", "bottom"] : ["left", "right"];
+  const lines = [...new Set(report.findings.filter((f) => TANGLES.has(f.rule)).flatMap((f) => f.edgeIds ?? []))].flatMap((id) => byId.get(id) ?? []);
+  const ways: Choice[] = [];
+  for (const e of lines) {
+    if (!now.rows.has(e.source) || !now.rows.has(e.target) || (e.start && !e.start.auto) || (e.end && !e.end.auto)) continue;
+    const given = choice.sides.get(e.id) ?? now.sides.get(e.id) ?? {};
+    const turn = (sides: Sides) => ways.push({ ...choice, sides: new Map(choice.sides).set(e.id, sides) });
+    for (const side of [out, ...turns]) if (side !== e.start?.side) turn({ ...given, start: side });
+    for (const side of [into, ...turns]) if (side !== e.end?.side) turn({ ...given, end: side });
+  }
+  for (const id of new Set(lines.flatMap((e) => [e.source, e.target]))) {
+    const at = now.rows.get(id);
+    if (!at) continue;
+    for (const row of [at.row + 1, at.row - 1]) if (row >= 0 && row <= at.of) ways.push({ ...choice, rows: new Map(choice.rows).set(id, row) });
+  }
+  return ways;
+}
+
+interface SetOut {
+  doc: DiagramTemplate;
+  runs: "across" | "down";
+  /** The line of its lane each step stands on, and how many the lane has. */
+  rows: ReadonlyMap<string, { row: number; of: number }>;
+  sides: ReadonlyMap<string, Sides>;
+  /** How often the process's own way leaves its line inside one lane. */
+  turns: number;
+}
+
+/** One level's pools set out and its lines drawn, or null where there is no pool on it. `sized` has room for its words already. */
+function setOut(sized: DiagramTemplate, level: string | null, options: LevelOptions, choice: Choice): SetOut | null {
   const { containerKinds } = options;
   const frames = level === null ? ("root" as const) : { drill: level };
   const origin = level === null ? { x: 0, y: 0 } : LEVEL_ORIGIN;
-  const sized = roomForWords(template, { containerKinds, frames, fitText: options.fitText });
   const runs = lanesRun(sized, options.direction);
   const spacing = options.spacing ?? sized.settings?.layout?.spacing ?? "normal";
   const rankGap = options.rankGap ?? sized.settings?.layout?.rankGap ?? GAPS[spacing].rank;
@@ -196,7 +329,7 @@ function laneLevel(template: DiagramTemplate, level: string | null, options: Lan
     if (pool) pool.lanes.push(n);
     else pools.push({ parent, lanes: [n] });
   }
-  if (pools.every((pool) => pool.plain)) return template;
+  if (pools.every((pool) => pool.plain)) return null;
   if (options.order?.length) {
     const turn = new Map(options.order.map((id, i) => [id, i]));
     for (const pool of pools) pool.lanes.sort((a, b) => (turn.get(a.id) ?? Infinity) - (turn.get(b.id) ?? Infinity) || 0);
@@ -204,7 +337,10 @@ function laneLevel(template: DiagramTemplate, level: string | null, options: Lan
 
   const moved = new Map<string, Partial<DiagramNode>>();
   const sides = new Map<string, Sides>();
+  const rows = new Map<string, { row: number; of: number }>();
   const ranked = new Set<string>();
+  let turns = 0;
+  const how = { runs, rankGap, nodeGap, choice };
   let cursor = 0;
   /** What no pool may be set down on: the ones that keep their place. */
   const held: Array<{ from: number; to: number }> = [];
@@ -213,7 +349,7 @@ function laneLevel(template: DiagramTemplate, level: string | null, options: Lan
   };
   const span = (box: { x: number; y: number; w: number; h: number }) => (runs === "across" ? { from: box.y - origin.y, to: box.y + box.h - origin.y } : { from: box.x - origin.x, to: box.x + box.w - origin.x });
   // The pools that keep their place go first, so that the rest are set out round them.
-  const locked = new Map(pools.flatMap((pool) => (poolHeld(pool, sized) ? [[pool, arrangePool(sized, pool, { runs, rankGap, nodeGap })] as const] : [])));
+  const locked = new Map(pools.flatMap((pool) => (poolHeld(pool, sized) ? [[pool, arrangePool(sized, pool, how)] as const] : [])));
   for (const [pool, placed] of locked) {
     if (pool.plain) headed(placed, pool.lanes[0]!, runs);
     const shift = shiftToLocks(sized, pool, placed);
@@ -238,7 +374,9 @@ function laneLevel(template: DiagramTemplate, level: string | null, options: Lan
   const empty: string[] = [];
   for (const pool of pools) {
     if (locked.has(pool)) continue;
-    const placed = arrangePool(sized, pool, { runs, rankGap, nodeGap });
+    const placed = arrangePool(sized, pool, how);
+    for (const [id, row] of placed.rows) rows.set(id, row);
+    turns += placed.turns;
     if (pool.plain) headed(placed, pool.lanes[0]!, runs);
     if (pool.plain && !placed.held) empty.push(pool.lanes[0]!.id);
     else longest = Math.max(longest, (runs === "across" ? placed.size.w : placed.size.h) + (pool.parent === null ? 0 : runs === "across" ? POOL_INSET * 2 : POOL_HEAD + POOL_INSET));
@@ -292,7 +430,7 @@ function laneLevel(template: DiagramTemplate, level: string | null, options: Lan
       };
     }),
   };
-  return settleLines(doc, { containerKinds, frames, keepSides: true, ...(options.draft ? { draft: true } : {}) });
+  return { doc: settleLines(doc, { containerKinds, frames, keepSides: true, ...(options.draft ? { draft: true } : {}) }), runs, rows, sides, turns };
 }
 
 /**
@@ -432,6 +570,8 @@ function holdsLanes(id: string, laned: ReadonlySet<string | null>, byId: Readonl
 interface PlacedPool {
   nodes: Map<string, Partial<DiagramNode>>;
   sides: Map<string, Sides>;
+  rows: Map<string, { row: number; of: number }>;
+  turns: number;
   ranked: Set<string>;
   size: { w: number; h: number };
   /** Whether anything stands in it. */
@@ -474,7 +614,7 @@ function standLoose(
   }
 }
 
-function arrangePool(template: DiagramTemplate, pool: Pool, at: { runs: "across" | "down"; rankGap: number; nodeGap: number }): PlacedPool {
+function arrangePool(template: DiagramTemplate, pool: Pool, at: { runs: "across" | "down"; rankGap: number; nodeGap: number; choice?: Choice }): PlacedPool {
   const across = at.runs === "across";
   const byId = new Map(template.nodes.map((n) => [n.id, n]));
   const laneIndex = new Map(pool.lanes.map((lane, i) => [lane.id, i]));
@@ -609,6 +749,8 @@ function arrangePool(template: DiagramTemplate, pool: Pool, at: { runs: "across"
       if (!cell.length) continue;
       const wanted = (m: Member): number | undefined => {
         if (m.node.kind === "text") return undefined;
+        const chosen = at.choice?.rows.get(m.node.id);
+        if (chosen !== undefined) return chosen;
         const before = ins
           .get(m.node.id)!
           .map((l) => members.get(l.source)!)
@@ -633,7 +775,7 @@ function arrangePool(template: DiagramTemplate, pool: Pool, at: { runs: "across"
         m.row = row;
         rowsOf[lane] = Math.max(rowsOf[lane]!, row + 1);
       };
-      const later = (m: Member) => Number(aside.has(m.node.id));
+      const later = (m: Member) => (at.choice?.rows.has(m.node.id) ? -1 : Number(aside.has(m.node.id)));
       const withLine = cell.filter((m) => wanted(m) !== undefined).sort((a, b) => wanted(a)! - wanted(b)! || later(a) - later(b));
       for (const m of withLine) take(m, wanted(m)!);
       for (const m of cell) if (!withLine.includes(m)) take(m, 0);
@@ -651,8 +793,9 @@ function arrangePool(template: DiagramTemplate, pool: Pool, at: { runs: "across"
     }),
   );
   // Deep enough for its name too, which runs along its end.
+  const roomOf = (lane: number) => at.choice?.room.get(pool.lanes[lane]!.id) ?? { before: 0, after: 0 };
   const depthOf = laneRows.map((rows, lane) =>
-    Math.max(
+    roomOf(lane).before + roomOf(lane).after + Math.max(
       MIN_ACROSS,
       // A group's name lies along its top, and asks for no depth.
       pool.plain ? 0 : Math.ceil(approxTextWidth(pool.lanes[lane]!.label, NAME_FONT, "sans") * NAME_BOLD) + NAME_ROOM,
@@ -661,7 +804,7 @@ function arrangePool(template: DiagramTemplate, pool: Pool, at: { runs: "across"
   );
   const rowCentre = laneRows.map((rows, lane) => {
     const used = rows.reduce((sum, r) => sum + r.before + r.after, 0) + at.nodeGap * (rows.length - 1);
-    let y = (depthOf[lane]! - used) / 2;
+    let y = (depthOf[lane]! - roomOf(lane).before - roomOf(lane).after - used) / 2 + roomOf(lane).before;
     return rows.map((r) => {
       const c = y + r.before;
       y += r.before + r.after + at.nodeGap;
@@ -749,6 +892,8 @@ function arrangePool(template: DiagramTemplate, pool: Pool, at: { runs: "across"
     }
   }
 
+  for (const [id, pair] of at.choice?.sides ?? []) if (links.some((l) => l.edge.id === id)) sides.set(id, pair);
+
   // Along the flow: one column a rank, as wide as its widest step, and as far
   // from the next as the gap, the words on a line between them, or the names
   // under two glyphs need.
@@ -818,6 +963,13 @@ function arrangePool(template: DiagramTemplate, pool: Pool, at: { runs: "across"
   return {
     nodes,
     sides,
+    rows: new Map(steps.map((id) => [id, { row: members.get(id)!.row, of: rowsOf[members.get(id)!.lane]! }])),
+    // Steps on the process's own way that are on the line of none of the steps before them in their lane.
+    turns: steps.filter((id) => {
+      const m = members.get(id)!;
+      const from = ins.get(id)!.map((l) => members.get(l.source)!).filter((p) => p.lane === m.lane);
+      return !aside.has(id) && from.length > 0 && !from.some((p) => p.row === m.row);
+    }).length,
     ranked: new Set(steps),
     held: members.size > 0,
     size: across ? { w: Math.round(run), h: offset } : { w: offset, h: Math.round(run) },
