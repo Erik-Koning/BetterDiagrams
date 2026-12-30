@@ -9,29 +9,15 @@
 import type { LintIssue, LintRuleDef } from "./lint";
 import { lintIgnored } from "./lint-ignore";
 import { FUNCTION_KIND, DFD_PROCESS_KIND } from "./method-numbers";
+import { archimateLintRules } from "./archimate-lint";
+import { flowLintRules } from "./flow-lint";
+import { asRelation, boxOf, circlesIn, framesOf, nameOf, nodesById, turnedRound } from "./lint-parts";
 import { methodOfKind } from "./methods";
-import { CONTAINER_KINDS, type DiagramEdge, type DiagramNode, type DiagramTemplate } from "./schema";
+import { cardKindOf } from "./open-frames";
+import type { DiagramEdge, DiagramNode, DiagramTemplate } from "./schema";
+import { treesOf } from "./trees";
 
 const DFD_KINDS: ReadonlySet<string> = new Set([DFD_PROCESS_KIND, "dfd-store", "dfd-entity"]);
-
-const nameOf = (n: DiagramNode) => `"${n.label.trim() || methodOfKind(n.kind as string)?.kinds.find((k) => k.id === n.kind)?.label || n.id}"`;
-
-/** The box a node is a level inside of: its parent, past any frames. */
-function boxOf(node: DiagramNode, byId: ReadonlyMap<string, DiagramNode>): string {
-  const guard = new Set([node.id]);
-  for (let at = node.parentId ?? null; at && !guard.has(at); at = byId.get(at)?.parentId ?? null) {
-    guard.add(at);
-    if (!CONTAINER_KINDS.includes(byId.get(at)?.kind as string)) return at;
-  }
-  return "";
-}
-
-/** The frames a node is in, on its own canvas. */
-function framesOf(id: string, byId: ReadonlyMap<string, DiagramNode>): Set<string> {
-  const out = new Set<string>();
-  for (let at = byId.get(id)?.parentId ?? null; at && !out.has(at) && CONTAINER_KINDS.includes(byId.get(at)?.kind as string); at = byId.get(at)?.parentId ?? null) out.add(at);
-  return out;
-}
 
 /** The lines at each node, by the box they are drawn to and by the part they go on to. */
 function linesAt(t: DiagramTemplate): { into: Map<string, DiagramEdge[]>; from: Map<string, DiagramEdge[]> } {
@@ -49,6 +35,26 @@ function linesAt(t: DiagramTemplate): { into: Map<string, DiagramEdge[]>; from: 
   return { into, from };
 }
 
+/** Lines that say "is a kind of", or "does what it says": round in a circle they say nothing. */
+const KIND_OF: ReadonlySet<string> = new Set(["generalization", "uml-generalization", "uml-realization", "archimate-specialization"]);
+
+/** What is wrong with "how many", written at a line's end: "5..2", "*..1", "0..0". Null for anything that isn't one, or is right. */
+function countProblem(label: string | undefined): string | null {
+  const found = /^\s*[[{(]?\s*(\d+|\*|n)\s*(?:\.\.+|…)\s*(\d+|\*|n)\s*[\]})]?\s*$/i.exec(label ?? "");
+  if (!found) return null;
+  const [least, most] = found.slice(1).map((x) => (/\d/.test(x!) ? Number(x) : Infinity)) as [number, number];
+  if (least === Infinity) return "starts at many";
+  if (most < least) return "ends before it starts";
+  return most === 0 ? "is none at all" : null;
+}
+
+/** The id a requirement or a claim goes by: its "id" row, or what its label starts with ("R1.2 …", "G3: …"). */
+function givenId(n: DiagramNode): string | undefined {
+  const row = n.fields?.find((f) => /^(id|identifier|number)$/i.test(f.name.trim()));
+  const said = row ? (row.type ?? "").trim() : (/^\s*([A-Z]{1,4}[-.]?\d+(?:\.\d+)*)\b/.exec(n.label)?.[1] ?? "");
+  return said || undefined;
+}
+
 export function methodLintRules(): Record<string, LintRuleDef> {
   const about = (rule: string, kind: string, issue: (n: DiagramNode, t: ReturnType<typeof linesAt>, byId: ReadonlyMap<string, DiagramNode>) => string | null) => (t: DiagramTemplate): LintIssue[] => {
     const nodes = t.nodes.filter((n) => n.kind === kind && !lintIgnored(n, rule));
@@ -62,6 +68,145 @@ export function methodLintRules(): Record<string, LintRuleDef> {
   };
 
   return {
+    ...flowLintRules(),
+    ...archimateLintRules(),
+
+    "uml-circle": {
+      label: "A kind of itself",
+      description: "Classes and elements: \"is a kind of\" goes one way. Round in a circle, each is a kind of itself.",
+      severity: "warning",
+      check(t) {
+        const next = new Map<string, string[]>();
+        for (const e of t.edges) if (KIND_OF.has(e.relation ?? "") && e.source !== e.target) next.set(e.source, [...(next.get(e.source) ?? []), e.target]);
+        if (!next.size) return [];
+        const byId = nodesById(t);
+        return circlesIn(next)
+          .filter((circle) => circle.every((id) => byId.has(id)) && !circle.some((id) => lintIgnored(byId.get(id)!, "uml-circle")))
+          .map((circle) => ({
+            message: `${[...circle, circle[0]!].map((id) => nameOf(byId.get(id)!)).join(" is a kind of ")}`,
+            nodeIds: circle,
+            edgeIds: t.edges.filter((e) => KIND_OF.has(e.relation ?? "") && circle.some((id, i) => e.source === id && e.target === circle[(i + 1) % circle.length])).map((e) => e.id),
+          }));
+      },
+    },
+
+    "uml-count": {
+      label: "How many can't be right",
+      description: "Classes, blocks and tables: a multiplicity runs from the least to the most, as in 0..1, 1..* and 2..5.",
+      severity: "warning",
+      check(t) {
+        const byId = nodesById(t);
+        return t.edges.flatMap((e) =>
+          (["startLabel", "endLabel"] as const).flatMap((end): LintIssue[] => {
+            const problem = countProblem(e[end]);
+            const [from, to] = [byId.get(e.source), byId.get(e.target)];
+            if (!problem || !from || !to || lintIgnored(from, "uml-count") || lintIgnored(to, "uml-count")) return [];
+            const [, least, most] = /(\d+|\*|n)\s*(?:\.\.+|…)\s*(\d+|\*|n)/i.exec(e[end]!)!;
+            return [
+              {
+                message: `"${e[end]!.trim()}" ${problem}, at ${nameOf(end === "startLabel" ? from : to)} on the line ${nameOf(from)} → ${nameOf(to)}`,
+                nodeIds: [from.id, to.id],
+                edgeIds: [e.id],
+                ...(problem === "is none at all" ? {} : { fix: { kind: "edit" as const, label: `Make it ${most}..${least}`, edges: { [e.id]: { [end]: `${most}..${least}` } } } }),
+              },
+            ];
+          }),
+        );
+      },
+    },
+
+    "uml-interface": {
+      label: "Class and interface joined the wrong way",
+      description: "UML: a class realizes an interface (dashed), an interface extends only interfaces, and neither line runs from an interface to a class.",
+      severity: "warning",
+      check(t) {
+        const byId = nodesById(t);
+        const is = (n: DiagramNode, what: string) => n.kind === `uml-${what}`;
+        return t.edges.flatMap((e): LintIssue[] => {
+          if (e.relation !== "uml-generalization" && e.relation !== "uml-realization") return [];
+          const [from, to] = [byId.get(e.source), byId.get(e.target)];
+          if (!from || !to || lintIgnored(from, "uml-interface") || lintIgnored(to, "uml-interface")) return [];
+          const at = { nodeIds: [from.id, to.id], edgeIds: [e.id] };
+          if (is(from, "class") && is(to, "interface") && e.relation === "uml-generalization") return [{ message: `${nameOf(from)} extends the interface ${nameOf(to)}: a class realizes one`, ...at, fix: asRelation(e, "uml-realization", "Make it a realization") }];
+          if (is(from, "interface") && is(to, "interface") && e.relation === "uml-realization") return [{ message: `The interface ${nameOf(from)} realizes ${nameOf(to)}: one interface extends another`, ...at, fix: asRelation(e, "uml-generalization", "Make it a generalization") }];
+          if (!is(from, "interface") || !is(to, "class")) return [];
+          const round = turnedRound(e, "Turn it round, as a realization");
+          const realization = asRelation(e, "uml-realization", "");
+          return [{ message: `The interface ${nameOf(from)} ${e.relation === "uml-generalization" ? "extends" : "realizes"} the class ${nameOf(to)}: it is the class that realizes the interface`, ...at, fix: round.kind === "edit" && realization.kind === "edit" ? { ...round, edges: { [e.id]: { ...round.edges![e.id], ...realization.edges![e.id] } } } : round }];
+        });
+      },
+    },
+
+    "sysml-open": {
+      label: "Requirement nothing answers",
+      description: "SysML: once a model says what meets its requirements, each one is satisfied by a block, verified by a test, or broken down into others.",
+      severity: "warning",
+      check(t) {
+        const answers = (e: DiagramEdge) => e.relation === "sysml-satisfy" || e.relation === "sysml-verify";
+        if (!t.edges.some(answers)) return [];
+        const parents = new Set(t.nodes.map((n) => n.parentId));
+        // Broken down: another comes from it, is part of it, or makes it precise.
+        const met = new Set(t.edges.flatMap((e) => (answers(e) || e.relation === "sysml-derive" || e.relation === "sysml-refine" ? [e.target, e.targetPart] : e.relation === "sysml-composition" ? [e.source, e.sourcePart] : [])));
+        return t.nodes
+          .filter((n) => cardKindOf(n.kind as string) === undefined && n.kind === "sysml-requirement" && !met.has(n.id) && !parents.has(n.id) && !lintIgnored(n, "sysml-open"))
+          .map((n) => ({ message: `Nothing satisfies or verifies ${nameOf(n)}`, nodeIds: [n.id] }));
+      },
+    },
+
+    "same-id": {
+      label: "Two with one id",
+      description: "Requirements and claims are spoken of by their ids, so no two share one.",
+      severity: "warning",
+      check(t) {
+        const of = new Map<string, DiagramNode[]>();
+        for (const n of t.nodes) {
+          const pack = methodOfKind(n.kind as string)?.id;
+          if (n.kind !== "sysml-requirement" && pack !== "gsn") continue;
+          const id = lintIgnored(n, "same-id") ? undefined : givenId(n);
+          if (id) of.set(`${pack} ${id.toLowerCase()}`, [...(of.get(`${pack} ${id.toLowerCase()}`) ?? []), n]);
+        }
+        return [...of.values()].filter((same) => same.length > 1).map((same) => ({ message: `${same.map(nameOf).join(" and ")} ${same.length === 2 ? "both" : "all"} go by ${givenId(same[0]!)}`, nodeIds: same.map((n) => n.id) }));
+      },
+    },
+
+    "dfd-levels": {
+      label: "Flow that stops at the outside",
+      description: "Data flow diagrams: what goes into a process, or comes out of it, does so on the level inside as well.",
+      severity: "warning",
+      check(t) {
+        const byId = nodesById(t);
+        const opened = new Set<string>();
+        for (const n of t.nodes) if (n.kind === DFD_PROCESS_KIND && boxOf(n, byId)) opened.add(boxOf(n, byId));
+        const outer = [...opened].flatMap((id) => (byId.get(id)?.kind === DFD_PROCESS_KIND ? [byId.get(id)!] : []));
+        return outer.flatMap((n): LintIssue[] => {
+          if (lintIgnored(n, "dfd-levels")) return [];
+          const at = t.edges.filter((e) => e.source === n.id || e.target === n.id);
+          const loose = at.filter((e) => (e.source === n.id ? !e.sourcePart : !e.targetPart));
+          // With none taken inside, the level is a sketch of its own rather than one flow short.
+          if (!loose.length || loose.length === at.length) return [];
+          const named = loose.map((e) => (e.label.trim() ? `"${e.label.trim()}"` : `the flow ${e.source === n.id ? "to" : "from"} ${nameOf(byId.get(e.source === n.id ? e.target : e.source) ?? n)}`));
+          return [{ message: `Inside ${nameOf(n)}, nothing ${loose.every((e) => e.target === n.id) ? "takes" : loose.every((e) => e.source === n.id) ? "gives" : "takes or gives"} ${named.join(" or ")}`, nodeIds: [n.id], edgeIds: loose.map((e) => e.id) }];
+        });
+      },
+    },
+
+    "map-loose": {
+      label: "Topic on no map",
+      description: "Mind maps and fishbones: a topic that is under nothing, with nothing under it, beside a map it isn't part of.",
+      severity: "warning",
+      check(t) {
+        const trees = treesOf(t.nodes, t.edges);
+        const size = (tree: (typeof trees)[number]) => tree.parent.size;
+        if (!trees.some((tree) => size(tree) > 0)) return [];
+        const byId = nodesById(t);
+        return trees
+          .filter((tree) => size(tree) === 0 && trees.some((other) => size(other) > 0 && other.style === tree.style && boxOf(byId.get(other.root)!, byId) === boxOf(byId.get(tree.root)!, byId)))
+          .map((tree) => byId.get(tree.root)!)
+          .filter((n) => !lintIgnored(n, "map-loose"))
+          .map((n) => ({ message: n.kind === "fish-cause" ? `${nameOf(n)} is the cause of nothing` : `${nameOf(n)} is on no branch`, nodeIds: [n.id] }));
+      },
+    },
+
     "idef0-arrows": {
       label: "Function without a control or an output",
       description: "IDEF0: every function has at least one control, which says how it is to be done, and at least one output.",

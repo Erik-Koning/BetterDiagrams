@@ -143,7 +143,7 @@ interface Placed {
   weekdays: boolean;
   /** How many days it takes; 0 for a milestone, and for a task that says only when it is due. */
   length: number;
-  /** What is left of that. */
+  /** What is left of that: 0 for work under way that doesn't say how far it is. */
   left: number;
   /** Where its own dates put it, when it has some. */
   own?: { s: number; f: number };
@@ -253,7 +253,8 @@ function compute(doc: TaskDocument, today: number): Computed | null {
     if (done.get(n.id)) return own && { n, ...own, weekdays, length, left: 0, own, started: true, guessed: false };
     // A task's check, stage or progress says it is under way: its start is then a fact, whatever it waits on.
     const started = isTask && isStarted(n);
-    const left = n.progress !== undefined && length ? Math.max(1, Math.ceil((length * (100 - n.progress)) / 100)) : length;
+    // Under way and not saying how far: it began before what it waits on was done, so it can only be held to not ending sooner.
+    const left = n.progress !== undefined && length ? Math.max(1, Math.ceil((length * (100 - n.progress)) / 100)) : started ? 0 : length;
     const at: Pace = { length, left, started, weekdays };
     let finish = own?.f ?? -Infinity;
     for (const link of incoming.get(n.id) ?? []) {

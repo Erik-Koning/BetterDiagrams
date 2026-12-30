@@ -3,7 +3,8 @@
  * the hierarchy view: by box id, a box beside another, a box below one, a
  * box hung under another, siblings put in order, a line, a group, an
  * indented outline, a box drawn open or closed, a box put inside another, a chart and what stands on it,
- * a mind map or a fishbone, a plan's later work moved along and its dates kept as the baseline. Each
+ * a mind map or a fishbone, a plan's later work moved along and its dates kept as the baseline, what the checks
+ * have one right answer for put right. Each
  * is the library's own edit (addSibling, addConnected, moveUnder,
  * reorderSiblings, connectBoxes, groupBoxes, addOutline, openInPlace,
  * closeToCard, putInside, putOnChart, changeBands, newTree, balanceTree, restyleTree, moveLaterWork, setBaseline), so what is added or moved gets a place on the canvas beside what it hangs from, and
@@ -19,6 +20,10 @@ import { addConnected } from "../contract/add-connected";
 import { addSibling } from "../contract/add-sibling";
 import { connectBoxes, groupBoxes, moveUnder, reorderSiblings } from "../contract/hierarchy-edit";
 import { LAYOUT_RULES } from "../contract/layout-lint";
+import { lintTemplate } from "../contract/lint";
+import { applyLintFixes } from "../contract/lint-fix";
+import { SEQUENCE_LINT_RULES, applySequenceFixes, lintSequence } from "../contract/sequence-lint";
+import type { SequenceTemplate } from "../contract/sequence";
 import { closeToCard, openInPlace, putInside } from "../contract/nesting";
 import { CHART_USES, bandNamed, isBanded, isChartKind, scaleOf, validateAt, validateAxes, valueProblem, type ChartAt, type ChartAxes } from "../contract/charts";
 import { CHART_STARTERS, changeBands, putOnChart, roomForCharts, type BandChange } from "../contract/chart-edit";
@@ -37,13 +42,13 @@ import { ownVocabulary, validateTemplate, type OwnVocabulary } from "../contract
 import { plainJson } from "../disk/format";
 import { isDiagram } from "../disk/store";
 import { resolveRegistry } from "../react/registry";
-import { kindDef } from "../react/registry-types";
+import { iconArt, kindDef, relationDef } from "../react/registry-types";
 import { modeLayoutOptions, type StudioMode } from "../react/theme";
 import { checkDiagram, planWords } from "./check";
 import { count, errorsIn, listed, measure, type AgentHost } from "./host";
 
 /** What the build tool can do, each by box id. */
-export const BUILD_OPS = ["add_beside", "add_below", "move_under", "reorder", "connect", "group", "add_outline", "open", "close", "put_inside", "add_chart", "put_on_chart", "change_bands", "add_map", "change_map", "move_along", "set_baseline"] as const;
+export const BUILD_OPS = ["add_beside", "add_below", "move_under", "reorder", "connect", "group", "add_outline", "open", "close", "put_inside", "add_chart", "put_on_chart", "change_bands", "add_map", "change_map", "move_along", "set_baseline", "fix_checks"] as const;
 export type BuildOpName = (typeof BUILD_OPS)[number];
 
 export interface BuildRequest {
@@ -105,7 +110,7 @@ function readForBuilding(host: AgentHost, name: string, text: string): { doc: Di
   }
   if (!isDiagram(raw)) return { report: checkDiagram(host, name, text) };
   const kind = host.kindOf(raw);
-  if (kind === "sequence") return { report: `${name} is a sequence diagram: it has no boxes to build a hierarchy of.` };
+  if (kind === "sequence") return { report: `${name} is a sequence diagram: it has no boxes to build a hierarchy of. fix_checks alone works on one.` };
   let doc: DiagramTemplate;
   let own: OwnVocabulary;
   try {
@@ -128,6 +133,14 @@ function readForBuilding(host: AgentHost, name: string, text: string): { doc: Di
   }
   return { doc, own };
 }
+
+const jsonOf = (text: string): unknown => {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+};
 
 /** The operations as given: an array, or its JSON text. */
 function opsOf(ops: unknown): unknown[] {
@@ -157,6 +170,36 @@ function applyOp(doc: DiagramTemplate, input: unknown, options: Parameters<typeo
   const step = applyEdit(doc, input, options);
   const roomy = roomForTrees(doc, step.doc, { containerKinds: options.kinds.resolved.containerKinds });
   return roomy === step.doc ? step : { ...step, doc: roomy };
+}
+
+/** What a `fix_checks` puts right: every finding with a fix, or those of its rule, or about its box. */
+function asked<D, F extends { rule: string; nodeIds?: string[]; edgeIds?: string[] }>(op: Record<string, unknown>, check: (doc: D) => readonly F[], rules: Readonly<Record<string, unknown>>): (doc: D) => F[] {
+  const { rule, id } = op;
+  if (rule !== undefined && (typeof rule !== "string" || !Object.hasOwn(rules, rule))) throw new Refused(`no check is called ${JSON.stringify(rule)}: validate_better_diagram names each one it finds`);
+  return (doc) => check(doc).filter((f) => (rule === undefined || f.rule === rule) && (id === undefined || !!f.nodeIds?.includes(id as string) || !!f.edgeIds?.includes(id as string)));
+}
+
+const fixesSaid = (made: ReadonlyArray<{ rule: string; message: string; fix?: { label: string } }>) =>
+  `put right ${count(made.length, "finding")}: ${made.slice(0, 12).map((f) => `${f.rule} (${f.message}): ${f.fix!.label.charAt(0).toLowerCase()}${f.fix!.label.slice(1)}`).join("; ")}${made.length > 12 ? `; and ${made.length - 12} more` : ""}`;
+
+/** A sequence has rows, not boxes to build on: only its checks' fixes are made here. */
+async function fixSequence(host: AgentHost, name: string, raw: unknown, ops: unknown[], format: (doc: unknown) => string | Promise<string>): Promise<BuildResult> {
+  const none = (report: string): BuildResult => ({ report, created: [], moved: [], refused: [] });
+  const loss = host.lossOf("sequence", raw);
+  if (loss.length) return none([`Nothing was changed in ${name}: the editor would repair or drop ${count(loss.length, "thing")} as it reads it. Fix them first:`, ...loss.slice(0, 12).map((line) => `- ${line}`)].join("\n"));
+  let doc = host.validateDoc("sequence", raw);
+  const said: string[] = [];
+  try {
+    for (const op of ops) {
+      const { doc: next, made } = applySequenceFixes(doc, asked(op as Record<string, unknown>, (t: SequenceTemplate) => lintSequence(t), SEQUENCE_LINT_RULES));
+      if (!made.length) throw new Refused("no check here has a fix of its own to make");
+      doc = next;
+      said.push(fixesSaid(made));
+    }
+  } catch (error) {
+    return none(`Nothing was changed in ${name}: ${(error as Error).message}.`);
+  }
+  return { text: await format(doc), report: [`In ${name}:`, ...said.map((line, i) => `${i + 1}. fix_checks: ${line}.`)].join("\n"), created: [], moved: [], refused: [] };
 }
 
 /** Each operation, applied to the document as the ones before it left it. */
@@ -239,6 +282,17 @@ function applyEdit(doc: DiagramTemplate, input: unknown, options: { kinds: Retur
   };
 
   switch (name as BuildOpName) {
+    case "fix_checks": {
+      const { resolved: registry } = options.kinds;
+      const { doc: next, made } = applyLintFixes(doc, asked(op, (d: DiagramTemplate) => lintTemplate(d, registry.lintRules), registry.lintRules), {
+        iconOf: (kind) => kindDef(registry, kind).icon,
+        hasIcon: (icon) => !!iconArt(registry, icon),
+        reference: relationDef(registry, "reference"),
+      });
+      if (!made.length) throw new Refused("no check here has a fix of its own to make");
+      const placed = settleRoadmap(next, { containerKinds });
+      return { doc: placed, said: fixesSaid(made), created: [], moved: placedOf(doc, placed) };
+    }
     case "move_along": {
       const { doc: next, moved } = moveLaterWork(doc);
       if (!moved.length) throw new Refused("nothing starts before what it waits on is done");
@@ -655,6 +709,10 @@ export async function buildDiagram(
     ops = opsOf(request.ops);
   } catch (error) {
     return none(`Nothing was built in ${name}: ${(error as Error).message}`);
+  }
+  if (ops.every((op) => (op as { op?: unknown } | null)?.op === "fix_checks")) {
+    const raw = jsonOf(text);
+    if (isDiagram(raw) && host.kindOf(raw) === "sequence") return fixSequence(host, name, raw, ops, format);
   }
   const read = readForBuilding(host, name, text);
   if ("report" in read) return none(read.report);

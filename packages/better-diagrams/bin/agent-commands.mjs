@@ -2,7 +2,7 @@
  * `better-diagrams prompt`, `check`, `render`, `compare`, `import` and `mcp` — for an agent, or a CI
  * job, that writes diagrams without the editor: the format to write, what the
  * editor would make of a file once it is written, and the picture it shows.
- * None of them changes a diagram but `compare --pick`, and `import` makes a new one. `mcp` offers the same, and the tools
+ * None of them changes a diagram but `compare --pick` and `check --fix`, and `import` makes a new one. `mcp` offers the same, and the tools
  * that do change one, to an agent that has no shell to run these in.
  *
  *   better-diagrams prompt [architecture | tasks | sequence]
@@ -19,6 +19,8 @@
  *       built in. Exits 1 when there is any, 2 for a file that isn't a diagram.
  *         --kinds a,b, --icons a,b   your own, so not a mistake
  *         --json                     as JSON
+ *         --fix                      make the change each check offers, where it has one, and
+ *                                    write the file. Not one the editor would drop something from
  *
  *   better-diagrams render <file.json>
  *       The picture the editor shows, beside the file as a .png.
@@ -59,7 +61,7 @@ export const COMMANDS = ["prompt", "check", "render", "compare", "import", "mcp"
 
 export const COMMAND_USAGE = [
   "better-diagrams prompt [architecture | tasks | sequence] [--clouds aws,azure,gcp] [--methods <a,b>] [--kinds <a,b>] [--no-geometry] [--out <format.md>]",
-  "better-diagrams check <file.json>... [--kinds <a,b>] [--icons <a,b>] [--json]",
+  "better-diagrams check <file.json>... [--kinds <a,b>] [--icons <a,b>] [--fix] [--json]",
   "better-diagrams render <file.json> [--out <picture.png | picture.svg>] [--level <id>] [--theme light|dark] [--look marketing|technical] [--scale <n>]",
   "better-diagrams compare <file.json> [--rows <rows.txt>] [--pick <letter>] [--out <picture.png | picture.svg>] [--theme light|dark]",
   "better-diagrams import <list.md> [--as mind-map|fishbone|boxes] [--label <words>] [--out <file.json>]",
@@ -71,7 +73,7 @@ const MOST = 40;
 
 const FLAGS = {
   prompt: { lists: ["clouds", "methods", "kinds"], values: ["out"], switches: ["no-geometry", "help"] },
-  check: { lists: ["kinds", "icons"], values: [], switches: ["json", "help"] },
+  check: { lists: ["kinds", "icons"], values: [], switches: ["fix", "json", "help"] },
   render: { lists: [], values: ["out", "level", "theme", "look", "scale"], switches: ["help"] },
   compare: { lists: [], values: ["rows", "pick", "out", "theme"], switches: ["help"] },
   import: { lists: [], values: ["as", "label", "out"], switches: ["help"] },
@@ -153,7 +155,7 @@ async function prompt(words, flags) {
 const saidAlready = ({ BUILTIN_LINT_RULES: { "unknown-word": _, ...rules } }) => rules;
 
 /** One file: what the editor would drop or change in it, or why it can't say. */
-async function look(contract, file, known) {
+async function look(contract, file, known, fix) {
   let text;
   try {
     text = await readFile(file, "utf8");
@@ -168,51 +170,72 @@ async function look(contract, file, known) {
     return { file, error: `isn't valid JSON: ${error.message}. \`npx -p @mosphere/better-diagrams bd-state fix ${file}\` repairs an architecture diagram's` };
   }
   try {
-    if (Array.isArray(raw?.participants)) return { file, type: "sequence", issues: contract.validateSequenceReport(raw).issues, unknown: { kinds: [], icons: [] } };
+    if (Array.isArray(raw?.participants)) {
+      const { sequence: read, issues } = contract.validateSequenceReport(raw);
+      const { doc: sequence, made } = fix && !issues.length ? contract.applySequenceFixes(read) : { doc: read, made: [] };
+      if (made.length) save(file, `${JSON.stringify(sequence, null, 2)}\n`);
+      return { file, type: "sequence", issues, unknown: { kinds: [], icons: [] }, checks: contract.lintSequence(sequence), ...(fix ? { fixed: made } : {}) };
+    }
     if (!Array.isArray(raw?.nodes)) return { file, error: 'isn\'t a diagram: one has a "nodes" list, or a "participants" list for a sequence' };
     const { kinds, icons, notes, options } = contract.ownVocabulary(raw, known);
-    const { template, issues } = contract.validateTemplateReport(raw, options);
-    return { file, type: "architecture", issues, unknown: { kinds, icons, notes }, checks: contract.lintTemplate(template, saidAlready(contract)), plan: contract.planLine(template) };
+    const { template: read, issues } = contract.validateTemplateReport(raw, options);
+    const rules = saidAlready(contract);
+    const { doc, made } = fix && !issues.length ? contract.applyLintFixes(read, (now) => contract.lintTemplate(now, rules)) : { doc: read, made: [] };
+    const template = made.length ? contract.settleRoadmap(doc) : read;
+    if (made.length) save(file, `${JSON.stringify(contract.keepUnplaced(template, raw), null, 2)}\n`);
+    return { file, type: "architecture", issues, unknown: { kinds, icons, notes }, checks: contract.lintTemplate(template, rules), plan: contract.planLine(template), ...(fix ? { fixed: made } : {}) };
   } catch (error) {
     return { file, error: `can't be read as a diagram: ${error.message}` };
   }
+}
+
+const low = (words) => `${words.charAt(0).toLowerCase()}${words.slice(1)}`;
+
+/** What `--fix` did, or why it did nothing. */
+function fixLines({ fixed, issues }) {
+  if (!fixed) return [];
+  if (issues.length) return ["  Nothing was fixed: writing the file would make those changes permanent. See to them first."];
+  if (!fixed.length) return ["  No check here has a fix of its own to make."];
+  return [`  Fixed ${fixed.length === 1 ? "one thing" : `${fixed.length} things`}:`, ...fixed.slice(0, MOST).map(({ rule, message, fix }) => `  ${rule}: ${message}: ${low(fix.label)}`), ...(fixed.length > MOST ? [`  …and ${fixed.length - MOST} more`] : [])];
 }
 
 /** When a plan with dates ends, and what makes it late. */
 const planLines = (plan) => (plan ? [`  Plan: ${plan}`] : []);
 
 /** What the editor's Checks menu lists: how the diagram reads, not what a save would lose, so it fails nothing. */
-function checkLines(checks = []) {
+function checkLines(checks = [], fixed) {
   if (!checks.length) return [];
   return [
     `  Checks found ${checks.length === 1 ? "one thing" : `${checks.length} things`} to look at (fix an error; a warning may be meant):`,
-    ...checks.slice(0, MOST).map(({ severity, rule, message, nodeIds = [], edgeIds = [] }) => {
+    ...checks.slice(0, MOST).map(({ severity, rule, message, nodeIds = [], edgeIds = [], fix }) => {
       const ids = [...nodeIds, ...edgeIds];
-      return `  ${severity} ${rule}: ${message}${ids.length ? ` (${ids.slice(0, 8).join(", ")}${ids.length > 8 ? ", …" : ""})` : ""}`;
+      return `  ${severity} ${rule}: ${message}${ids.length ? ` (${ids.slice(0, 8).join(", ")}${ids.length > 8 ? ", …" : ""})` : ""}${fix ? ` Fix: ${low(fix.label)}.` : ""}`;
     }),
+    ...(!fixed && checks.some((c) => c.fix) ? ['  `check --fix` makes each change that follows "Fix:".'] : []),
     ...(checks.length > MOST ? [`  …and ${checks.length - MOST} more (--json lists them all)`] : []),
   ];
 }
 
-function lines({ file, error, issues, unknown, checks, plan }) {
+function lines({ file, error, issues, unknown, checks, plan, fixed }) {
   if (error) return [`${file} ${error.replace(/\.$/, "")}.`];
   const words = unknown.notes ?? [];
-  if (!issues.length && !words.length) return [`${file}: ${checks?.length ? "the" : "fine. The"} editor keeps all of it.`, ...planLines(plan), ...checkLines(checks)];
+  if (!issues.length && !words.length) return [`${file}: ${checks?.length ? "the" : "fine. The"} editor keeps all of it.`, ...fixLines({ fixed, issues }), ...planLines(plan), ...checkLines(checks, fixed)];
   const some = (found) => [...found.slice(0, MOST).map((line) => `  ${line}`), ...(found.length > MOST ? [`  …and ${found.length - MOST} more (--json lists them all)`] : [])];
   return [
     ...(issues.length
       ? [`${file}: the editor would drop or change ${issues.length === 1 ? "one thing" : `${issues.length} things`}:`, ...some(issues.map(({ path, message }) => `${path || "/"}: ${message}`))]
       : []),
     ...(words.length ? [`${file}: it uses ${words.length === 1 ? "a word" : `${words.length} words`} Better Diagrams doesn't have:`, ...some(words)] : []),
+    ...fixLines({ fixed, issues }),
     ...planLines(plan),
-    ...checkLines(checks),
+    ...checkLines(checks, fixed),
   ];
 }
 
 async function check(words, flags) {
   if (!words.length) throw new Misuse("check wants a diagram file");
   const contract = await theContract();
-  const reports = await Promise.all(words.map((file) => look(contract, file, { knownKinds: flags.kinds ?? [], knownIcons: flags.icons ?? [] })));
+  const reports = await Promise.all(words.map((file) => look(contract, file, { knownKinds: flags.kinds ?? [], knownIcons: flags.icons ?? [] }, flags.fix)));
   const bad = (r) => !r.error && r.issues.length + r.unknown.kinds.length + r.unknown.icons.length > 0;
   const own = { kinds: [...new Set(reports.flatMap((r) => r.unknown?.kinds ?? []))], icons: [...new Set(reports.flatMap((r) => r.unknown?.icons ?? []))] };
   const hints = Object.entries(own).flatMap(([what, found]) => (found.length ? [`If ${quoted(found)} ${found.length === 1 ? "is" : "are"} your own, pass --${what} ${found.join(",")}`] : []));

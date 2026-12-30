@@ -458,6 +458,14 @@ const CONTRACT_EXPORTS = [
   "LINT_IGNORE_TAG",
   "lintIgnored",
   "unknownWordRule",
+  "applyLintFix",
+  "applyLintFixes",
+  // checks for a sequence
+  "SEQUENCE_LINT_RULES",
+  "applySequenceFix",
+  "applySequenceFixes",
+  "ignoreSequenceFinding",
+  "lintSequence",
   // diff
   "POSITIONAL_FIELDS",
   "VIEW_FIELDS",

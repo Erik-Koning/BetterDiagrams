@@ -9,6 +9,7 @@
 import { parseLlmJsonReport } from "../contract/json-repair";
 import { LAYOUT_RULES, type LayoutReport, type LayoutRuleId } from "../contract/layout-lint";
 import { lintTemplate } from "../contract/lint";
+import { lintSequence } from "../contract/sequence-lint";
 import type { DiagramTemplate } from "../contract/schema";
 import type { SequenceTemplate } from "../contract/sequence";
 import { moveLaterWork, planLine } from "../contract/schedule";
@@ -180,17 +181,18 @@ export function checkDiagram(host: AgentHost, name: string, text: string, histor
     lines.push("", "The editor reads it exactly as written: nothing is repaired or dropped.");
   }
   if (unknown.length) lines.push("", ...unknown, "Correct it if it's a typo; leave it if another app of the person's adds it.");
-  if (kind === "architecture") {
-    const findings = lintTemplate(doc as DiagramTemplate, resolveRegistry(host.registry).lintRules);
-    if (findings.length) {
-      lines.push("", `Checks, as the editor's Checks menu lists them (fix errors; warnings may be deliberate):`);
-      for (const finding of findings) {
-        const ids = [...(finding.nodeIds ?? []), ...(finding.edgeIds ?? [])];
-        lines.push(`- ${finding.severity} ${finding.rule}: ${finding.message}${ids.length ? ` (${ids.join(", ")})` : ""}`);
-      }
-    } else {
-      lines.push("", "Checks: none.");
+  const findings = kind === "sequence" ? lintSequence(doc as SequenceTemplate) : lintTemplate(doc as DiagramTemplate, resolveRegistry(host.registry).lintRules);
+  if (findings.length) {
+    lines.push("", `Checks, as the editor's Checks menu lists them (fix errors; warnings may be deliberate):`);
+    for (const finding of findings) {
+      const ids = [...(finding.nodeIds ?? []), ...(finding.edgeIds ?? [])];
+      lines.push(`- ${finding.severity} ${finding.rule}: ${finding.message}${ids.length ? ` (${ids.join(", ")})` : ""}${finding.fix ? ` Fix: ${finding.fix.label.charAt(0).toLowerCase()}${finding.fix.label.slice(1)}.` : ""}`);
     }
+    if (findings.some((f) => f.fix)) lines.push('build_better_diagram\'s {"op":"fix_checks"} makes each change that follows "Fix:", or with "rule" only that rule\'s.');
+  } else {
+    lines.push("", "Checks: none.");
+  }
+  if (kind === "architecture") {
     const plan = planWords(doc as DiagramTemplate);
     if (plan) lines.push("", plan);
     lines.push(...layoutLines(host, doc as DiagramTemplate, raw, history, own));

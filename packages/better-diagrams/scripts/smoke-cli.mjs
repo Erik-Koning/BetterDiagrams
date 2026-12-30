@@ -189,6 +189,12 @@ writeFileSync(stray, JSON.stringify({ version: 1, nodes: [{ id: "a", label: "A",
 const checked = [agent("check", stray), agent("check", stray, "--json")];
 if (`${checked.map((run) => run.status)}` !== "0,0" || !checked[0].stdout.includes("no-cycles") || !checked[1].stdout.includes('"no-cycles"')) fail("better-diagrams check should say what the Checks find, and pass the file", checked.map((run) => run.stdout + run.stderr).join("\n"));
 
+// And puts right what they have one answer for, when it is told to.
+const count = (label) => JSON.stringify({ version: 1, nodes: [{ id: "a", label: "A", kind: "uml-class" }, { id: "b", label: "B", kind: "uml-class" }], edges: [{ id: "x", source: "a", target: "b", endLabel: label }] });
+writeFileSync(stray, count("5..2"));
+const mended = [agent("check", stray), agent("check", stray, "--fix"), agent("check", stray)];
+if (`${mended.map((run) => run.status)}` !== "0,0,0" || !mended[0].stdout.includes("Fix: make it 2..5") || !mended[1].stdout.includes("Fixed one thing") || mended[2].stdout.includes("uml-count") || JSON.parse(readFileSync(stray, "utf8")).edges[0].endLabel !== "2..5") fail("better-diagrams check --fix should make the change its checks offer", mended.map((run) => run.stdout + run.stderr).join("\n"));
+
 // A picture: an SVG needs nothing, a PNG a browser. A machine with none is told what to install.
 const svg = agent("render", "smoke.json", "--out", "smoke.svg");
 if (svg.status !== 0 || !readFileSync(join(work, "smoke.svg"), "utf8").includes("Smoke")) fail("better-diagrams render should draw an SVG", svg.stdout + svg.stderr);

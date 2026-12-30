@@ -147,6 +147,9 @@ import {
 } from "../WelcomeModal";
 import { SequenceContext, type SequenceContextValue, type SequenceMenuTarget } from "./context";
 import { bringIntoView } from "./into-view";
+import { showBox } from "../show-box";
+import { CHECKS_MENU_CAP, ChecksPanel, fixDone, type ChecksState } from "../ChecksPanel";
+import { SEQUENCE_LINT_RULES, applySequenceFix, ignoreSequenceFinding, lintSequence, type SequenceFinding, type SequenceRuleDef } from "../../contract/sequence-lint";
 import { SequenceMenu, type SequenceMenuActions, type SequenceMenuState } from "./SequenceMenu";
 import { CONTROLS_FIT, FIT_MARGIN, clampMenu } from "../studio-utils";
 import { SEQUENCE_NODE_TYPES } from "./SequenceNodes";
@@ -276,7 +279,7 @@ export interface SequenceStudioProps {
   /**
    * Which of the editor's own controls to show — same contract as the
    * architecture editor. This editor has `toolbar`, `brand`, `ai`, `insert`,
-   * `history`, `view`, `timeline`, `zoom`, `export`, `import`, `save`,
+   * `history`, `view`, `checks`, `timeline`, `zoom`, `export`, `import`, `save`,
    * `inspector`, `contextMenu`, `canvasControls` and `hints`; the other names
    * are the architecture editor's alone, and do nothing here.
    */
@@ -334,6 +337,8 @@ export interface SequenceStudioProps {
    */
   onSelectionChange?: (selection: SequenceSelection) => void;
   toolbarExtras?: ReactNode;
+  /** Checks of the host's own, beside the built-in ones; null takes a built-in one away. */
+  lintRules?: Readonly<Record<string, SequenceRuleDef | null>>;
   inspectorExtras?: ReactNode;
   className?: string;
   style?: CSSProperties;
@@ -449,6 +454,7 @@ function SequenceInner({
   hostHistory,
   onSelectionChange: onHostSelectionChange,
   toolbarExtras,
+  lintRules,
   inspectorExtras,
   className,
   style,
@@ -494,7 +500,7 @@ function SequenceInner({
   );
   const [selectedNodeIds, setSelectedNodeIds] = useState<string[]>([]);
   const [selectedEdgeIds, setSelectedEdgeIds] = useState<string[]>([]);
-  const [openMenu, setOpenMenu] = useState<"files" | "insert" | "view" | "export" | "import" | null>(null);
+  const [openMenu, setOpenMenu] = useState<"files" | "insert" | "view" | "checks" | "export" | "import" | null>(null);
   /** The `?` shortcuts sheet — the same one the architecture editor shows. */
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [toast, setToast] = useState("");
@@ -506,6 +512,7 @@ function SequenceInner({
   const [saving, setSaving] = useState(false);
   const [zoom, setZoom] = useState(1);
   const [panelOpen, setPanelOpen] = useState(false);
+  const [checksPanel, setChecksPanel] = useState<ChecksState | null>(null);
   const [busy, setBusy] = useState(false);
   const [genError, setGenError] = useState("");
   /** What the last reply asked for that isn't in the picture, a sentence each. */
@@ -892,7 +899,6 @@ function SequenceInner({
     },
     [setNodes, setEdges],
   );
-
   /**
    * The lifelines left to right, in flow x, as the canvas has them now: the
    * ones on show, or with `all` also those the timeline hides, whose columns
@@ -1457,6 +1463,30 @@ function SequenceInner({
   // Declared above the key handler on purpose: the handler names
   // `timelineActive` in its dependency array, which is evaluated during render.
   const template = templateRef.current;
+
+  const rules = useMemo(
+    () => Object.fromEntries(Object.entries({ ...SEQUENCE_LINT_RULES, ...lintRules }).filter((entry): entry is [string, SequenceRuleDef] => entry[1] !== null)),
+    [lintRules],
+  );
+  const findings = useMemo(() => (ui.checks ? lintSequence(template, rules) : []), [template, rules, ui.checks]);
+  /** Pick what a finding is about and bring it into view, at the zoom it is read at. */
+  const jumpToFinding = useCallback(
+    (finding: SequenceFinding) => {
+      const t = templateRef.current;
+      const messages = finding.edgeIds ?? [];
+      selectOnly(messages.length ? [] : (finding.nodeIds ?? []), messages);
+      const ids = new Set(messages.length ? t.messages.flatMap((m) => (messages.includes(m.id) ? [m.from, m.to] : [])) : finding.nodeIds);
+      const box = flow.getNodesBounds(flow.getNodes().filter((n) => ids.has(n.id)));
+      const rows = sequenceRows(t).y;
+      const ys = t.messages.flatMap((m, i) => (messages.includes(m.id) ? [rows[i]!] : []));
+      // A message is a line under its label; who it is between is up at the top, and may be far off.
+      const row = (from: number, to: number) => ({ ...box, y: from - 40, height: to - from + 60 });
+      const canvas = rootRef.current?.querySelector(".as-canvas");
+      if (ys.length) showBox(flow, canvas, row(Math.min(...ys), Math.max(...ys)), row(ys[0]!, ys[0]!));
+      else showBox(flow, canvas, box);
+    },
+    [flow, selectOnly],
+  );
   const autonumber = template.meta?.autonumber === true;
   const versionTag = template.meta?.versionTag;
   const versionTagPosition: VersionTagPosition = template.meta?.versionTagPosition ?? "top-left";
@@ -1908,7 +1938,7 @@ function SequenceInner({
   }, [openMenu]);
 
   const toggleMenu = useCallback(
-    (id: "files" | "insert" | "view" | "export" | "import") =>
+    (id: "files" | "insert" | "view" | "checks" | "export" | "import") =>
       setOpenMenu((cur) => (cur === id ? null : id)),
     [],
   );
@@ -2308,7 +2338,10 @@ function SequenceInner({
             <button
               type="button"
               className={`as-btn ${panelOpen ? "as-btn--on" : "as-btn--primary"}`}
-              onClick={() => setPanelOpen((open) => !open)}
+              onClick={() => {
+                setPanelOpen((open) => !open);
+                setChecksPanel(null);
+              }}
             >
               <UiIcon name="sparkle" />
               AI
@@ -2430,6 +2463,60 @@ function SequenceInner({
                   <div className="as-menu__hint">A revision notice pinned in a corner</div>
                 </button>
               ) : null}
+            </ToolbarMenu>
+          </div>
+          ) : null}
+
+          {ui.checks ? (
+          <div className="as-toolbar__group">
+            <ToolbarMenu
+              label={findings.length ? `Checks (${findings.length})` : "Checks"}
+              icon={findings.length ? "warning" : "shield"}
+              title="Checks: calls nobody answers, bars that never end, frames that cross"
+              open={openMenu === "checks"}
+              onToggle={() => toggleMenu("checks")}
+              menuClassName="as-menu--left"
+            >
+              {findings.length === 0 ? (
+                <div className="as-menu__caption">All checks pass</div>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="as-menu__item"
+                    onClick={() => {
+                      setChecksPanel({ kind: "checks", severity: "all", query: "" });
+                      setPanelOpen(false);
+                      setOpenMenu(null);
+                    }}
+                  >
+                    <div className="as-menu__label">Show all {findings.length} in a panel</div>
+                    <div className="as-menu__hint">Grouped by rule, filtered, ignored, fixed, downloaded</div>
+                  </button>
+                  {findings.slice(0, CHECKS_MENU_CAP).map((finding) => (
+                    <button
+                      key={`${finding.rule}:${finding.about}`}
+                      type="button"
+                      role="menuitem"
+                      className="as-menu__item"
+                      onClick={() => {
+                        jumpToFinding(finding);
+                        setOpenMenu(null);
+                      }}
+                    >
+                      <div className="as-menu__label">
+                        <span className={`as-lint as-lint--${finding.severity}`} aria-hidden="true">
+                          ●
+                        </span>{" "}
+                        {rules[finding.rule]?.label ?? finding.rule}
+                      </div>
+                      <div className="as-menu__hint">{finding.message}</div>
+                    </button>
+                  ))}
+                  {findings.length > CHECKS_MENU_CAP ? <div className="as-menu__caption">… and {findings.length - CHECKS_MENU_CAP} more in the panel</div> : null}
+                </>
+              )}
             </ToolbarMenu>
           </div>
           ) : null}
@@ -2567,6 +2654,29 @@ function SequenceInner({
         ) : null}
 
         <div className="as-canvas">
+          {checksPanel && ui.checks ? (
+            <ChecksPanel
+              state={checksPanel}
+              findings={findings}
+              ruleInfo={(rule) => rules[rule] ?? { label: rule }}
+              nodeLabel={(id) => template.participants.find((p) => p.id === id)?.label ?? id}
+              canEdit={!readOnly}
+              ignoreTitle={(f) => `Not this one: ${f.rule} is kept for the others`}
+              onChange={(patch) => setChecksPanel((now) => now && { ...now, ...patch })}
+              onJump={jumpToFinding}
+              onIgnore={(f) => {
+                applyTemplate(ignoreSequenceFinding(templateRef.current, f));
+                showToast(`Ignored: ${rules[f.rule]?.label ?? f.rule}`);
+              }}
+              onFix={(f) => {
+                if (!f.fix) return;
+                applyTemplate(applySequenceFix(templateRef.current, f.fix));
+                showToast(fixDone(f.fix.label));
+              }}
+              onDownload={ui.export ? (csv) => download(new Blob([csv], { type: "text/csv" }), "checks.csv") : undefined}
+              onClose={() => setChecksPanel(null)}
+            />
+          ) : null}
           {panelOpen && generate && !readOnly ? (
             <div className="as-panel">
               <div className="as-panel__head">

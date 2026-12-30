@@ -57,7 +57,7 @@ export function groupFindings<F extends { rule: string }>(findings: readonly F[]
 }
 
 /** The findings as CSV: one row each. */
-export function findingsCsv(findings: readonly LintFinding[], ruleLabel: (rule: string) => string, nodeLabel: (id: string) => string): string {
+export function findingsCsv(findings: ReadonlyArray<Omit<LintFinding, "fix">>, ruleLabel: (rule: string) => string, nodeLabel: (id: string) => string): string {
   return csvText(
     ["Severity", "Rule", "Message", "Tables", "Columns"],
     findings.map((f) => [

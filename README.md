@@ -241,6 +241,27 @@ Petri nets.
 | `dfd-boundary` | a flow that crosses a trust boundary without saying how it is protected (`tech`) |
 | `gsn-unsupported` | a goal or strategy with nothing under it, unless tagged `undeveloped` |
 | `ft-gate-causes` | a gate with fewer than two causes |
+| `flow-decision` | a question with one way out, or an answer that doesn't say which it is |
+| `flow-unreached` | a step nothing leads to, once the chart says where it starts |
+| `flow-dead-end` | a step or a state that leads nowhere, once the chart says where it ends |
+| `lane-missing` | a step of a pool that is in none of its lanes |
+| `state-ambiguous` | a state with two ways out on one event |
+| `bpmn-ends` | work that goes into a start, or on from an end |
+| `bpmn-pools` | the order of work crossing from one pool to another, or a message inside one *(fix)* |
+| `bpmn-gateway` | a gateway that neither parts the work nor brings it together, or that waits for what is no event |
+| `bpmn-boundary` | an event on a step's edge with nothing after it, or with work going into it |
+| `uml-circle` | a class that is, through others, a kind of itself |
+| `uml-interface` | a class that extends an interface, or a line from an interface to a class *(fix)* |
+| `uml-count` | a multiplicity that can't be, such as `5..2` *(fix)* |
+| `archimate-relation` | a relationship ArchiMate doesn't have between two kinds of element *(fix, when it is only the wrong way round)* |
+| `sysml-open` | a requirement nothing satisfies or verifies, where the others are |
+| `same-id` | two requirements or claims with one id |
+| `dfd-levels` | a flow into a process that nothing on the level inside takes, or out of it that nothing gives |
+| `map-loose` | a topic beside a mind map or a fishbone, and on no branch of it |
+
+They ask only what the notation is firm on, are warnings and never errors, and leave a diagram that is only begun
+alone. Where there is one right answer the finding has a **Fix**; an agent makes them with the build tool's
+`fix_checks`, and a terminal with `better-diagrams check --fix`.
 
 ## Using it
 
@@ -3770,6 +3791,7 @@ npx @mosphere/better-diagrams prompt tasks                         # or for a ta
 npx @mosphere/better-diagrams prompt --clouds aws --methods idef0  # with a cloud's components, or a method's
 npx @mosphere/better-diagrams prompt --out /tmp/format.md          # into a file, for an agent to read
 npx @mosphere/better-diagrams check docs/*.json                    # what the editor would drop or change, and what its Checks find
+npx @mosphere/better-diagrams check docs/*.json --fix              # and make each change its Checks offer
 npx @mosphere/better-diagrams render docs/Context.json             # a picture of it: docs/Context.png
 npx @mosphere/better-diagrams import notes.md --as mind-map        # an indented list as a diagram: notes.json
 npx @mosphere/better-diagrams compare docs/Context.json            # it arranged up to four ways, side by side
@@ -3780,7 +3802,8 @@ npx @mosphere/better-diagrams mcp docs                             # the same an
 `check` exits 1 when a file has a line to a box that isn't there, a misspelt key, a kind that isn't
 built in (`--kinds` names your own), or anything else that wouldn't survive a save, and 2 for a file
 that isn't a diagram; `--json` answers as JSON. It also prints what the editor's **Checks** would find,
-which doesn't change the exit code. It says nothing about how the picture looks: that is `bd-layout lint`. A folder that is really called `check` or `prompt` opens as `./check`.
+which doesn't change the exit code. `--fix` makes the change each of those offers where it has one, and writes the
+file, unless the editor would drop something from it. It says nothing about how the picture looks: that is `bd-layout lint`. A folder that is really called `check` or `prompt` opens as `./check`.
 
 `render` draws a file as the editor does and prints where it put the picture. `--out` names it, a `.png`
 or an `.svg`; `--level <id>` draws the inside of a box; `--theme dark`, `--look technical` and `--scale`
@@ -3851,7 +3874,29 @@ One element can opt out with a **tag**: `lint-ignore` silences every rule on it,
 `lint-ignore:no-orphans` silences one. A tag rather than a schema field because that is where
 "this is deliberate, stop telling me" already lives in the document — it survives every
 round-trip and shows in the tag filter, so a reader can see what has been excused and why the
-Checks count is what it is. The built-in rules also know what is *not* a component: a retry
+Checks count is what it is.
+
+Where a finding has one right answer it carries a `fix`, which the panel's **Fix** button makes in one undoable
+edit. `applyLintFix(template, finding.fix)` makes it in code, and `applyLintFixes(template, check)` makes them all.
+A rule of your own offers one the same way: `fix: { kind: "edit", label: "Make it async", edges: { [id]: { style:
+"dashed" } } }`, with `null` to take a field away.
+
+A sequence diagram has checks of its own, in the same menu and panel:
+
+| Rule | Finds |
+|---|---|
+| `seq-unanswered` | a synchronous call nothing answers, where the others are answered |
+| `seq-reply` | a reply to somebody who asked nothing |
+| `seq-bar` | an activation bar that runs on after its participant's part is over *(fix)* |
+| `seq-frames` | two frames that cut through each other |
+| `seq-one-branch` | an `alt` with one branch *(fix: make it an `opt`)* |
+| `seq-silent` | a participant no message comes to or goes from |
+
+`lintSequence(sequence)` runs them, and `<SequenceStudio lintRules={{ … }}>` adds yours or, with `null`, takes one
+away. A sequence has no tags, so what is meant is listed in `meta.lintIgnore`: a rule's name, or `rule:id` for one
+message, bar, frame or participant.
+
+The built-in rules also know what is *not* a component: a retry
 self-loop is not a cycle, a `direction: "none"` association is not a call, and nobody owns a
 decision diamond or the dot at the end of a dangling arrow.
 

@@ -319,3 +319,47 @@ describe("buildDiagram", () => {
     expect(await reason({ op: "connect", from: "ship", to: "bill", lag: 2 })).toMatch(/^dependency and lag are for lines between tasks/);
   });
 });
+
+describe("buildDiagram: fix_checks", () => {
+  const model = {
+    version: 1,
+    nodes: [box("a", "Order", 0, 0, { kind: "uml-class" }), box("b", "Line", 300, 0, { kind: "uml-class" }), box("i", "Payable", 0, 300, { kind: "uml-interface" })],
+    edges: [line("a", "b", { endLabel: "5..2" }), line("a", "i", { relation: "uml-generalization" })],
+  };
+
+  it("makes what the checks have one right answer for, and names it", async () => {
+    const { text, report, refused } = await buildDiagram("model.json", json(model), { ops: [{ op: "fix_checks" }] });
+    expect(refused).toEqual([]);
+    const doc = parsed(text) as unknown as { edges: Array<Record<string, unknown>> };
+    expect(doc.edges.map((e) => [e.endLabel, e.relation])).toEqual([["2..5", undefined], [undefined, "uml-realization"]]);
+    expect(report).toContain('put right 2 findings: uml-count ("5..2" ends before it starts');
+    expect(report).toContain("make it a realization");
+    expect(report).toContain("Nothing that was there moved.");
+  });
+
+  it("makes one rule's, or one box's", async () => {
+    const only = async (op: Record<string, unknown>) => (parsed((await buildDiagram("model.json", json(model), { ops: [{ op: "fix_checks", ...op }] })).text) as unknown as { edges: Array<Record<string, unknown>> }).edges.map((e) => [e.endLabel, e.relation]);
+    expect(await only({ rule: "uml-count" })).toEqual([["2..5", undefined], [undefined, "uml-generalization"]]);
+    expect(await only({ id: "i" })).toEqual([["5..2", undefined], [undefined, "uml-realization"]]);
+  });
+
+  it("says why it changed nothing", async () => {
+    const reason = async (op: Record<string, unknown>) => (await buildDiagram("shop.json", json(shop), { ops: [op] })).refused[0]!.reason;
+    expect(await reason({ op: "fix_checks" })).toBe("no check here has a fix of its own to make");
+    expect(await reason({ op: "fix_checks", rule: "tidy" })).toBe('no check is called "tidy": validate_better_diagram names each one it finds');
+  });
+
+  it("works on a sequence, which nothing else here does", async () => {
+    const talk = {
+      version: 1,
+      participants: [{ id: "a", label: "Web" }, { id: "b", label: "API" }],
+      messages: [{ id: "m1", from: "a", to: "b", label: "ask" }, { id: "m2", from: "b", to: "a", label: "answer", style: "reply" }],
+      fragments: [{ id: "f", kind: "alt", label: "signed in", from: "m1", to: "m2" }],
+    };
+    const { text, report } = await buildDiagram("talk.json", json(talk), { ops: [{ op: "fix_checks" }] });
+    expect(JSON.parse(text!).fragments[0].kind).toBe("opt");
+    expect(report).toBe('In talk.json:\n1. fix_checks: put right 1 finding: seq-one-branch (The alt "signed in" has one branch): make it an opt.');
+    expect((await buildDiagram("talk.json", text!, { ops: [{ op: "fix_checks" }] })).report).toBe("Nothing was changed in talk.json: no check here has a fix of its own to make.");
+    expect((await buildDiagram("talk.json", json(talk), { ops: [{ op: "fix_checks" }, { op: "add_below", id: "a", label: "x" }] })).report).toContain("fix_checks alone works on one");
+  });
+});

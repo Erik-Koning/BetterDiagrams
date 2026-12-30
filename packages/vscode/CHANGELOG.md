@@ -22,6 +22,9 @@
   dependency; the critical path goes by dates; drag a bar's edge to change its dates, and move later work along in one
   step. Export a roadmap as a Mermaid Gantt chart. `#betterDiagramsBuild` can set the baseline and move work along, and
   `#betterDiagramsUpdateState` reports progress.
+- **Checks that know the notation**: flow charts, state machines, BPMN, UML, ArchiMate, SysML, data flow diagrams, mind
+  maps and plans, and sequence diagrams, which had none. Many come with a **Fix**. `#betterDiagramsValidate` says which,
+  and `#betterDiagramsBuild` makes them with `fix_checks`.
 - **Fixed:** double-clicking a box could type into the inspector that opened under the pointer.
 - **Fixed:** ⌘S while a box is being named saves the name too. The file was saved without it.
 - **Fixed:** PowerPoint reported some exported decks as damaged and lost the slide.

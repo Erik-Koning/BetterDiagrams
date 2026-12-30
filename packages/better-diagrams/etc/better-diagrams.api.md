@@ -193,6 +193,24 @@ export function analysisId(title: string, existing: readonly Pick<SavedAnalysis,
 export const ANNOTATION_KINDS: readonly string[];
 
 // @public
+export function applyLintFix(doc: DiagramTemplate, fix: LintFix, options?: LintFixOptions): DiagramTemplate;
+
+// @public
+export const applyLintFixes: (doc: DiagramTemplate, check: (doc: DiagramTemplate) => readonly LintFinding[], options?: LintFixOptions) => {
+    doc: DiagramTemplate;
+    made: LintFinding[];
+};
+
+// @public
+export function applySequenceFix(t: SequenceTemplate, fix: SequenceFix): SequenceTemplate;
+
+// @public
+export const applySequenceFixes: (t: SequenceTemplate, check?: (t: SequenceTemplate) => readonly SequenceFinding[]) => {
+    doc: SequenceTemplate;
+    made: SequenceFinding[];
+};
+
+// @public
 export function applyStatePatch<D extends PatchableDoc>(doc: D, patchRaw: unknown, opts?: StatePatchOptions): StatePatchResult<D>;
 
 // @public
@@ -3247,6 +3265,9 @@ export type IconPaths = readonly string[];
 export function iconPaths(registry: ResolvedRegistry, icon: IconName): IconPaths | undefined;
 
 // @public
+export function ignoreSequenceFinding(t: SequenceTemplate, finding: Pick<SequenceFinding, "rule" | "about">, all?: boolean): SequenceTemplate;
+
+// @public
 export function impactChain(result: ImpactResult, nodeId: string): GraphWalk | null;
 
 // @public
@@ -3863,6 +3884,17 @@ export type LinkKind = (typeof LINK_KINDS)[number];
 // @public
 export const LINT_IGNORE_TAG = "lint-ignore";
 
+// @public
+export interface LintEdit {
+    // (undocumented)
+    edges?: Readonly<Record<string, Readonly<Record<string, unknown>>>>;
+    // (undocumented)
+    kind: "edit";
+    label: string;
+    // (undocumented)
+    nodes?: Readonly<Record<string, Readonly<Record<string, unknown>>>>;
+}
+
 // @public (undocumented)
 export interface LintFinding extends LintIssue {
     // (undocumented)
@@ -3888,7 +3920,14 @@ export type LintFix = {
     key: "kind" | "icon";
     from: string;
     to: string;
-};
+} | LintEdit;
+
+// @public (undocumented)
+export interface LintFixOptions {
+    hasIcon?: (icon: string | undefined) => boolean;
+    iconOf?: (kind: string) => string | undefined;
+    reference?: RelationKindDef;
+}
 
 // @public (undocumented)
 export function lintIgnored(n: {
@@ -3929,6 +3968,9 @@ export interface LintRuleDef {
     // (undocumented)
     severity: LintSeverity;
 }
+
+// @public
+export function lintSequence(t: SequenceTemplate, rules?: Readonly<Record<string, SequenceRuleDef>>): SequenceFinding[];
 
 // @public (undocumented)
 export type LintSeverity = "error" | "warning" | "info";
@@ -5787,6 +5829,9 @@ export type SeqRFNode = {
     data: Record<string, unknown>;
 };
 
+// @public (undocumented)
+export const SEQUENCE_LINT_RULES: Readonly<Record<string, SequenceRuleDef>>;
+
 // @public
 export interface SequenceDiff {
     // (undocumented)
@@ -5809,8 +5854,50 @@ export interface SequenceDiff {
     };
 }
 
+// @public (undocumented)
+export interface SequenceFinding extends SequenceIssue {
+    // (undocumented)
+    rule: string;
+    // (undocumented)
+    severity: LintSeverity;
+}
+
+// @public
+export interface SequenceFix {
+    // (undocumented)
+    activations?: Readonly<Record<string, Readonly<Partial<Record<keyof SeqActivation, unknown>>>>>;
+    // (undocumented)
+    fragments?: Readonly<Record<string, Readonly<Partial<Record<keyof SeqFragment, unknown>>>>>;
+    // (undocumented)
+    kind: "edit";
+    label: string;
+}
+
 // @public
 export function sequenceFromTemplate(arch: DiagramTemplate): SequenceTemplate;
+
+// @public (undocumented)
+export interface SequenceIssue {
+    about: string;
+    edgeIds?: string[];
+    // (undocumented)
+    fix?: SequenceFix;
+    // (undocumented)
+    message: string;
+    nodeIds?: string[];
+}
+
+// @public (undocumented)
+export interface SequenceRuleDef {
+    // (undocumented)
+    check(template: SequenceTemplate): SequenceIssue[];
+    // (undocumented)
+    description?: string;
+    // (undocumented)
+    label: string;
+    // (undocumented)
+    severity: LintSeverity;
+}
 
 // @public
 export interface SequenceSelection {
@@ -5867,6 +5954,7 @@ export interface SequenceStudioProps {
     hostHistory?: HostHistory;
     // (undocumented)
     inspectorExtras?: ReactNode;
+    lintRules?: Readonly<Record<string, SequenceRuleDef | null>>;
     mode?: StudioMode;
     onAiModelChange?: (id: string) => void;
     onChange?: (template: SequenceTemplate) => void;

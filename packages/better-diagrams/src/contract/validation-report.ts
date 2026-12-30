@@ -16,9 +16,9 @@
  * exactly `validateTemplate(raw, opts)`.
  */
 import { ATTACHED_SIDES } from "./attached";
-import { CHART_AT_KEYS, CHART_AXES_KEYS, CHART_AXIS_KEYS, CHART_BAND_KEYS, CHART_USES, isBanded, isChartKind } from "./charts";
+import { CHART_AT_KEYS, CHART_AXES_KEYS, CHART_AXIS_KEYS, CHART_BAND_KEYS, CHART_USES, isBanded, isChartKind, type ChartAxes } from "./charts";
 import { NODE_MARKERS } from "./markers";
-import { isTopicKind } from "./trees";
+import { isBranch, isTopicKind } from "./trees";
 import {
   ANNOTATION_KINDS,
   c4LevelFrom,
@@ -236,7 +236,7 @@ export function validateTemplateReport(raw: unknown, opts: ValidateOptions = {})
   // ── Nodes ──
   const finalIds = new Set(template.nodes.map((node) => node.id));
   const byFinalId = new Map(template.nodes.map((node) => [node.id, node]));
-  const chartAxes = (said: unknown, at: string) => {
+  const chartAxes = (said: unknown, at: string, read: ChartAxes | undefined) => {
     if (typeof said === "string") {
       if (!(CHART_USES as readonly string[]).includes(said)) add("unknown-value", at, `${show(said)} isn't a ready-made chart (${CHART_USES.join(", ")}), so the chart has two plain scales.`);
       return;
@@ -249,7 +249,12 @@ export function validateTemplateReport(raw: unknown, opts: ValidateOptions = {})
       if (!isObj(axis)) continue;
       unknownKeys(axis, CHART_AXIS_KEYS, `${at}/${which}`, "axis");
       list(axis.bands).forEach((band, i) => {
-        if (isObj(band)) unknownKeys(band, CHART_BAND_KEYS, `${at}/${which}/bands/${i}`, which === "x" ? "column" : "row");
+        const bat = `${at}/${which}/bands/${i}`;
+        if (isObj(band)) unknownKeys(band, CHART_BAND_KEYS, bat, which === "x" ? "column" : "row");
+        const name = String((isObj(band) ? band.name : band) ?? "").trim();
+        const kept = list(axis.bands).length === read?.[which].bands?.length ? read[which].bands[i]!.name : name;
+        if (name && list(axis.bands).slice(0, i).some((b) => String((isObj(b) ? b.name : b) ?? "").trim().toLowerCase() === name.toLowerCase()))
+          add("duplicate-id", bat, `There is a ${which === "x" ? "column" : "row"} called ${show(name)} already, and a box says by name which it is in, so this one became ${show(kept)}.`);
       });
     }
   };
@@ -300,12 +305,19 @@ export function validateTemplateReport(raw: unknown, opts: ValidateOptions = {})
     }
     if (given(node.axes)) {
       if (!isChartKind(out.kind)) add("not-applicable", `${at}/axes`, `"axes" applies to a chart only, and this node is a "${out.kind}", so it was dropped.`);
-      else chartAxes(node.axes, `${at}/axes`);
+      else chartAxes(node.axes, `${at}/axes`, out.axes);
     }
     if (given(node.at)) {
       const chart = out.parentId ? byFinalId.get(out.parentId) : undefined;
       if (isObj(node.at)) unknownKeys(node.at, CHART_AT_KEYS, `${at}/at`, "chart value");
       if (!chart || !isChartKind(chart.kind)) add("not-applicable", `${at}/at`, `"at" says what a box in a chart is worth, and this one is in no chart, so it was dropped.`);
+      else if (isObj(node.at)) {
+        const said = node.at;
+        for (const axis of ["x", "y"] as const) {
+          if (given(said[axis]) || given(node[axis]) || out.at?.[axis] === undefined) continue;
+          add("unknown-value", `${at}/at`, `It doesn't say its ${axis}, so it was put at ${show(out.at[axis])}.`);
+        }
+      }
       // A value the chart hasn't got is kept as it was said: the checks point at it (lint.ts, "chart-values").
     } else if (out.at && !given(node.x) && !given(node.y)) {
       add("unknown-value", `${at}/at`, `It is on a chart and doesn't say what it is worth ("at"), so it was put in the ${isBanded(byFinalId.get(out.parentId!)!.axes!.x) ? "first column" : "middle"}.`);
@@ -418,6 +430,10 @@ export function validateTemplateReport(raw: unknown, opts: ValidateOptions = {})
     unknownKeys(edge, EDGE_KEYS, at, "edge");
     if (given(edge.id) && out.id !== String(edge.id)) {
       add("duplicate-id", `${at}/id`, `Edge id "${String(edge.id)}" was already used, so this one became "${out.id}".`);
+    }
+    if (isBranch(edge.relation as string | undefined) && out.relation !== edge.relation) {
+      const under = template.edges.find((e) => isBranch(e.relation) && e.target === out.target && e.id !== out.id);
+      add("unknown-value", `${at}/relation`, out.relation ? `${show(out.target)} is ${under ? `under ${show(under.source)} already` : "further up the same map"}, and a topic is in one place, so this line became a link.` : `A branch joins two topics of one map, so this became a plain line.`);
     }
     vocab(edge, "style", EDGE_STYLES, at, `it is drawn solid`);
     vocab(edge, "color", EDGE_COLORS, at, `it is drawn slate`);

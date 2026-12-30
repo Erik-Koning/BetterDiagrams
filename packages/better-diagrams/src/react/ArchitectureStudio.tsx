@@ -129,6 +129,9 @@ import {
   type DiagramZone,
 } from "../contract/zones";
 import { lintTemplate, type LintFinding } from "../contract/lint";
+import { applyLintFix } from "../contract/lint-fix";
+import { around, showBox } from "./show-box";
+import { CHECKS_MENU_CAP, fixDone } from "./ChecksPanel";
 import { templateReplyLosses } from "../contract/reply-losses";
 import { diffTemplates, nodeMoves, type NodeMove, type TemplateDiff } from "../contract/diff";
 import { setTaskState, setTaskStates, taskState, taskStateChanges, taskStatesOf } from "../contract/task-states";
@@ -434,8 +437,6 @@ const ALIGN_TOL = 6;
 
 /** No row marked — one shared empty set, so an unchanged "nothing" never re-renders the rows. */
 const NO_FIELDS: ReadonlySet<string> = new Set();
-/** Findings the Checks menu lists before it points at the panel. */
-const CHECKS_MENU_CAP = 30;
 
 // ─── Props ───────────────────────────────────────────────────────────────────
 
@@ -3547,50 +3548,19 @@ function StudioInner({
     },
     [applyTemplate, showToast],
   );
-  /** Apply a finding's fix: draw the reference a column's name implies, tag a column, or put a misspelt kind right. */
+  /** Apply a finding's fix, whatever it is, as one undoable edit. */
   const fixFinding = useCallback(
     (finding: LintFinding) => {
-      const fix = finding.fix;
-      if (fix?.kind === "tag-field") {
-        const doc = templateRef.current;
-        let done = false;
-        const nodes = doc.nodes.map((n) => {
-          if (n.id !== fix.field.nodeId || !n.fields?.some((f) => f.id === fix.field.fieldId)) return n;
-          done = true;
-          return { ...n, fields: n.fields.map((f) => (f.id === fix.field.fieldId ? { ...f, tags: [...new Set([...(f.tags ?? []), fix.tag])] } : f)) };
-        });
-        if (!done) return;
-        applyTemplate({ ...doc, nodes }, { fit: false });
-        showToast(`Tagged ${fix.field.fieldId} ${fix.tag}`);
-        return;
-      }
-      if (fix?.kind === "respell") {
-        const doc = templateRef.current;
-        const { key, from, to } = fix;
-        const icon = key === "kind" ? kindDef(registry, to).icon : to;
-        const nodes = doc.nodes.map((n) => (n[key] === from ? { ...n, [key]: to, ...(key === "icon" || !iconArt(registry, n.icon) ? { icon } : {}) } : n));
-        applyTemplate({ ...doc, nodes }, { fit: false });
-        showToast(fix.label.replace(/^Change/, "Changed"));
-        return;
-      }
-      if (fix?.kind !== "draw-reference") return;
+      if (!finding.fix) return;
       const doc = templateRef.current;
-      const key = referencedKey(doc, { label: "", nodeId: fix.to });
-      const base = `${fix.from.nodeId}::${fix.from.fieldId}::${fix.to}`;
-      let id = base;
-      for (let n = 2; doc.edges.some((e) => e.id === id); n++) id = `${base}-${n}`;
-      const edge = {
-        id,
-        source: fix.from.nodeId,
-        target: fix.to,
-        label: "",
-        ...relationDressing(relationDef(registry, "reference")),
-        relation: "reference",
-        startField: fix.from.fieldId,
-        ...(key ? { endField: key.fieldId } : {}),
-      } as DiagramTemplate["edges"][number];
-      applyTemplate({ ...doc, edges: [...doc.edges, edge] }, { fit: false });
-      showToast(fix.label.replace(/^Draw/, "Drew"));
+      const fixed = applyLintFix(doc, finding.fix, {
+        iconOf: (kind) => kindDef(registry, kind).icon,
+        hasIcon: (icon) => !!iconArt(registry, icon),
+        reference: relationDef(registry, "reference"),
+      });
+      if (fixed === doc) return;
+      applyTemplate(fixed, { fit: false });
+      showToast(fixDone(finding.fix.label));
     },
     [applyTemplate, registry, showToast],
   );
@@ -4247,16 +4217,12 @@ function StudioInner({
         : templateRef.current.edges
             .filter((e) => edgeIds.has(e.id))
             .flatMap((e) => [e.source, e.target]);
-      const first = aimAt.find((id) => flow.getInternalNode(id));
-      if (first) {
-        const internal = flow.getInternalNode(first)!;
-        const abs = internal.internals.positionAbsolute;
-        const w = (internal.measured?.width as number) ?? 170;
-        const h = (internal.measured?.height as number) ?? 76;
-        void flow.setCenter(abs.x + w / 2, abs.y + h / 2, {
-          zoom: Math.max(flow.getViewport().zoom, 0.9),
-          duration: 300,
-        });
+      const shown = aimAt.flatMap((id) => {
+        const internal = flow.getInternalNode(id);
+        return internal ? [{ ...internal.internals.positionAbsolute, width: internal.measured?.width ?? 170, height: internal.measured?.height ?? 76 }] : [];
+      });
+      if (shown.length) {
+        showBox(flow, canvasRef.current, around(shown), shown[0]);
         return;
       }
       // Nothing to aim at is on this canvas: it lives inside a collapsed

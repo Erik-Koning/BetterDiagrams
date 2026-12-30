@@ -41,12 +41,26 @@ const NOT_SOFTWARE: ReadonlySet<string> = new Set([ACTOR_KIND, ICON_KIND]);
 /**
  * A fix for a finding, applied as one undoable edit: draw the reference a
  * column's name implies, to that table's key; give a column a tag; or put a
- * known kind or icon where a misspelt one stands, on every box that has it.
+ * known kind or icon where a misspelt one stands, on every box that has it; or
+ * change fields of the boxes and lines it names.
  */
 export type LintFix =
   | { kind: "draw-reference"; label: string; from: FieldRef; to: string }
   | { kind: "tag-field"; label: string; field: FieldRef; tag: string }
-  | { kind: "respell"; label: string; key: "kind" | "icon"; from: string; to: string };
+  | { kind: "respell"; label: string; key: "kind" | "icon"; from: string; to: string }
+  | LintEdit;
+
+/**
+ * A fix that is a change to boxes and lines, by id: each field given takes the
+ * place of what is there, and null takes it away. `applyLintFix` makes it.
+ */
+export interface LintEdit {
+  kind: "edit";
+  /** What it does, as a button says it: "Turn it round". */
+  label: string;
+  nodes?: Readonly<Record<string, Readonly<Record<string, unknown>>>>;
+  edges?: Readonly<Record<string, Readonly<Record<string, unknown>>>>;
+}
 
 /** One problem a rule found. The rule id and default severity are stamped on by `lintTemplate`. */
 export interface LintIssue {

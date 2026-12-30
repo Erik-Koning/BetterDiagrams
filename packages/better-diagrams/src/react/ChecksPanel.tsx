@@ -18,21 +18,34 @@ export interface ChecksState {
   query: string;
 }
 
-export interface ChecksPanelProps {
+/** What a check found, whichever editor's: a fix is only its words here, and the studio's to make. */
+export type CheckFinding = Omit<LintFinding, "fix"> & { fix?: { label: string } };
+
+export interface ChecksPanelProps<F extends CheckFinding = LintFinding> {
   state: ChecksState;
-  findings: readonly LintFinding[];
+  findings: readonly F[];
   ruleInfo: (rule: string) => { label: string; description?: string };
   nodeLabel: (id: string) => string;
+  /** What Ignore does, for its tooltip. Absent, the tag it puts on the box. */
+  ignoreTitle?: (finding: F) => string;
   /** Hand-authored documents only: an imported model's rows belong to its source. */
   canEdit: boolean;
   onChange: (patch: Partial<ChecksState>) => void;
-  onJump: (finding: LintFinding) => void;
-  onIgnore: (finding: LintFinding) => void;
-  onFix: (finding: LintFinding) => void;
+  onJump: (finding: F) => void;
+  onIgnore: (finding: F) => void;
+  onFix: (finding: F) => void;
   /** Absent, no Download button: the host switched exporting off. */
   onDownload?: (csv: string) => void;
   onClose: () => void;
 }
+
+/** Findings the Checks menu lists before it points at the panel. */
+export const CHECKS_MENU_CAP = 30;
+
+const DONE: Readonly<Record<string, string>> = { Change: "Changed", Draw: "Drew", End: "Ended", Make: "Made", Move: "Moved", Tag: "Tagged", Tick: "Ticked", Turn: "Turned" };
+
+/** What a fix's button says it will do, once it is done: "Turn it round" is "Turned it round". */
+export const fixDone = (label: string): string => label.replace(/^\w+/, (word) => DONE[word] ?? word);
 
 const GROUP_CAP = 300;
 const SEVERITIES: Array<{ id: ChecksState["severity"]; label: string }> = [
@@ -42,7 +55,7 @@ const SEVERITIES: Array<{ id: ChecksState["severity"]; label: string }> = [
   { id: "info", label: "Info" },
 ];
 
-export function ChecksPanel({ state, findings, ruleInfo, nodeLabel, canEdit, onChange, onJump, onIgnore, onFix, onDownload, onClose }: ChecksPanelProps) {
+export function ChecksPanel<F extends CheckFinding = LintFinding>({ state, findings, ruleInfo, nodeLabel, canEdit, ignoreTitle, onChange, onJump, onIgnore, onFix, onDownload, onClose }: ChecksPanelProps<F>) {
   const counts = { error: 0, warning: 0, info: 0 };
   for (const f of findings) counts[f.severity]++;
   const shown = filterFindings(findings, state.severity, state.query, (r) => ruleInfo(r).label);
@@ -105,7 +118,7 @@ export function ChecksPanel({ state, findings, ruleInfo, nodeLabel, canEdit, onC
                       </button>
                     ) : null}
                     {canEdit ? (
-                      <button type="button" className="as-btn as-analysis__rowaction" title={`Tag it lint-ignore:${rule}`} onClick={() => onIgnore(f)}>
+                      <button type="button" className="as-btn as-analysis__rowaction" title={ignoreTitle ? ignoreTitle(f) : `Tag it lint-ignore:${rule}`} onClick={() => onIgnore(f)}>
                         Ignore
                       </button>
                     ) : null}

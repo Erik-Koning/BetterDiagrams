@@ -67,8 +67,21 @@ All notable changes to `@mosphere/better-diagrams`. The public API is pinned in
   it had, and reads back in; importing a scheduling tool's CSV reads predecessors, percent complete and the baseline.
   A roadmap exports to Mermaid as a `gantt` chart. Example: `opening-night`.
 
+- **Checks that know each notation.** Seventeen new ones for flow charts, state machines, BPMN, UML, ArchiMate, SysML,
+  data flow diagrams and mind maps, and two for plans, from a question with an answer missing to an order of work that
+  crosses between two pools. README lists them under *Diagramming methods*. All are warnings or notes.
+- **Sequence diagrams have checks**: a call nobody answers, a reply to nothing, a bar that never ends, frames that cut
+  through each other, a choice with one branch, a participant with no part. The same menu and panel as the other editor;
+  `meta.lintIgnore` holds what is meant, and `lintRules` on `SequenceStudio` adds a host's own.
+- **Fixes for agents and scripts**: `fix_checks` in the build tool, which works on sequences too, `better-diagrams
+  check --fix`, and `applyLintFix`, `applyLintFixes`, `applySequenceFix`, `applySequenceFixes`, `lintSequence` and
+  `ignoreSequenceFinding` in the contract. A host's own rule can offer a fix with `kind: "edit"`.
+
 ### Changed
 
+- Clicking a finding shows everything it names, clear of the panel, where it went to the first box alone.
+- A chart that names two columns alike, a box on it that leaves a value out, and a topic with two branches are told of
+  when a file is read. They were put right without a word.
 - `criticalPath` goes by a plan's dates where it has them, and says which (`by`); its `weight` is then days. Give it
   `{ today }` for a fixed day. A plan without dates goes by points as before.
 - Right-angled lines of a method pack keep a long straight run only at an end that has a marker to show, so they
