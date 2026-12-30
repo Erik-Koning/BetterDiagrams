@@ -230,7 +230,7 @@ describe("the rest", () => {
     const call = session();
     expect(await call("get_better_diagrams_schema")).toContain("vault");
     expect(await call("get_better_diagrams_schema", { file: "seq.json" })).toContain("participants");
-    await expect(call("get_better_diagrams_schema", { methods: ["nope"] })).rejects.toThrow("methods is one of idef0");
+    await expect(call("get_better_diagrams_schema", { methods: ["nope"] })).rejects.toThrow("methods is one of bpmn");
   });
 
   it("takes turns, so two changes at once both land", async () => {

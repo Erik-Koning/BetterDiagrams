@@ -968,6 +968,13 @@
   cursor: pointer;
 }
 
+.as-context__chip--icon {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-family: inherit;
+}
+
 .as-context__chip:hover {
   background: var(--as-hover);
 }
@@ -1614,7 +1621,9 @@
 
 /* The end's heavy ring is its outline, so it takes the ink, not the hairline's
    faint blend; a start's ring is a hairline, a little firmer than a card's. */
-.as-node--circle-bold .as-node__silhouette-tint {
+.as-node--circle-bold .as-node__silhouette-tint,
+.as-node--circle-heavy .as-node__silhouette-tint,
+.as-node--heavy .as-node__silhouette-tint {
   stroke: var(--as-node-ink);
 }
 
@@ -1622,13 +1631,71 @@
 .as-node--circle-double .as-node__silhouette-tint,
 .as-node--diamond-cross .as-node__silhouette-tint,
 .as-node--diamond-plus .as-node__silhouette-tint,
-.as-node--diamond-ring .as-node__silhouette-tint {
+.as-node--diamond-ring .as-node__silhouette-tint,
+.as-node--diamond-event .as-node__silhouette-tint,
+.as-node--diamond-star .as-node__silhouette-tint {
   fill-opacity: 0.14;
   stroke: color-mix(in srgb, var(--as-node-accent) 70%, var(--as-border));
 }
 
 .as-node--circle-double .as-node__silhouette-detail {
   stroke: color-mix(in srgb, var(--as-node-accent) 70%, var(--as-border));
+}
+
+.as-node--circle-heavy .as-node__silhouette-tint {
+  fill-opacity: 0.14;
+}
+
+/* An event that leaves what it is on to carry on: its rings are dashed. */
+.as-node--carries-on .as-node__silhouette-tint,
+.as-node--carries-on .as-node__silhouette-detail {
+  stroke-dasharray: 4 3;
+}
+
+/* A remark: words beside a bracket, with nothing round them. Its box is there
+   to be selected and joined to, and shows only then. */
+.as-root .as-node--open .as-node__silhouette-base,
+.as-root .as-node--open .as-node__silhouette-grad,
+.as-root .as-node--open .as-node__silhouette-tint {
+  fill: none;
+  stroke: none;
+}
+
+.as-node__silhouette-open {
+  fill: none;
+  stroke: color-mix(in srgb, var(--as-node-accent) 70%, var(--as-border));
+  stroke-width: 1.5;
+}
+
+.as-root .as-node--open:hover .as-node__silhouette-tint {
+  stroke: color-mix(in srgb, var(--as-node-accent) 35%, transparent);
+  stroke-dasharray: 3 3;
+}
+
+.as-root .as-node--selected.as-node--open .as-node__silhouette-tint,
+.as-root .as-node--selected.as-node--open:hover .as-node__silhouette-tint {
+  stroke: var(--as-accent);
+  stroke-dasharray: none;
+}
+
+/* The marks along a step's foot (contract/markers.ts): again, several, more inside. */
+.as-node__markers {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.as-node__marker {
+  fill: none;
+  stroke: var(--as-node-ink);
+  stroke-width: 1.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.as-node__marker--fill {
+  fill: var(--as-node-ink);
+  stroke: none;
 }
 
 .as-node--selected.as-node--glyph .as-node__silhouette-tint {

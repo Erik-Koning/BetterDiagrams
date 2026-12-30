@@ -136,7 +136,7 @@ each. **Not covered** says where a notation goes further than this package does.
 | Method | What it shows | How it is drawn here | Not covered |
 |---|---|---|---|
 | **Flow chart (ISO 5807)** | The steps and decisions of a procedure | `terminator`, `process`, `decision`, `io`, `document`, `subprocess` · [example](templates/examples/flowchart-euclid.json) |  |
-| **Business process models (BPMN 2.0)** | A business process, with its events and gateways | `start`, `end`, `event`, the three gateways, pools and lanes · [example](templates/examples/bpmn-shipment.json) | The commonest elements, not the whole standard: no event attached to a task's edge, no event-based gateway, no choreographies or compensation, and no BPMN XML |
+| **Business process models (BPMN 2.0)** | A business process, from what sets it off to how each path ends, and what happens when a step runs late or fails | `bpmn-*` kinds with the plain gateways (`exclusive`, `parallel`, `inclusive`); pools and lanes; events on a task's edge (`attached`); `markers` along its foot · [example](templates/examples/methods/bpmn-refund.json) | No choreographies, conversations or transactions, a subprocess opens one drill in and not in place, and there is no BPMN XML |
 | **Swimlane, cross-functional flow chart** | Who does which step | `lane` containers, across the page or down it · [example](templates/examples/swimlane-approvals.json) |  |
 | **IDEF0 function model** | What an operation does, and what feeds, governs and performs each function | `idef0-*` kinds; inputs left, controls top, outputs right, mechanisms below; numbered boxes on the diagonal; decomposition by drilling in · [example](templates/examples/methods/idef0-order-fulfilment.json) | No call arrows and no tunnel parentheses |
 | **Data flow diagram (Yourdon–DeMarco)** | Where data comes from, what changes it and where it rests | `dfd-*` kinds, numbered processes, context to level n by drilling in · [example](templates/examples/methods/dfd-threat-model.json) | A process's flows aren't checked against the level inside it |
@@ -3013,6 +3013,31 @@ stored, so moving a line moves the name. `captionSides(doc)` returns it for a ho
 nodes, and `hangBelow(node)` is the room a name takes under its box, which every arrangement
 already allows for. Lines meet a diamond or a ring only at its four points.
 
+**An event on a step's edge** is what can come up while the step runs: it takes too long, it fails, a message
+arrives. Right-click a step and pick **Timer**, **Error** or **Message** under **Add on its edge**, or drag an
+event onto the edge until it holds. Pull it clear to take it off again.
+
+```json
+{ "id": "late", "kind": "bpmn-catch", "icon": "clock", "label": "2 days", "attached": { "to": "check", "side": "bottom", "at": 0.8 } }
+```
+
+- `to` is enough. `side` is `"top"`, `"right"`, `"bottom"` (the default) or `"left"`, and `at` how far along
+  it, from 0 to 1. Events that give no `at` share their side out between them.
+- Its place follows from the step, so the document's own `x`, `y` and `parentId` for it are worked out again.
+  It moves, is copied, is hidden and is deleted with its step.
+- `event` and `bpmn-catch` go on a `process`, a `subprocess` and BPMN's own tasks.
+- Arrangements set the main flow on one line and what happens on the event beside it.
+- It breaks the step off, unless its `markers` hold `"non-interrupting"`, which draws its rings dashed.
+
+**Marks along a step's foot** say how it is done: `markers` on a step takes `loop`, `parallel`, `sequential`,
+`ad-hoc` and `compensation`, in any order, and a `bpmn-subprocess` always has its plus. In the inspector they
+are the **Marks** buttons.
+
+**BPMN proper** is a [method pack](#method-packs): the ten kinds of event, tasks that say who does them, the
+event-based and complex gateways, data, annotations, and message, conditional, default and data flows. Notes
+and data stand over the step they are joined to, and are never taken for steps. The kinds in the table above
+stay as they are, for a process drawn in plain shapes.
+
 **Loops are ordinary edges.** A line from a box to itself is a loop on that box (see Self-loops
 above). A line back to an earlier step, with or without words, and a way round through another step
 and back, are edges like any other: never draw a step twice to avoid one. An arrangement keeps the
@@ -3055,7 +3080,7 @@ Mermaid gets rings for events (`((…))`, `(((…)))` for an end), a diamond for
 `subgraph` for a lane, and `flowchart TD` for a flow chart or a document that asks to read down.
 C4-PlantUML draws a lane as a boundary, like a group.
 
-Five worked examples ship in `templates/examples/`: `flowchart-euclid`, `bpmn-shipment`,
+Six worked examples ship in `templates/examples/`: `methods/bpmn-refund`, `flowchart-euclid`, `bpmn-shipment`,
 `swimlane-approvals`, `state-machine-turnstile` and `automation-job-poller` (see
 `templates/README.md`).
 

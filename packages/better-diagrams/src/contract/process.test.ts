@@ -10,6 +10,7 @@ import { arrangeBest, autoPlace, hasPlacement, polishLayout } from "./arrange";
 import { directedLayout } from "./directed";
 import { settleLines } from "./route-lines";
 import { captionSides } from "./captions";
+import { ALL_METHOD_KIND_IDS } from "./methods";
 import { hasLanes, laneLayout, lanesRun } from "./lanes";
 import { lintLayout } from "./layout-lint";
 import {
@@ -61,7 +62,7 @@ const centre = (t: DiagramTemplate, id: string) => {
 describe("the kinds a process is drawn with", () => {
   it("are node kinds, each with its shape and a size to start at", () => {
     for (const kind of [...PROCESS_KINDS, ...LANE_KINDS]) {
-      expect(NODE_KINDS, kind).toContain(kind);
+      expect([...NODE_KINDS, ...ALL_METHOD_KIND_IDS], kind).toContain(kind);
       expect(KIND_DEFAULT_SIZE[kind], kind).toBeDefined();
     }
     expect(KIND_SHAPES.subprocess).toBe("subroutine");

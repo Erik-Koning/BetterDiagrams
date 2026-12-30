@@ -85,7 +85,7 @@ export function copyFragment(
   while (grew) {
     grew = false;
     for (const node of template.nodes) {
-      if (node.parentId && selected.has(node.parentId) && !selected.has(node.id)) {
+      if (((node.parentId && selected.has(node.parentId)) || (node.attached && selected.has(node.attached.to))) && !selected.has(node.id)) {
         selected.add(node.id);
         grew = true;
       }
@@ -260,10 +260,13 @@ export function pasteFragment(
   };
 
   const nodes = fragment.nodes.map((source) => {
-    const { outside, ...node } = source;
+    const { outside, attached, ...node } = source;
     const rooted = isRoot(source);
+    // Still on its box if the box came along; copied alone, it is put on the same one, which may not be here.
+    const host = attached && (nodeMap.get(attached.to) ?? (template.nodes.some((n) => n.id === attached.to) ? attached.to : undefined));
     return {
       ...node,
+      ...(host ? { attached: { ...attached, to: host, ...(nodeMap.has(attached.to) ? {} : { at: undefined }) } } : {}),
       ...(outside && !rooted ? { outside } : {}),
       id: nodeMap.get(node.id)!,
       // Keep the parent only if it came along; otherwise the copy is on the

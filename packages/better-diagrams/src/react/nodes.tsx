@@ -9,6 +9,8 @@
  * `annotation` flags), not by a hard-coded list — see `toReactFlow`.
  */
 import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
+import { isGlobalChord } from "./keys";
 import {
   Handle,
   NodeResizer,
@@ -71,7 +73,10 @@ import {
   type DiagramEdgeData,
   type DiagramNodeData,
   type NodeField,
+  captionShift,
+  markerRoom,
 } from "../contract/schema";
+import { isNonInterrupting, markerPaths } from "../contract/markers";
 
 /** Breathing room kept between a frame's edge and the last thing inside it. */
 
@@ -345,6 +350,8 @@ export function InlineName({
         onMore(names[0]!, names.slice(1));
       }}
       onKeyDown={(event) => {
+        // ⌘S takes the name with it, and is not this field's key to keep.
+        if (isGlobalChord(event.nativeEvent)) return flushSync(commit);
         if (event.key === "Enter" && event.shiftKey && onMore && !event.nativeEvent.isComposing) {
           event.preventDefault();
           onMore(draft.trim() || value, []);
@@ -488,11 +495,22 @@ export const ShapeNode = memo(function ShapeNode({
     () => (shape !== "card" && textBelow ? wrappedTextRoom(data, shape, w, h) : null),
     [data, shape, textBelow, w, h],
   );
+  // On a box's edge the name moves out from the box (`captionShift`).
+  const nameAt = glyph && data.attached ? captionShift({ label: data.label, w, h, attached: data.attached }, captionSides?.get(id) ?? "bottom") : undefined;
+  const nameShift = nameAt && (nameAt.dx || nameAt.dy) ? `${nameAt.dx}px ${nameAt.dy}px` : undefined;
+  // The marks along a step's foot, and the strip the words leave them.
+  const marks = glyph ? [] : markerPaths(data, { x: 0, y: 0, w, h });
+  const markRoom = glyph ? 0 : markerRoom(data);
   const room =
-    wrappedRoom ?? (sil ? { top: sil.contentTop, bottom: sil.contentBottom, inline: sil.contentInlinePad, centred: false } : null);
+    wrappedRoom ??
+    (sil
+      ? { top: sil.contentTop, bottom: sil.contentBottom + markRoom, inline: sil.contentInlinePad, centred: false }
+      : markRoom
+        ? { top: 0, bottom: markRoom, inline: 0, centred: false }
+        : null);
   // A step's wrapped name sits in the middle of its box, as its one line
   // does: there is nothing under it to read on to.
-  const stepCentred = !!data.wrap && (STEP_KINDS.includes(data.kind) || data.kind === "io") && !data.description && !data.date;
+  const stepCentred = !!data.wrap && (STEP_KINDS.includes(data.kind) || data.kind === "io" || shape === "bracket") && !data.description && !data.date;
 
   // The document node this card stands for — a ghost's rows and its place
   // in a reachable set belong to the real thing.
@@ -572,6 +590,8 @@ export const ShapeNode = memo(function ShapeNode({
     "as-node",
     shape !== "card" ? `as-node--shaped as-node--${shape}` : "",
     glyph ? "as-node--glyph" : "",
+    glyph && isNonInterrupting(data) ? "as-node--carries-on" : "",
+    sil?.open ? "as-node--open" : "",
     data.fields?.length ? "as-node--record" : "",
     selected ? "as-node--selected" : "",
     data.ghost || (scopeGhost && !found) ? "as-ghost" : "",
@@ -662,6 +682,7 @@ export const ShapeNode = memo(function ShapeNode({
               d={sil.body}
               style={sil.weight ? { strokeWidth: sil.weight } : undefined}
             />
+            {sil.open ? <path className="as-node__silhouette-open" d={sil.open} /> : null}
             {sil.detail ? <path className="as-node__silhouette-detail" d={sil.detail} /> : null}
             {/* An end's dot gives way to an icon that says how it ends (a message, an error). */}
             {sil.mark && !(glyph && art && sil.mark.fill) ? (
@@ -671,6 +692,13 @@ export const ShapeNode = memo(function ShapeNode({
                 style={sil.mark.fill ? undefined : { strokeWidth: sil.mark.width }}
               />
             ) : null}
+          </svg>
+        ) : null}
+        {marks.length ? (
+          <svg className="as-node__markers" width={w} height={h} viewBox={`0 0 ${w} ${h}`} aria-hidden="true">
+            {marks.map((m) => (
+              <path key={m.marker} className={m.fill ? "as-node__marker as-node__marker--fill" : "as-node__marker"} d={m.d} />
+            ))}
           </svg>
         ) : null}
         {glyph ? (
@@ -686,6 +714,7 @@ export const ShapeNode = memo(function ShapeNode({
                   size={Math.round(Math.min(w, h) * (isIconShape(shape) ? ICON_SHAPE_FILL : 0.5))}
                   color={accent}
                   {...(isIconShape(shape) ? { strokeWidth: 1.5 } : {})}
+                  {...(def.solidIcon ? { solid: "var(--as-surface)" } : {})}
                 />
               </span>
             ) : null}
@@ -694,7 +723,7 @@ export const ShapeNode = memo(function ShapeNode({
                 mark's own width, and centred on it. */}
             <div
               className={`as-node__caption as-node__caption--${captionSides?.get(id) ?? "bottom"} nodrag`}
-              style={{ width: CAPTION_WIDTH }}
+              style={{ width: CAPTION_WIDTH, ...(nameShift ? { translate: nameShift } : {}) }}
               onDoubleClick={onDoubleClick}
             >
               <InlineName

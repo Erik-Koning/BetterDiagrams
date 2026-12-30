@@ -282,6 +282,24 @@ test.describe("the VS Code webview", () => {
     expect(forwarded.some((k) => k.key === "s" && k.mod)).toBe(true);
   });
 
+  test("⌘S in a name being typed on the canvas keeps the name, then asks for the save behind it", async ({ webview, page }) => {
+    await webview.open();
+    await webview.init(json(ARCHITECTURE));
+    await webview.fromMenu("Insert", /^Node /);
+    await expect.poll(async () => (await webview.posted("edit")).length).toBeGreaterThan(0);
+    await page.keyboard.press("F2");
+    const field = webview.root.locator("input.as-inline-name");
+    await expect(field).toBeFocused();
+    await page.keyboard.type("Refunds");
+    await page.keyboard.press("ControlOrMeta+s");
+    await expect.poll(async () => (await webview.posted("save")).length).toBe(1);
+    const order = await page.evaluate(() => (window as unknown as { __posted: Array<{ type: string }> }).__posted.map((message) => message.type));
+    expect(order.lastIndexOf("edit")).toBeLessThan(order.lastIndexOf("save"));
+    const edits = await webview.posted("edit");
+    expect((edits.at(-1)!.doc as typeof ARCHITECTURE).nodes.map((node) => node.label)).toContain("Refunds");
+    await expect(field).toHaveCount(0);
+  });
+
   test("typing waiting to be sent goes first: when focus leaves, and before an undo", async ({ webview, page }) => {
     await webview.open();
     await webview.init(json(ARCHITECTURE));

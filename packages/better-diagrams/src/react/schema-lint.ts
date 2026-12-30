@@ -23,6 +23,8 @@
  * on one element, which may draw two overlapping-but-individually-true
  * warnings.
  */
+import { ATTACHED_SIDES } from "../contract/attached";
+import { NODE_MARKERS } from "../contract/markers";
 import {
   ARRANGE_MODES,
   LAYOUT_ALGORITHMS,
@@ -137,6 +139,8 @@ const architectureKeyLookup: KeyLookup = (path) => {
   switch (path.join(".")) {
     case "":
       return TEMPLATE_KEYS;
+    case "nodes.*.attached":
+      return ["to", "side", "at"];
     case "nodes.*":
       return NODE_KEYS;
     case "nodes.*.fields.*":
@@ -301,6 +305,8 @@ export function buildArchitectureLint(
         { path, key: "fill", allowed: setOf(END_BADGE_FILLS), noun: "badge fill", describe: "a badge fill", consequence: "It will be ignored (the badge is an outline)." },
       ]),
       { path: "edges.*", key: "labelAlign", allowed: setOf(LABEL_ALIGNS), noun: "label end", describe: "an end of the line", consequence: "It will be ignored (the label rides the line)." },
+      { path: "nodes.*", key: "markers", allowed: setOf(NODE_MARKERS), noun: "mark", describe: "a mark a step can have", consequence: "It will be ignored.", each: true },
+      { path: "nodes.*.attached", key: "side", allowed: setOf(ATTACHED_SIDES), noun: "side", describe: "a side of a box", consequence: "It will be ignored (it sits on the box's foot)." },
       { path: "nodes.*", key: "outside", allowed: setOf(LEVEL_SIDES), noun: "side", describe: "a side of the box it is in", consequence: "It will be ignored (the node stands inside its parent)." },
       { path: "edges.*", key: "routing", allowed: setOf(EDGE_ROUTINGS), noun: "routing", describe: "a routing", consequence: "It will be ignored (the edge inherits the diagram default)." },
       { path: "zones.*", key: "shape", allowed: setOf(ZONE_SHAPES), noun: "zone shape", describe: "a zone shape", consequence: 'It will be inserted as "rounded".' },
@@ -330,6 +336,7 @@ export function buildArchitectureLint(
       { path: "edges.*", key: "target", pool: "node", noun: "node id", consequence: "The whole edge will be dropped on insert." },
       { path: "settings.contextMap", key: "hub", pool: "node", optional: true, noun: "node id", consequence: "It will be cleared on insert (the best-connected box is the middle)." },
       { path: "nodes.*", key: "parentId", pool: "node", optional: true, noun: "node id", consequence: "It will be cleared on insert." },
+      { path: "nodes.*.attached", key: "to", pool: "node", noun: "node id", consequence: "It will stand on its own on insert." },
       { path: "nodes.*", key: "zoneId", pool: "zone", optional: true, noun: "zone id", consequence: "It will be cleared on insert." },
       { path: "edges.*", key: "sourcePart", pool: "node", optional: true, noun: "node id", consequence: "It will be cleared on insert (the line goes to the box alone)." },
       { path: "edges.*", key: "targetPart", pool: "node", optional: true, noun: "node id", consequence: "It will be cleared on insert (the line goes to the box alone)." },

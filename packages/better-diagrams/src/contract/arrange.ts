@@ -32,6 +32,7 @@ import {
 import { buildScene, lintLayout, titleRect, zoneTitleRect, type LayoutReport, type SceneBox } from "./layout-lint";
 import { pageArcs, type Arc } from "./directed/arcs";
 import { settleLines } from "./route-lines";
+import { reattach } from "./attached";
 import { resolveRouting } from "./schema";
 // A cycle with layout.ts, which is fine: each uses the other only when called.
 import { autoLayout, bestFit } from "./layout";
@@ -1132,7 +1133,7 @@ function composeDocument(
   const boxAfter = boxOn(placedNodes);
   const stayed = (id: string) => boxBefore(id) === boxAfter(id);
   const keptRoutes = new Set<string>();
-  const kindsById = new Map(sized.nodes.map((n) => [n.id, n.kind as string]));
+  const boxesById = new Map(sized.nodes.map((n) => [n.id, n]));
   const edges = sized.edges.map((e) => {
     if (!touched(e.source) && !touched(e.target)) return e;
     if (!e.points && !e.start?.auto && !e.end?.auto) return e;
@@ -1143,7 +1144,7 @@ function composeDocument(
     const { points: _stale, ...rest } = e;
     if (rest.start?.auto) delete rest.start;
     if (rest.end?.auto) delete rest.end;
-    return withHeldSides(rest, kindsById);
+    return withHeldSides(rest, boxesById);
   });
 
   const placedDoc: DiagramTemplate = {
@@ -1764,7 +1765,7 @@ function pinFlowSides(
  * the cheapest wins.
  */
 export function autoPlace(template: DiagramTemplate, options: ArrangeOptions = {}): DiagramTemplate {
-  return besideOutside(template, options.frames, (doc, frames) => autoPlaceWith(doc, { ...options, frames }, {}));
+  return besideOutside(template, options.frames, (doc, frames) => autoPlaceWith(doc, { ...options, frames }, {}), options.containerKinds);
 }
 
 /** What an arrangement from outside the families brings: how it places, and how it tells a good picture from a bad one. */
@@ -1898,7 +1899,8 @@ function drawnBox(n: DiagramNode, leaf: boolean): { x: number; y: number; w: num
  * it was given: an arrangement polish can't help comes back unchanged.
  */
 export function polishLayout(template: DiagramTemplate, options: PolishOptions = {}): DiagramTemplate {
-  if (template.nodes.some((n) => n.outside)) return besideOutside(template, options.frames, (doc, frames) => polishLayout(doc, { ...options, frames }));
+  // What is said about a box stays where it was put: only what is on its edge has no place of its own.
+  if (template.nodes.some((n) => n.outside || n.attached)) return besideOutside(template, options.frames, (doc, frames) => polishLayout(doc, { ...options, frames }), options.containerKinds, { marksOnly: true });
   const prefs = resolvePrefs(template, options);
   const containerKinds = options.containerKinds ?? CONTAINER_KINDS;
   const alignWithin = options.alignWithin ?? 12;
@@ -2342,7 +2344,7 @@ export function arrangeSelection(
   const cardParents = cardParentIdsOf(template, options.containerKinds ?? CONTAINER_KINDS);
   const byParent = new Map<string, DiagramNode[]>();
   for (const n of template.nodes) {
-    if (!wanted.has(n.id) || n.locked || n.outside) continue;
+    if (!wanted.has(n.id) || n.locked || n.outside || n.attached) continue;
     const key = n.parentId ? `group\u0000${n.parentId}` : n.zoneId && zoneById.has(n.zoneId) ? `zone\u0000${n.zoneId}` : "";
     const group = byParent.get(key);
     if (group) group.push(n);
@@ -2430,7 +2432,7 @@ export function arrangeSelection(
     edges,
     ...(grownZones.size ? { zones: (template.zones ?? []).map((z) => (grownZones.has(z.id) ? { ...z, ...grownZones.get(z.id)! } : z)) } : {}),
   };
-  return settleLines(placed, { containerKinds: options.containerKinds, frames: options.frames, keepWords: false });
+  return settleLines(reattach(placed), { containerKinds: options.containerKinds, frames: options.frames, keepWords: false });
 }
 
 /**

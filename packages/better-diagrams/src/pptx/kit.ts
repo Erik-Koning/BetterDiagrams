@@ -418,8 +418,10 @@ export function createKit(fit: SlideFit, palette: KitPalette) {
     if (!first?.transform) return null;
     const t = first.transform;
     const box = { x: X(t.tx), y: Y(t.ty), w: len(24 * t.scale), h: len(24 * t.scale) };
-    const paths = strokes.map((s) => ({ segs: mapSegs(transformSegs(parsePath(s.d), s.transform ?? t), P), fill: false }));
-    return sp({ name, link, box, geom: custGeom(paths, box), fill: "<a:noFill/>", line: lineOf({ ...first, round: true }, t.scale) });
+    // An icon that is filled in (a sending event's) keeps its colour inside its lines.
+    const filled = !!first.fill && first.fill !== "none";
+    const paths = strokes.map((s) => ({ segs: mapSegs(transformSegs(parsePath(s.d), s.transform ?? t), P), fill: filled }));
+    return sp({ name, link, box, geom: custGeom(paths, box), fill: filled ? solidFill(parseColor(first.fill!)) : "<a:noFill/>", line: lineOf({ ...first, round: true }, t.scale) });
   };
 
   return {

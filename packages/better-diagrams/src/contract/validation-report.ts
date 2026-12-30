@@ -15,6 +15,8 @@
  * not issues: nothing the author wrote was lost. The template returned is
  * exactly `validateTemplate(raw, opts)`.
  */
+import { ATTACHED_SIDES } from "./attached";
+import { NODE_MARKERS } from "./markers";
 import {
   ANNOTATION_KINDS,
   c4LevelFrom,
@@ -260,6 +262,22 @@ export function validateTemplateReport(raw: unknown, opts: ValidateOptions = {})
     vocab(node, "textAlign", NODE_TEXT_ALIGNS, at, defaultTextAlign(out.kind) === "center" ? `the text is centred` : `the text is left-aligned`);
     vocab(node, "textVAlign", NODE_TEXT_VALIGNS, at, `the text is centred vertically`);
     vocab(node, "captionSide", CAPTION_SIDES, at, `the name goes under the mark, or where no line is`);
+    if (given(node.markers)) {
+      const said = Array.isArray(node.markers) ? node.markers : [node.markers];
+      for (const m of said.filter((m) => !(NODE_MARKERS as readonly unknown[]).includes(m))) {
+        add("unknown-value", `${at}/markers`, `${show(m)} isn't a mark a step can have (${NODE_MARKERS.join(", ")}), so it was left off.`);
+      }
+    }
+    if (given(node.attached)) {
+      const said = isObj(node.attached) ? node.attached : { to: node.attached };
+      unknownKeys(said, ["to", "side", "at"], `${at}/attached`, "attachment");
+      vocab(said, "side", ATTACHED_SIDES, `${at}/attached`, `it sits on the box's foot`);
+      const host = idOf(said.to);
+      if (!host || !finalIds.has(host)) add("missing-reference", `${at}/attached`, `It is attached to ${show(said.to)}, which names no node, so it stands on its own.`);
+      else if (!out.attached) {
+        add("not-applicable", `${at}/attached`, `Only a mark (an event, a port) sits on a box's edge, and only on a box, so this ${out.kind} stands on its own.`);
+      }
+    }
     vocab(node, "outside", LEVEL_SIDES, at, `the node is inside its parent`);
     if (LEVEL_SIDES.includes(node.outside as (typeof LEVEL_SIDES)[number]) && !out.outside) {
       add("not-applicable", `${at}/outside`, `"outside" says which side of its parent a child stands on, and this node has no parent, so it was dropped.`);

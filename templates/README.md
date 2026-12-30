@@ -116,6 +116,9 @@ nested: a card with ⊞ opens onto the level inside it.
 `methods/`: one for each diagramming method that has its own kinds. The README's
 *Diagramming methods* section says what each method is for.
 
+- `bpmn-refund`: a refund, in two pools. A reminder that goes out after two days
+  while the task carries on, a payment the bank refuses, the policy the task
+  reads, and a note on it.
 - `idef0-order-fulfilment` (nested): the context diagram (A-0), opening onto
   four functions on the diagonal with feedback over and under them.
 - `dfd-threat-model`: a data flow diagram with two trust boundaries and STRIDE

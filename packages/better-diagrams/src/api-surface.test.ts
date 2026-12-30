@@ -98,6 +98,11 @@ const CONTRACT_EXPORTS = [
   "NODE_SHAPES",
   // processes: kinds, glyph names, swimlanes
   "LANE_KINDS",
+  "NODE_MARKERS",
+  "markersShown",
+  "attachedPoint",
+  "attachedSide",
+  "canSitOn",
   "PROCESS_KINDS",
   "hangBelow",
   "captionReach",

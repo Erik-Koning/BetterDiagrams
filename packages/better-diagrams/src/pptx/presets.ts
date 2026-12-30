@@ -180,6 +180,8 @@ export function nodePreset(kind: string, shape: NodeShape | undefined, w: number
     case "diamond-cross":
     case "diamond-plus":
     case "diamond-ring":
+    case "diamond-event":
+    case "diamond-star":
       return { prst: "diamond" };
     case "parallelogram":
       return { prst: "flowChartInputOutput" };
@@ -192,9 +194,13 @@ export function nodePreset(kind: string, shape: NodeShape | undefined, w: number
     case "circle":
     case "circle-bold":
     case "circle-double":
+    case "circle-heavy":
     case "ellipse":
       return { prst: "ellipse" };
+    case "heavy":
+      return { prst: "roundRect", adj: { adj: roundRectAdj(radius, w, h) } };
     case "store":
+    case "bracket":
       return { prst: "rect" };
     case "cube":
       return { prst: "cube", adj: { adj: Math.round((cubeDepth(w, h) / Math.max(1, Math.min(w, h))) * 100000) } };

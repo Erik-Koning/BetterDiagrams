@@ -381,6 +381,27 @@ describe("the sequence editor's keyboard", () => {
     await waitFor(() => expect(onSave).toHaveBeenCalled());
   });
 
+  it("saves the name being typed on the canvas with it, and doesn't leave the key to the browser", async () => {
+    const onSave = vi.fn();
+    mount(<ArchitectureStudio defaultValue={validateTemplate({ version: 1, nodes: [{ id: "a", label: "Orders", kind: "service", x: 0, y: 0 }], edges: [] })} onSave={onSave} welcome={false} />);
+    fireEvent.click(await screen.findByText("Orders"));
+    fireEvent.keyDown(window, { key: "F2" });
+    const field = await waitFor(() => {
+      const found = document.querySelector<HTMLInputElement>("input.as-inline-name");
+      expect(found).not.toBeNull();
+      return found!;
+    });
+    fireEvent.change(field, { target: { value: "Refunds" } });
+
+    const event = press(field, "s", { metaKey: true });
+
+    expect(event.defaultPrevented).toBe(true);
+    await waitFor(() => expect(onSave).toHaveBeenCalled());
+    expect(onSave.mock.calls.at(-1)![0].nodes[0].label).toBe("Refunds");
+    // Any other key stays in the field: a letter typed there is no shortcut.
+    expect(document.querySelector("input.as-inline-name")).toBeNull();
+  });
+
   it("undoes with ⌘Z straight after a pick from a list, focus still on it", async () => {
     const onChange = vi.fn();
     mount(<SequenceStudio defaultValue={SEQUENCE} onChange={onChange} welcome={false} />);

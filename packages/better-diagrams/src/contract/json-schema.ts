@@ -15,6 +15,8 @@
  * Built from the same vocabularies and key lists validation uses, and tested
  * against them, so it cannot fall behind a new property or enum value.
  */
+import { ATTACHED_SIDES } from "./attached";
+import { NODE_MARKERS } from "./markers";
 import {
   ARRANGE_MODES,
   DIRECTED_METHODS,
@@ -143,6 +145,20 @@ export function diagramJsonSchema(options: JsonSchemaOptions = {}): JsonSchema {
       textAlign: oneOf(NODE_TEXT_ALIGNS, "Horizontal text alignment. Default left; center on a decision or milestone, which draw as diamonds."),
       textVAlign: oneOf(NODE_TEXT_VALIGNS, "Vertical text alignment. Default middle; a wrapped card reads from the top."),
       captionSide: oneOf(CAPTION_SIDES, "Which side of a glyph its name stands on (a person, an icon, an event, a gateway). Absent, under the mark or wherever no line is."),
+      markers: {
+        type: "array",
+        items: { type: "string", enum: [...NODE_MARKERS] },
+        description: "Marks along a step's foot, as BPMN draws them: loop (again until done), parallel (several at once), sequential (several in turn), ad-hoc (in any order), compensation (undoes another), inside (more inside). On an event, non-interrupting dashes its rings.",
+      },
+      attached: object(
+        {
+          to: str("The id of the box it sits on.", { minLength: 1 }),
+          side: oneOf(ATTACHED_SIDES, "Which side of the box. Default bottom."),
+          at: num("How far along that side, from its left or top end. Absent, spread with the others there.", { minimum: 0, maximum: 1 }),
+        },
+        ["to"],
+        "A mark that sits on a box's edge: an event on a task, saying what happens if it comes up while the task runs. x and y follow from it.",
+      ),
       wrap: bool("Show all the text: the title wraps and the card grows to fit — a diamond in proportion, about its middle."),
       fill: bool("Containers: false draws the frame without its tint."),
       outline: oneOf(NODE_OUTLINES, "Containers: the frame's line. Default dashed."),

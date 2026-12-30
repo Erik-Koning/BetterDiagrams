@@ -27,6 +27,7 @@ import {
   captionRoom,
   hangAbove,
   hangBelow,
+  isGlyphKind,
   type DiagramEdge,
   type DiagramNode,
   type DiagramTemplate,
@@ -317,6 +318,7 @@ function arrangePool(template: DiagramTemplate, pool: Pool, at: { runs: "across"
     // A name beside the mark runs past that side by all of its width; under or
     // over it, past both when it is wider than the mark.
     const reach = captionReach(n);
+    const glyph = isGlyphKind(n.kind as string);
     const beside = n.captionSide === "left" || n.captionSide === "right";
     const name = beside ? 0 : captionRoom(n).w;
     members.set(n.id, {
@@ -327,13 +329,13 @@ function arrangePool(template: DiagramTemplate, pool: Pool, at: { runs: "across"
       along: across
         ? beside
           ? { before: n.w / 2 + reach.left, after: n.w / 2 + reach.right }
-          : { before: n.w / 2, after: n.w / 2 }
+          : { before: n.w / 2 + (glyph ? 0 : reach.left), after: n.w / 2 + (glyph ? 0 : reach.right) }
         : { before: n.h / 2 + rise, after: n.h / 2 + hang },
       across: across
         ? { before: n.h / 2 + rise, after: n.h / 2 + hang }
         : beside
           ? { before: n.w / 2 + reach.left, after: n.w / 2 + reach.right }
-          : { before: Math.max(n.w, name) / 2, after: Math.max(n.w, name) / 2 },
+          : { before: Math.max(n.w / 2 + (glyph ? 0 : reach.left), name / 2), after: Math.max(n.w / 2 + (glyph ? 0 : reach.right), name / 2) },
       caption: across ? name / 2 : 0,
     });
   }
@@ -391,6 +393,14 @@ function arrangePool(template: DiagramTemplate, pool: Pool, at: { runs: "across"
   }
   for (const [note, of] of notes) members.get(note)!.rank = members.get(of)!.rank;
 
+  // What only a side line leads to (what is done when a step runs late, or
+  // fails) and what only that leads to: it stands beside the process's own way.
+  const aside = new Set<string>();
+  for (const id of inOrder) {
+    const from = ins.get(id)!;
+    if (from.length && from.every((l) => l.edge.secondary || aside.has(l.source))) aside.add(id);
+  }
+
   // Across its lane a step keeps the line of the step before it, so one role's
   // work reads straight along; two steps in one lane at one rank stand side by side.
   const ranks = Math.max(0, ...[...members.values()].map((m) => m.rank)) + 1;
@@ -407,7 +417,7 @@ function arrangePool(template: DiagramTemplate, pool: Pool, at: { runs: "across"
     while (queue.length) {
       const id = queue.shift()!;
       for (const next of outs.get(id)!) {
-        if (next === l || seen.has(next.target) || members.get(next.target)!.lane !== lane) continue;
+        if (next === l || seen.has(next.target) || aside.has(next.target) || members.get(next.target)!.lane !== lane) continue;
         if (next.target === l.target) return true;
         seen.add(next.target);
         queue.push(next.target);
@@ -430,7 +440,7 @@ function arrangePool(template: DiagramTemplate, pool: Pool, at: { runs: "across"
           .get(m.node.id)!
           .map((l) => members.get(l.source)!)
           .filter((p) => p.lane === lane)
-          .sort((a, b) => b.rank - a.rank)[0];
+          .sort((a, b) => Number(aside.has(a.node.id)) - Number(aside.has(b.node.id)) || b.rank - a.rank)[0];
         return before?.row;
       };
       // The lines passing this rank in this lane, each on the line of the step it left.
@@ -450,7 +460,8 @@ function arrangePool(template: DiagramTemplate, pool: Pool, at: { runs: "across"
         m.row = row;
         rowsOf[lane] = Math.max(rowsOf[lane]!, row + 1);
       };
-      const withLine = cell.filter((m) => wanted(m) !== undefined).sort((a, b) => wanted(a)! - wanted(b)!);
+      const later = (m: Member) => Number(aside.has(m.node.id));
+      const withLine = cell.filter((m) => wanted(m) !== undefined).sort((a, b) => wanted(a)! - wanted(b)! || later(a) - later(b));
       for (const m of withLine) take(m, wanted(m)!);
       for (const m of cell) if (!withLine.includes(m)) take(m, 0);
     }

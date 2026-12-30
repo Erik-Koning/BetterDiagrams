@@ -54,6 +54,8 @@ const send = (message: WebviewMessage) => vscode.postMessage(message);
  * undo, the editor going away.
  */
 const TYPING_REST_MS = 400;
+/** The fields a name on the canvas turns into while it is typed: they hold their own draft until they are left. */
+const NAME_FIELDS = ".as-inline-name, .as-seq-inline, .as-hier__nextname";
 let held: { doc: unknown } | null = null;
 let resting: ReturnType<typeof setTimeout> | undefined;
 
@@ -104,6 +106,31 @@ document.addEventListener(
     const key = event.key.toLowerCase();
     if (["meta", "control", "shift", "alt", "z", "y", "a"].includes(key)) return;
     sendHeld();
+  },
+  true,
+);
+/**
+ * ⌘S in a name being typed on the canvas keeps the name and then saves. The
+ * name becomes an edit only once its field is left, a moment too late for the
+ * save VS Code would start on the key itself, so the key is answered here and
+ * the save is asked for behind the edit.
+ */
+document.addEventListener(
+  "keydown",
+  (event) => {
+    if (!(event.metaKey || event.ctrlKey) || event.shiftKey || event.altKey || event.key.toLowerCase() !== "s") return;
+    const field = document.activeElement;
+    if (!(field instanceof HTMLElement) || !field.matches(NAME_FIELDS)) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    field.blur();
+    // The studio hands the edit over once it has drawn it.
+    requestAnimationFrame(() =>
+      setTimeout(() => {
+        sendHeld();
+        send({ type: "save" });
+      }),
+    );
   },
   true,
 );

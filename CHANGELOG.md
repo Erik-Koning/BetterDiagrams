@@ -12,9 +12,28 @@ All notable changes to `@mosphere/better-diagrams`. The public API is pinned in
   document uses it as one, in the editor and in every export. Checks list the words, and offer the right spelling
   for one a letter away from a known kind. `validateTemplate` takes `keepUnknown` for the same; without it, and
   for a model's reply, an unknown kind still becomes a service.
+- **BPMN 2.0, as a method pack.** Thirteen kinds (tasks by who does them, subprocesses, call activities, start,
+  catching, throwing, end and terminate events, event-based and complex gateways, data, stores, annotations)
+  and five lines (message, conditional, default, data and association). Notes and data stand by the step they
+  are about and are left out of the order of work. The plain process kinds are unchanged.
+- **Events on a step's edge.** `attached: { to, side, at }` on an event; it moves, is copied and is deleted with
+  its step, and what happens on it is arranged beside the main flow. In the editor, drag an event onto an edge,
+  or right-click a step.
+- **Marks on a step**: `markers` takes `loop`, `parallel`, `sequential`, `ad-hoc`, `compensation` and, on an
+  event, `non-interrupting`.
+- Eleven icons for events and tasks, a `slash` line head, and the shapes `heavy`, `bracket`, `circle-heavy`,
+  `diamond-event` and `diamond-star`.
+
+### Changed
+
+- Right-angled lines of a method pack keep a long straight run only at an end that has a marker to show, so they
+  turn nearer a box where they end in a plain arrow or in nothing.
+- The layout check no longer calls a name cut off for want of room for an icon the box doesn't have.
 
 ### Fixed
 
+- ⌘S while a box is being named on the canvas saves the name with the rest. The key was swallowed.
+- A line's words are kept off the name beside an event or a gateway, and the layout check finds them there.
 - **PowerPoint opens every deck.** One with a line PowerPoint has no connector for, such as a line around a
   corner more than it can bend, was reported as damaged and lost the slide. That line is now a plain shape.
 

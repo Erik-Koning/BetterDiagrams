@@ -309,14 +309,14 @@ describe("fixDiagram", () => {
     const has = (text: string) => JSON.parse(text).nodes.map((n: { kind: string; icon?: string; collapsed?: boolean }) => [n.kind, n.icon, n.collapsed]);
     const { text, report } = await fixDiagram("shop.json", json(theirs));
     expect(has(text!)).toEqual([["hsm", "hsm-mark", undefined], ["service", "none", undefined], ["enclave", "none", true]]);
-    expect(report).toContain('Kept the kind "hsm"');
+    expect(report).toContain('The kind "hsm" isn\'t known here: it is kept as written');
     expect(report).not.toContain("became a");
     const again = await fixDiagram("shop.json", text!);
     expect(again.text).toBeUndefined();
-    expect(again.report).toMatch(/needed no repair\.\n.*Kept the kind "hsm"/);
+    expect(again.report).toMatch(/needed no repair\.\n.*The kind "hsm" isn't known here: it is kept/);
 
     const checked = checkDiagram("shop.json", text!);
-    expect(checked).toContain("The editor doesn't know the kinds hsm, enclave");
+    expect(checked).toContain('The kind "enclave" isn\'t known here: it is kept as written, and drawn as a plain frame.');
     expect(checked).not.toContain("Fix them in the file");
     expect(checked).not.toContain("exactly as written");
 

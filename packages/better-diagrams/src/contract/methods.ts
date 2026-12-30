@@ -25,6 +25,7 @@ import type { NodeShape } from "./shapes";
 // ─── Packs ───────────────────────────────────────────────────────────────────
 
 export const METHOD_PACK_IDS = [
+  "bpmn",
   "idef0",
   "dfd",
   "archimate",
@@ -54,6 +55,19 @@ export interface MethodKindDef {
   icon?: string;
   /** Absent means a plain card. */
   shape?: NodeShape;
+  /** Its icon is filled in: an event that sends rather than waits. */
+  solidIcon?: boolean;
+  /** Its words start at the left, in a pack whose words are centred. */
+  leftAligned?: boolean;
+  /**
+   * It can be put on a box's edge (`DiagramNode.attached`) by dragging it
+   * there: on a step, or on any box.
+   */
+  sitsOn?: "step" | "box";
+  /** It is only there to say something about what it is joined to, and is placed beside that rather than as a step of the flow. */
+  beside?: boolean;
+  /** A step: a name in the middle of a box, wrapped rather than widened, the steps of one process one size. */
+  step?: boolean;
   /** Its substance is its rows (`fields`): a class, a block. */
   record?: boolean;
   /** Default size, where it isn't an ordinary card's. */
@@ -89,6 +103,10 @@ export interface MethodPack {
   centred?: boolean;
   /** An element standing alone is ordinary here, not something left over. */
   loose?: boolean;
+  /** Its elements are steps in a procedure, as the built-in process kinds are (`PROCESS_KINDS`). */
+  process?: boolean;
+  /** Built-in kinds that are this notation's as well: beside its own they count as its (`mainMethod`). */
+  shares?: readonly string[];
 }
 
 const SMALL = { w: 150, h: 76 };
@@ -121,7 +139,50 @@ const layered = (id: string, label: string, icon: string, shape?: NodeShape): Me
   am(`technology-${id}`, `Technology ${label.toLowerCase()}`, `ArchiMate 3: ${label.toLowerCase()} in the technology layer`, TECHNOLOGY, icon, shape),
 ];
 
+const BPMN_EVENT = { w: 40, h: 40 };
+const BPMN_TASK = { w: 170, h: 70 };
+
 const packs: Record<MethodPackId, MethodPack> = /* @__PURE__ */ (() => ({
+  bpmn: {
+    id: "bpmn",
+    label: "BPMN",
+    names: ["bpmn", "business process model", "business process model and notation", "business process diagram"],
+    prefix: "bpmn-",
+    color: "#38bdf8",
+    centred: true,
+    process: true,
+    reads: "right",
+    shares: ["start", "end", "event", "exclusive", "parallel", "inclusive", "process", "subprocess", "document"],
+    kinds: [
+      { id: "bpmn-task", label: "Task", hint: 'one piece of work; its label is a verb phrase. "icon" says who or what does it: "user" a person with the software, "gear" a service, "code" a script, "hand" a person without software, "send" sends a message, "mail" waits for one, "rules" a decision table', accent: "#38bdf8", size: BPMN_TASK, step: true },
+      { id: "bpmn-subprocess", label: "Subprocess", hint: "a piece of work with steps of its own: they are its children, one level down. Drawn with a plus at its foot", accent: "#38bdf8", size: BPMN_TASK, step: true },
+      { id: "bpmn-call", label: "Call activity", hint: "a process or a task that is defined elsewhere and used here", accent: "#38bdf8", shape: "heavy", size: BPMN_TASK, step: true },
+      { id: "bpmn-start", label: "Start event", hint: 'what begins the process. "icon" says what it is: "mail" a message, "clock" a time, "condition", "signal"', accent: "#34d399", shape: "circle", size: { w: 36, h: 36 } },
+      { id: "bpmn-catch", label: "Catching event", hint: 'something waited for on the way, or on the edge of a task ("attached"): "mail", "clock", "error", "escalation", "cancel", "compensation", "condition", "link", "signal", "multiple"', accent: "#fbbf24", shape: "circle-double", sitsOn: "step", size: BPMN_EVENT },
+      { id: "bpmn-throw", label: "Throwing event", hint: 'something the process does on the way: "mail" sends a message, "signal" broadcasts, "escalation", "compensation", "link"', accent: "#fbbf24", shape: "circle-double", solidIcon: true, size: BPMN_EVENT },
+      { id: "bpmn-end", label: "End event", hint: 'where a path ends, and with what result: no icon, or "mail", "error", "escalation", "cancel", "compensation", "signal"', accent: "#fb7185", shape: "circle-heavy", solidIcon: true, size: { w: 36, h: 36 } },
+      { id: "bpmn-terminate", label: "Terminate end event", hint: "ends the whole process at once, whatever else is still going on", accent: "#fb7185", shape: "circle-bold", size: { w: 36, h: 36 } },
+      { id: "bpmn-event-gateway", label: "Event-based gateway", hint: "takes the path of whichever event after it happens first; every edge out of it goes to a \"bpmn-catch\"", accent: "#fb923c", shape: "diamond-event", size: { w: 52, h: 52 } },
+      { id: "bpmn-complex", label: "Complex gateway", hint: "a rule of its own decides which paths, or how many, are taken or waited for: the label says it", accent: "#fb923c", shape: "diamond-star", size: { w: 52, h: 52 } },
+      { id: "bpmn-data", label: "Data object", hint: "information a task needs or makes, with its state in brackets (\"Order [paid]\")", accent: "#94a3b8", shape: "note", beside: true, size: { w: 130, h: 60 } },
+      { id: "bpmn-store", label: "Data store", hint: "where information is kept beyond the process", accent: "#94a3b8", shape: "cylinder", beside: true, size: { w: 140, h: 70 } },
+      { id: "bpmn-annotation", label: "Annotation", hint: "a remark on whatever it is joined to", accent: "#94a3b8", shape: "bracket", beside: true, leftAligned: true, size: { w: 170, h: 56 } },
+    ],
+    relations: [
+      { id: "bpmn-message", label: "Message flow", description: "From one pool to another: what passes between them. Never inside one pool", style: "dashed", color: "slate", startHead: "circle", endHead: "triangle" },
+      { id: "bpmn-conditional", label: "Conditional flow", description: "Out of a task, taken when its label is true; no gateway needed", style: "solid", color: "slate", startHead: "diamond" },
+      { id: "bpmn-default", label: "Default flow", description: "Out of a gateway or a task, taken when no other condition holds", style: "solid", color: "slate", startHead: "slash" },
+      { id: "bpmn-data-flow", label: "Data association", description: "From information to the task that reads it, or from a task to what it makes", style: "dotted", color: "slate", endHead: "open" },
+      { id: "bpmn-association", label: "Association", description: "Joins an annotation to what it is about", style: "dotted", color: "slate", direction: "none" },
+    ],
+    guide: [
+      'A BPMN 2.0 process, left to right. Each organisation is a "group" (its pool), with a "lane" for each role in it. The order of work is a plain edge with no "relation" (a sequence flow), inside one pool; between two pools it is always "bpmn-message". Every path starts at a "bpmn-start" and ends at a "bpmn-end".',
+      'Gateways: "exclusive" (one path, a question as its label, an answer on each edge out), "parallel" (all paths), "inclusive" (one or more), "bpmn-event-gateway" (whichever event comes first). What splits is joined by one of the same kind. Labels go under events and gateways, so keep them short.',
+      'An event ON A TASK\'S EDGE says what happens if something comes up while the task runs (it takes too long, it fails): a "bpmn-catch" with "attached":{"to":"<the task\'s id>"} and an edge from the event to what happens then. It needs no edge from the task and no place. The task is broken off, unless "markers":["non-interrupting"].',
+      '"markers" on a task or a subprocess: "loop" (again until done), "parallel" (several at once, one for each item), "sequential" (several in turn), "ad-hoc" (in any order), "compensation" (undoes another). A "bpmn-start" or a "bpmn-catch" that lets what it interrupts carry on has ["non-interrupting"].',
+      'Information is "bpmn-data" or "bpmn-store", joined to the tasks that read or make it by "bpmn-data-flow"; a remark is a "bpmn-annotation" joined by "bpmn-association". Neither is a step, and neither is ever in the order of work. Give each the same parentId as the task it is joined to. Set meta.routing "orthogonal".',
+    ],
+  },
   idef0: {
     id: "idef0",
     label: "IDEF0",
@@ -572,6 +633,11 @@ export function methodRelationFor(source: string, target: string, side?: "top" |
   const pack = KIND_PACK.get(target);
   if (!pack || KIND_PACK.get(source) !== pack) return undefined;
   switch (pack.id) {
+    case "bpmn": {
+      const either = (kind: string) => source === kind || target === kind;
+      if (either("bpmn-annotation")) return "bpmn-association";
+      return either("bpmn-data") || either("bpmn-store") ? "bpmn-data-flow" : undefined;
+    }
     case "idef0":
       if (target === "idef0-boundary") return "idef0-output";
       return side === "top" ? "idef0-control" : side === "bottom" ? "idef0-mechanism" : "idef0-input";
@@ -605,8 +671,18 @@ export const METHOD_KIND_SIZES: Readonly<Record<string, { w: number; h: number }
 
 /** The pack kinds whose text is centred unless the document says otherwise. */
 export const METHOD_CENTRED_KINDS: readonly string[] = /* @__PURE__ */ PACKS.flatMap((pack) =>
-  pack.kinds.flatMap((kind) => (kind.shape === "ellipse" || (pack.centred && !kind.record) ? [kind.id] : [])),
+  pack.kinds.flatMap((kind) => (kind.shape === "ellipse" || (pack.centred && !kind.record && !kind.leftAligned) ? [kind.id] : [])),
 );
+
+/** The pack kinds that are steps in a procedure, and those of them that are plain steps: see `PROCESS_KINDS` and `STEP_KINDS`. */
+export const METHOD_PROCESS_KINDS: readonly string[] = /* @__PURE__ */ PACKS.flatMap((pack) => (pack.process ? pack.kinds.map((kind) => kind.id) : []));
+/** What stands beside what it is joined to: see `MethodKindDef.beside`. */
+export const METHOD_BESIDE: readonly string[] = /* @__PURE__ */ PACKS.flatMap((pack) => pack.kinds.flatMap((kind) => (kind.beside ? [kind.id] : [])));
+/** What may be dragged onto a box's edge, and onto which boxes. */
+export const METHOD_SITS_ON: Readonly<Record<string, "step" | "box">> = /* @__PURE__ */ Object.fromEntries(
+  /* @__PURE__ */ PACKS.flatMap((pack) => pack.kinds.flatMap((kind) => (kind.sitsOn ? [[kind.id, kind.sitsOn] as const] : []))),
+);
+export const METHOD_STEP_KINDS: readonly string[] = /* @__PURE__ */ PACKS.flatMap((pack) => pack.kinds.flatMap((kind) => (kind.step ? [kind.id] : [])));
 
 /** The packs a document uses, by its elements and its lines, in pack order. */
 export function referencedMethods(template: {
@@ -640,14 +716,19 @@ export function methodsNamedIn(text: string): MethodPackId[] {
  */
 export function mainMethod(template: { nodes: ReadonlyArray<{ kind: string }> }): MethodPack | undefined {
   const counts = new Map<MethodPack, number>();
+  const plain = new Map<string, number>();
   let drawn = 0;
   for (const { kind } of template.nodes) {
     if (kind === "group" || kind === "lane" || kind === "text" || kind === "point") continue;
     drawn += 1;
     const pack = KIND_PACK.get(kind);
     if (pack) counts.set(pack, (counts.get(pack) ?? 0) + 1);
+    else plain.set(kind, (plain.get(kind) ?? 0) + 1);
   }
-  for (const [pack, count] of counts) if (count * 2 > drawn) return pack;
+  for (const [pack, own] of counts) {
+    const count = (pack.shares ?? []).reduce((sum, kind) => sum + (plain.get(kind) ?? 0), own);
+    if (count * 2 > drawn) return pack;
+  }
   return undefined;
 }
 
@@ -722,7 +803,7 @@ export const METHODS: readonly MethodDef[] = [
   { id: "uml-state", name: "State machines (UML, Harel)", family: "software", use: "The states a thing can be in, and what moves it", how: "`state`, `start`, `end`; a state's own machine is one drill in", example: "state-machine-turnstile", gap: "No orthogonal regions or history states" },
   { id: "agentic", name: "AI agent architecture", family: "software", pack: "agentic", use: "How agents, tools, memory, guardrails and people fit together", how: "`ai-*` kinds beside the language-model kinds. There is no standard notation for this yet: the pack follows the workflow patterns practitioners name", example: "methods/ai-agents" },
   { id: "flowchart", name: "Flow chart (ISO 5807)", family: "process", use: "The steps and decisions of a procedure", how: "`terminator`, `process`, `decision`, `io`, `document`, `subprocess`", example: "flowchart-euclid" },
-  { id: "bpmn", name: "Business process models (BPMN 2.0)", family: "process", use: "A business process, with its events and gateways", how: "`start`, `end`, `event`, the three gateways, pools and lanes", example: "bpmn-shipment", gap: "The commonest elements, not the whole standard: no event attached to a task's edge, no event-based gateway, no choreographies or compensation, and no BPMN XML" },
+  { id: "bpmn", name: "Business process models (BPMN 2.0)", family: "process", pack: "bpmn", use: "A business process, from what sets it off to how each path ends, and what happens when a step runs late or fails", how: "`bpmn-*` kinds with the plain gateways (`exclusive`, `parallel`, `inclusive`); pools and lanes; events on a task's edge (`attached`); `markers` along its foot", example: "methods/bpmn-refund", gap: "No choreographies, conversations or transactions, a subprocess opens one drill in and not in place, and there is no BPMN XML" },
   { id: "swimlane", name: "Swimlane, cross-functional flow chart", family: "process", use: "Who does which step", how: "`lane` containers, across the page or down it", example: "swimlane-approvals" },
   { id: "idef0", name: "IDEF0 function model", family: "process", pack: "idef0", use: "What an operation does, and what feeds, governs and performs each function", how: "`idef0-*` kinds; inputs left, controls top, outputs right, mechanisms below; numbered boxes on the diagonal; decomposition by drilling in", example: "methods/idef0-order-fulfilment", gap: "No call arrows and no tunnel parentheses" },
   { id: "dfd", name: "Data flow diagram (Yourdon–DeMarco)", family: "process", pack: "dfd", use: "Where data comes from, what changes it and where it rests", how: "`dfd-*` kinds, numbered processes, context to level n by drilling in", example: "methods/dfd-threat-model", gap: "A process's flows aren't checked against the level inside it" },

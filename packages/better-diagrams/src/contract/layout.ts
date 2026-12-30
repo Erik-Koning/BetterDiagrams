@@ -24,7 +24,8 @@
  * arise; when it does, the fix is to drag the island or the node clear.
  */
 import { pointInZone } from "./zones";
-import { COLLAPSED_SIZE, CONTAINER_KINDS, hangBelow, processReads, visibleElements } from "./schema";
+import { reattach } from "./attached";
+import { COLLAPSED_SIZE, CONTAINER_KINDS, carriedBy, hangBelow, processReads, visibleElements } from "./schema";
 import type { ArrangeMode, DiagramNode, DiagramTemplate } from "./schema";
 import { DEPENDENCY_RELATION } from "./tasks";
 import { roadmapLayout } from "./roadmap";
@@ -32,7 +33,7 @@ import { arrangeFunctionModels, hasFunctionModel } from "./function-model";
 import { hasLanes, laneLayout } from "./lanes";
 import { bilayerCrossings, cardParentIdsOf, frameResolver, isotonic, variantGroups } from "./layout-frames";
 import { autoPlace, draftsWorthIt, finishLines, roomForWords, type ArrangeOptions } from "./arrange";
-import { besideOutside } from "./outside";
+import { besideOutside, standsAside } from "./outside";
 import { contextMapLayout } from "./context-map";
 import { directedLayout } from "./directed";
 import { settleLines } from "./route-lines";
@@ -789,7 +790,7 @@ function layoutUntangled(
  * their origin.
  */
 export function autoLayout(template: DiagramTemplate, options: LayoutOptions = {}): DiagramTemplate {
-  return besideOutside(template, options.frames, (doc, frames) => layOut(doc, { ...options, frames }));
+  return besideOutside(template, options.frames, (doc, frames) => layOut(doc, { ...options, frames }), options.containerKinds);
 }
 
 function layOut(template: DiagramTemplate, options: LayoutOptions): DiagramTemplate {
@@ -1016,7 +1017,7 @@ const COMPARE_ANYWAY = 250;
  * asked for.
  */
 export function bestFit(template: DiagramTemplate, options: ArrangeOptions = {}): DiagramTemplate {
-  if (template.nodes.some((n) => n.outside)) return besideOutside(template, options.frames, (doc, frames) => bestFit(doc, { ...options, frames }));
+  if (standsAside(template)) return besideOutside(template, options.frames, (doc, frames) => bestFit(doc, { ...options, frames }), options.containerKinds);
   const asked = { ...template.settings?.layout, ...options };
   const chose = (value: unknown, neutral: string) => value !== undefined && value !== neutral;
   // An IDEF0 diagram has an arrangement of its own, which its standard gives:
@@ -1160,8 +1161,10 @@ function placeRanked(
     // A task's assignee tabs hang below its box, so it is SPACED by box and
     // tabs together — or the card under it would sit on the tabs. Only
     // containers ever store their spacing size, so the task's own stays put.
-    const h = n.h + hangBelow(n);
-    sizes.set(n.id, chipped.has(n.id) ? { ...COLLAPSED_SIZE } : { w: n.w, h });
+    // What a box takes along (carried.ts) is round it on every side.
+    const carried = carriedBy(n);
+    const h = n.h + hangBelow(n) + (carried?.top ?? 0);
+    sizes.set(n.id, chipped.has(n.id) ? { ...COLLAPSED_SIZE } : { w: n.w + (carried ? carried.left + carried.right : 0), h });
   }
 
   // What the ranking follows. A dependency is a task graph's LONG-range link
@@ -1311,9 +1314,10 @@ function placeRanked(
     const lead = variantOf.get(node.id) ?? node.id;
     const position = locked.has(node.id) ? undefined : positions.get(lead);
     const size = sizes.get(node.id)!;
+    const carried = carriedBy(node);
     return {
       ...node,
-      ...(position ? { x: position.x, y: position.y } : {}),
+      ...(position ? { x: position.x + (carried?.left ?? 0), y: position.y + (carried?.top ?? 0) } : {}),
       // Only containers were resized; leaves keep their authored size. A
       // locked container is not resized either — the lock covers both.
       ...(containerIds.has(node.id) && !locked.has(node.id)
@@ -1372,7 +1376,7 @@ export function placeUnpositioned(
   const zones = (template.zones ?? []).map((z) => ({ ...z }));
   const zById = new Map(zones.map((z) => [z.id, z]));
   // One standing outside its parent is placed by its level, not here.
-  const pending = new Set([...wanted].filter((id) => nById.has(id) && !nById.get(id)!.outside));
+  const pending = new Set([...wanted].filter((id) => nById.has(id) && !nById.get(id)!.outside && !nById.get(id)!.attached));
 
   const depthOf = (n: DiagramNode): number => {
     let d = 0;
@@ -1468,7 +1472,7 @@ export function placeUnpositioned(
     }
   }
 
-  return { ...template, nodes, ...(zones.length ? { zones } : {}) };
+  return reattach({ ...template, nodes, ...(zones.length ? { zones } : {}) });
 }
 
 /**
@@ -1522,7 +1526,8 @@ export function hasOverlaps(
     (n) =>
       visible.has(n.id) &&
       (!template.nodes.some((c) => c.parentId === n.id) || !containerSet.has(n.kind as string)) &&
-      n.kind !== "text",
+      n.kind !== "text" &&
+      !n.attached,
   );
 
   // Compare only boxes that share a frame: a drilled canvas is its own

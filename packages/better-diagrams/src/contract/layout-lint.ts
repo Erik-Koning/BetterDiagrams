@@ -59,6 +59,7 @@ import { approxTextWidth, wrapText, wrappedLineCount } from "./text";
 import { laneBandRect, laneRuns } from "./shapes";
 import type { DiagramZone } from "./zones";
 import { DEPENDENCY_RELATION } from "./tasks";
+import { captionRect, captionSides } from "./captions";
 import { cardParentIdsOf, frameResolver } from "./layout-frames";
 import type { LintFinding, LintIssue, LintRuleDef, LintSeverity } from "./lint";
 
@@ -104,6 +105,8 @@ export interface Scene {
   boxes: SceneBox[];
   zones: DiagramZone[];
   lines: SceneLine[];
+  /** The names that stand beside a mark (an event, a gateway), by the mark's id. */
+  captions: Array<Rect & { id: string }>;
   /** How the document draws cardinalities, which decides how wide a line's end is. */
   notation: Notation | undefined;
 }
@@ -386,7 +389,20 @@ export function buildScene(
     };
   });
 
-  return { frame, boxes, zones: frame === null ? (template.zones ?? []) : [], lines, notation };
+  const glyphs = boxes.filter((b) => !b.frame && isGlyphKind(b.node.kind as string) && b.node.label.trim());
+  // Sides are read off the boxes as they are drawn, so in the canvas's own coordinates.
+  const sides = glyphs.length
+    ? captionSides({
+        nodes: boxes.map((b) => ({ ...b.node, x: b.x, y: b.y, w: b.w, h: b.h, parentId: null })),
+        edges: drawn.map(({ edge, source, target }) => ({ ...edge, source: source.id, target: target.id })),
+      })
+    : undefined;
+  const captions = glyphs.flatMap((b) => {
+    const rect = captionRect(b.node, b, sides!.get(b.id) ?? "bottom");
+    return rect ? [{ ...rect, id: b.id }] : [];
+  });
+
+  return { frame, boxes, zones: frame === null ? (template.zones ?? []) : [], lines, captions, notation };
 }
 
 /**
@@ -916,6 +932,8 @@ function lintScene(scene: Scene, emit: Emit): void {
       for (let j = i + 1; j < sorted.length; j += 1) {
         const b = sorted[j]!;
         if (b.x > a.x + a.w + 10) break;
+        // A mark on a box's edge is meant to be there.
+        if (a.node.attached?.to === b.id || b.node.attached?.to === a.id) continue;
         // Provider alternates stacked on purpose are never visible together,
         // and the scene only holds what is visible.
         if (rectsOverlap(a, b)) {
@@ -1110,6 +1128,15 @@ function lintScene(scene: Scene, emit: Emit): void {
         });
       }
     }
+    for (const c of scene.captions) {
+      if (rectsOverlap(a.words!, c)) {
+        emit("words-collision", {
+          message: `The words on ${describeLine(a)} sit on the name of ${name(boxById.get(c.id)!)}`,
+          edgeIds: [a.edge.id],
+          nodeIds: [c.id],
+        });
+      }
+    }
     for (const f of frames) {
       if (rectsOverlap(a.words!, titleRect(f))) {
         emit("words-collision", {
@@ -1201,7 +1228,7 @@ function lintScene(scene: Scene, emit: Emit): void {
     // A glyph's name hangs under its mark, as long as it likes.
     if (n.fields?.length || isGlyphKind(n.kind as string)) continue;
     const font = n.fontSize ?? DEFAULT_FONT_SIZE;
-    if (approxTextWidth(n.label, font, "sans") > nodeTextWidth(b.w, !!n.icon)) {
+    if (approxTextWidth(n.label, font, "sans") > nodeTextWidth(b.w, !!n.icon && n.icon !== "none")) {
       emit("text-clipped", { message: `${name(b)} is cut off`, nodeIds: [b.id] });
     } else if (n.description) {
       const lines = wrappedLineCount(n.description, DESC_FONT_SIZE, "sans", wrappedDescWidth(b.w));
@@ -1216,7 +1243,7 @@ function lintScene(scene: Scene, emit: Emit): void {
       for (let j = i + 1; j < solids.length; j += 1) {
         const a = solids[i]!;
         const b = solids[j]!;
-        if (!siblings(a, b) || textual(a) || textual(b) || point(a) || point(b)) continue;
+        if (!siblings(a, b) || textual(a) || textual(b) || point(a) || point(b) || a.node.attached || b.node.attached) continue;
         // A box only reads as "meant to line up" with what is next to it.
         const dx = Math.abs(a.x + a.w / 2 - b.x - b.w / 2);
         const dy = Math.abs(a.y + a.h / 2 - b.y - b.h / 2);
@@ -1233,7 +1260,7 @@ function lintScene(scene: Scene, emit: Emit): void {
     const bands = (key: "x" | "y", size: "w" | "h", along: "x" | "y", span: "w" | "h") => {
       const groups = new Map<string, SceneBox[]>();
       for (const b of solids) {
-        if (textual(b) || point(b)) continue;
+        if (textual(b) || point(b) || b.node.attached) continue;
         const k = `${b.ancestors[0] ?? ""}|${Math.round((b[key] + b[size] / 2) / 2)}`;
         const g = groups.get(k);
         if (g) g.push(b);

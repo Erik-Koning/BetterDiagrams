@@ -338,6 +338,18 @@ describe("what is on the slides", () => {
     expect(prst("io")).toBe("flowChartInputOutput");
   });
 
+  it("draws BPMN's own marks: a filled icon for what an event sends, and the event over the task it is on", () => {
+    const doc = example("methods/bpmn-refund.json");
+    const { deck, slides } = checkContent(doc);
+    const icon = (name: string) => [...slides[0]!.getElementsByTagNameNS(NS_P, "sp")].find((s) => s.getElementsByTagNameNS(NS_P, "cNvPr")[0]?.getAttribute("name") === `${name}: icon`)!;
+    const filled = (name: string) => [...icon(name).getElementsByTagNameNS(NS_P, "spPr")[0]!.children].some((c) => c.localName === "solidFill");
+    expect(filled("Turned down")).toBe(true);
+    expect(filled("Claim received")).toBe(false);
+    const order = [...slides[0]!.getElementsByTagNameNS(NS_P, "cNvPr")].map((c) => Number(c.getAttribute("id")));
+    const at = (id: string) => order.indexOf(deck.slides[0]!.nodeShapes.get(id)!);
+    expect(at("late")).toBeGreaterThan(at("check"));
+  });
+
   it("puts a group's frame and members in one real group, frame first", () => {
     const doc = example("swimlane-approvals.json");
     const { deck, slides } = checkContent(doc);

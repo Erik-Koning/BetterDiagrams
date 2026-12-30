@@ -118,6 +118,7 @@
               "items": {
                 "type": "string",
                 "enum": [
+                  "bpmn",
                   "idef0",
                   "dfd",
                   "archimate",
@@ -134,7 +135,7 @@
                   "discovery"
                 ]
               },
-              "description": "Diagramming methods whose elements and lines the diagram may use. dfd also covers STRIDE threat models. Default: the ones the file already uses, else none."
+              "description": "Diagramming methods whose elements and lines the diagram may use. bpmn draws a process to the BPMN standard; dfd also covers STRIDE threat models. Default: the ones the file already uses, else none."
             },
             "geometry": {
               "type": "boolean",
@@ -188,6 +189,7 @@
               "items": {
                 "type": "string",
                 "enum": [
+                  "bpmn",
                   "idef0",
                   "dfd",
                   "archimate",
@@ -204,7 +206,7 @@
                   "discovery"
                 ]
               },
-              "description": "Diagramming methods whose elements and lines the prompt teaches. dfd also covers STRIDE threat models. Default: the ones the file already uses, else none."
+              "description": "Diagramming methods whose elements and lines the prompt teaches. bpmn draws a process to the BPMN standard; dfd also covers STRIDE threat models. Default: the ones the file already uses, else none."
             },
             "geometry": {
               "type": "boolean",

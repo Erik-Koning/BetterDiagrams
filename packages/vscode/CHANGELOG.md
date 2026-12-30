@@ -5,6 +5,10 @@
 - **A diagram drawn with another app's own kinds is kept whole.** Editing one here used to turn those boxes into
   plain services in the file. They are now drawn as plain cards or frames under their own names, and Checks lists
   them, with a fix for a misspelt one.
+- **BPMN 2.0.** Tasks by who does them, every kind of event, event-based gateways, data, annotations and message
+  flows, under **Diagram methods** in the node picker, and `methods: ["bpmn"]` for agents. Drag an event onto a
+  task's edge, or right-click the task, for what happens when it runs late or fails.
+- **Fixed:** ⌘S while a box is being named saves the name too. The file was saved without it.
 - **Fixed:** PowerPoint reported some exported decks as damaged and lost the slide.
 
 ## 0.10.0 — 2026-12-29

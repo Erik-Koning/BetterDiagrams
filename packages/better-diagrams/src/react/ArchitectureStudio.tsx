@@ -112,6 +112,7 @@ import {
   type VersionTagPosition,
   type ZoneBox,
   type ZoneNodeData,
+  TAKES_MARKS,
 } from "../contract/schema";
 import { captionSides, type CaptionSide } from "../contract/captions";
 import { isGlyphShape } from "../contract/shapes";
@@ -214,6 +215,9 @@ import {
 } from "./WelcomeModal";
 import { buildArchitectureLint } from "./schema-lint";
 import { fanOutResize, fittedWrappedBox } from "./resize";
+import { attachedPoint, type AttachedTo } from "../contract/attached";
+import { BUILTIN_ICON_PATHS, SvgIcon } from "./icons";
+import { edgeUnder, slidAlong, strayMarks, withAttachedMarks } from "./attached-marks";
 import { NestingModal } from "./NestingModal";
 import { inlineContents, nestContents, ungroup } from "../contract/nesting";
 import { removeElements } from "../contract/edit";
@@ -1291,6 +1295,13 @@ function changeCount(summary: { added: number; removed: number; changed: number 
 }
 
 /** The node fields a wrapped card's height is measured from (`wrappedNodeHeight`). */
+/** What a step's menu puts on its edge: what can come up while the step runs. */
+const EDGE_EVENTS = [
+  { icon: "clock", label: "Timer", title: "It takes too long" },
+  { icon: "error", label: "Error", title: "It fails" },
+  { icon: "mail", label: "Message", title: "Word comes meanwhile" },
+] as const;
+
 const WRAP_MEASURED_KEYS = ["label", "description", "fontSize", "icon", "kind", "date"] as const;
 
 /**
@@ -1612,7 +1623,9 @@ function StudioInner({
     (changes: NodeChangeset<Node>) => {
       // A resize of one selected node is repeated for the rest of the
       // selection, so they follow the handle together (see resize.ts).
-      flowNodesChange(new NodeChangeset(fanOutResize(changes.toArray(), flow.getNodes(), registry, fitNamesRef.current)));
+      // The marks on a box's edge go where it goes, in the same change.
+      const present = flow.getNodes();
+      flowNodesChange(new NodeChangeset(withAttachedMarks(fanOutResize(changes.toArray(), present, registry, fitNamesRef.current), present)));
       if (!changes.getByType("select").length) return;
       // The selection this click (or key) just made, taken NOW — see
       // `setSelection` for why the canvas's own report is too late.
@@ -1632,6 +1645,24 @@ function StudioInner({
     },
     [flowNodesChange, setNodes, flow, registry, setSelection],
   );
+
+  // Whatever else moved a box (a dropped one changing frames, one growing with
+  // its words, an alignment) left the marks on its edge behind: they follow.
+  useEffect(() => {
+    const stray = strayMarks(nodes);
+    if (!stray.size) return;
+    setNodes((current) => {
+      let moved = false;
+      const next = current.map((n) => {
+        const at = stray.get(n.id);
+        if (!at) return n;
+        if (at.parentId !== n.parentId) moved = true;
+        const { parentId: _was, ...rest } = n;
+        return { ...rest, position: at.position, ...(at.parentId ? { parentId: at.parentId } : {}) } as Node;
+      });
+      return moved ? sortByDepth(next) : next;
+    });
+  }, [nodes, setNodes]);
 
   const onEdgesChange = useCallback(
     (changes: EdgeChangeset<Edge>) => {
@@ -2920,6 +2951,25 @@ function StudioInner({
       commitLater();
     },
     [readOnly, freshNode, flow, setNodes, commitLater, focusId, registry],
+  );
+
+  /** Put an event on a step's edge, ready to be named: what happens if it comes up while the step runs. */
+  const addOnEdge = useCallback(
+    (hostId: string, icon: string) => {
+      const host = flow.getNode(hostId);
+      if (readOnly || !host) return;
+      const node = freshNode(String((host.data as DiagramNodeData).kind).startsWith("bpmn-") ? "bpmn-catch" : "event");
+      const box = { x: host.position.x, y: host.position.y, w: host.width ?? host.measured?.width ?? 0, h: host.height ?? host.measured?.height ?? 0 };
+      node.data = { ...node.data, label: "", icon, attached: { to: hostId } };
+      node.position = attachedPoint(box, { w: node.width!, h: node.height! }, "bottom", 0.75);
+      node.zIndex = (host.zIndex ?? 0) + 1;
+      if (host.parentId) node.parentId = host.parentId;
+      else delete node.parentId;
+      setNodes((current) => sortByDepth([...current.map((n) => ({ ...n, selected: false })), node]));
+      setRenamingId(node.id);
+      commitLater();
+    },
+    [readOnly, freshNode, flow, setNodes, commitLater],
   );
 
   /**
@@ -6165,7 +6215,7 @@ function StudioInner({
       const zones = rfFocusRef.current ? [] : (templateRef.current.zones ?? []);
       const updates = new Map<
         string,
-        { parentId?: string; position: { x: number; y: number }; zoneId?: string | null }
+        { parentId?: string; position: { x: number; y: number }; zoneId?: string | null; attached?: AttachedTo | null }
       >();
       /** What stands beside a level's frame: its place is the level's record, not the node's own geometry. */
       const besideMoves = new Map<string, { x: number; y: number; w: number; h: number }>();
@@ -6187,6 +6237,24 @@ function StudioInner({
         const cy = abs.y + h / 2;
         const excluded = descendantsOf(node.id);
         const holding = roadmapFrom ? framesAround(all, node.id) : null;
+
+        // An event let go of on a task's edge is put on it, and one pulled
+        // clear of its task comes off. Moved along with other boxes it stays on.
+        const was = (node.data as DiagramNodeData).attached;
+        const under = dragged.length === 1 ? edgeUnder({ id: node.id, kind: (node.data as DiagramNodeData).kind, ...abs, w, h }, all) : null;
+        if (under) {
+          const { host, attached } = under;
+          const frame = host.parentId ? absOf(host.parentId) : undefined;
+          updates.set(node.id, {
+            parentId: host.parentId,
+            position: { x: under.x - (frame?.x ?? 0), y: under.y - (frame?.y ?? 0) },
+            zoneId: (host.data as DiagramNodeData).zoneId ?? null,
+            attached,
+          });
+          if (was?.to !== host.id) showToast(`Put on the edge of ${(host.data as DiagramNodeData).label || "the box"}`);
+          continue;
+        }
+        if (was && dragged.length > 1) continue;
 
         let target: Node | null = null;
         let targetRank = -1;
@@ -6223,7 +6291,7 @@ function StudioInner({
         const nextParent = target?.id;
         const parentChanged = (nextParent ?? null) !== (node.parentId ?? null);
         const zoneChanged = nextZoneId !== currentZoneId;
-        if (!parentChanged && !zoneChanged) continue;
+        if (!parentChanged && !zoneChanged && !was) continue;
 
         const parentAbs = target ? absOf(target.id) : { x: 0, y: 0 };
         updates.set(node.id, {
@@ -6232,7 +6300,12 @@ function StudioInner({
             ? { x: abs.x - (parentAbs?.x ?? 0), y: abs.y - (parentAbs?.y ?? 0) }
             : node.position,
           zoneId: nextZoneId,
+          ...(was ? { attached: null } : {}),
         });
+        if (was && !parentChanged) {
+          const host = all.find((n) => n.id === was.to);
+          showToast(`Taken off ${(host?.data as DiagramNodeData | undefined)?.label || "its box"}`);
+        }
 
         if (parentChanged) {
           // Dropping into a COLLAPSED frame opens it. The node genuinely
@@ -6318,11 +6391,11 @@ function StudioInner({
             const dates = dated?.get(n.id);
             const update = updates.get(n.id);
             if (!update) return dates ? { ...n, data: { ...(n.data as DiagramNodeData), ...dates } } : n;
-            const { parentId, position, zoneId } = update;
+            const { parentId, position, zoneId, attached } = update;
             const copy: Node = {
               ...n,
               position,
-              data: { ...(n.data as DiagramNodeData), ...dates, zoneId },
+              data: { ...(n.data as DiagramNodeData), ...dates, zoneId, ...(attached === undefined ? {} : { attached: attached ?? undefined }) },
             };
             if (parentId) copy.parentId = parentId;
             else delete copy.parentId;
@@ -9419,10 +9492,17 @@ function StudioInner({
       if (readOnly) return;
       const ids = new Set(selectedNodeIds);
       if (!ids.size) return;
+      // A mark on a box's edge slides along it; moved with its box, it goes where the box goes.
+      const slid = (n: Node, all: Node[]): Node => {
+        const { attached } = n.data as DiagramNodeData;
+        if (!attached) return { ...n, position: { x: n.position.x + dx, y: n.position.y + dy } };
+        const at = ids.has(attached.to) ? null : slidAlong(n, all, dx, dy);
+        return at ? { ...n, data: { ...n.data, attached: at } } : n;
+      };
       setNodes((current) =>
         current.map((n) =>
           ids.has(n.id) && !isNodeLocked(n)
-            ? { ...n, position: { x: n.position.x + dx, y: n.position.y + dy } }
+            ? slid(n, current)
             : n,
         ),
       );
@@ -10381,6 +10461,11 @@ function StudioInner({
     </button>
   );
 
+  /** The steps an event can be put on the edge of, on this canvas. */
+  const edgeHosts = nodes.flatMap((n) => {
+    const { kind, label } = n.data as DiagramNodeData;
+    return TAKES_MARKS.includes(kind as string) && !isGhostNodeId(n.id) ? [{ id: n.id, label: label || n.id }] : [];
+  });
   /** The node inspector for one box: every setting, or the hierarchy's small form. */
   const nodeInspectorFor = (node: Node, compact = false) => (
     <NodeInspector
@@ -10395,6 +10480,7 @@ function StudioInner({
       onPatch={patchNodes}
       editFieldId={editField?.nodeId === node.id ? editField.fieldId : undefined}
       onEditFieldFocused={() => setEditField(null)}
+      hosts={edgeHosts}
       viewFieldsCount={selectedFieldCount}
       onViewFields={(nodeId) => setFieldGrid({ nodeId })}
       assigneeOptions={assigneeNames}
@@ -13804,6 +13890,30 @@ function StudioInner({
                         onPick={() => showAbove(selectedDocNodeIds[0]!)}
                         close={closeContext}
                       />
+                    ) : null}
+                    {contextMenu.kind === "node" && selectedDocNodeIds.length === 1 && TAKES_MARKS.includes(template.nodes.find((n) => n.id === selectedDocNodeIds[0])?.kind as string) ? (
+                      <>
+                        <div className="as-context__chips" role="group" aria-label="Add on its edge">
+                          <span className="as-context__chips-label">On its edge</span>
+                          {EDGE_EVENTS.map(({ icon, label, title }) => (
+                            <button
+                              key={icon}
+                              type="button"
+                              role="menuitem"
+                              className="as-context__chip as-context__chip--icon"
+                              title={title}
+                              onClick={() => {
+                                addOnEdge(selectedDocNodeIds[0]!, icon);
+                                closeContext();
+                              }}
+                            >
+                              <SvgIcon paths={BUILTIN_ICON_PATHS[icon]!} size={13} />
+                              {label}
+                            </button>
+                          ))}
+                        </div>
+                        <hr className="as-context__rule" />
+                      </>
                     ) : null}
                     <ContextItem
                       label="Group selection"

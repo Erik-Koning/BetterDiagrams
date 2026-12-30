@@ -1512,7 +1512,11 @@ export function KindSwatch({
     const outline = silhouettePath(def.shape, 1.5, 1, 15, 12, { radius: 2.5 });
     return frame(
       <>
-        <path d={outline.body} fill={ink} fillOpacity="0.22" stroke={ink} strokeWidth={Math.min(1.6, outline.weight ?? 1.2)} strokeLinejoin="round" />
+        {outline.open ? (
+          <path d={outline.open} fill="none" stroke={ink} strokeWidth="1.2" />
+        ) : (
+          <path d={outline.body} fill={ink} fillOpacity="0.22" stroke={ink} strokeWidth={Math.min(1.6, outline.weight ?? 1.2)} strokeLinejoin="round" />
+        )}
         {outline.detail ? <path d={outline.detail} fill="none" stroke={ink} strokeWidth="1" /> : null}
         {outline.mark ? (
           <path d={outline.mark.d} fill={outline.mark.fill ? ink : "none"} stroke={outline.mark.fill ? "none" : ink} strokeWidth="1" />

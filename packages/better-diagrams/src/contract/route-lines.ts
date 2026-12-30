@@ -125,13 +125,13 @@ export function restyleLines(template: DiagramTemplate, routing: EdgeRouting, op
   const doc: DiagramTemplate = { ...template, meta: { ...template.meta, routing } };
   if (was === routing || (was !== "orthogonal" && routing !== "orthogonal")) return doc;
   const placed = (a: EdgeAnchor | undefined) => !!a && a.auto === true && !a.through;
-  const kinds = new Map(doc.nodes.map((n) => [n.id, n.kind as string]));
+  const boxes = new Map(doc.nodes.map((n) => [n.id, n]));
   const freed: DiagramTemplate = {
     ...doc,
     edges: doc.edges.map((e) => {
       if (e.routing || !e.points?.length || !placed(e.start) || !placed(e.end)) return e;
       const { points: _points, start: _start, end: _end, ...rest } = e;
-      return withHeldSides(rest, kinds);
+      return withHeldSides(rest, boxes);
     }),
   };
   return settleLines(freed, { ...opts, keepWords: true });
@@ -160,8 +160,10 @@ export function rerouteAfterMove(template: DiagramTemplate, moved: Iterable<stri
   const routing = resolveRouting(template.meta?.routing);
   const parentOf = new Map(template.nodes.map((n) => [n.id, n.parentId ?? null]));
   const movedIds = new Set(moved);
-  // What is inside a moved group moved with it.
+  const onEdge = new Map(template.nodes.flatMap((n) => (n.attached ? [[n.id, n.attached.to] as const] : [])));
+  // What is inside a moved group moved with it, and what is on a moved box's edge.
   const carried = (id: string): boolean => {
+    if (movedIds.has(onEdge.get(id) ?? "")) return true;
     const guard = new Set<string>();
     for (let at: string | null = id; at && !guard.has(at); at = parentOf.get(at) ?? null) {
       if (movedIds.has(at)) return true;
@@ -173,13 +175,13 @@ export function rerouteAfterMove(template: DiagramTemplate, moved: Iterable<stri
   const stale = (e: DiagramEdge) =>
     (e.routing ?? routing) === "orthogonal" && placed(e.start) && placed(e.end) && !!(e.points?.length || e.start || e.end) && (carried(e.source) || carried(e.target));
   if (!template.edges.some(stale)) return template;
-  const kinds = new Map(template.nodes.map((n) => [n.id, n.kind as string]));
+  const boxes = new Map(template.nodes.map((n) => [n.id, n]));
   const freed: DiagramTemplate = {
     ...template,
     edges: template.edges.map((e) => {
       if (!stale(e)) return e;
       const { points: _points, start: _start, end: _end, ...rest } = e;
-      return withHeldSides(rest, kinds);
+      return withHeldSides(rest, boxes);
     }),
   };
   if (template.nodes.length + template.edges.length > REROUTE_PAST) return freed;
@@ -880,6 +882,7 @@ function placeWords(doc: DiagramTemplate, frame: string | null, opts: SettleOpti
       else if (rectsOverlap(rect, b, 6)) cost += 12;
     }
     for (const t of titles) if (rectsOverlap(rect, t, 4)) cost += 100;
+    for (const c of scene.captions) if (rectsOverlap(rect, c, 2)) cost += 100;
     for (const b of badges) if (rectsOverlap(rect, b, 2)) cost += 100;
     const roomy = { x: rect.x - 6, y: rect.y - 6, w: rect.w + 12, h: rect.h + 12 };
     for (const f of frames) {

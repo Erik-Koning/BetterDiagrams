@@ -54,6 +54,8 @@ import {
   type FieldKey,
   type NodeField,
   type NodeStatus,
+  TAKES_MARKS,
+  canSitOn,
 } from "../contract/schema";
 import {
   DEFAULT_POLYGON_POINTS,
@@ -95,10 +97,30 @@ import { methodOfKind, methodOfRelation } from "../contract/methods";
 import { useStudio } from "./context";
 import { isNodeLocked, type AlignMode, type EdgePatch, type NodePatch, type PatchOptions, type StudioDataField } from "./studio-shared";
 import type { NodeLink } from "../contract/schema";
+import { ATTACHED_SIDES } from "../contract/attached";
+import { markerPath, validateMarkers, type NodeMarker } from "../contract/markers";
 import type { NodeGate } from "../contract/gates";
 import type { StateEvent } from "../contract/events";
 
 const EMPTY_NAMES: readonly string[] = [];
+
+/** The marks a step can be given by hand (contract/markers.ts), in BPMN's words and in plain ones. */
+const STEP_MARKS: ReadonlyArray<{ marker: NodeMarker; name: string; title: string }> = [
+  { marker: "loop", name: "Loop", title: "Loop: done again until a condition holds" },
+  { marker: "parallel", name: "Several at once", title: "Several at once: one for each item, side by side" },
+  { marker: "sequential", name: "Several in turn", title: "Several in turn: one for each item, one after another" },
+  { marker: "ad-hoc", name: "In any order", title: "In any order: its steps are done as they come, or not at all" },
+  { marker: "compensation", name: "Undoes another", title: "Undoes another step, when what it did has to be taken back" },
+];
+
+function MarkerGlyph({ marker }: { marker: NodeMarker }) {
+  const { d, fill } = markerPath(marker, 1, 1);
+  return (
+    <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
+      <path d={d} fill={fill ? "currentColor" : "none"} stroke={fill ? "none" : "currentColor"} strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
 
 // ─── Inspectors ──────────────────────────────────────────────────────────────
 
@@ -952,6 +974,7 @@ export function NodeInspector({
   onPatch,
   editFieldId,
   onEditFieldFocused,
+  hosts = [],
   viewFieldsCount = 0,
   onViewFields,
   assigneeOptions = EMPTY_NAMES,
@@ -991,6 +1014,8 @@ export function NodeInspector({
   /** The row whose name input should take the cursor — the field menu's Edit…. */
   editFieldId?: string;
   onEditFieldFocused?: () => void;
+  /** The steps on this canvas an event can be put on the edge of. */
+  hosts?: ReadonlyArray<{ id: string; label: string }>;
   /** Field records on the single selected node; > 0 offers the grid. */
   viewFieldsCount?: number;
   onViewFields?: (nodeId: string) => void;
@@ -1034,6 +1059,8 @@ export function NodeInspector({
   const allGlyphs = defs.every((d) => isGlyphShape(d.shape));
   const allIcons = defs.every((d) => isIconShape(d.shape));
   const captionSide = read((d) => d.captionSide ?? "auto");
+  const edgeSide = read((d) => d.attached?.side ?? "bottom");
+  const carriesOn = datas.every((d) => d.markers?.includes("non-interrupting"));
   const iconSize = sharedField(nodes, (n) => Math.round(Math.min(n.width ?? n.measured?.width ?? 0, n.height ?? n.measured?.height ?? 0)));
   // Inside the studio's provider: the plan-wide colours the cards wear.
   const { assigneeColorOf, resizeIcons } = useStudio();
@@ -1466,6 +1493,65 @@ export function NodeInspector({
             aria-label="Name position"
             title="Which side of the mark its name stands on. Auto: under it, or on the first side no line uses"
           />
+        </InspectorSection>
+      ) : null}
+      {datas.every((d) => TAKES_MARKS.includes(d.kind as string)) ? (
+        <InspectorSection caption="Marks">
+          {/* What BPMN draws along a step's foot: how often it is done, and how. */}
+          <div className="as-toolbar__group" role="group" aria-label="Marks">
+            {STEP_MARKS.map(({ marker, name, title }) => {
+              const on = datas.every((d) => d.markers?.includes(marker));
+              return (
+                <button
+                  key={marker}
+                  type="button"
+                  className={`as-btn as-btn--icon${on ? " as-btn--on" : ""}`}
+                  aria-pressed={on}
+                  aria-label={name}
+                  title={title}
+                  onClick={() =>
+                    patch((d) => ({ markers: validateMarkers(on ? (d.markers ?? []).filter((m) => m !== marker) : [...(d.markers ?? []), marker]) }))
+                  }
+                >
+                  <MarkerGlyph marker={marker} />
+                </button>
+              );
+            })}
+          </div>
+        </InspectorSection>
+      ) : null}
+      {datas.every((d) => d.attached || canSitOn(d.kind as string, "process")) ? (
+        <InspectorSection caption="On a step's edge">
+          {single ? (
+            <SearchSelect
+              value={data.attached?.to ?? ""}
+              options={[{ value: "", label: "on its own" }, ...hosts.map((h) => ({ value: h.id, label: `on: ${h.label}` }))]}
+              onChange={(value) => patch({ attached: value ? { to: value } : undefined })}
+              aria-label="Which step it is on"
+              title="An event on a step's edge says what happens if it comes up while the step runs"
+            />
+          ) : null}
+          {datas.every((d) => d.attached) ? (
+            <SearchSelect
+              value={edgeSide.value}
+              mixed={edgeSide.mixed}
+              options={ATTACHED_SIDES.map((side) => ({ value: side, label: `side: ${side}` }))}
+              onChange={(value) =>
+                patch((d) => (d.attached ? { attached: { to: d.attached.to, ...(value === "bottom" ? {} : { side: value as (typeof ATTACHED_SIDES)[number] }) } } : {}))
+              }
+              aria-label="Which side it is on"
+              title="Which side of the step it is on. Drag it to put it anywhere along the edge"
+            />
+          ) : null}
+          <button
+            type="button"
+            className={`as-btn${carriesOn ? " as-btn--on" : ""}`}
+            aria-pressed={carriesOn}
+            title="The step carries on when this happens; without it, the step is broken off"
+            onClick={() => patch({ markers: carriesOn ? undefined : ["non-interrupting"] })}
+          >
+            Step carries on
+          </button>
         </InspectorSection>
       ) : null}
       {noAnnotations && !allGlyphs ? (

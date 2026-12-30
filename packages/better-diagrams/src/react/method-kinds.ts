@@ -32,6 +32,7 @@ export const METHOD_NODE_KINDS: Record<string, NodeKindDef> = Object.fromEntries
         icon: kind.icon ?? "none",
         ...(kind.shape ? { shape: kind.shape } : {}),
         ...(kind.record ? { record: true } : {}),
+        ...(kind.solidIcon ? { solidIcon: true } : {}),
         method: id,
       },
     ]),

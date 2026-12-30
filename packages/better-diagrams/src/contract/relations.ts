@@ -17,10 +17,11 @@
  * self-contained, a hand-edited line keeps its edit, and every renderer
  * draws exactly what is stored. The kind itself is what the legend counts.
  */
+import { attachedSide } from "./attached";
 import type { EndBadge } from "./line-ends";
 import { METHOD_KIND_SHAPES, METHOD_RELATION_KINDS, methodOfKind, methodOfRelation, methodRelationFor } from "./methods";
 import { isPointedShape } from "./shapes";
-import type { DiagramEdge, EdgeAnchorSide, EdgeColor, EdgeDirection, EdgeHead, EdgeStyle } from "./schema";
+import type { DiagramEdge, DiagramNode, EdgeAnchorSide, EdgeColor, EdgeDirection, EdgeHead, EdgeStyle } from "./schema";
 
 export interface RelationKindDef {
   /** The legend row and the inspector option. */
@@ -202,12 +203,18 @@ export function relationDressing(def: RelationKindDef, ends?: RelationEnds): Rel
   };
 }
 
+/** A box as `heldSide` needs it: the box, or only its kind. */
+export type HeldBox = string | Pick<DiagramNode, "kind" | "attached">;
+
 /**
  * The side a line's kind says that end of it meets, or undefined when any will
  * do. What an arrow means in IDEF0 is the side it comes in by, so nothing that
- * routes a line may choose another.
+ * routes a line may choose another. Nor may it for a mark on a box's edge: its
+ * lines go out from the box, never along it or back over it.
  */
-export function heldSide(edge: Pick<DiagramEdge, "relation">, which: "start" | "end", kind: string | undefined): EdgeAnchorSide | undefined {
+export function heldSide(edge: Pick<DiagramEdge, "relation">, which: "start" | "end", box: HeldBox | undefined): EdgeAnchorSide | undefined {
+  if (typeof box === "object" && box.attached) return attachedSide(box.attached);
+  const kind = typeof box === "object" ? box.kind : box;
   const pack = methodOfRelation(edge.relation);
   if (!pack || kind === undefined || methodOfKind(kind) !== pack || isPointedShape(METHOD_KIND_SHAPES[kind])) return undefined;
   const def = METHOD_RELATION_KINDS[edge.relation!];
@@ -215,9 +222,9 @@ export function heldSide(edge: Pick<DiagramEdge, "relation">, which: "start" | "
 }
 
 /** A line whose ends were let go of, with the sides its kind says put back. */
-export function withHeldSides(edge: DiagramEdge, kinds: ReadonlyMap<string, string>): DiagramEdge {
-  const start = edge.start ? undefined : heldSide(edge, "start", kinds.get(edge.source));
-  const end = edge.end ? undefined : heldSide(edge, "end", kinds.get(edge.target));
+export function withHeldSides(edge: DiagramEdge, boxes: ReadonlyMap<string, HeldBox>): DiagramEdge {
+  const start = edge.start ? undefined : heldSide(edge, "start", boxes.get(edge.source));
+  const end = edge.end ? undefined : heldSide(edge, "end", boxes.get(edge.target));
   if (!start && !end) return edge;
   return { ...edge, ...(start ? { start: { side: start, auto: true } } : {}), ...(end ? { end: { side: end, auto: true } } : {}) };
 }

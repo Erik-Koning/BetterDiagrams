@@ -195,7 +195,7 @@ export function folderTools({ root: folder, home, documents }: FolderToolsOption
           methods: {
             type: "array",
             items: { type: "string", enum: methodsOf(host).map((method) => method.id) },
-            description: "Diagramming methods whose elements and lines the diagram may use. dfd also covers STRIDE threat models. Default: the ones the file already uses, else none.",
+            description: "Diagramming methods whose elements and lines the diagram may use. bpmn draws a process to the BPMN standard; dfd also covers STRIDE threat models. Default: the ones the file already uses, else none.",
           },
           geometry: { type: "boolean", description: "false to leave out positions and sizes, for arrange_better_diagram to work out. Default true." },
           file: { type: "string", description: "An existing diagram in the folder to tailor the format to." },

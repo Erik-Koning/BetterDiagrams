@@ -227,6 +227,25 @@ export function assignZonesByGeometry(template: DiagramTemplate, opts?: {
 }): DiagramTemplate;
 
 // @public
+export function attachedPoint(host: Box_2, mark: {
+    w: number;
+    h: number;
+}, side: EdgeAnchorSide, at: number): {
+    x: number;
+    y: number;
+};
+
+// @public (undocumented)
+export const attachedSide: (attached: AttachedTo) => EdgeAnchorSide;
+
+// @public (undocumented)
+export interface AttachedTo {
+    at?: number;
+    side?: EdgeAnchorSide;
+    to: string;
+}
+
+// @public
 export const AUTO_FOLD_NODES = 40;
 
 // @public
@@ -359,6 +378,9 @@ export interface C4Options {
 
 // @public
 export function canJoinLevel(t: DiagramTemplate, focusId: string, nodeId: string): boolean;
+
+// @public
+export function canSitOn(mark: string, box: string): boolean;
 
 // @public
 export const CAPTION_SIDES: readonly ["bottom", "top", "right", "left"];
@@ -889,6 +911,7 @@ export function diagramJsonSchema(options?: JsonSchemaOptions): JsonSchema;
 // @public (undocumented)
 export interface DiagramNode {
     assignees?: string[];
+    attached?: AttachedTo;
     capacity?: number;
     captionSide?: CaptionSide;
     collapsed?: boolean;
@@ -911,6 +934,7 @@ export interface DiagramNode {
     label: string;
     links?: NodeLink[];
     locked?: boolean;
+    markers?: NodeMarker[];
     opacity?: number;
     // (undocumented)
     outline?: NodeOutline;
@@ -974,6 +998,8 @@ export type DiagramNodeData = {
     textAlign?: NodeTextAlign;
     textVAlign?: NodeTextVAlign;
     captionSide?: CaptionSide;
+    markers?: NodeMarker[];
+    attached?: AttachedTo;
     wrap?: boolean;
     fill?: boolean;
     outline?: NodeOutline;
@@ -2562,7 +2588,7 @@ export type HtmlTimelineDate = (typeof HTML_TIMELINE_DATES)[number];
 export const ICON_KIND = "icon";
 
 // @public (undocumented)
-export const ICON_NAMES: readonly ["none", "user", "users", "database", "server", "layers", "globe", "cloud", "window", "mobile", "lock", "gear", "bolt", "doc", "code", "mail", "box", "shield", "sparkle", "key", "chart", "search", "filter", "folder", "sync", "cpu", "terminal", "balance", "share", "grid", "branch", "clock", "calendar", "bell", "card", "cart", "activity", "eye", "warning", "check", "link", "image", "video", "pin", "robot", "flask", "actor", "admin", "headset", "developer", "guest", "badge", "building", "bank", "factory", "store", "hospital", "school", "home", "warehouse", "laptop", "desktop", "tablet", "watch", "printer", "camera", "microphone", "router", "sensor", "disk", "truck", "car", "plane", "ship", "wifi", "antenna", "satellite", "firewall", "plug", "chat", "phone", "coin", "wrench", "bug", "lightbulb", "tag", "flag", "star", "receipt", "briefcase", "brain", "braces", "function", "webhook", "puzzle", "workflow"];
+export const ICON_NAMES: readonly ["none", "user", "users", "database", "server", "layers", "globe", "cloud", "window", "mobile", "lock", "gear", "bolt", "doc", "code", "mail", "box", "shield", "sparkle", "key", "chart", "search", "filter", "folder", "sync", "cpu", "terminal", "balance", "share", "grid", "branch", "clock", "calendar", "bell", "card", "cart", "activity", "eye", "warning", "check", "link", "image", "video", "pin", "robot", "flask", "actor", "admin", "headset", "developer", "guest", "badge", "building", "bank", "factory", "store", "hospital", "school", "home", "warehouse", "laptop", "desktop", "tablet", "watch", "printer", "camera", "microphone", "router", "sensor", "disk", "truck", "car", "plane", "ship", "wifi", "antenna", "satellite", "firewall", "plug", "chat", "phone", "coin", "wrench", "bug", "lightbulb", "tag", "flag", "star", "receipt", "briefcase", "brain", "braces", "function", "webhook", "puzzle", "workflow", "error", "signal", "escalation", "compensation", "condition", "cancel", "arrow-right", "multiple", "hand", "send", "rules"];
 
 // @public
 export const ICON_SHAPE_FILL = 0.92;
@@ -3234,6 +3260,12 @@ export const MANIFEST_FILE = ".better-diagrams/manifest.json";
 export function marginalGains(doc: FieldDocument, chosen: readonly FieldRef[], opts?: CoverageOptions): KeyGain[];
 
 // @public
+export function markersShown(node: {
+    kind?: string;
+    markers?: readonly NodeMarker[];
+}): NodeMarker[];
+
+// @public
 export function materializeCombo(template: DiagramTemplate, combo: StateCombo): DiagramTemplate;
 
 // @public
@@ -3315,7 +3347,7 @@ export const METHOD_FAMILIES: readonly ["software", "process", "data", "domain",
 export const METHOD_FAMILY_NAMES: Readonly<Record<MethodFamily, string>>;
 
 // @public (undocumented)
-export const METHOD_PACK_IDS: readonly ["idef0", "dfd", "archimate", "uml", "sysml", "ddd", "event-storming", "wardley", "team-topologies", "agentic", "gsn", "fault-tree", "causal-loop", "discovery"];
+export const METHOD_PACK_IDS: readonly ["bpmn", "idef0", "dfd", "archimate", "uml", "sysml", "ddd", "event-storming", "wardley", "team-topologies", "agentic", "gsn", "fault-tree", "causal-loop", "discovery"];
 
 // @public
 export const METHOD_PACKS: Readonly<Record<MethodPackId, MethodPack>>;
@@ -3341,17 +3373,22 @@ export type MethodFamily = (typeof METHOD_FAMILIES)[number];
 // @public (undocumented)
 export interface MethodKindDef {
     accent: string;
+    beside?: boolean;
     hint: string;
     // (undocumented)
     icon?: string;
     id: string;
     label: string;
+    leftAligned?: boolean;
     record?: boolean;
     shape?: NodeShape;
+    sitsOn?: "step" | "box";
     size?: {
         w: number;
         h: number;
     };
+    solidIcon?: boolean;
+    step?: boolean;
 }
 
 // @public (undocumented)
@@ -3380,9 +3417,11 @@ export interface MethodPack {
     loose?: boolean;
     names: readonly string[];
     prefix: string;
+    process?: boolean;
     reads?: "right" | "down";
     // (undocumented)
     relations: readonly MethodRelationDef[];
+    shares?: readonly string[];
     software?: boolean;
 }
 
@@ -3528,10 +3567,13 @@ export const NODE_KINDS: readonly ["service", "database", "queue", "gateway", "c
 export const NODE_LABEL_MODES: readonly ["fit", "truncate"];
 
 // @public
+export const NODE_MARKERS: readonly ["loop", "parallel", "sequential", "ad-hoc", "compensation", "inside", "non-interrupting"];
+
+// @public
 export const NODE_OUTLINES: readonly ["solid", "dashed", "dotted", "none"];
 
 // @public
-export const NODE_SHAPES: readonly ["card", "person", "cylinder", "pipe", "diamond", "parallelogram", "rounded", "document", "subroutine", "circle", "circle-bold", "circle-double", "diamond-cross", "diamond-plus", "diamond-ring", "ellipse", "store", "folder", "cube", "octagon", "note", "gate-and", "gate-or", "icon"];
+export const NODE_SHAPES: readonly ["card", "person", "cylinder", "pipe", "diamond", "parallelogram", "rounded", "document", "subroutine", "circle", "circle-bold", "circle-double", "diamond-cross", "diamond-plus", "diamond-ring", "circle-heavy", "diamond-event", "diamond-star", "heavy", "bracket", "ellipse", "store", "folder", "cube", "octagon", "note", "gate-and", "gate-or", "icon"];
 
 // @public
 export const NODE_STATUSES: readonly ["proposed", "planned", "stubbed", "dark", "active", "deprecated", "retired"];
@@ -3599,6 +3641,9 @@ export interface NodeLink {
     label?: string;
     url: string;
 }
+
+// @public (undocumented)
+export type NodeMarker = (typeof NODE_MARKERS)[number];
 
 // @public
 export function nodeMatches(doc: StyleRuleDocument, nodeId: string, condition: StyleCondition, today?: string, now?: number): boolean;
@@ -5763,6 +5808,7 @@ export function wrappedNodeHeight(node: {
     fontSize?: number;
     kind?: string;
     date?: string;
+    markers?: readonly NodeMarker[];
 }, w: number, hasIcon: boolean, shape?: NodeShape): number;
 
 // @public

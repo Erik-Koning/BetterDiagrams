@@ -674,7 +674,7 @@ export function scopedView(
   // boxes is not where it put that. ──
   const planned = new Map(plan?.edges.map((e) => [e.id, e]));
   // An arrow whose side is its meaning keeps it, whoever arranged the level.
-  const heldBy = new Map([...inside, ...beside].map((n) => [n.id, n.kind as string]));
+  const heldBy = new Map([...inside, ...beside].map((n) => [n.id, n]));
   const edges = drawn.map((edge) => {
     const set = planned.get(edge.id);
     const moved = byHand.has(edge.source) || byHand.has(edge.target);

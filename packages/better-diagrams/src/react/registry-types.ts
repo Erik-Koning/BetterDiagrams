@@ -52,6 +52,8 @@ export interface NodeKindDef {
    * never stores it and a registry override restyles every node of the kind.
    */
   shape?: NodeShape;
+  /** A glyph's icon is filled in rather than outlined: an event that sends rather than waits. */
+  solidIcon?: boolean;
   /** Other nodes may nest inside this one via `parentId`. */
   container?: boolean;
   /** Rendered as bare text with no box or icon. */

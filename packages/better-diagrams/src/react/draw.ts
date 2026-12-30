@@ -61,7 +61,10 @@ import {
   type DiagramTemplate,
   type ViewEdge,
   type ViewNode,
+  captionShift,
+  markerRoom,
 } from "../contract/schema";
+import { isNonInterrupting, markerPaths } from "../contract/markers";
 import { zoneChipRadius, zoneCornerRadius, zoneOutline, type DiagramZone } from "../contract/zones";
 import { dateToDay, effectiveNodeDates, formatDiagramDate, isOverdue, laterDate, type DiagramDate } from "../contract/timeline";
 import {
@@ -2502,17 +2505,21 @@ export function emitTemplate(
     const paint = skin.card(accent, box, !!node.fields?.length);
     // Its box is still there, unpainted: what an interactive page rings when
     // the node is found or lit, and what takes the pointer between its strokes.
-    if (bare) cmds.push({ op: "path", d: sil.body, fill: "transparent" });
+    // A remark's bracket is an outline with no box, and its box is unpainted too.
+    if (bare || sil.open) cmds.push({ op: "path", d: sil.body, fill: "transparent" });
+    if (sil.open) cmds.push({ op: "path", d: sil.open, stroke: accent, strokeAlpha: 0.7 * dim, strokeWidth: 1.5 });
+    // An event that lets what it is on carry on has its rings dashed.
+    const carriesOn = glyph && isNonInterrupting(node) ? [4, 3] : undefined;
     // Base coat first, so a gradient with light stops still sits on the
     // surface rather than on the page. The shadow rides the base coat: it is
     // the SHAPE's shadow, and stacking it under both layers would double it.
-    if (!bare) cmds.push({
+    if (!bare && !sil.open) cmds.push({
       op: "path",
       d: sil.body,
       fill: palette.surface,
       ...(paint.shadow && dim >= 1 ? { shadow: paint.shadow } : {}),
     });
-    if (!bare) cmds.push({
+    if (!bare && !sil.open) cmds.push({
       op: "path",
       d: sil.body,
       // Technical washes the surface with 6% of the accent; marketing lays a
@@ -2539,12 +2546,22 @@ export function emitTemplate(
               ? ruleDashOf(rule)
                 ? { dash: ruleDashOf(rule)! }
                 : {}
-              : statusDash
-                ? { dash: statusDash }
+              : statusDash || carriesOn
+                ? { dash: statusDash ?? carriesOn }
                 : {}),
           }),
     });
-    if (sil.detail) cmds.push({ op: "path", d: sil.detail, stroke: accent, strokeAlpha: (glyph ? 0.7 : 0.35) * dim, strokeWidth: 1.2 });
+    if (sil.detail) cmds.push({ op: "path", d: sil.detail, stroke: accent, strokeAlpha: (glyph ? 0.7 : 0.35) * dim, strokeWidth: 1.2, ...(carriesOn ? { dash: carriesOn } : {}) });
+    // The marks along a step's foot: again, several, more inside.
+    if (!glyph) {
+      for (const m of markerPaths(node, { x: box.x, y: box.y, w: box.width, h: box.height })) {
+        cmds.push(
+          m.fill
+            ? { op: "path", d: m.d, fill: skin.iconInk(accent), fillAlpha: dim }
+            : { op: "path", d: m.d, stroke: skin.iconInk(accent), strokeAlpha: dim, strokeWidth: 1.4, round: true },
+        );
+      }
+    }
     // A shape's own mark, in its ink at full strength: a gateway's cross,
     // plus or ring, the dot of an end (`.as-node__silhouette-mark`).
     // The dot gives way to an icon that says how it ends (a message, an error).
@@ -2575,9 +2592,12 @@ export function emitTemplate(
           cmds.push({
             op: "path",
             d,
-            stroke: bare ? accent : skin.iconInk(accent),
+            // One that sends is filled in, its lines cut out of it (`solidIcon`).
+            ...(def.solidIcon
+              ? { fill: skin.iconInk(accent), fillAlpha: dim, stroke: palette.surface }
+              : { stroke: bare ? accent : skin.iconInk(accent) }),
             strokeAlpha: dim,
-            strokeWidth: bare ? 1.5 : 1.8,
+            strokeWidth: def.solidIcon ? 1.4 : bare ? 1.5 : 1.8,
             round: true,
             transform: { tx, ty, scale: size / 24 },
           });
@@ -2586,21 +2606,24 @@ export function emitTemplate(
       const captionSide = nameSides.get(node.id) ?? "bottom";
       const named = captionLines(node.label);
       const besideTop = box.y + box.height / 2 - (named.length * CAPTION_PITCH) / 2;
+      const shift = captionShift(node, captionSide);
       named.forEach((line, i) =>
         cmds.push({
           op: "text",
           x:
-            captionSide === "right"
+            shift.dx +
+            (captionSide === "right"
               ? box.x + box.width + CAPTION_SIDE_GAP
               : captionSide === "left"
                 ? box.x - CAPTION_SIDE_GAP
-                : box.x + box.width / 2,
+                : box.x + box.width / 2),
           y:
-            captionSide === "bottom"
+            shift.dy +
+            (captionSide === "bottom"
               ? box.y + box.height + CAPTION_GAP + (i + 1) * CAPTION_PITCH - 4
               : captionSide === "top"
                 ? box.y - CAPTION_GAP - (named.length - 1 - i) * CAPTION_PITCH - 4
-                : besideTop + (i + 1) * CAPTION_PITCH - 4,
+                : besideTop + (i + 1) * CAPTION_PITCH - 4),
           text: line,
           size: CAPTION_FONT,
           font: "sans",
@@ -2634,7 +2657,7 @@ export function emitTemplate(
     // canvas pads it (`wrappedTextBox`).
     const room = textBelow
       ? wrappedTextBox(node, box.width, box.height, !!node.icon && node.icon !== "none", def.shape ?? "card")
-      : { top: sil.contentTop, bottom: sil.contentBottom, inline: sil.contentInlinePad, centred: false };
+      : { top: sil.contentTop, bottom: sil.contentBottom + markerRoom(node), inline: sil.contentInlinePad, centred: false };
     const cTop = room.top;
     const cBottom = room.bottom;
     const icon = (rule?.icon ? iconArt(registry, rule.icon) : undefined) ?? iconArt(registry, node.icon);
@@ -2756,7 +2779,7 @@ export function emitTemplate(
     const slack = Math.max(0, box.height - cTop - cBottom - blockH);
     // Wrapped text reads from the top, as a document does — except in a
     // diamond, which only has room for it in the middle.
-    const stepCentred = !!node.wrap && (STEP_KINDS.includes(node.kind as string) || node.kind === "io") && !node.description && !node.date;
+    const stepCentred = !!node.wrap && (STEP_KINDS.includes(node.kind as string) || node.kind === "io" || def.shape === "bracket") && !node.description && !node.date;
     const vShift = room.centred || stepCentred
       ? slack / 2
       : rows.length || textBelow
@@ -3299,7 +3322,11 @@ export function emitTemplate(
           }
         } else if (def.shape) {
           const outline = silhouettePath(def.shape, x0 + 0.5, y0, 15, 12, { radius: 2.5 });
-          cmds.push({ op: "path", d: outline.body, fill: ink, fillAlpha: 0.22, stroke: ink, strokeWidth: Math.min(1.6, outline.weight ?? 1.2), round: true });
+          cmds.push(
+            outline.open
+              ? { op: "path", d: outline.open, stroke: ink, strokeWidth: 1.2 }
+              : { op: "path", d: outline.body, fill: ink, fillAlpha: 0.22, stroke: ink, strokeWidth: Math.min(1.6, outline.weight ?? 1.2), round: true },
+          );
           if (outline.detail) cmds.push({ op: "path", d: outline.detail, stroke: ink, strokeWidth: 1 });
           if (outline.mark) {
             cmds.push(outline.mark.fill ? { op: "path", d: outline.mark.d, fill: ink } : { op: "path", d: outline.mark.d, stroke: ink, strokeWidth: 1 });

@@ -8,7 +8,12 @@
  * more box at 0,0, in the way of the boxes that are really there. So every
  * arrangement runs through `besideOutside`: it sees the document without
  * those nodes, and they come back afterwards as they were.
+ *
+ * What a box takes along (the events on its edge, the notes about it) stands
+ * aside in the same way: see carried.ts.
  */
+import { carriesAny, carrying, type CarryOptions } from "./carried";
+import { settleLines } from "./route-lines";
 import type { DiagramNode, DiagramTemplate } from "./schema";
 
 type Frames = "root" | "all" | { drill: string } | undefined;
@@ -52,9 +57,12 @@ function piecesOf(template: DiagramTemplate): Piece[] {
   return [...pieces.values()];
 }
 
+/** Whether a document has anything `besideOutside` keeps out of an arrangement's way. */
+export const standsAside = (template: DiagramTemplate): boolean => template.nodes.some((n) => n.outside) || carriesAny(template);
+
 /**
  * Run an arrangement over a document as if nothing in it stood outside its
- * parent. A document in which nothing does is handed straight to `run`. What
+ * parent, or went along with a box. A document in which nothing does is handed straight to `run`. What
  * is inside an outside node is a canvas like any other, and is arranged when
  * `frames` asks for it.
  */
@@ -62,7 +70,16 @@ export function besideOutside(
   template: DiagramTemplate,
   frames: Frames,
   run: (template: DiagramTemplate, frames: Frames) => DiagramTemplate,
+  containerKinds?: readonly string[],
+  carry: CarryOptions = {},
 ): DiagramTemplate {
+  if (carriesAny(template)) {
+    return carrying(template, (doc) => insideOnly(doc, frames, run), { settle: (doc) => settleLines(doc, { containerKinds, frames, keepSides: true }), ...carry });
+  }
+  return insideOnly(template, frames, run);
+}
+
+function insideOnly(template: DiagramTemplate, frames: Frames, run: (template: DiagramTemplate, frames: Frames) => DiagramTemplate): DiagramTemplate {
   if (!template.nodes.some((n) => n.outside && n.parentId)) return run(template, frames);
   const drill = typeof frames === "object" ? frames.drill : null;
   const nodes = new Map<string, DiagramNode>();

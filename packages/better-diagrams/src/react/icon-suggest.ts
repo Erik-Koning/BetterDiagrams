@@ -108,6 +108,17 @@ export const ICON_KEYWORDS: Readonly<Record<string, readonly string[]>> = {
   function: ["lambda", "serverless", "faas", "functions", "handler", "udf"],
   webhook: ["webhooks", "hook", "hooks", "callback", "callbacks"],
   puzzle: ["plugin", "plugins", "integration", "integrations", "connector", "connectors", "mcp", "skill", "skills", "module"],
+  error: ["exception", "exceptions", "fault"],
+  signal: ["alert", "beacon"],
+  escalation: ["escalate", "escalated"],
+  compensation: ["compensate", "undo", "rollback", "revert", "reversal"],
+  condition: ["conditional", "criteria", "clause"],
+  cancel: ["cancelled", "canceled", "cancellation", "abort"],
+  "arrow-right": ["next", "forward", "continue"],
+  multiple: ["several", "any"],
+  hand: ["manual", "manually"],
+  send: ["dispatch", "submit", "outgoing"],
+  rules: ["rule", "decision", "decisions", "dmn"],
   workflow: ["workflows", "pipeline", "pipelines", "orchestration", "orchestrator", "dag", "etl", "automation", "steps"],
 };
 

@@ -113,6 +113,10 @@ export type { NodeShape } from "./shapes";
 export { LANE_KINDS, PROCESS_KINDS, GATE_BUBBLE_ROOM, captionReach, hangAbove, hangBelow, hasOpenGate, isGlyphKind, processReads, type CaptionReach } from "./schema";
 export { CAPTION_WIDTH, ICON_SHAPE_FILL, LANE_BAND, captionLines, captionSize, isGlyphShape, isIconShape, isPointedShape, laneBandRect, laneRuns } from "./shapes";
 export { captionSides, type CaptionSide } from "./captions";
+// What a step wears: marks along its foot, and the events on its edge.
+export { NODE_MARKERS, markersShown, type NodeMarker } from "./markers";
+export { attachedPoint, attachedSide, type AttachedTo } from "./attached";
+export { canSitOn } from "./schema";
 export { CAPTION_SIDES, LEVEL_SIDES, type LevelSide } from "./schema";
 export { contextMapHub, contextMapLayout } from "./context-map";
 export { hasLanes, laneLayout, lanesRun, type LaneOptions } from "./lanes";

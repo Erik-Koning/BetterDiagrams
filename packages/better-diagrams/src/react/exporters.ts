@@ -302,6 +302,9 @@ export function renderTemplateToC4Puml(rawTemplate: DiagramTemplate): string {
   }
 
   lines.push("");
+  for (const n of template.nodes) {
+    if (n.attached && visible.nodes.has(n.id) && visible.nodes.has(n.attached.to)) lines.push(`Rel(${safe(n.attached.to)}, ${safe(n.id)}, "")`);
+  }
   for (const e of template.edges) {
     if (!visible.edges.has(e.id)) continue;
     if (pointIds.has(e.source) || pointIds.has(e.target)) continue;
@@ -588,13 +591,15 @@ export function renderTemplateToMermaid(rawTemplate: DiagramTemplate): string {
     // An event is a ring: one for a start or something on the way, two for an end.
     else if (n.kind === "start" || n.kind === "event") lines.push(`${indent}${safe(n.id)}((${n.label.trim() ? text : '" "'}))`);
     else if (n.kind === "end") lines.push(`${indent}${safe(n.id)}(((${n.label.trim() ? text : '" "'})))`);
-    else if (packShape === "ellipse" || packShape === "circle") lines.push(`${indent}${safe(n.id)}((${n.label.trim() ? text : '" "'}))`);
+    else if (packShape === "circle-heavy" || packShape === "circle-bold") lines.push(`${indent}${safe(n.id)}(((${n.label.trim() ? text : '" "'})))`);
+    else if (packShape === "diamond-event" || packShape === "diamond-star") lines.push(`${indent}${safe(n.id)}{${n.label.trim() ? text : packShape === "diamond-event" ? '"event"' : '"*"'}}`);
+    else if (packShape === "ellipse" || packShape === "circle" || packShape === "circle-double") lines.push(`${indent}${safe(n.id)}((${n.label.trim() ? text : '" "'}))`);
     else if (packShape === "gate-and" || packShape === "gate-or") lines.push(`${indent}${safe(n.id)}{${n.label.trim() ? text : packShape === "gate-and" ? '"AND"' : '"OR"'}}`);
     else if (packShape === "diamond" || packShape === "octagon") lines.push(`${indent}${safe(n.id)}{{${text}}}`);
     else if (packShape === "rounded") lines.push(`${indent}${safe(n.id)}(${text})`);
     else if (packShape === "parallelogram") lines.push(`${indent}${safe(n.id)}[/${text}/]`);
     else if (n.kind === "state") lines.push(`${indent}${safe(n.id)}(${text})`);
-    else if (n.kind === "subprocess") lines.push(`${indent}${safe(n.id)}[[${text}]]`);
+    else if (n.kind === "subprocess" || n.kind === "bpmn-subprocess") lines.push(`${indent}${safe(n.id)}[[${text}]]`);
     else if (n.kind === "terminator" || n.kind === "client" || n.kind === "actor" || n.kind === "external")
       lines.push(`${indent}${safe(n.id)}([${text}])`);
     else if (n.kind === "io") lines.push(`${indent}${safe(n.id)}[/${text}/]`);
@@ -616,6 +621,10 @@ export function renderTemplateToMermaid(rawTemplate: DiagramTemplate): string {
   };
   emitLevel(null, "  ");
 
+  // Mermaid has no edge of a box to put an event on: a dotted line says whose it is.
+  for (const n of template.nodes) {
+    if (n.attached && visible.nodes.has(n.id) && visible.nodes.has(n.attached.to)) lines.push(`  ${safe(n.attached.to)} -.- ${safe(n.id)}`);
+  }
   for (const e of template.edges) {
     if (!visible.edges.has(e.id)) continue;
     const words = lineWords(e);

@@ -82,7 +82,7 @@ describe("captionSide", () => {
 });
 
 describe("the icons that come with it", () => {
-  const STANDALONE = ICON_NAMES.slice(ICON_NAMES.indexOf("actor"));
+  const STANDALONE = ICON_NAMES.slice(ICON_NAMES.indexOf("actor"), ICON_NAMES.indexOf("error"));
 
   it("include a set for what is not a box: people, places, devices, vehicles, the network, things", () => {
     expect(STANDALONE.length).toBeGreaterThanOrEqual(40);

@@ -1,6 +1,6 @@
 ---
 name: better-diagrams
-description: Draws and edits diagrams as JSON files the person can open, drag around and keep in git. Use when the user wants a diagram of code, a system, a database schema, a process, a plan or a sequence of calls (architecture, C4, ERD, flow chart, swimlanes, roadmap, UML, IDEF0, ArchiMate, threat model), or a change to an existing Better Diagrams .json file.
+description: Draws and edits diagrams as JSON files the person can open, drag around and keep in git. Use when the user wants a diagram of code, a system, a database schema, a process, a plan or a sequence of calls (architecture, C4, ERD, flow chart, swimlanes, roadmap, BPMN, UML, IDEF0, ArchiMate, threat model), or a change to an existing Better Diagrams .json file.
 ---
 
 # Better Diagrams
@@ -31,7 +31,7 @@ to respond with JSON, write that JSON to the diagram's file.
 - `bd prompt` covers architecture, C4, data models, processes and state machines; `bd prompt tasks`
   a plan of tasks; `bd prompt sequence` calls over time.
 - `--clouds aws,azure,gcp` adds those clouds' components.
-- `--methods idef0,archimate` adds a notation's elements. `--methods list` is refused with the names
+- `--methods bpmn,archimate` adds a notation's elements: use it whenever the person names one. `--methods list` is refused with the names
   there are.
 
 ## 2. Find out what is true

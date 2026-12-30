@@ -29,8 +29,10 @@ import {
   type ZoneShape,
 } from "./zones";
 import { ALL_CLOUD_KIND_IDS, CLOUD_KIND_SHAPES } from "./cloud";
+import { attachedSide, reattach, settleAttached, validateAttached, type AttachedTo } from "./attached";
+import { MARKER_ROOM, markersShown, validateMarkers, type NodeMarker } from "./markers";
 import { nearestWord } from "./nearest";
-import { ALL_METHOD_KIND_IDS, METHOD_CENTRED_KINDS, METHOD_KIND_SHAPES, METHOD_KIND_SIZES, mainMethod, methodOfRelation } from "./methods";
+import { ALL_METHOD_KIND_IDS, METHOD_CENTRED_KINDS, METHOD_KIND_SHAPES, METHOD_KIND_SIZES, METHOD_PROCESS_KINDS, METHOD_SITS_ON, METHOD_STEP_KINDS, mainMethod, methodOfRelation } from "./methods";
 import { CAPTION_GAP, CAPTION_SIDE_GAP, captionSize, isGlyphShape, shapeInsets, type NodeShape, type ShapeInsets } from "./shapes";
 import { normalizeDate, type DiagramDate } from "./timeline";
 import { parseLlmJson } from "./json-repair";
@@ -201,7 +203,7 @@ export const KIND_SHAPES: Readonly<Record<string, NodeShape>> = /* @__PURE__ */ 
  * deploys: the ownership rules pass them by, and a document made of them is
  * arranged as a flow that reads one way (see `isProcessDocument`).
  */
-export const PROCESS_KINDS: readonly string[] = [
+export const PROCESS_KINDS: readonly string[] = /* @__PURE__ */ (() => [
   "decision",
   "terminator",
   "io",
@@ -215,7 +217,8 @@ export const PROCESS_KINDS: readonly string[] = [
   "exclusive",
   "parallel",
   "inclusive",
-];
+  ...METHOD_PROCESS_KINDS,
+])();
 
 /**
  * Which way a document reads if it is a process, and undefined if it is not
@@ -243,6 +246,16 @@ export function isGlyphKind(kind: string, kindShapes: Readonly<Record<string, No
   return isGlyphShape(kindShapes[kind]);
 }
 
+/** The steps that take marks along their foot and events on their edge: work, not a paper or a state. */
+export const TAKES_MARKS: readonly string[] = /* @__PURE__ */ (() => ["process", "subprocess", ...METHOD_STEP_KINDS])();
+
+/** Whether a mark of one kind can be put on the edge of a box of another, as an event goes on a task. */
+export function canSitOn(mark: string, box: string): boolean {
+  const on = mark === "event" ? "step" : METHOD_SITS_ON[mark];
+  if (!on || isGlyphKind(box) || box === "text" || box === "point") return false;
+  return on === "box" || TAKES_MARKS.includes(box);
+}
+
 /**
  * The room a node's name takes outside its box: nothing, except for a glyph,
  * whose name stands beside the mark (under it, unless `captionSide` says
@@ -261,6 +274,14 @@ export interface CaptionReach {
   left: number;
 }
 
+/**
+ * Room kept clear round a box for the length of one arrangement, for what goes
+ * along with it (carried.ts). A symbol, so that copying a node keeps it and
+ * writing one out does not. Never in a document.
+ */
+export const CARRIED = /* @__PURE__ */ Symbol("carried");
+export const carriedBy = (node: object): CaptionReach | undefined => (node as { [CARRIED]?: CaptionReach })[CARRIED];
+
 const NO_REACH: CaptionReach = Object.freeze({ top: 0, right: 0, bottom: 0, left: 0 });
 
 /**
@@ -273,6 +294,8 @@ const NO_REACH: CaptionReach = Object.freeze({ top: 0, right: 0, bottom: 0, left
  * unless a line takes that side. Nothing for a box, or a glyph with no name.
  */
 export function captionReach(node: { kind: string; label: string; w: number; h: number; captionSide?: CaptionSide }): CaptionReach {
+  const carried = carriedBy(node);
+  if (carried) return carried;
   const room = captionRoom(node);
   if (!room.w) return NO_REACH;
   const side = node.captionSide ?? "bottom";
@@ -284,6 +307,22 @@ export function captionReach(node: { kind: string; label: string; w: number; h: 
   }
   const beside = Math.max(0, Math.ceil((room.w - node.w) / 2));
   return { top: side === "top" ? room.h : 0, right: beside, bottom: side === "bottom" ? room.h : 0, left: beside };
+}
+
+/**
+ * How far a name moves from its usual place on `side` to clear the box its
+ * mark sits on: half the mark is in that box, and a name centred beside or
+ * over it would be on the box's edge.
+ */
+export function captionShift(node: { label: string; w: number; h: number; attached?: AttachedTo }, side: CaptionSide): { dx: number; dy: number } {
+  if (!node.attached) return { dx: 0, dy: 0 };
+  const on = attachedSide(node.attached);
+  const size = captionSize(node.label);
+  const across = on === "top" || on === "bottom";
+  if (across === (side === "top" || side === "bottom")) return { dx: 0, dy: 0 };
+  const out = across ? (size.h - CAPTION_GAP) / 2 + 3 : size.w / 2 + 5;
+  const sign = on === "bottom" || on === "right" ? 1 : -1;
+  return across ? { dx: 0, dy: sign * out } : { dx: sign * out, dy: 0 };
 }
 
 /**
@@ -299,7 +338,7 @@ export function hangBelow(node: {
   captionSide?: CaptionSide;
   h?: number;
 }): number {
-  if (hasAssigneeStrip(node)) return ASSIGNEE_STRIP_HEIGHT;
+  if (hasAssigneeStrip(node)) return Math.max(ASSIGNEE_STRIP_HEIGHT, carriedBy(node)?.bottom ?? 0);
   return captionReach({ ...node, w: 0, h: node.h ?? 0 }).bottom;
 }
 
@@ -324,6 +363,8 @@ export function hangAbove(node: {
   h?: number;
 }): number {
   const bubble = hasOpenGate(node) ? GATE_BUBBLE_ROOM : 0;
+  const carried = carriedBy(node);
+  if (carried) return Math.max(bubble, carried.top);
   if (node.kind === undefined || node.label === undefined) return bubble;
   return bubble + captionReach({ kind: node.kind, label: node.label, captionSide: node.captionSide, w: 0, h: node.h ?? 0 }).top;
 }
@@ -431,6 +472,19 @@ export const ICON_NAMES = [
   "webhook",
   "puzzle",
   "workflow",
+  // Fourth wave: what an event is and who does a task, as a process model
+  // marks them.
+  "error",
+  "signal",
+  "escalation",
+  "compensation",
+  "condition",
+  "cancel",
+  "arrow-right",
+  "multiple",
+  "hand",
+  "send",
+  "rules",
 ] as const;
 export type IconName = (typeof ICON_NAMES)[number] | (string & {});
 
@@ -466,7 +520,7 @@ export type EdgeDirection = (typeof EDGE_DIRECTIONS)[number];
  * `forward` edge, which is how a diamond-at-source aggregation coexists with
  * its arrow-at-target. A recognisable cardinality still wins its end.
  */
-export const EDGE_HEADS = ["arrow", "open", "diamond", "diamond-filled", "triangle", "circle", "circle-filled", "bar"] as const;
+export const EDGE_HEADS = ["arrow", "open", "diamond", "diamond-filled", "triangle", "circle", "circle-filled", "bar", "slash"] as const;
 export type EdgeHead = (typeof EDGE_HEADS)[number];
 
 /** How an edge is routed. Unset on an edge means "inherit `meta.routing`". */
@@ -658,7 +712,11 @@ interface WrappedText {
   fontSize?: number;
   kind?: string;
   date?: string;
+  markers?: readonly NodeMarker[];
 }
+
+/** The strip at a box's foot that its marks take (`markersShown`): text keeps clear of it. */
+export const markerRoom = (node: { kind?: string; markers?: readonly NodeMarker[] }): number => (markersShown(node).length ? MARKER_ROOM : 0);
 
 /**
  * The height a WRAPPED card needs to show all of its text, by the same
@@ -681,7 +739,7 @@ interface WrappedText {
  * stored heights.
  */
 export function wrappedNodeHeight(
-  node: { label: string; description?: string; fontSize?: number; kind?: string; date?: string },
+  node: { label: string; description?: string; fontSize?: number; kind?: string; date?: string; markers?: readonly NodeMarker[] },
   w: number,
   hasIcon: boolean,
   shape: NodeShape = "card",
@@ -711,7 +769,8 @@ function cardTextHeight(node: WrappedText, w: number, hasIcon: boolean): number 
     Math.round(titleLines * fontSize * TITLE_LINE_HEIGHT) +
     WRAP_BOX_PADDING +
     Math.max(0, descLines - 1) * DESC_LINE_H +
-    (node.date ? DATE_CHIP_H : 0)
+    (node.date ? DATE_CHIP_H : 0) +
+    markerRoom(node)
   );
 }
 
@@ -794,7 +853,8 @@ export interface WrappedTextBox extends ShapeInsets {
  */
 export function wrappedTextBox(node: WrappedText, w: number, h: number, hasIcon: boolean, shape: NodeShape): WrappedTextBox {
   if (shape !== "diamond") {
-    return { ...shapeInsets(shape, w - SILHOUETTE_INSET, h - SILHOUETTE_INSET), centred: false };
+    const room = shapeInsets(shape, w - SILHOUETTE_INSET, h - SILHOUETTE_INSET);
+    return { ...room, bottom: room.bottom + markerRoom(node), centred: false };
   }
   const { column } = diamondLayout(node, w, h, hasIcon);
   // The tallest block that column leaves room for, centred on the diamond.
@@ -1233,7 +1293,7 @@ const CENTRED_KINDS: ReadonlySet<string> = /* @__PURE__ */ (() => new Set([
  * the middle of the box however many lines they take, and the steps of one
  * process are one size — as every process chart is drawn.
  */
-export const STEP_KINDS: readonly string[] = ["process", "subprocess", "document", "state"];
+export const STEP_KINDS: readonly string[] = /* @__PURE__ */ (() => ["process", "subprocess", "document", "state", ...METHOD_STEP_KINDS])();
 
 /**
  * Whether a node's title is set at the size the document stores in every
@@ -1382,6 +1442,19 @@ export interface DiagramNode {
    * name goes under the mark or wherever no line is.
    */
   captionSide?: CaptionSide;
+  /**
+   * Marks along the foot of a step, as BPMN draws them (`NODE_MARKERS`): done
+   * again, several at once, more inside. On an event, `non-interrupting`
+   * dashes its rings.
+   */
+  markers?: NodeMarker[];
+  /**
+   * A mark sitting on a box's edge: an event on a task, a port on a component.
+   * Its `x` and `y` follow from this, on the box's own canvas, whatever the
+   * document says of them; it moves, is copied and is deleted with the box.
+   * Only for what is drawn as a mark (`isGlyphKind`).
+   */
+  attached?: AttachedTo;
   /**
    * Show all of the text: the label wraps across as many lines as it needs
    * instead of ellipsising on one, and on a card the description runs the
@@ -1950,6 +2023,8 @@ const NODE_KEY_MAP: Record<keyof DiagramNode, true> = {
   textAlign: true,
   textVAlign: true,
   captionSide: true,
+  markers: true,
+  attached: true,
   wrap: true,
   fill: true,
   outline: true,
@@ -2183,7 +2258,7 @@ Rules:
 - "text" = free annotation; put the sentence in label, fontSize 12-16${geo ? ", w~300 h~60" : ""}, no edges.
 - "point" = the bare endpoint of a dangling arrow: a tiny dot an edge can end on, for an arrow into empty space (a dependency on something that doesn't exist yet). label ""${geo ? ", w=h=12" : ""}; use ONLY as an edge's source/target, and only when the user asks for an open-ended/abstract arrow.
 - FLOW CHARTS: "terminator" (stadium) for start/end, "process" (plain box) for a step, "decision" (diamond) for a branch — put the question in its label and label its outgoing edges "yes"/"no" — "io" (parallelogram) for input/output, "document" (wavy foot) for a document or report, "subprocess" (doubled sides) for a step that is a process of its own. LOOPS are ordinary edges: an edge back to an earlier step draws a loop-back (label it with the condition, "no", "retry", "needs changes"), a rework loop goes out through its own step and back, and an edge whose "source"==="target" draws a retry/self loop on that one box. Never duplicate a step to avoid a loop. Use these kinds only for flow charts, processes and state machines, not architecture.
-- PROCESS MODELS (BPMN-style): "start" and "end" are small circles whose label is drawn UNDER them (name the event: "Order received"); "event" is something that happens on the way — give it the icon that says what ("clock" for a timer, "mail" for a message, "warning" for an error); the gateways "exclusive" (one path), "parallel" (all paths; use one to split and another to join) and "inclusive" (one or more) are small marked diamonds, also labelled underneath — or use "decision" when the question should sit inside the diamond. Steps are "process". Leave ${geo ? "the size of these glyphs alone (w=h 36-52) and " : ""}their labels short.
+- PROCESS MODELS (BPMN-style): "start" and "end" are small circles whose label is drawn UNDER them (name the event: "Order received"); "event" is something that happens on the way — give it the icon that says what ("clock" for a timer, "mail" for a message, "warning" for an error); the gateways "exclusive" (one path), "parallel" (all paths; use one to split and another to join) and "inclusive" (one or more) are small marked diamonds, also labelled underneath — or use "decision" when the question should sit inside the diamond. Steps are "process". What can interrupt a step (it takes too long, it fails) is an "event" on that step's edge: "attached":{"to":"<the step's id>"}, and an edge from the event to what happens then. Leave ${geo ? "the size of these glyphs alone (w=h 36-52) and " : ""}their labels short.
 - SWIMLANES: a "lane" is a container for everything one role, team or system does: one "lane" node per role, each step's parentId naming its lane, and edges crossing between lanes freely. Put the lanes of one organisation inside a "group" (the pool) when there is more than one organisation. Lanes run across the page with the flow going left to right; when the user asks for columns, set settings.layout {"direction":"down"} and the lanes stand side by side with the flow going down.${geo ? " Leave x/y/w/h off the lanes and everything in them: the lane layout sets them." : ""} Use lanes only when the user asks who does what.
 - STATE MACHINES: one "state" per state, "start" (label "") for the initial pseudo-state and "end" (label "") for a final one, and one edge per transition labelled "event [guard] / action". A transition from a state to itself is an edge with "source"==="target"; two states that go back and forth get two edges, one each way.
 - LANGUAGE MODELS: "lm-small" (on-device or a few B params), "lm-medium" (self-hosted mid-size), "llm" (frontier, typically hosted) — pick by the weight class the design depends on, and name the actual model in the description ("Phi-3 mini", "Llama 3 8B", "Claude Opus 5"). When the box is the cloud SERVICE hosting a model rather than the model itself, prefer that provider's own model kind where one is listed below.
@@ -2457,6 +2532,8 @@ export function validateTemplate(raw: unknown, opts: ValidateOptions = {}): Diag
         : "middle";
       const captionSide = CAPTION_SIDES.includes(n.captionSide as CaptionSide) ? (n.captionSide as CaptionSide) : undefined;
       const wrap = n.wrap === true;
+      const markers = validateMarkers(n.markers);
+      const attached = validateAttached(n.attached);
 
       // Container frame styling, mirroring the zone rules exactly: an explicit
       // `opacity` beats an alpha carried on the colour, which beats the default.
@@ -2514,7 +2591,7 @@ export function validateTemplate(raw: unknown, opts: ValidateOptions = {}): Diag
             ? { ...given, h: Math.max(given.h, wrappedTitleHeight(String(n.label ?? id), fontSize, given.w, hasIcon)) }
             : (() => {
                 const fit = wrappedBoxSize(
-                  { label: String(n.label ?? id), description, fontSize, kind, ...(date ? { date } : {}) },
+                  { label: String(n.label ?? id), description, fontSize, kind, ...(date ? { date } : {}), ...(markers ? { markers } : {}) },
                   given,
                   hasIcon,
                   kindShapes[kind] ?? "card",
@@ -2564,6 +2641,8 @@ export function validateTemplate(raw: unknown, opts: ValidateOptions = {}): Diag
         ...(textAlign !== defaultTextAlign(kind) ? { textAlign } : {}),
         ...(textVAlign !== "middle" ? { textVAlign } : {}),
         ...(captionSide ? { captionSide } : {}),
+        ...(markers ? { markers } : {}),
+        ...(attached ? { attached: { ...attached, to: idOf(attached.to) ?? attached.to } } : {}),
         ...(wrap ? { wrap: true } : {}),
         // Frame styling means nothing on a leaf node — it draws its own shape.
         ...(isContainer && n.fill === false ? { fill: false } : {}),
@@ -2617,6 +2696,14 @@ export function validateTemplate(raw: unknown, opts: ValidateOptions = {}): Diag
       n.y = 0;
     } else delete n.outside;
   }
+  // What sits on a box's edge stands where the box says, on the box's canvas,
+  // and so is never one of those with no place of its own.
+  settleAttached(nodes, (n) => isGlyphKind(n.kind as string, kindShapes)).forEach((n, i) => {
+    if (n === nodes[i]) return;
+    nodes[i] = n;
+    byId.set(n.id, n);
+    if (n.attached) unplaced.delete(n.id);
+  });
 
   // Self-loops (source === target) are legal: a retry / iterate-until-done
   // arrow is core flow-chart vocabulary, drawn as a loop out one face and
@@ -2634,7 +2721,8 @@ export function validateTemplate(raw: unknown, opts: ValidateOptions = {}): Diag
       const date = normalizeDate(e.date);
       // An end that says nothing is where the line's kind says, if it says: an IDEF0 control comes in at the top.
       const held = (which: "start" | "end", id: string): EdgeAnchor | undefined => {
-        const side = relation ? heldSide({ relation }, which, byId.get(id)?.kind as string | undefined) : undefined;
+        const box = byId.get(id);
+        const side = relation || box?.attached ? heldSide({ relation }, which, box) : undefined;
         return side && { side, auto: true };
       };
       const start = validateAnchor(e.start) ?? held("start", String(e.source));
@@ -2752,7 +2840,10 @@ export function validateTemplate(raw: unknown, opts: ValidateOptions = {}): Diag
   // whole names, and the layout opens out round them (fit-labels.ts). Not
   // on a roadmap, whose boxes are dates: a bar's width is how long it takes.
   if (settings?.nodeLabels !== "truncate" && settings?.arrange !== "roadmap") {
-    const fit = fitNodeLabels(out, {
+    // A mark on a box's edge has no place to keep and is in nobody's way: it
+    // goes back on its box once the boxes are settled.
+    const marks = nodes.some((n) => n.attached);
+    const fit = fitNodeLabels(marks ? { ...out, nodes: nodes.filter((n) => !n.attached) } : out, {
       shapeOf: (kind) => kindShapes[kind] ?? "card",
       skips: (n) =>
         containerSet.has(n.kind as string) ||
@@ -2769,6 +2860,7 @@ export function validateTemplate(raw: unknown, opts: ValidateOptions = {}): Diag
             fontSize: n.fontSize ?? DEFAULT_FONT_SIZE,
             kind: n.kind as string,
             ...(n.date ? { date: n.date } : {}),
+            ...(n.markers ? { markers: n.markers } : {}),
           },
           box,
           hasIcon,
@@ -2786,7 +2878,11 @@ export function validateTemplate(raw: unknown, opts: ValidateOptions = {}): Diag
     // Once more over what grew: a box set to wrap takes its key's own place
     // and its wrapped size, as it will on every load from now on — and the
     // fit, finding everything fits, leaves it as it is.
-    if (fit) return validateTemplate({ ...out, nodes: fit.nodes, edges: fit.edges, ...(fit.zones ? { zones: fit.zones } : {}) }, opts);
+    if (fit) {
+      const fitted = marks ? new Map(fit.nodes.map((n) => [n.id, n])) : undefined;
+      const all = fitted ? nodes.map((n) => fitted.get(n.id) ?? n) : fit.nodes;
+      return validateTemplate({ ...out, nodes: all, edges: fit.edges, ...(fit.zones ? { zones: fit.zones } : {}) }, opts);
+    }
   }
   return out;
 }
@@ -3980,12 +4076,12 @@ export function visibleElements(template: DiagramTemplate): Visibility {
     if (!node.providers.includes(zone.provider)) hidden.add(node.id);
   }
 
-  // Cascade to descendants of anything hidden.
+  // Cascade to descendants of anything hidden, and to what sits on its edge.
   let grew = true;
   while (grew) {
     grew = false;
     for (const node of template.nodes) {
-      if (node.parentId && hidden.has(node.parentId) && !hidden.has(node.id)) {
+      if (((node.parentId && hidden.has(node.parentId)) || (node.attached && hidden.has(node.attached.to))) && !hidden.has(node.id)) {
         hidden.add(node.id);
         grew = true;
       }
@@ -4062,7 +4158,8 @@ export function assignZonesByGeometry(
     return { ...node, zoneId };
   });
 
-  return changed ? { ...template, nodes } : template;
+  // A mark on a box's edge is where the box is, however far it hangs over.
+  return changed ? reattach({ ...template, nodes }) : template;
 }
 
 /**
@@ -4729,6 +4826,8 @@ export type DiagramNodeData = {
   textAlign?: NodeTextAlign;
   textVAlign?: NodeTextVAlign;
   captionSide?: CaptionSide;
+  markers?: NodeMarker[];
+  attached?: AttachedTo;
   wrap?: boolean;
   fill?: boolean;
   outline?: NodeOutline;
@@ -5209,6 +5308,8 @@ export function toReactFlow(
           ...(n.textAlign ? { textAlign: n.textAlign } : {}),
           ...(n.textVAlign ? { textVAlign: n.textVAlign } : {}),
           ...(n.captionSide ? { captionSide: n.captionSide } : {}),
+          ...(n.markers ? { markers: n.markers } : {}),
+          ...(n.attached ? { attached: n.attached } : {}),
           ...(n.wrap ? { wrap: true } : {}),
           ...(n.data ? { data: n.data } : {}),
           ...(n.links ? { links: n.links } : {}),
@@ -5230,7 +5331,8 @@ export function toReactFlow(
         zIndex:
           isContainer && !chip
             ? depth
-            : LEAF_Z_INDEX + (levels.get(n.id) ?? 0) * STACK_BAND + depth,
+            : // What sits on a box's edge is drawn over the box, whichever of the two is written first.
+              LEAF_Z_INDEX + (levels.get(n.id) ?? 0) * STACK_BAND + depth + (n.attached ? 1 : 0),
         ...(n.locked ? { draggable: false } : {}),
         // An OPEN container is dragged by its label bar, exactly as a zone is.
         // With the whole frame as the drag surface there was no empty canvas
@@ -5518,6 +5620,8 @@ export function fromReactFlow(
       textAlign: n.data?.textAlign,
       textVAlign: n.data?.textVAlign,
       captionSide: n.data?.captionSide,
+      markers: n.data?.markers,
+      attached: n.data?.attached,
       wrap: n.data?.wrap,
       fill: n.data?.fill,
       outline: n.data?.outline,

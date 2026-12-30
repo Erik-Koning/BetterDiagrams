@@ -1390,6 +1390,7 @@ const HEAD_SPAN: Record<EdgeHeadSpec, number> = {
   circle: 8.8,
   "circle-filled": 8,
   bar: 11.8,
+  slash: 11.8,
 };
 const MARKER_SPAN = 13.8;
 
@@ -1511,7 +1512,7 @@ export function endNotation(
 }
 
 /** Structural twin of the schema's `EdgeHead` — geometry stays import-free. */
-export type EdgeHeadSpec = "arrow" | "open" | "diamond" | "diamond-filled" | "triangle" | "circle" | "circle-filled" | "bar";
+export type EdgeHeadSpec = "arrow" | "open" | "diamond" | "diamond-filled" | "triangle" | "circle" | "circle-filled" | "bar" | "slash";
 
 /**
  * One path for an end glyph at `point`, where `angleIntoBox` is the direction
@@ -1571,6 +1572,9 @@ export function edgeHeadPath(
     case "bar":
       // A tee: one perpendicular tick right at the attachment.
       return { d: `M ${at(1, 5)} L ${at(1, -5)}`, filled: false };
+    case "slash":
+      // A stroke across the line a little way out: BPMN's default flow.
+      return { d: `M ${at(13, 5)} L ${at(7, -5)}`, filled: false };
     default:
       // The classic solid triangle, apex at the attachment.
       return { d: `M ${at(0)} L ${at(9, 4.5)} L ${at(9, -4.5)} Z`, filled: true };
@@ -1597,6 +1601,7 @@ const HEAD_INSET: Record<EdgeHeadSpec, number> = {
   "circle-filled": 4,
   open: 0,
   bar: 0,
+  slash: 0,
 };
 
 /**

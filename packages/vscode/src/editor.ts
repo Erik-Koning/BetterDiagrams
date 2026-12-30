@@ -241,6 +241,12 @@ export class DiagramEditorProvider implements vscode.CustomTextEditorProvider {
         case "edit":
           if (!readOnly) sync.edit(message.doc).catch(report("Couldn't write an edit"));
           return;
+        case "save":
+          sync
+            .settled()
+            .then(() => document.save())
+            .catch(report("Couldn't save"));
+          return;
         case "loss":
           sync.lossReported(message.lines);
           return;

@@ -122,7 +122,7 @@ plus the diagram's **Checks**.
   `vscode.lm.invokeTool`) get these tools, which they use unasked or when you name them:
   - `#betterDiagramsSchema`: the format. It takes `kind` (`architecture`, `tasks` or
     `sequence`), `clouds` (`aws`, `azure`, `gcp`: their component kinds join the vocabulary),
-    `methods` (`idef0`, `dfd`, `archimate`, `uml`…: the elements and lines of that notation),
+    `methods` (`bpmn`, `idef0`, `dfd`, `archimate`, `uml`…: the elements and lines of that notation),
     `geometry: false` (no positions; the editor lays it out) and `file`: an existing diagram,
     which tailors the format to its kind and the clouds and methods it uses. Its answer goes to the agent
     only: the chat shows the call, not the prompt.
