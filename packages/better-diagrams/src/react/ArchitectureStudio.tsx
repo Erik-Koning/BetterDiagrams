@@ -304,7 +304,7 @@ import { BUILTIN_EXPORTERS, renderTemplateToCanvas, renderTemplateToSvg } from "
 import { ExportStatesModal, type ExportStatesChoice } from "./ExportStatesModal";
 import { runStateExport, type StateExportFormat } from "./state-export";
 import type { ExportResult, RegistryExtensions, ResolvedRegistry } from "./registry-types";
-import { everyRelation, iconArt, kindDef, providerDef, registryValidateOptions, relationDef, zoneInk } from "./registry-types";
+import { everyRelation, iconArt, kindDef, knowsKind, providerDef, registryValidateOptions, relationDef, zoneInk } from "./registry-types";
 import { loadIconImages } from "./svg-icon";
 import { relationDressing, relationTurned, sidesMeant } from "../contract/relations";
 import { methodRelationFor, methodsNamedIn, referencedMethods } from "../contract/methods";
@@ -1493,7 +1493,8 @@ function StudioInner({
   className,
   style,
 }: ArchitectureStudioProps & { handleRef: Ref<StudioHandle> }) {
-  const registry = useMemo(() => createRegistry(registryExtensions), [registryExtensions]);
+  // This editor's own, so that it can learn the open document's unknown kinds (`learnKinds`).
+  const registry = useMemo(() => ({ ...createRegistry(registryExtensions), learns: true }), [registryExtensions]);
   const flow = useReactFlow();
   // The theme to draw with: the host's scheme, if it gave one, under its tokens.
   const theme = useResolvedTheme(themeInput, colorScheme);
@@ -3366,7 +3367,7 @@ function StudioInner({
     },
     [applyTemplate, showToast],
   );
-  /** Apply a finding's fix: draw the reference a column's name implies, or tag a column. */
+  /** Apply a finding's fix: draw the reference a column's name implies, tag a column, or put a misspelt kind right. */
   const fixFinding = useCallback(
     (finding: LintFinding) => {
       const fix = finding.fix;
@@ -3381,6 +3382,15 @@ function StudioInner({
         if (!done) return;
         applyTemplate({ ...doc, nodes }, { fit: false });
         showToast(`Tagged ${fix.field.fieldId} ${fix.tag}`);
+        return;
+      }
+      if (fix?.kind === "respell") {
+        const doc = templateRef.current;
+        const { key, from, to } = fix;
+        const icon = key === "kind" ? kindDef(registry, to).icon : to;
+        const nodes = doc.nodes.map((n) => (n[key] === from ? { ...n, [key]: to, ...(key === "icon" || !iconArt(registry, n.icon) ? { icon } : {}) } : n));
+        applyTemplate({ ...doc, nodes }, { fit: false });
+        showToast(fix.label.replace(/^Change/, "Changed"));
         return;
       }
       if (fix?.kind !== "draw-reference") return;
@@ -8184,9 +8194,9 @@ function StudioInner({
           (w) => `${w.code}${w.path ? ` · ${w.path}` : ""}: ${w.message}`,
         );
         // Kinds the dialect draws with that this editor was not told about
-        // render as plain services — say so, since the fix is one prop.
+        // render as plain cards — say so, since the fix is one prop.
         const unregistered = Object.keys(result.registry.nodeKinds ?? {}).filter(
-          (kind) => !registry.nodeKinds[kind],
+          (kind) => !knowsKind(registry, kind),
         );
         if (unregistered.length) {
           notes.unshift(
@@ -8681,7 +8691,8 @@ function StudioInner({
       );
       // A host may hand back a document it has parsed: read again, as the text it came from is.
       const reply = typeof result === "string" ? result : JSON.stringify(result);
-      const report = parseLlmTemplateReport(reply, rOpts);
+      // A kind the document already has is its own; one the model makes up is a mistake, repaired and reported.
+      const report = parseLlmTemplateReport(reply, { ...rOpts, keepUnknown: false });
       // A reply cut off by max_tokens closes and validates cleanly, so the
       // parts that never arrived would land as deletions.
       if (report.truncated) {

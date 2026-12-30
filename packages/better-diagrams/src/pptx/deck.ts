@@ -28,7 +28,7 @@ import type { SequenceTemplate } from "../contract/sequence";
 import type { StyleRule } from "../contract/style-rules";
 import { DARK_EXPORT_PALETTE, drawnGeometry, emitOptions, emitTemplate, makeSkin, type ExportPalette } from "../react/draw";
 import { resolveStudioMode } from "../react/theme";
-import { closedKindsOf, type ResolvedRegistry } from "../react/registry-types";
+import { closedKindsOf, registryFor, type ResolvedRegistry } from "../react/registry-types";
 import { deckSize, fitFor, levelNotes, metaDescription, packDeck, titleDeckSlide, type DeckSlide } from "./assemble";
 import { buildHierarchyDeck } from "./hierarchy";
 import { buildSequenceDeck } from "./sequence";
@@ -133,7 +133,7 @@ export function renderTemplateToPptx(
   palette: Partial<ExportPalette> = {},
   options: PptxOptions = {},
 ): Uint8Array<ArrayBuffer> {
-  return (options.view === "hierarchy" ? buildHierarchyDeck : buildDeck)(template, registry, palette, options).bytes;
+  return (options.view === "hierarchy" ? buildHierarchyDeck : buildDeck)(template, registryFor(registry, template), palette, options).bytes;
 }
 
 /**

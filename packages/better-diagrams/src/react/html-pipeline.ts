@@ -20,7 +20,7 @@ import { boundaryMapIds, drillableIds, focusPath, scopedView } from "../contract
 import { levelCardSide } from "../contract/boundary-views";
 // Imports `./registry-types`, not `./registry` — registry.ts imports
 // BUILTIN_EXPORTERS from here, so depending on it directly would be a cycle.
-import { closedKindsOf, type ExportContext, type ExportResult, type ResolvedRegistry } from "./registry-types";
+import { closedKindsOf, registryFor, type ExportContext, type ExportResult, type ResolvedRegistry } from "./registry-types";
 import { renderTemplateToSvg } from "./exporters";
 import { emittedToSvg } from "./export-helpers";
 import { hasHierarchy, hierarchyView, type HierarchyOptions } from "../contract/hierarchy";
@@ -95,6 +95,7 @@ export function htmlExplorerData(
   palette: Partial<ExportPalette> = {},
   maps: readonly string[] = mapOnlyIds(template, registry),
 ): HtmlExplorerData {
+  registry = registryFor(registry, template);
   const { containerKinds } = registry;
   const levels: Record<string, ExplorerLevel> = { "": explorerLevel(drawnElements(template, containerKinds)) };
   for (const focusId of [...drillableIds(template), ...maps]) {
@@ -159,6 +160,7 @@ export function htmlHierarchies(
   registry: ResolvedRegistry,
   palette: Partial<ExportPalette> = {},
 ): Map<string, LevelHierarchy> {
+  registry = registryFor(registry, template);
   const kinds: HierarchyOptions = {
     containerKinds: registry.containerKinds,
     annotationKinds: registry.annotationKinds,

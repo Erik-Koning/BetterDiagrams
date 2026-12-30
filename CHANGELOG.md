@@ -3,6 +3,21 @@
 All notable changes to `@mosphere/better-diagrams`. The public API is pinned in
 `packages/better-diagrams/etc/*.api.md`; a change there is listed here.
 
+## Unreleased
+
+### Added
+
+- **A document keeps kinds and icons the editor doesn't have.** One drawn with another app's own kinds opens, is
+  edited and is saved with all of them. Such a box is a plain card with its kind's name, or a frame when the
+  document uses it as one, in the editor and in every export. Checks list the words, and offer the right spelling
+  for one a letter away from a known kind. `validateTemplate` takes `keepUnknown` for the same; without it, and
+  for a model's reply, an unknown kind still becomes a service.
+
+### Fixed
+
+- **PowerPoint opens every deck.** One with a line PowerPoint has no connector for, such as a line around a
+  corner more than it can bend, was reported as damaged and lost the slide. That line is now a plain shape.
+
 ## 0.10.0 — 2026-12-29
 
 ### Added

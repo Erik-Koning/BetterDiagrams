@@ -120,7 +120,7 @@ import {
   type TaskRollup,
 } from "../contract/tasks";
 import { dayX, isRoadmap, roadmapAxisOf, roadmapTicks, unscheduledEdge, type RoadmapAxis } from "../contract/roadmap";
-import { everyRelation, kindDef, iconArt, providerDef, relationDef, zoneInk, type ResolvedRegistry } from "./registry-types";
+import { everyRelation, kindDef, iconArt, providerDef, registryFor, relationDef, zoneInk, type ResolvedRegistry } from "./registry-types";
 import { loadedIconImage } from "./svg-icon";
 import { resolveStudioMode, type StudioMode } from "./theme";
 import { symbolKey, symbolsShown } from "../contract/legend";
@@ -1020,6 +1020,7 @@ export function drawnGeometry(
   nodes: Array<{ node: DiagramNode; box: Box; chip: boolean }>;
   edges: Array<{ edge: DiagramEdge; geo: EdgeGeometry }>;
 } {
+  registry = registryFor(registry, template);
   const laid = layout(template, registry.containerKinds);
   const routes = routeEdges(template, registry, laid);
   return {
@@ -1323,6 +1324,7 @@ export function emitTemplate(
   paletteOverride: Partial<ExportPalette> = {},
   opts: EmitOptions = {},
 ): Emitted {
+  registry = registryFor(registry, template);
   const palette: ExportPalette = { ...DARK_EXPORT_PALETTE, ...paletteOverride };
   const skin = makeSkin(resolveStudioMode(opts.mode), palette, opts.gradients !== false);
   // Fixed-hex palettes re-resolve per theme: a light export darkens the edge

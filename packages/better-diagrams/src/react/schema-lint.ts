@@ -76,6 +76,7 @@ import {
 } from "../contract/sequence";
 import { ALL_CLOUD_KIND_IDS } from "../contract/cloud";
 import { ALL_METHOD_KIND_IDS } from "../contract/methods";
+import { nearestWord } from "../contract/nearest";
 
 /**
  * Allowed keys for the object at `path` (array indices normalised to "*"),
@@ -381,40 +382,7 @@ export const SEQUENCE_LINT: JsonDocLint = {
 
 // ─── Suggestions ─────────────────────────────────────────────────────────────
 
-/** Small-edit distance, for "did you mean" on obvious typos. */
-function editDistance(a: string, b: string): number {
-  if (Math.abs(a.length - b.length) > 2) return 3;
-  const prev = Array.from({ length: b.length + 1 }, (_, i) => i);
-  for (let i = 1; i <= a.length; i++) {
-    let diagonal = prev[0];
-    prev[0] = i;
-    for (let j = 1; j <= b.length; j++) {
-      const next = Math.min(
-        prev[j] + 1,
-        prev[j - 1] + 1,
-        diagonal + (a[i - 1] === b[j - 1] ? 0 : 1),
-      );
-      diagonal = prev[j];
-      prev[j] = next;
-    }
-  }
-  return prev[b.length];
-}
-
-function nearest(value: string, known: Iterable<string>): string | null {
-  let best: string | null = null;
-  let bestDistance = 3;
-  for (const candidate of known) {
-    const distance = editDistance(value.toLowerCase(), candidate.toLowerCase());
-    if (distance < bestDistance) {
-      bestDistance = distance;
-      best = candidate;
-    }
-  }
-  return best;
-}
-
 export const suggest = (value: string, known: Iterable<string>): string => {
-  const hit = nearest(value, known);
+  const hit = nearestWord(value, known, 2);
   return hit ? ` (did you mean "${hit}"?)` : "";
 };

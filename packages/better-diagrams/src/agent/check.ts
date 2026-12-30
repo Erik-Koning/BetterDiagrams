@@ -164,11 +164,8 @@ export function checkDiagram(host: AgentHost, name: string, text: string, histor
     lines.push(`${name}: an architecture diagram, ${count(arch.nodes.length, "node")}, ${count(arch.edges.length, "edge")}${zones}.`);
   }
   const loss = host.lossOf(kind, raw, own?.options);
-  // Not among the losses: the tools that write the file keep them, so there may be nothing to fix.
-  const unknown = [
-    own?.kinds.length ? `The editor doesn't know the ${own.kinds.length === 1 ? "kind" : "kinds"} ${listed(own.kinds)}: it draws a plain service, and saves one if the diagram is edited there.` : "",
-    own?.icons.length ? `The editor doesn't know the ${own.icons.length === 1 ? "icon" : "icons"} ${listed(own.icons)}: it draws none, and drops it if the diagram is edited there.` : "",
-  ].filter(Boolean);
+  // Not among the losses: the editor and the tools that write the file keep them, so there may be nothing to fix.
+  const unknown = own ? own.notes : [];
   if (loss.length) {
     lines.push("", `The editor would repair or drop ${count(loss.length, "thing")} as it opens it. Fix them in the file:`);
     for (const line of loss) lines.push(`- ${line}`);

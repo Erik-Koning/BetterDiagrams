@@ -4915,6 +4915,13 @@ input.as-lane__name {
   flex: none;
 }
 
+/* A kind the document has and this editor doesn't: said beside the picker. */
+.as-inspector__unknown {
+  color: var(--as-warn, #fa8072);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
 /* One end's badge: its text, shape and fill stay together when the bar wraps. */
 .as-inspector__badge {
   display: inline-flex;

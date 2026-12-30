@@ -2403,6 +2403,12 @@ styling. `registryValidateOptions(createRegistry(extensions))` is the options ob
 itself validates with; pass it to `validateTemplate`, `validateTemplateReport` or
 `diagramJsonSchema`.
 
+**A kind nobody registered is kept.** The editor draws it as a plain card under its own name (a
+frame, where the document uses it as one) and saves it as it was written; Checks lists it, with a
+fix when it is a known kind misspelt. `validateTemplate(doc, { keepUnknown: true })` reads the same
+way, and `ownVocabulary(doc)` says which words those are. Without `keepUnknown`, as for a model's
+reply, an unknown kind still becomes a `service`.
+
 ### Host hooks: rules, menus, marks and fields
 
 The registry adds vocabulary. These props add behaviour, and none of them changes anything

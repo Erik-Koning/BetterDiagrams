@@ -22,7 +22,8 @@
  * "queue", "group", "text") directly — the contract half has no registry, and
  * custom kinds are the host's own to lint.
  */
-import { PROCESS_KINDS, type DiagramNode, type DiagramTemplate } from "./schema";
+import { ICON_NAMES, PROCESS_KINDS, builtInKinds, ownVocabulary, type DiagramNode, type DiagramTemplate, type ValidateOptions } from "./schema";
+import { nearestWord } from "./nearest";
 import { edgeFieldIds, type FieldRef } from "./fields";
 import { dataModelLintRules } from "./data-model-lint";
 import { taskLintRules } from "./task-lint";
@@ -38,11 +39,13 @@ const NOT_SOFTWARE: ReadonlySet<string> = new Set([ACTOR_KIND, ICON_KIND]);
 
 /**
  * A fix for a finding, applied as one undoable edit: draw the reference a
- * column's name implies, to that table's key; or give a column a tag.
+ * column's name implies, to that table's key; give a column a tag; or put a
+ * known kind or icon where a misspelt one stands, on every box that has it.
  */
 export type LintFix =
   | { kind: "draw-reference"; label: string; from: FieldRef; to: string }
-  | { kind: "tag-field"; label: string; field: FieldRef; tag: string };
+  | { kind: "tag-field"; label: string; field: FieldRef; tag: string }
+  | { kind: "respell"; label: string; key: "kind" | "icon"; from: string; to: string };
 
 /** One problem a rule found. The rule id and default severity are stamped on by `lintTemplate`. */
 export interface LintIssue {
@@ -333,8 +336,47 @@ const ARCHITECTURE_RULES: Record<string, LintRuleDef> = {
     },
   },
 
+  "unknown-word": unknownWordRule(),
+
   "c4-level": c4LevelRule(),
 };
+
+/** What the `unknown-word` check takes for known, beyond the built-in vocabulary: a registry's own. */
+export type KnownWords = Pick<ValidateOptions, "knownKinds" | "knownIcons">;
+
+/**
+ * The `unknown-word` check: a kind or an icon nobody registered, once a word.
+ * The document keeps it, since it may be another editor's; one a letter away
+ * from a known word is more likely a slip, and has a fix.
+ */
+export function unknownWordRule(known: KnownWords = {}): LintRuleDef {
+  return {
+    label: "Kind or icon this editor doesn't have",
+    description:
+      "The word stays in the document as it is written, and the box is drawn as a plain card, or without its icon. Pick another for it, or register it if it is your own.",
+    severity: "warning",
+    check(t) {
+      // Only what they are, not what they'd be read as: the document has been validated already.
+      const { kinds, icons, options } = ownVocabulary(t, { knownKinds: known.knownKinds, knownIcons: known.knownIcons });
+      const words = [...kinds.map((word) => ({ key: "kind" as const, word })), ...icons.map((word) => ({ key: "icon" as const, word }))];
+      if (!words.length) return [];
+      const vocabulary = { kind: [...builtInKinds(), ...(known.knownKinds ?? [])], icon: [...ICON_NAMES, ...(known.knownIcons ?? [])] };
+      return words.flatMap(({ key, word }): LintIssue[] => {
+        const nodes = t.nodes.filter((n) => n[key] === word && !lintIgnored(n, "unknown-word"));
+        if (!nodes.length) return [];
+        const near = nearestWord(word, vocabulary[key]);
+        const drawnAs = key === "icon" ? "not drawn" : `drawn as a plain ${options.containerKinds?.includes(word) ? "frame" : options.annotationKinds?.includes(word) ? "note" : "card"}`;
+        return [
+          {
+            message: `"${word}" isn't ${key === "kind" ? "a kind" : "an icon"} this editor has${near ? `. Did you mean "${near}"?` : `: ${drawnAs}`}`,
+            nodeIds: nodes.map((n) => n.id),
+            ...(near ? { fix: { kind: "respell" as const, label: `Change "${word}" to "${near}"${nodes.length > 1 ? ` on ${nodes.length} boxes` : ""}`, key, from: word, to: near } } : { severity: "info" as const }),
+          },
+        ];
+      });
+    },
+  };
+}
 
 /**
  * The `c4-level` check, with a registry's own kinds: its frames (a box in

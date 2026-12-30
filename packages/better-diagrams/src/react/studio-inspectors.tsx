@@ -84,7 +84,7 @@ import { assigneeSwatch, swatchColor } from "./shapes";
 import { KindSelect } from "./KindSelect";
 import { SearchSelect, type SearchOption } from "./SearchSelect";
 import type { ResolvedRegistry } from "./registry-types";
-import { everyRelation, iconArt, kindDef, providerDef, relationDef, zoneInk } from "./registry-types";
+import { everyRelation, iconArt, kindDef, knowsKind, providerDef, relationDef, zoneInk } from "./registry-types";
 import { isGlyphShape, isIconShape } from "../contract/shapes";
 import { SvgIcon } from "./icons";
 import { END_BADGE_SHAPES, MAX_END_BADGE_TEXT, type EndBadge, type EndBadgeShape, type LabelAlign } from "../contract/line-ends";
@@ -1196,6 +1196,11 @@ export function NodeInspector({
             patch({ kind: next, icon: kindDef(registry, next).icon });
           }}
         />
+        {!kind.mixed && !knowsKind(registry, kind.value) ? (
+          <span className="as-inspector__unknown" title={`The document says "${kind.value}". It is kept as it is written; pick a kind here to change it.`}>
+            Not a kind this editor has
+          </span>
+        ) : null}
         {noAnnotations ? (
           <SearchSelect
             value={status.value}

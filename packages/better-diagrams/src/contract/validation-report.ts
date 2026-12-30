@@ -63,6 +63,7 @@ import {
   idOf,
   migrateTemplate,
   validateTemplate,
+  withUnknownKept,
   type DiagramNode,
   type DiagramTemplate,
   type ValidateOptions,
@@ -184,6 +185,7 @@ export function keepUnplaced(template: DiagramTemplate, raw: unknown): UnplacedT
  */
 export function validateTemplateReport(raw: unknown, opts: ValidateOptions = {}): ValidationReport {
   const template = validateTemplate(raw, opts);
+  opts = withUnknownKept(raw, { ...opts, keepUnknown: !!opts.keepUnknown });
   const doc = migrateTemplate(raw ?? {}) as Obj;
   const issues: ValidationIssue[] = [];
   const add = (code: ValidationIssueCode, path: string, message: string) => issues.push({ code, path, message });

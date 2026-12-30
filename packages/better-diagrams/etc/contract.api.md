@@ -2811,6 +2811,9 @@ export const KIND_DEFAULT_SIZE: Record<string, {
 export function knownRelation(id: string): RelationKindDef | undefined;
 
 // @public
+export type KnownWords = Pick<ValidateOptions, "knownKinds" | "knownIcons">;
+
+// @public
 export const LABEL_ALIGNS: readonly ["start", "end"];
 
 // @public (undocumented)
@@ -3148,6 +3151,12 @@ export type LintFix = {
     label: string;
     field: FieldRef;
     tag: string;
+} | {
+    kind: "respell";
+    label: string;
+    key: "kind" | "icon";
+    from: string;
+    to: string;
 };
 
 // @public (undocumented)
@@ -5571,6 +5580,9 @@ export interface UncrossNode {
 export function uniqueId(template: DiagramTemplate, base: string): string;
 
 // @public
+export function unknownWordRule(known?: KnownWords): LintRuleDef;
+
+// @public
 export type UnplacedTemplate = Omit<DiagramTemplate, "nodes"> & {
     nodes: Array<Omit<DiagramNode, "x" | "y"> & Partial<Pick<DiagramNode, "x" | "y">>>;
 };
@@ -5630,6 +5642,7 @@ export function validateLineage(raw: unknown, ctx?: {
 export interface ValidateOptions {
     annotationKinds?: readonly string[];
     containerKinds?: readonly string[];
+    keepUnknown?: boolean | ((own: OwnVocabulary) => void);
     kindShapes?: Readonly<Record<string, NodeShape>>;
     knownIcons?: readonly string[];
     knownKinds?: readonly string[];

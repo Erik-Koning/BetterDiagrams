@@ -139,6 +139,9 @@ async function prompt(words, flags) {
   };
 }
 
+/** The checks but the one for words nobody registered: `unknown` lists those, and they fail the file. */
+const saidAlready = ({ BUILTIN_LINT_RULES: { "unknown-word": _, ...rules } }) => rules;
+
 /** One file: what the editor would drop or change in it, or why it can't say. */
 async function look(contract, file, known) {
   let text;
@@ -157,9 +160,9 @@ async function look(contract, file, known) {
   try {
     if (Array.isArray(raw?.participants)) return { file, type: "sequence", issues: contract.validateSequenceReport(raw).issues, unknown: { kinds: [], icons: [] } };
     if (!Array.isArray(raw?.nodes)) return { file, error: 'isn\'t a diagram: one has a "nodes" list, or a "participants" list for a sequence' };
-    const { kinds, icons, options } = contract.ownVocabulary(raw, known);
+    const { kinds, icons, notes, options } = contract.ownVocabulary(raw, known);
     const { template, issues } = contract.validateTemplateReport(raw, options);
-    return { file, type: "architecture", issues, unknown: { kinds, icons }, checks: contract.lintTemplate(template) };
+    return { file, type: "architecture", issues, unknown: { kinds, icons, notes }, checks: contract.lintTemplate(template, saidAlready(contract)) };
   } catch (error) {
     return { file, error: `can't be read as a diagram: ${error.message}` };
   }
@@ -180,16 +183,14 @@ function checkLines(checks = []) {
 
 function lines({ file, error, issues, unknown, checks }) {
   if (error) return [`${file} ${error.replace(/\.$/, "")}.`];
-  const found = [
-    ...issues.map(({ path, message }) => `${path || "/"}: ${message}`),
-    ...unknown.kinds.map((kind) => `Kind "${kind}" isn't one of Better Diagrams' own: an editor that wasn't given it saves a plain service in its place.`),
-    ...unknown.icons.map((icon) => `Icon "${icon}" isn't one of Better Diagrams' own: an editor that wasn't given it drops it.`),
-  ];
-  if (!found.length) return [`${file}: ${checks?.length ? "the" : "fine. The"} editor keeps all of it.`, ...checkLines(checks)];
+  const words = unknown.notes ?? [];
+  if (!issues.length && !words.length) return [`${file}: ${checks?.length ? "the" : "fine. The"} editor keeps all of it.`, ...checkLines(checks)];
+  const some = (found) => [...found.slice(0, MOST).map((line) => `  ${line}`), ...(found.length > MOST ? [`  …and ${found.length - MOST} more (--json lists them all)`] : [])];
   return [
-    `${file}: the editor would drop or change ${found.length === 1 ? "one thing" : `${found.length} things`}:`,
-    ...found.slice(0, MOST).map((line) => `  ${line}`),
-    ...(found.length > MOST ? [`  …and ${found.length - MOST} more (--json lists them all)`] : []),
+    ...(issues.length
+      ? [`${file}: the editor would drop or change ${issues.length === 1 ? "one thing" : `${issues.length} things`}:`, ...some(issues.map(({ path, message }) => `${path || "/"}: ${message}`))]
+      : []),
+    ...(words.length ? [`${file}: it uses ${words.length === 1 ? "a word" : `${words.length} words`} Better Diagrams doesn't have:`, ...some(words)] : []),
     ...checkLines(checks),
   ];
 }

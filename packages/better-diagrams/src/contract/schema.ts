@@ -29,6 +29,7 @@ import {
   type ZoneShape,
 } from "./zones";
 import { ALL_CLOUD_KIND_IDS, CLOUD_KIND_SHAPES } from "./cloud";
+import { nearestWord } from "./nearest";
 import { ALL_METHOD_KIND_IDS, METHOD_CENTRED_KINDS, METHOD_KIND_SHAPES, METHOD_KIND_SIZES, mainMethod, methodOfRelation } from "./methods";
 import { CAPTION_GAP, CAPTION_SIDE_GAP, captionSize, isGlyphShape, shapeInsets, type NodeShape, type ShapeInsets } from "./shapes";
 import { normalizeDate, type DiagramDate } from "./timeline";
@@ -2263,17 +2264,31 @@ export interface ValidateOptions {
    * kinds' shapes.
    */
   kindShapes?: Readonly<Record<string, NodeShape>>;
+  /**
+   * Leave a kind or an icon that isn't known as the document has it, rather
+   * than read it as a "service" or none: what an editor does, since it writes
+   * the document back. A function is told which words were kept. See
+   * `ownVocabulary`.
+   */
+  keepUnknown?: boolean | ((own: OwnVocabulary) => void);
 }
 
 /** Fill opacity for a zone when it doesn't specify one — a tint, not a slab. */
 export const DEFAULT_ZONE_OPACITY = 0.14;
 
+/** Every kind that is known without a registry: the editor's own, the clouds' and the methods'. */
+export const builtInKinds = (): string[] => [...NODE_KINDS, ...ALL_CLOUD_KIND_IDS, ...ALL_METHOD_KIND_IDS];
+
 /** The kinds validation leaves as they are: every built-in one, and those a registry adds. */
-const kindsKept = (opts: ValidateOptions) =>
-  new Set<string>([...NODE_KINDS, ...ALL_CLOUD_KIND_IDS, ...ALL_METHOD_KIND_IDS, ...(opts.knownKinds ?? [])]);
+const kindsKept = (opts: ValidateOptions) => new Set<string>([...builtInKinds(), ...(opts.knownKinds ?? [])]);
 
 /** Likewise the icons. */
 const iconsKept = (opts: ValidateOptions) => new Set<string>([...ICON_NAMES, ...(opts.knownIcons ?? [])]);
+
+const didYouMean = (word: string, known: Iterable<string>): string => {
+  const near = nearestWord(word, known);
+  return near ? ` (did you mean "${near}"?)` : "";
+};
 
 /** What a document says that this package has no word for, and how to read it without losing that. */
 export interface OwnVocabulary {
@@ -2290,11 +2305,12 @@ export interface OwnVocabulary {
 /**
  * The kinds and icons a document has of its own.
  *
- * Validation reads a kind it doesn't know as a "service", which is right for
- * drawing and wrong for a tool that writes the document back: a file made with
- * a host's own registry is sound, and saving that reading would turn its boxes
- * into services for good. Such a tool reads with `options` instead, and says
- * which words it kept, since one may be a typo.
+ * Validation alone reads a kind it doesn't know as a "service", which is right
+ * for a model's reply and wrong for whatever writes the document back: a file
+ * made with a host's own registry is sound, and saving that reading would turn
+ * its boxes into services for good. A tool reads with `options` instead, and
+ * says which words it kept, since one may be a typo; an editor asks for the
+ * same with `keepUnknown`.
  *
  * A kind of its own is taken for a frame, or a note, when a box of that kind
  * says something only one of those can (`collapsed`, `plain`), so that is kept
@@ -2325,8 +2341,8 @@ export function ownVocabulary(raw: unknown, opts: ValidateOptions = {}): OwnVoca
     kinds: [...kinds],
     icons: [...icons],
     notes: [
-      ...[...kinds].map((kind) => `Kept the kind "${kind}", which isn't known here: check it isn't a typo. An editor without it draws a plain service.`),
-      ...[...icons].map((icon) => `Kept the icon "${icon}", which isn't known here: check it isn't a typo. An editor without it draws none.`),
+      ...[...kinds].map((kind) => `The kind "${kind}" isn't known here${didYouMean(kind, known)}: it is kept as written, and drawn as a plain ${frames.has(kind) ? "frame" : notes.has(kind) ? "note" : "card"}.`),
+      ...[...icons].map((icon) => `The icon "${icon}" isn't known here${didYouMean(icon, knownIcons)}: it is kept as written, and draws nothing.`),
     ],
     options: {
       ...opts,
@@ -2338,6 +2354,14 @@ export function ownVocabulary(raw: unknown, opts: ValidateOptions = {}): OwnVoca
   };
 }
 
+/** The options with the document's own words known, where they ask for that (`keepUnknown`). */
+export function withUnknownKept(raw: unknown, opts: ValidateOptions): ValidateOptions {
+  if (!opts.keepUnknown) return opts;
+  const own = ownVocabulary(raw, opts);
+  if (typeof opts.keepUnknown === "function" && (own.kinds.length || own.icons.length)) opts.keepUnknown(own);
+  return own.options;
+}
+
 /**
  * Coerce arbitrary parsed JSON into a valid DiagramTemplate.
  *
@@ -2345,7 +2369,7 @@ export function ownVocabulary(raw: unknown, opts: ValidateOptions = {}): OwnVoca
  * document should still render. It throws only when there is no usable
  * `nodes` array at all. Unrecoverable-per-item problems are repaired:
  *
- *  - unknown kind → "service"; unknown icon → "none"
+ *  - unknown kind → "service"; unknown icon → "none" (unless `keepUnknown`)
  *  - duplicate id → suffixed until unique
  *  - parentId pointing at a missing node, at itself, at a non-container, or
  *    forming a cycle → nulled out
@@ -2356,6 +2380,7 @@ export function validateTemplate(raw: unknown, opts: ValidateOptions = {}): Diag
   // Upgrade first: a v0 document must reach the current shape before the rules
   // below are applied to it. Throws only for a version from the future.
   const r = migrateTemplate(raw ?? {}) as unknown as Partial<DiagramTemplate>;
+  opts = withUnknownKept(raw, opts);
   if (!Array.isArray(r.nodes)) throw new Error("Template is missing a `nodes` array");
 
   // Cloud pack kinds (aws-lambda, azure-functions, …) are base vocabulary:

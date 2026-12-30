@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **A diagram drawn with another app's own kinds is kept whole.** Editing one here used to turn those boxes into
+  plain services in the file. They are now drawn as plain cards or frames under their own names, and Checks lists
+  them, with a fix for a misspelt one.
+- **Fixed:** PowerPoint reported some exported decks as damaged and lost the slide.
+
 ## 0.10.0 — 2026-12-29
 
 - **Agents can look at a diagram.** `#betterDiagramsRender` gives the agent a picture of a file, and

@@ -410,6 +410,7 @@ const CONTRACT_EXPORTS = [
   "lintTemplate",
   "LINT_IGNORE_TAG",
   "lintIgnored",
+  "unknownWordRule",
   // diff
   "POSITIONAL_FIELDS",
   "VIEW_FIELDS",

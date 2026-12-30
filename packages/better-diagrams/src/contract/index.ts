@@ -644,8 +644,8 @@ export { repairJsonText, parseLlmJsonReport } from "./json-repair";
 export type { JsonRepairResult, JsonRepairOptions, JsonApproximation } from "./json-repair";
 
 // ── Lint ─────────────────────────────────────────────────────────────────────
-export { BUILTIN_LINT_RULES, lintTemplate, LINT_IGNORE_TAG, lintIgnored } from "./lint";
-export type { LintSeverity, LintIssue, LintRuleDef, LintFinding, LintFix } from "./lint";
+export { BUILTIN_LINT_RULES, lintTemplate, LINT_IGNORE_TAG, lintIgnored, unknownWordRule } from "./lint";
+export type { KnownWords, LintSeverity, LintIssue, LintRuleDef, LintFinding, LintFix } from "./lint";
 
 // C4: which level a canvas shows — `meta.level`, else what the canvas holds —
 // and the two kinds a context diagram is made of.

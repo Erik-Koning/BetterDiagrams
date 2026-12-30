@@ -220,7 +220,7 @@ describe("resolveRegistry", () => {
   });
 
   it("falls back to a neutral definition for an unregistered kind", () => {
-    expect(kindDef(resolveRegistry(), "never-registered").label).toBe("Node");
+    expect(kindDef(resolveRegistry(), "never-registered").label).toBe("never-registered");
   });
 
   it("registers a custom exporter and lists it after the built-ins", () => {
