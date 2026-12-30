@@ -29,7 +29,8 @@
  * Zero runtime dependencies beyond the other contract modules; schema.ts
  * imports the validators from here.
  */
-import { blockedTasks, overdueWork, readyTasks, todayIso, workDone, MILESTONE_KIND, TASK_KIND, type TaskDocument } from "./tasks";
+import { blockedTasks, overdueWork, readyTasks, todayIso, workDone, MILESTONE_KIND, TASK_KIND, type TaskDocument, type WorkBaseline } from "./tasks";
+import { criticalPath, dateSlip, planSchedule, type PlanSchedule } from "./schedule";
 import { taskStateOfNode, type TaskStateDocument } from "./task-states";
 import { gatedWork, type GatedNode } from "./gates";
 import {
@@ -126,7 +127,8 @@ export const DEFAULT_RULE_FILL_OPACITY = 0.18;
 /**
  * Values a node rule can ask about that the document doesn't store but the
  * editor works out: a task's state and whether it is blocked, ready or
- * overdue, a milestone reached, and how connected a node is.
+ * overdue, a milestone reached, whether it decides when the plan ends, how
+ * far it can slip and has, and how connected a node is.
  */
 export const COMPUTED_NODE_FIELDS = [
   "$state",
@@ -139,6 +141,9 @@ export const COMPUTED_NODE_FIELDS = [
   "$out",
   "$degree",
   "$gated",
+  "$critical",
+  "$slack",
+  "$slip",
   "$stale",
   "$sinceUpdate",
   "$quietFor",
@@ -660,6 +665,8 @@ class MatchContext {
   private readySet?: Set<string>;
   private gatedSet?: Set<string>;
   private overdueSet?: Set<string>;
+  private criticalSet?: Set<string>;
+  private planned?: PlanSchedule | null;
   private doneMap?: Map<string, boolean>;
   private degree?: { in: Map<string, number>; out: Map<string, number>; children: Map<string, number> };
 
@@ -723,6 +730,23 @@ class MatchContext {
     return !!this.doneMap.get(id);
   }
 
+  /** The plan by its dates; null for one without them. */
+  private plan(): PlanSchedule | null {
+    if (this.planned === undefined) this.planned = planSchedule(this.taskDoc, { today: this.clock.today });
+    return this.planned;
+  }
+
+  /** On the chain that decides when the plan ends, by its dates or, without them, its points. */
+  critical(id: string): boolean {
+    this.criticalSet ??= new Set(criticalPath(this.taskDoc, { today: this.clock.today })?.nodes);
+    return this.criticalSet.has(id);
+  }
+
+  slack(id: string): number | undefined {
+    const w = this.plan()?.work.get(id);
+    return w && !w.done ? w.slack : undefined;
+  }
+
   counts() {
     if (!this.degree) {
       const d = { in: new Map<string, number>(), out: new Map<string, number>(), children: new Map<string, number>() };
@@ -763,6 +787,13 @@ function computedNodeValue(ctx: MatchContext, node: StyleRuleNode, name: string)
       return (ctx.counts().in.get(node.id) ?? 0) + (ctx.counts().out.get(node.id) ?? 0);
     case "$gated":
       return node.kind === TASK_KIND || node.kind === MILESTONE_KIND ? ctx.gated(node.id) : undefined;
+    case "$critical":
+      return node.kind === TASK_KIND || node.kind === MILESTONE_KIND ? ctx.critical(node.id) : undefined;
+    case "$slack":
+      // Weekdays it can finish later without moving the end; none once it is done.
+      return node.kind === TASK_KIND || node.kind === MILESTONE_KIND ? ctx.slack(node.id) : undefined;
+    case "$slip":
+      return dateSlip(node as { date?: string; baseline?: WorkBaseline });
     case "$sinceUpdate": {
       const at = dateTimeMs(node.data?.updatedAt);
       return Number.isFinite(at) ? Math.max(0, Math.floor((ctx.clock.now - at) / 6e4)) : undefined;

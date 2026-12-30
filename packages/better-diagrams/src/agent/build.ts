@@ -3,10 +3,10 @@
  * the hierarchy view: by box id, a box beside another, a box below one, a
  * box hung under another, siblings put in order, a line, a group, an
  * indented outline, a box drawn open or closed, a box put inside another, a chart and what stands on it,
- * a mind map or a fishbone. Each
+ * a mind map or a fishbone, a plan's later work moved along and its dates kept as the baseline. Each
  * is the library's own edit (addSibling, addConnected, moveUnder,
  * reorderSiblings, connectBoxes, groupBoxes, addOutline, openInPlace,
- * closeToCard, putInside, putOnChart, changeBands, newTree, balanceTree, restyleTree), so what is added or moved gets a place on the canvas beside what it hangs from, and
+ * closeToCard, putInside, putOnChart, changeBands, newTree, balanceTree, restyleTree, moveLaterWork, setBaseline), so what is added or moved gets a place on the canvas beside what it hangs from, and
  * nothing else moves but to make room.
  *
  * The operations go in all together or not at all: one that can't be done
@@ -29,6 +29,9 @@ import { placeAdded } from "../contract/place-added";
 import { cardKindOf } from "../contract/open-frames";
 import { addOutline, parseOutline } from "../contract/outline";
 import type { DiagramTemplate } from "../contract/schema";
+import { dependencySidesPatch, isRoadmap, settleRoadmap } from "../contract/roadmap";
+import { clearBaseline, hasBaseline, moveLaterWork, setBaseline } from "../contract/schedule";
+import { MAX_TASK_LAG, TASK_DEPENDENCIES, dependencyOf, dependencyText, isTaskLink, isWorkItem, type TaskDependency } from "../contract/tasks";
 import { isGlyphShape } from "../contract/shapes";
 import { ownVocabulary, validateTemplate, type OwnVocabulary } from "../contract/schema";
 import { plainJson } from "../disk/format";
@@ -36,11 +39,11 @@ import { isDiagram } from "../disk/store";
 import { resolveRegistry } from "../react/registry";
 import { kindDef } from "../react/registry-types";
 import { modeLayoutOptions, type StudioMode } from "../react/theme";
-import { checkDiagram } from "./check";
+import { checkDiagram, planWords } from "./check";
 import { count, errorsIn, listed, measure, type AgentHost } from "./host";
 
 /** What the build tool can do, each by box id. */
-export const BUILD_OPS = ["add_beside", "add_below", "move_under", "reorder", "connect", "group", "add_outline", "open", "close", "put_inside", "add_chart", "put_on_chart", "change_bands", "add_map", "change_map"] as const;
+export const BUILD_OPS = ["add_beside", "add_below", "move_under", "reorder", "connect", "group", "add_outline", "open", "close", "put_inside", "add_chart", "put_on_chart", "change_bands", "add_map", "change_map", "move_along", "set_baseline"] as const;
 export type BuildOpName = (typeof BUILD_OPS)[number];
 
 export interface BuildRequest {
@@ -236,6 +239,26 @@ function applyEdit(doc: DiagramTemplate, input: unknown, options: { kinds: Retur
   };
 
   switch (name as BuildOpName) {
+    case "move_along": {
+      const { doc: next, moved } = moveLaterWork(doc);
+      if (!moved.length) throw new Refused("nothing starts before what it waits on is done");
+      const at = new Map(next.nodes.map((n) => [n.id, n]));
+      const when = moved.map((id) => {
+        const n = at.get(id)!;
+        return `${id} ${n.startDate && n.startDate !== n.date ? `${n.startDate} to ${n.date}` : n.date ?? n.startDate}`;
+      });
+      const placed = settleRoadmap(next, { containerKinds });
+      return { doc: placed, said: `gave ${count(moved.length, "piece")} of later work the first dates that work: ${when.join("; ")}`, created: [], moved: placedOf(doc, placed) };
+    }
+    case "set_baseline": {
+      if (op.clear === true) {
+        if (!hasBaseline(doc)) throw new Refused("there is no baseline to clear");
+        return { doc: clearBaseline(doc), said: "cleared the baseline", created: [], moved: [] };
+      }
+      const next = setBaseline(doc);
+      if (next === doc) throw new Refused("no task or milestone has a date to keep");
+      return { doc: next, said: `kept the dates as they are as the baseline, which ends ${next.settings!.baseline!.finish}`, created: [], moved: [] };
+    }
     case "add_beside":
     case "add_below": {
       const at = box("id");
@@ -292,10 +315,20 @@ function applyEdit(doc: DiagramTemplate, input: unknown, options: { kinds: Retur
       const from = box("from");
       const to = box("to");
       const label = text("label");
+      const waits = waitOf(op, byId.get(from)!, byId.get(to)!);
       const result = connectBoxes(doc, from, to);
-      if (!result) throw new Refused(from === to ? "a box can't be connected to itself" : `a line runs from ${from} to ${to} already`);
-      const next = label ? { ...result.template, edges: result.template.edges.map((e) => (e.id === result.edgeId ? { ...e, label } : e)) } : result.template;
-      return { doc: next, said: `connected ${from} → ${to} (line ${result.edgeId})`, created: [], moved: [] };
+      // How one task waits on another can be said of a line that is there.
+      const there = result || !waits ? undefined : doc.edges.find((e) => e.source === from && e.target === to && isTaskLink(e));
+      if (!result && !there) throw new Refused(from === to ? "a box can't be connected to itself" : `a line runs from ${from} to ${to} already`);
+      const id = result?.edgeId ?? there!.id;
+      const next = result?.template ?? doc;
+      const edges = next.edges.map((e) => {
+        if (e.id !== id) return e;
+        const { dependency: _kind, lag: _lag, ...rest } = e;
+        return { ...(waits ? { ...rest, ...(isRoadmap(doc) ? dependencySidesPatch(e, dependencyOf(e), waits.dependency ?? "finish-start") : {}), ...waits } : e), ...(label ? { label } : {}) };
+      });
+      const how = waits ? `, ${dependencyText({ ...waits }) ?? "finish to start"}` : "";
+      return { doc: { ...next, edges }, said: result ? `connected ${from} → ${to} (line ${id})${how}` : `line ${id} from ${from} to ${to} now waits${how.replace(",", "")}`, created: [], moved: [] };
     }
     case "group": {
       const ids = boxes("ids", 1);
@@ -548,6 +581,16 @@ function valueWords(axes: ChartAxes): string {
 
 const axisWords = (axes: ChartAxes): string => valueWords(axes).replace("x is", "whose x is").replace("; y is", " and y is");
 
+/** How a line between two tasks is asked to wait: its kind and its days, checked. Undefined when nothing is said. */
+function waitOf(op: Record<string, unknown>, from: { id: string; kind: string }, to: { id: string; kind: string }): { dependency?: TaskDependency; lag?: number } | undefined {
+  if (op.dependency === undefined && op.lag === undefined) return undefined;
+  const other = [from, to].find((n) => !isWorkItem(n));
+  if (other) throw new Refused(`dependency and lag are for lines between tasks and milestones, and ${other.id} is a ${other.kind}`);
+  if (op.dependency !== undefined && !(TASK_DEPENDENCIES as readonly unknown[]).includes(op.dependency)) throw new Refused(`dependency is one of ${TASK_DEPENDENCIES.join(", ")}, not ${JSON.stringify(op.dependency)}`);
+  if (op.lag !== undefined && (typeof op.lag !== "number" || !Number.isInteger(op.lag) || Math.abs(op.lag) > MAX_TASK_LAG)) throw new Refused(`lag is a whole number of days, not ${JSON.stringify(op.lag)}`);
+  return { ...(op.dependency && op.dependency !== "finish-start" ? { dependency: op.dependency as TaskDependency } : {}), ...(op.lag ? { lag: op.lag as number } : {}) };
+}
+
 /** What a box on a chart is worth, in words. */
 function worthWords(doc: DiagramTemplate, id: string): string {
   const at: ChartAt = doc.nodes.find((n) => n.id === id)?.at ?? {};
@@ -663,6 +706,8 @@ export async function buildDiagram(
   const before = measure(host, original, read.own);
   const after = measure(host, result, read.own);
   const lines = [`Built in ${name}:`, ...done];
+  const plan = planWords(result);
+  if (plan && plan !== planWords(original)) lines.push(plan);
   if (created.length) lines.push(`New boxes: ${listed(created, 24)}.`);
   lines.push(movedIds.length ? `Moved on the canvas: ${listed(movedIds, 24)}.` : "Nothing that was there moved.");
   lines.push(`Layout score ${before.score} → ${after.score}.`);

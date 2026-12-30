@@ -217,6 +217,10 @@ export interface StudioContextValue {
   taskLabelOf?: (id: string) => string;
   /** Work past its date and unfinished — a task due, a milestone not reached. */
   overdueIds?: ReadonlySet<string>;
+  /** Laid out by date, under a ruler that says the year: a short card's dates can leave it out. */
+  ruled?: boolean;
+  /** On a roadmap, the dates a task gets where one or both of its sides were put (x, as the node's own is); null anywhere else. */
+  stretchDates?: (id: string, sides: { left?: number; right?: number }) => { date?: string; startDate?: string } | null;
   /** Today as `YYYY-MM-DD`, turning over at midnight — what a date chip is late against. */
   today?: string;
   /** Milestones reached: everything feeding them is done. */

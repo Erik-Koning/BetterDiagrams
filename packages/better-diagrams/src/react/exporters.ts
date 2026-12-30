@@ -46,6 +46,7 @@ import { schemaDiff } from "../contract/schema-diff";
 import { ACTOR_KIND, ICON_KIND, topLevel } from "../contract/c4";
 import { loadIconImages } from "./svg-icon";
 import { chartToMermaid } from "./mermaid-charts";
+import { planToMermaid } from "./mermaid-gantt";
 import { treeToMermaid } from "./mermaid-trees";
 import { bandNamed, chartBoxes, isBanded, isChartKind } from "../contract/charts";
 import { buildSchemaReportHtml } from "./schema-report-html";
@@ -555,6 +556,8 @@ export function renderTemplateToMermaid(rawTemplate: DiagramTemplate): string {
   if (chart) return chart;
   const tree = treeToMermaid(template, visible);
   if (tree) return tree;
+  const plan = planToMermaid(template, visible);
+  if (plan) return plan;
   const reads = template.settings?.layout?.direction ?? processReads(template);
   if (boxes.some((n) => (n.kind as string) in CLASS_KINDS) && boxes.every((n) => (n.kind as string) in CLASS_KINDS || n.kind === "uml-note")) {
     return renderTemplateToMermaidClasses(template, reads);

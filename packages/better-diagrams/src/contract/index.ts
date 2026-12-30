@@ -223,11 +223,27 @@ export {
   taskRollups,
   rollupLabel,
   rollupFraction,
-  criticalPath,
   taskDeadlocks,
   taskChanges,
 } from "./tasks";
-export type { TaskDocument, TaskAssignee, TaskWorkload, TaskRollup, TaskChanges } from "./tasks";
+export type { TaskDocument, TaskAssignee, TaskWorkload, TaskRollup, TaskChanges, TaskDependency, WorkBaseline, PlanBaseline } from "./tasks";
+export { TASK_DEPENDENCIES, TASK_DEPENDENCY_LABELS, dependencyOf, dependencyText, progressOf, isStarted } from "./tasks";
+// When a plan ends, what decides it, and how far it is from what was agreed.
+export {
+  criticalPath,
+  planSchedule,
+  planStatus,
+  planStatusWords,
+  isDatedPlan,
+  setBaseline,
+  clearBaseline,
+  hasBaseline,
+  dateSlip,
+  moveLaterWork,
+  planLine,
+  workStatusText,
+} from "./schedule";
+export type { CriticalPath, PlanSchedule, PlanStatus, PlanStatusWords, ScheduledWork, ScheduleOptions } from "./schedule";
 // The states a task can be in: the default pair, a document's own, one task's own.
 export {
   DEFAULT_TASK_STATES,

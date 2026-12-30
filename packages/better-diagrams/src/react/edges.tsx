@@ -70,6 +70,7 @@ import { END_BADGE_FONT, badgeDepth, endInset, glyphPlace, lineEndMarks, placeEn
 import { topDropTarget } from "./dangling";
 import { isBundleEdge } from "./studio-utils";
 import { formatDiagramDate } from "../contract/timeline";
+import { lineWhen } from "../contract/tasks";
 import { edgeRuleStroke } from "./rule-style";
 import { useStudio } from "./context";
 import { edgeLabelLayout } from "./shapes";
@@ -207,7 +208,7 @@ function endSlotsOf(
               label: data?.label,
               labelAlign: data?.labelAlign,
               tech: data?.tech,
-              date: data?.date,
+              date: data && lineWhen(data),
               seq: data?.seq,
               hush: data?.hush,
             },
@@ -679,7 +680,9 @@ export const LabeledEdge = memo(function LabeledEdge({
   const marks = lineEndMarks(data ?? {}, notation);
   // What its neighbour says for it, it says itself only while it is picked.
   const said: Partial<DiagramEdgeData> | undefined = data?.hush === "words" && !selected ? { seq: data.seq } : data;
-  const hasLabel = !!said?.label || !!said?.tech || !!said?.seq || !!said?.date;
+  // When it lands, and how one task waits on the other: one row, under its name.
+  const when = said && lineWhen(said, formatDiagramDate);
+  const hasLabel = !!said?.label || !!said?.tech || !!said?.seq || !!when;
   // Lit paths this edge is on (the view pass sets it; see DiagramEdgeData).
   // The halo and the dash flow are extra strokes of the SAME `d`, drawn under
   // the line, so they follow every bend the line takes. The ink variable is
@@ -703,7 +706,7 @@ export const LabeledEdge = memo(function LabeledEdge({
     {
       label: said?.label,
       tech: marketing ? undefined : said?.tech,
-      date: said?.date ? formatDiagramDate(said.date) : undefined,
+      date: when,
       seq: !!data?.seq,
     },
     marketing ? 13 : 11,
@@ -1275,9 +1278,9 @@ export const LabeledEdge = memo(function LabeledEdge({
                   [{said.tech}]
                 </text>
               ) : null}
-              {said?.date ? (
+              {when ? (
                 <text className="as-edge__date" x={words.subX} y={words.dateY} textAnchor={words.anchor}>
-                  {formatDiagramDate(said.date)}
+                  {when}
                 </text>
               ) : null}
             </g>

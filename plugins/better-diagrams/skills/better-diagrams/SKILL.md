@@ -73,6 +73,9 @@ orders billing .
 - A mind map or a fishbone lays itself out and takes no rows. Write its outline as an indented list in
   `<tmp>/<name>.md` and run `bd import <tmp>/<name>.md --as mind-map --out docs/<name>.json` (or `--as fishbone`), then
   go to step 4.
+- A plan with dates (`bd prompt tasks`) lays itself out by them: give its tasks a `startDate` and a `date`, set
+  `"settings": { "arrange": "roadmap" }`, and skip the rows. `bd check` then says when it ends, how late that is and
+  why: tell the person, since a plan is asked for to know that.
 - A lane (`"kind": "lane"`) takes no rows: its steps stand in the order of the process. The rows of the group
   round the lanes say the order the lanes stand in.
 - Put what is joined next to each other, side by side or one above the other. A line between two boxes

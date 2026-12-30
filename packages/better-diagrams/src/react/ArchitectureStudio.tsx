@@ -249,8 +249,10 @@ import {
   MILESTONE_KIND,
   TASK_KIND,
   blockedTasks,
-  criticalPath,
+  daysText,
+  dependencyOf,
   hasAssigneeStrip,
+  isStarted,
   isWorkItem,
   overdueWork,
   planProgress,
@@ -262,6 +264,7 @@ import {
   taskRollups,
   taskWorkload,
   workDone,
+  type PlanBaseline,
   type TaskAssignee,
   type TaskDocument,
 } from "../contract/tasks";
@@ -289,7 +292,8 @@ import { methodNumbers } from "../contract/method-numbers";
 import { rerouteAfterMove, restyleLines } from "../contract/route-lines";
 import { arrangeBest, arrangeSelection, autoPlace, polishLayout, straightenLines, type LayoutCandidate } from "../contract/arrange";
 import { lintLayout } from "../contract/layout-lint";
-import { besideDates, hasRoadmapWork, isRoadmap, roadmapAxisOf, roadmapDragPatch, settleRoadmap, unscheduledEdge } from "../contract/roadmap";
+import { baselineMarks, besideDates, dependencySidesPatch, hasRoadmapWork, isRoadmap, roadmapAxisOf, roadmapDragPatch, roadmapStretchPatch, settleRoadmap, unscheduledEdge } from "../contract/roadmap";
+import { clearBaseline, criticalPath, hasBaseline, moveLaterWork, planSchedule, planStatus, planStatusWords, setBaseline, workStatusText, type CriticalPath } from "../contract/schedule";
 import { chartSize, hasCharts, isBanded, isChartKind, type ChartAt, type ChartAxes } from "../contract/charts";
 import { isBranch, isTopicKind, topicsOf, treeStyleOf } from "../contract/trees";
 import { TREE_STARTERS, foldTopics, treeHolding } from "../contract/tree-edit";
@@ -322,7 +326,7 @@ import { methodRelationFor, methodsNamedIn, referencedMethods } from "../contrac
 import { CANVAS_NODE_TYPES } from "./BoundaryNodes";
 import { levelCardSide } from "../contract/boundary-views";
 import { QuickAddHandles } from "./QuickAddHandles";
-import { RoadmapBackdrop, RoadmapRuler } from "./RoadmapChrome";
+import { RoadmapBackdrop, RoadmapBaselines, RoadmapRuler } from "./RoadmapChrome";
 import { addBeside, containerInk, type QuickAddSide } from "./quick-add";
 import { EDGE_TYPES } from "./edges";
 import { topDropTarget } from "./dangling";
@@ -1350,6 +1354,8 @@ const TYPED_FIELDS = new Set([
   "endBadge",
   "fields",
   "storyPoints",
+  "progress",
+  "lag",
   "capacity",
 ]);
 
@@ -1367,6 +1373,9 @@ function firstTime(tip: string): boolean {
   toldTips.add(tip);
   return !told.includes(tip);
 }
+
+/** How long a critical path is, in what it was worked out from. */
+const criticalLength = (path: CriticalPath): string => (path.by === "dates" ? daysText(path.weight) : `${path.weight} pts left`);
 
 /** What the View menu's task filter can keep: each a set of tasks, the rest receding. */
 type TaskFilterKind = "open" | "ready" | "started" | "blocked" | "overdue";
@@ -3671,13 +3680,13 @@ function StudioInner({
   const [capacityOpen, setCapacityOpen] = useState(false);
   const [htmlSettingsOpen, setHtmlSettingsOpen] = useState(false);
   const criticalWalk = useMemo(
-    () => (showCritical && !(diffBase || compareTemplate) ? criticalPath(template) : null),
-    [showCritical, template, diffBase, compareTemplate],
+    () => (showCritical && !(diffBase || compareTemplate) ? criticalPath(template, { today }) : null),
+    [showCritical, template, diffBase, compareTemplate, today],
   );
   const criticalPaths = useMemo<DiagramPath[]>(
     () =>
       criticalWalk
-        ? [walkToPath(template, criticalWalk, { id: "~critical", title: `Critical path · ${criticalWalk.weight} pts left`, color: "amber" })]
+        ? [walkToPath(template, criticalWalk, { id: "~critical", title: `Critical path · ${criticalLength(criticalWalk)}`, color: "amber" })]
         : [],
     [criticalWalk, template],
   );
@@ -3819,7 +3828,8 @@ function StudioInner({
         n.kind,
         n.done ? 1 : 0,
         n.stage ?? "",
-        n.date ?? "",
+        // What the schedule reads: when, how far along, and what was agreed.
+        { date: n.date, startDate: n.startDate, progress: n.progress, baseline: n.baseline },
         n.assignees ?? [],
         n.storyPoints ?? null,
         n.parentId ?? null,
@@ -3833,26 +3843,28 @@ function StudioInner({
         .map((n) => [n.id, n.parentId ?? null, n.capacity ?? null]),
       template.edges
         .filter((e) => ids.has(e.source) && ids.has(e.target))
-        .map((e) => [e.id, e.source, e.target, e.relation ?? "", e.direction ?? ""]),
+        .map((e) => [e.id, e.source, e.target, e.relation ?? "", e.direction ?? "", e.dependency ?? "", e.lag ?? 0]),
       template.settings?.capacity ?? null,
+      template.settings?.baseline ?? null,
     ]);
   }, [template]);
   const taskGraph = useMemo(() => {
     if (!taskSig) return null;
-    const [rawWork, rawFrames, rawLinks, capacity] = JSON.parse(taskSig) as [
-      Array<[string, string, number, string, string, string[], number | null, string | null, NodeGate[] | null, Record<string, unknown> | null]>,
+    const [rawWork, rawFrames, rawLinks, capacity, baseline] = JSON.parse(taskSig) as [
+      Array<[string, string, number, string, Pick<DiagramNode, "date" | "startDate" | "progress" | "baseline">, string[], number | null, string | null, NodeGate[] | null, Record<string, unknown> | null]>,
       Array<[string, string | null, number | null]>,
-      Array<[string, string, string, string, string]>,
+      Array<[string, string, string, string, string, string, number]>,
       Record<string, number> | null,
+      PlanBaseline | null,
     ];
     const doc: TaskDocument = {
       nodes: [
-        ...rawWork.map(([id, kind, done, stage, date, assignees, points, parentId, gates, data]) => ({
+        ...rawWork.map(([id, kind, done, stage, dates, assignees, points, parentId, gates, data]) => ({
           id,
           kind,
           done: !!done,
           ...(stage ? { stage } : {}),
-          ...(date ? { date } : {}),
+          ...dates,
           assignees,
           ...(points !== null ? { storyPoints: points } : {}),
           parentId,
@@ -3861,14 +3873,16 @@ function StudioInner({
         })),
         ...rawFrames.map(([id, parentId, cap]) => ({ id, parentId, ...(cap !== null ? { capacity: cap } : {}) })),
       ],
-      edges: rawLinks.map(([id, source, target, relation, direction]) => ({
+      edges: rawLinks.map(([id, source, target, relation, direction, dependency, lag]) => ({
         id,
         source,
         target,
         ...(relation ? { relation } : {}),
         ...(direction ? { direction } : {}),
+        ...(dependency ? { dependency } : {}),
+        ...(lag ? { lag } : {}),
       })),
-      ...(capacity ? { settings: { capacity } } : {}),
+      ...(capacity || baseline ? { settings: { ...(capacity ? { capacity } : {}), ...(baseline ? { baseline } : {}) } } : {}),
     };
     const blocked = blockedTasks(doc);
     const byPerson = new Map<string, Set<string>>();
@@ -3892,9 +3906,18 @@ function StudioInner({
       rollups: taskRollups(doc),
       plan: planProgress(doc),
       byPerson,
+      // When it ends, and what decides that; null for a plan without dates.
+      schedule: planSchedule(doc, { today }),
+      status: planStatus(doc, { today }),
+      /** What later work is in the way, and would move along. */
+      inTheWay: moveLaterWork(doc).moved,
     };
   }, [taskSig, today]);
   const blockedIds = taskGraph?.blocked;
+  const planWords = useMemo(
+    () => (taskGraph?.status ? planStatusWords(taskGraph.status, (id) => template.nodes.find((n) => n.id === id)?.label ?? id) : null),
+    [taskGraph, template],
+  );
 
   // ── Run history: the canvas as it stood at a moment (events.ts) ───────────
   const historyMoments = useMemo(
@@ -4009,7 +4032,7 @@ function StudioInner({
       case "ready":
         return taskGraph.ready;
       case "started":
-        return new Set(tasks.filter((n) => !n.done && n.stage).map((n) => n.id));
+        return new Set(tasks.filter((n) => !n.done && isStarted(n)).map((n) => n.id));
       case "blocked":
         return new Set(taskGraph.blocked.keys());
       case "overdue":
@@ -5039,7 +5062,22 @@ function StudioInner({
   const arrangeMode: ArrangeMode = template.settings?.arrange ?? "auto";
   /** The time axis the canvas is drawn on, at the top level of a roadmap; null anywhere else. */
   const roadmapAxis = arrangeMode === "roadmap" && !focusId ? roadmapAxisOf(template) : null;
+  const ruledByDate = !!roadmapAxis;
   const roadmapUnscheduled = roadmapAxis ? unscheduledEdge(template, roadmapAxis, registry.containerKinds) : null;
+  const roadmapBaselines = roadmapAxis && !activeDiffBase ? baselineMarks(template, roadmapAxis) : [];
+  /** What stretching a task on the roadmap says: its sides are its dates. */
+  const stretchDates = useCallback((id: string, sides: { left?: number; right?: number }) => {
+    const doc = templateRef.current;
+    const axis = isRoadmap(doc) && !rfFocusRef.current ? roadmapAxisOf(doc) : null;
+    const node = axis && doc.nodes.find((n) => n.id === id);
+    if (!axis || !node) return null;
+    // From where its frame stands, which stretching it doesn't move.
+    const origin = absolutePosition(node, new Map(doc.nodes.map((n) => [n.id, n]))).x - node.x;
+    return roadmapStretchPatch(node, axis, {
+      ...(sides.left !== undefined ? { left: origin + sides.left } : {}),
+      ...(sides.right !== undefined ? { right: origin + sides.right } : {}),
+    });
+  }, []);
 
   /**
    * Pick what Tidy optimises for — and tidy, right there, so the choice is
@@ -5859,6 +5897,8 @@ function StudioInner({
             "team",
             "assignees",
             "storyPoints",
+            "progress",
+            "baseline",
             "done",
             "stage",
             "states",
@@ -5965,7 +6005,12 @@ function StudioInner({
       setEdges((current) =>
         current.map((e) => {
           if (!targets.has(e.id) || isBundleEdge(e)) return e;
-          const own = typeof patch === "function" ? patch((e.data ?? {}) as DiagramEdgeData) : patch;
+          const asked = typeof patch === "function" ? patch((e.data ?? {}) as DiagramEdgeData) : patch;
+          // On a roadmap a bar's sides are its start and its finish, so how a line waits says which it meets.
+          const own =
+            "dependency" in asked && isRoadmap(templateRef.current)
+              ? { ...dependencySidesPatch(e.data as DiagramEdgeData, dependencyOf(e.data as DiagramEdgeData), dependencyOf(asked)), ...asked }
+              : asked;
           const data = { ...(e.data as DiagramEdgeData), ...own };
           // An end put on another side may make it another kind of line: IDEF0's.
           const meant = !("relation" in own) && ("start" in own || "end" in own) ? sidesMeant(data, kindsAt(e.source, e.target), registry.relationKinds) : {};
@@ -5973,7 +6018,7 @@ function StudioInner({
           // A spread keeps keys explicitly set to undefined; delete them so
           // "routing: default" and a cleared seq, date, anchor, or route
           // genuinely unset the field.
-          for (const key of ["routing", "seq", "direction", "startHead", "endHead", "date", "start", "end", "points", "providers", "startLabel", "endLabel", "startField", "endField", "startBadge", "endBadge", "labelAlign", "tech", "relation"] as const) {
+          for (const key of ["routing", "seq", "direction", "startHead", "endHead", "date", "start", "end", "points", "providers", "startLabel", "endLabel", "startField", "endField", "startBadge", "endBadge", "labelAlign", "tech", "relation", "dependency", "lag"] as const) {
             if ((key in own || key in meant) && data[key] === undefined) delete data[key];
           }
           // The edge's own routing changed (or was cleared) — recompute what
@@ -9471,6 +9516,24 @@ function StudioInner({
     ruleLegend.length
   );
 
+  /** An edit to the plan's dates as a whole: one undo step, and a line saying what it did. */
+  const editPlan = useCallback(
+    (edit: (doc: DiagramTemplate) => DiagramTemplate, said: string) => {
+      if (readOnly) return;
+      const next = edit(templateRef.current);
+      if (next === templateRef.current) return;
+      applyTemplate(next, { fit: false });
+      showToast(said);
+    },
+    [readOnly, applyTemplate, showToast],
+  );
+  const keepBaseline = useCallback(() => editPlan((doc) => setBaseline(doc, { today }), "Baseline set: these are the dates the plan is measured against"), [editPlan, today]);
+  const dropBaseline = useCallback(() => editPlan(clearBaseline, "Baseline cleared"), [editPlan]);
+  const moveLaterTasks = useCallback(() => {
+    const { moved } = moveLaterWork(templateRef.current);
+    editPlan((doc) => moveLaterWork(doc).doc, `Moved ${moved.length === 1 ? "1 later task" : `${moved.length} later tasks`} along`);
+  }, [editPlan]);
+
   const patchZone = useCallback(
     (zoneId: string, patch: Partial<DiagramZone>, options?: PatchOptions) => {
       if (readOnly) return;
@@ -10668,6 +10731,8 @@ function StudioInner({
       personPreview,
       personFocus,
       overdueIds: taskGraph?.overdue,
+      stretchDates,
+      ruled: ruledByDate,
       reachedIds: taskGraph?.reached,
       rollups: taskGraph?.rollups,
       taskFilterIds,
@@ -10677,7 +10742,7 @@ function StudioInner({
       ruleEdgeStyles: ruleMatches.edges,
       resizeIcons,
     }),
-    [resizeIcons, registry, readOnly, studioMode, tagFilter, showTeams, assigneesShown, fitNames, showLinks, commitLater, beginZoneResize, endZoneResize, onNavigateFile, focusContext, drillInto, navigateToNode, childCounts, captionSideOf, numbers, renamingId, addMoreLike, trees, focusId, showToast, openFieldMenu, pinnedFields, shownHighlights, dimmedIds, pickDims, analysis.tint, blockedIds, sharedTaskStates, nodeDecorations, taskLabelOf, assigneeColorOf, personPreview, personFocus, taskGraph, taskFilterIds, today, notation, ruleMatches, currentUser, fieldLabelOf],
+    [resizeIcons, registry, readOnly, studioMode, tagFilter, showTeams, assigneesShown, fitNames, showLinks, commitLater, beginZoneResize, endZoneResize, onNavigateFile, focusContext, drillInto, navigateToNode, childCounts, captionSideOf, numbers, renamingId, addMoreLike, trees, focusId, showToast, openFieldMenu, pinnedFields, shownHighlights, dimmedIds, pickDims, analysis.tint, blockedIds, sharedTaskStates, nodeDecorations, taskLabelOf, assigneeColorOf, personPreview, personFocus, taskGraph, stretchDates, ruledByDate, taskFilterIds, today, notation, ruleMatches, currentUser, fieldLabelOf],
   );
   /** Right-clicked: a level's own frame alone, or nothing but elements from elsewhere. */
   const onlyFrame = selectedNodeIds.length === 1 && isBoundaryNodeId(selectedNodeIds[0]!);
@@ -10769,6 +10834,7 @@ function StudioInner({
       onViewFields={(nodeId) => setFieldGrid({ nodeId })}
       assigneeOptions={assigneeNames}
       taskStates={sharedTaskStates}
+      planNote={taskGraph?.schedule ? workStatusText(taskGraph.schedule, { id: documentNodeId(node.id) ?? node.id, ...(node.data as DiagramNodeData) }) : undefined}
       onSetDiagramTaskStates={(states, ids) => {
         // The diagram's list, and the selection following it:
         // a list of its own would go on winning over it.
@@ -11713,10 +11779,53 @@ function StudioInner({
                         {label}
                       </label>
                     ))}
-                    <label className="as-menu__check" title="Light the chain of prerequisites with the most work left — what decides when the plan can finish">
+                    <label className="as-menu__check" title={taskGraph?.schedule ? "Light the chain of tasks with no room to slip — what decides when the plan ends, by its dates" : "Light the chain of prerequisites with the most work left — what decides when the plan can finish, by its points"}>
                       <input type="checkbox" checked={showCritical} onChange={() => setShowCritical((on) => !on)} />
                       Show critical path
                     </label>
+                    {!readOnly && taskGraph?.schedule ? (
+                      <>
+                        {taskGraph.inTheWay.length ? (
+                          <button
+                            type="button"
+                            role="menuitem"
+                            className="as-menu__item"
+                            title="Give each task that starts before what it waits on is done the first dates that work"
+                            onClick={() => {
+                              setOpenMenu(null);
+                              moveLaterTasks();
+                            }}
+                          >
+                            <div className="as-menu__label">Move later work along</div>
+                          </button>
+                        ) : null}
+                        <button
+                          type="button"
+                          role="menuitem"
+                          className="as-menu__item"
+                          title="Keep the dates as they are now, to measure the plan against"
+                          onClick={() => {
+                            setOpenMenu(null);
+                            keepBaseline();
+                          }}
+                        >
+                          <div className="as-menu__label">{hasBaseline(template) ? "Set baseline again" : "Set baseline"}</div>
+                        </button>
+                      </>
+                    ) : null}
+                    {!readOnly && hasBaseline(template) ? (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className="as-menu__item"
+                        onClick={() => {
+                          setOpenMenu(null);
+                          dropBaseline();
+                        }}
+                      >
+                        <div className="as-menu__label">Clear baseline</div>
+                      </button>
+                    ) : null}
                     {!readOnly ? (
                       <button
                         type="button"
@@ -13044,6 +13153,7 @@ function StudioInner({
             {roadmapAxis ? (
               <>
                 <RoadmapBackdrop axis={roadmapAxis} today={today} unscheduledEdge={roadmapUnscheduled} />
+                <RoadmapBaselines marks={roadmapBaselines} />
                 <RoadmapRuler axis={roadmapAxis} today={today} unscheduledEdge={roadmapUnscheduled} />
               </>
             ) : null}
@@ -13344,10 +13454,10 @@ function StudioInner({
                   >
                     {legendTitle("critical", "Critical path")}
                     {legendFolded.has("critical") ? null : (
-                      <div className="as-legend__row" title="The chain of prerequisites with the most work left — what decides when the plan can finish">
+                      <div className="as-legend__row" title={criticalWalk.by === "dates" ? "The chain of tasks with no room to slip — what decides when the plan ends, by its dates" : "The chain of prerequisites with the most work left — what decides when the plan can finish. By points: give the tasks dates to go by those"}>
                         <span className="as-legend__swatch" style={{ "--as-legend-color": "var(--as-edge-amber)" } as CSSProperties} />
                         <span className="as-legend__label">
-                          {criticalWalk.weight} pts left · {criticalWalk.nodes.length} steps
+                          {criticalLength(criticalWalk)} · {criticalWalk.nodes.length} steps
                         </span>
                       </div>
                     )}
@@ -13366,6 +13476,23 @@ function StudioInner({
                     aria-label="Plan"
                   >
                     {legendTitle("plan", "Plan")}
+                    {planWords && !legendFolded.has("plan") ? (
+                      // Are we late? A click lights the chain that decides it.
+                      <button
+                        type="button"
+                        className={`as-legend__status as-legend__status--${planWords.tone}`}
+                        aria-pressed={showCritical}
+                        title={showCritical ? "Put out the critical path" : "Show what decides it"}
+                        onClick={() => setShowCritical((on) => !on)}
+                      >
+                        <strong>{planWords.short}</strong> {planWords.line}
+                      </button>
+                    ) : null}
+                    {planWords && !readOnly && taskGraph.inTheWay.length && !legendFolded.has("plan") ? (
+                      <button type="button" className="as-legend__expand" title="Give each task that starts before what it waits on is done the first dates that work" onClick={moveLaterTasks}>
+                        Move {taskGraph.inTheWay.length === 1 ? "1 later one" : `${taskGraph.inTheWay.length} later ones`} along
+                      </button>
+                    ) : null}
                     {taskGraph.plan.tasks && !legendFolded.has("plan") ? (
                       <div className="as-legend__plan" title={`${taskGraph.plan.done} of ${taskGraph.plan.tasks} tasks done`}>
                         <span className="as-legend__bar" aria-hidden="true">
@@ -13383,7 +13510,7 @@ function StudioInner({
                         [
                           ["open", taskGraph.plan.tasks - taskGraph.plan.done, "open"],
                           ["ready", taskGraph.ready.size, "ready"],
-                          ["started", taskGraph.doc.nodes.filter((n) => n.kind === TASK_KIND && !n.done && n.stage).length, "in progress"],
+                          ["started", taskGraph.doc.nodes.filter((n) => n.kind === TASK_KIND && !n.done && isStarted(n)).length, "in progress"],
                           ["blocked", taskGraph.blocked.size, "blocked"],
                           ["overdue", [...taskGraph.overdue].filter((id) => taskGraph.doc.nodes.some((n) => n.id === id && n.kind === TASK_KIND)).length, "overdue"],
                         ] as const

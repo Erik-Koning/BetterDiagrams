@@ -693,6 +693,9 @@ export function chartFromLanes(template: DiagramTemplate): DiagramTemplate | nul
 export type ChartUse = (typeof CHART_USES)[number];
 
 // @public
+export function clearBaseline<T extends TaskDocument>(doc: T): T;
+
+// @public
 export interface Clock {
     // (undocumented)
     now: number;
@@ -833,7 +836,7 @@ export function comboLabel(axes: StateAxes, combo: StateCombo): string;
 export function comboSlug(axes: StateAxes, combo: StateCombo): string;
 
 // @public
-export const COMPUTED_NODE_FIELDS: readonly ["$state", "$blocked", "$ready", "$overdue", "$reached", "$children", "$in", "$out", "$degree", "$gated", "$stale", "$sinceUpdate", "$quietFor"];
+export const COMPUTED_NODE_FIELDS: readonly ["$state", "$blocked", "$ready", "$overdue", "$reached", "$children", "$in", "$out", "$degree", "$gated", "$critical", "$slack", "$slip", "$stale", "$sinceUpdate", "$quietFor"];
 
 // @public
 export function connectBoxes(template: DiagramTemplate, sourceId: string, targetId: string): ConnectBoxesResult | null;
@@ -921,11 +924,15 @@ export function createProxyGenerator(options: ProxyGeneratorOptions): DiagramGen
 export function createRegistry(extensions?: RegistryExtensions): ResolvedRegistry;
 
 // @public
-export function criticalPath(doc: TaskDocument): {
-    nodes: string[];
+export interface CriticalPath {
+    by: "dates" | "points";
     edges: string[];
+    nodes: string[];
     weight: number;
-} | null;
+}
+
+// @public
+export function criticalPath(doc: TaskDocument, opts?: ScheduleOptions): CriticalPath | null;
 
 // @public
 export function csvText(header: readonly string[], rows: ReadonlyArray<readonly string[]>): string;
@@ -1079,7 +1086,15 @@ export function DateChip(input: {
     inline?: boolean;
     prefix?: string;
     overdue?: boolean;
+    slip?: number;
+    year?: "auto" | "never";
 }): JSX_2.Element | null;
+
+// @public
+export function dateSlip(n: {
+    date?: string;
+    baseline?: WorkBaseline;
+}): number | undefined;
 
 // @public (undocumented)
 export interface DbtArtifacts {
@@ -1129,6 +1144,17 @@ export const DEFAULT_TYPE_ALIASES: Readonly<Record<string, string>>;
 export const DEPENDENCY_RELATION = "dependency";
 
 // @public
+export function dependencyOf(edge: {
+    dependency?: string;
+}): TaskDependency;
+
+// @public
+export function dependencyText(edge: {
+    dependency?: string;
+    lag?: number;
+}): string;
+
+// @public
 export function detectDialect(tree: FolderTree): {
     dialect: Dialect<unknown>;
     tree: FolderTree;
@@ -1155,6 +1181,7 @@ export interface DiagramEdge {
     color: EdgeColor;
     data?: Record<string, unknown>;
     date?: DiagramDate;
+    dependency?: TaskDependency;
     direction?: EdgeDirection;
     end?: EdgeAnchor;
     // (undocumented)
@@ -1170,6 +1197,7 @@ export interface DiagramEdge {
     label: string;
     labelAlign?: LabelAlign;
     labelT?: number;
+    lag?: number;
     points?: Array<[number, number]>;
     providers?: string[];
     relation?: string;
@@ -1214,6 +1242,8 @@ export type DiagramEdgeData = {
     endBadge?: EndBadge;
     sourcePart?: string;
     targetPart?: string;
+    dependency?: TaskDependency;
+    lag?: number;
     seq?: number;
     date?: DiagramDate;
     routing?: EdgeRouting;
@@ -1245,6 +1275,7 @@ export interface DiagramNode {
     at?: ChartAt;
     attached?: AttachedTo;
     axes?: ChartAxes;
+    baseline?: WorkBaseline;
     capacity?: number;
     captionSide?: CaptionSide;
     collapsed?: boolean;
@@ -1275,6 +1306,7 @@ export interface DiagramNode {
     parentId: string | null;
     plain?: boolean;
     priority?: TaskPriority_2;
+    progress?: number;
     providers?: string[];
     stage?: TaskStage | (string & {});
     startDate?: DiagramDate;
@@ -1328,6 +1360,8 @@ export type DiagramNodeData = {
     trustBoundary?: boolean;
     date?: DiagramDate;
     startDate?: DiagramDate;
+    progress?: number;
+    baseline?: WorkBaseline;
     textAlign?: NodeTextAlign;
     textVAlign?: NodeTextVAlign;
     captionSide?: CaptionSide;
@@ -1386,6 +1420,7 @@ export type DiagramPromptType = (typeof DIAGRAM_PROMPT_TYPES)[number];
 export interface DiagramSettings {
     arrange?: ArrangeMode;
     assignees?: AssigneeDisplay;
+    baseline?: PlanBaseline;
     boundaryView?: BoundaryView;
     capacity?: Record<string, number>;
     contextMap?: ContextMapPreferences;
@@ -2792,6 +2827,9 @@ export function hangBelow(node: {
 }): number;
 
 // @public
+export function hasBaseline(doc: TaskDocument): boolean;
+
+// @public
 export function hasField(doc: FieldDocument, ref: Pin): boolean;
 
 // @public
@@ -3311,6 +3349,9 @@ export const isBoundaryNodeId: (id: string) => boolean;
 export const isChartKind: (kind: unknown) => boolean;
 
 // @public
+export function isDatedPlan(doc: TaskDocument): boolean;
+
+// @public
 export function isDbtManifest(raw: unknown): boolean;
 
 // @public
@@ -3339,6 +3380,13 @@ export function isOverdue(date: DiagramDate | undefined | null, status: string |
 
 // @public
 export function isPointedShape(shape: NodeShape | undefined): boolean;
+
+// @public
+export function isStarted(n: {
+    done?: boolean;
+    stage?: string;
+    progress?: number;
+}): boolean;
 
 // @public
 export function isTaskLink(edge: TaskDocument["edges"][number]): boolean;
@@ -4205,6 +4253,12 @@ export interface ModelStructure {
 export function modelStructure(doc: FieldDocument, opts?: StructureOptions): ModelStructure;
 
 // @public
+export function moveLaterWork<T extends TaskDocument>(doc: T): {
+    doc: T;
+    moved: string[];
+};
+
+// @public
 export function moveMessage(t: SequenceTemplate, id: string, toIndex: number): SequenceTemplate;
 
 // @public
@@ -4519,6 +4573,7 @@ export interface NodeStatePatch {
         add?: unknown[];
         remove?: string[];
     };
+    progress?: number | null;
     stage?: string | null;
 }
 
@@ -4763,7 +4818,61 @@ export interface PlaceAddedResult {
 export function placeUnpositioned(template: DiagramTemplate, ids: readonly string[], options?: LayoutOptions): DiagramTemplate;
 
 // @public
+export interface PlanBaseline {
+    finish?: string;
+    set: string;
+}
+
+// @public
+export function planLine(doc: TaskDocument, opts?: ScheduleOptions): string | undefined;
+
+// @public
 export function planProgress(doc: TaskDocument): TaskRollup;
+
+// @public (undocumented)
+export interface PlanSchedule {
+    finish: DiagramDate;
+    path: {
+        nodes: string[];
+        edges: string[];
+    };
+    stuck: string[][];
+    work: ReadonlyMap<string, ScheduledWork>;
+}
+
+// @public
+export function planSchedule(doc: TaskDocument, opts?: ScheduleOptions): PlanSchedule | null;
+
+// @public
+export interface PlanStatus {
+    // (undocumented)
+    against: "baseline" | "dates";
+    cause?: {
+        id: string;
+        days: number;
+    };
+    done: boolean;
+    finish: DiagramDate;
+    guessed: number;
+    late: number;
+    path: string[];
+    stuck: string[][];
+    target: DiagramDate;
+}
+
+// @public
+export function planStatus(doc: TaskDocument, opts?: ScheduleOptions): PlanStatus | null;
+
+// @public
+export interface PlanStatusWords {
+    line: string;
+    short: string;
+    // (undocumented)
+    tone: "late" | "ok" | "done";
+}
+
+// @public
+export function planStatusWords(status: PlanStatus, nameOf: (id: string) => string, format?: (date: DiagramDate) => string): PlanStatusWords;
 
 // @public
 export function polishLayout(template: DiagramTemplate, options?: PolishOptions): DiagramTemplate;
@@ -4794,6 +4903,12 @@ export function processReads(template: {
         kind: string;
     }>;
 }): LayoutDirection | undefined;
+
+// @public
+export function progressOf(n: {
+    done?: boolean;
+    progress?: number;
+}): number;
 
 // @public (undocumented)
 export interface PromptOptions {
@@ -5243,7 +5358,9 @@ export function roadmapTicks(axis: RoadmapAxis, x0: number, x1: number, pxPerDay
 export type RoadmapTickUnit = "week" | "month" | "quarter" | "year";
 
 // @public
-export function rollupFraction(r: TaskRollup): number;
+export function rollupFraction(r: Omit<TaskRollup, "worked"> & {
+    worked?: number;
+}): number;
 
 // @public
 export function rollupLabel(r: TaskRollup): string;
@@ -5385,6 +5502,24 @@ export interface ScaleZoneOptions {
     annotationKinds?: readonly string[];
     containerKinds?: readonly string[];
     memberIds?: readonly string[];
+}
+
+// @public
+export interface ScheduledWork {
+    done: boolean;
+    finish: DiagramDate;
+    guessed?: true;
+    // (undocumented)
+    id: string;
+    late: number;
+    slack: number;
+    slip?: number;
+    start?: DiagramDate;
+}
+
+// @public (undocumented)
+export interface ScheduleOptions {
+    today?: DiagramDate;
 }
 
 // @public (undocumented)
@@ -5818,6 +5953,9 @@ export interface SequenceValidationReport {
 export function setAllZoneProviders(template: DiagramTemplate, provider: string): DiagramTemplate;
 
 // @public
+export function setBaseline<T extends TaskDocument>(doc: T, opts?: ScheduleOptions): T;
+
+// @public
 export function setHotspotValue(template: DiagramTemplate, nodeId: string, number: HotspotNumber, value: number | undefined): DiagramTemplate;
 
 // @public
@@ -6004,6 +6142,8 @@ export interface StatefulNode {
     id: string;
     // (undocumented)
     links?: ReadonlyArray<unknown>;
+    // (undocumented)
+    progress?: number;
     // (undocumented)
     stage?: string;
 }
@@ -6620,6 +6760,12 @@ export interface TableSpec {
     uniques?: string[][];
 }
 
+// @public
+export const TASK_DEPENDENCIES: readonly ["finish-start", "start-start", "finish-finish", "start-finish"];
+
+// @public
+export const TASK_DEPENDENCY_LABELS: Readonly<Record<TaskDependency, string>>;
+
 // @public (undocumented)
 export const TASK_KIND = "task";
 
@@ -6649,6 +6795,9 @@ export function taskChanges(base: TaskDocument, current: TaskDocument): TaskChan
 // @public
 export function taskDeadlocks(doc: TaskDocument): string[][];
 
+// @public (undocumented)
+export type TaskDependency = (typeof TASK_DEPENDENCIES)[number];
+
 // @public
 export interface TaskDocument {
     // (undocumented)
@@ -6658,6 +6807,8 @@ export interface TaskDocument {
         target: string;
         relation?: string;
         direction?: string;
+        dependency?: string;
+        lag?: number;
     }>;
     // (undocumented)
     nodes: ReadonlyArray<{
@@ -6672,12 +6823,15 @@ export interface TaskDocument {
         priority?: string;
         date?: string;
         startDate?: string;
+        progress?: number;
+        baseline?: WorkBaseline;
         capacity?: number;
         gates?: readonly NodeGate[];
     }>;
     // (undocumented)
     settings?: {
         capacity?: Readonly<Record<string, number>>;
+        baseline?: PlanBaseline;
     };
 }
 
@@ -6710,6 +6864,7 @@ export interface TaskRollup {
     points: number;
     // (undocumented)
     tasks: number;
+    worked: number;
 }
 
 // @public
@@ -7418,7 +7573,22 @@ export function withEndSlots(anchors: {
 } & Pick<EdgePathSpec, "startThrough" | "endThrough" | "bend">;
 
 // @public
+export interface WorkBaseline {
+    // (undocumented)
+    date?: string;
+    // (undocumented)
+    startDate?: string;
+}
+
+// @public
 export function workDone(doc: TaskDocument): Map<string, boolean>;
+
+// @public
+export function workStatusText(schedule: PlanSchedule, n: {
+    id: string;
+    date?: string;
+    baseline?: WorkBaseline;
+}, format?: (date: DiagramDate) => string): string;
 
 // @public
 export function wrappedLineCount(text: string, size: number, font: TextFont, maxWidth: number, breakWords?: boolean): number;

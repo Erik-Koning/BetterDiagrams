@@ -101,6 +101,7 @@ import {
   assigneeSwatches,
   edgeLabelLayout,
   fitChips,
+  footBarPath,
   formatPoints,
   silhouettePath,
   teamColor,
@@ -112,11 +113,13 @@ import {
   blockedTasks,
   hasAssigneeStrip,
   isWorkItem,
+  lineWhen,
   overdueWork,
   planProgress,
   readyTasks,
   rollupFraction,
   rollupLabel,
+  slipText,
   taskAssignees,
   taskRollups,
   taskWorkload,
@@ -124,7 +127,8 @@ import {
   workDone,
   type TaskRollup,
 } from "../contract/tasks";
-import { dayX, isRoadmap, roadmapAxisOf, roadmapTicks, unscheduledEdge, type RoadmapAxis } from "../contract/roadmap";
+import { BASELINE_BAR, baselineMarks, dayX, isRoadmap, roadmapAxisOf, roadmapTicks, baselineDiamond, unscheduledEdge, type RoadmapAxis } from "../contract/roadmap";
+import { dateSlip, planStatus, planStatusRows } from "../contract/schedule";
 import { everyRelation, kindDef, iconArt, providerDef, registryFor, relationDef, zoneInk, type ResolvedRegistry } from "./registry-types";
 import { loadedIconImage } from "./svg-icon";
 import { resolveStudioMode, type StudioMode } from "./theme";
@@ -1443,6 +1447,14 @@ export function emitTemplate(
       b.maxY = Math.max(b.maxY, drawn.y + drawn.h - spare);
     }
   });
+  const roadmapAxis = isRoadmap(template) ? roadmapAxisOf(template) : null;
+  // What was agreed is over the cards, and can be off to one side of all of them.
+  const baselines = roadmapAxis ? baselineMarks(template, roadmapAxis) : [];
+  for (const m of baselines) {
+    b.minX = Math.min(b.minX, m.x);
+    b.maxX = Math.max(b.maxX, m.x + m.w);
+    b.minY = Math.min(b.minY, m.y);
+  }
   // The task graph: who waits on whom, and the People key. A picture has no
   // hover, so dependencies are drawn like any line and no person is picked.
   const blocked = blockedTasks(template);
@@ -1485,14 +1497,19 @@ export function emitTemplate(
   // verified sitting on the example's region border and its "Cloud Region"
   // header. Growing the page is the only way an export carries all of it.
   const tag = template.meta?.versionTag ? String(template.meta.versionTag) : "";
-  const roadmapAxis = isRoadmap(template) ? roadmapAxisOf(template) : null;
   const tagPos = template.meta?.versionTagPosition ?? "top-left";
   const tagW = tag ? approxTextWidth(tag, 10, skin.chipFont) + 20 : 0;
   // One box for both keys — the infra providers, then the relationship kinds
   // — with a title row per section it shows and a gap between two.
   // The Plan section: a progress row, and a row naming what's ready,
   // blocked and overdue (always kept in an interactive page, which changes it).
-  const planRows = hasPlan ? (plan.tasks ? 1 : 0) + (planStates || opts.taskHits ? 1 : 0) : 0;
+  // Before them, when the plan ends and what that is against: a second row
+  // names what makes it late, kept in an interactive page, where that changes.
+  const planDoc = (opts.wholeDocument ?? template) as DiagramTemplate;
+  const status = hasPlan ? planStatus(planDoc) : null;
+  const statusRows = status && planStatusRows(status, (id) => planDoc.nodes.find((n) => n.id === id)?.label ?? id, exportDate);
+  const statusRowCount = statusRows ? (statusRows.why || opts.taskHits ? 2 : 1) : 0;
+  const planRows = hasPlan ? statusRowCount + (plan.tasks ? 1 : 0) + (planStates || opts.taskHits ? 1 : 0) : 0;
   // The key is as wide as it has always been, and wider only for a style
   // rule's name: those are the document's own words, and cut short they say
   // nothing. Bounded, so a long name ellipsises rather than eats the page.
@@ -1501,6 +1518,7 @@ export function emitTemplate(
     240,
     Math.max(
       LEGEND_W,
+      statusRows ? LEGEND_PAD * 2 + approxTextWidth(statusRows.short, 11, "sans") * 1.1 + 12 + approxTextWidth(statusRows.end, 10, skin.chipFont) : 0,
       ...ruleRows.map(
         (row) =>
           LEGEND_PAD * 2 + (row.target === "edge" ? 30 : 20) + approxTextWidth(row.label, 11, "sans") + approxTextWidth(String(row.count), 10, skin.chipFont) + 18,
@@ -1675,6 +1693,10 @@ export function emitTemplate(
       font: skin.chipFont,
     });
   }
+  // What was agreed, over each card, as the canvas draws it (`RoadmapBaselines`).
+  for (const m of baselines) {
+    cmds.push({ op: "path", d: m.point ? baselineDiamond(m) : roundedRectPath(m.x, m.y, Math.max(BASELINE_BAR.h, m.w), m.h, m.h / 2), fill: palette.textDim, fillAlpha: 0.55 });
+  }
 
   // Zones, back to front. The ink (override or provider colour) mirrors what
   // the canvas paints — see zoneInk; the fill is the same colour tinted.
@@ -1749,16 +1771,18 @@ export function emitTemplate(
   const DATE_SIZE = skin.marketing ? 10 : 9;
   const DATE_PAD = skin.marketing ? 7 : 6;
   // A task with a start reads as its range, start to due, as on the canvas.
-  const chipText = (date: string, start?: string) =>
-    start && start <= date ? `${exportDate(start)} – ${exportDate(date)}` : exportDate(date);
-  const dateChipW = (date: string, start?: string) =>
-    approxTextWidth(chipText(date, start), DATE_SIZE, skin.chipFont) + DATE_PAD * 2;
-  const pushDateChip = (date: string, x: number, y: number, overdue = false, start?: string) => {
-    const text = chipText(date, start);
+  const chipText = (date: string, start?: string, slip?: number, year: "always" | "never" = "always") => {
+    const said = (d: string) => formatDiagramDate(d, { year });
+    return `${start && start <= date ? `${said(start)} – ${said(date)}` : said(date)}${slip ? ` ${slipText(slip)}` : ""}`;
+  };
+  const dateChipW = (date: string, start?: string, slip?: number, year?: "always" | "never") =>
+    approxTextWidth(chipText(date, start, slip, year), DATE_SIZE, skin.chipFont) + DATE_PAD * 2;
+  const pushDateChip = (date: string, x: number, y: number, overdue = false, start?: string, slip?: number, year?: "always" | "never") => {
+    const text = chipText(date, start, slip, year);
     // Overdue — past date, element still pre-active — is the chip's one loud
     // moment: amber border and text, same as the editor.
     const ink = overdue ? (palette.overdue ?? "#f59e0b") : palette.textDim;
-    const d = roundedRectPath(x, y, dateChipW(date, start), 15, skin.marketing ? 7.5 : 4);
+    const d = roundedRectPath(x, y, dateChipW(date, start, slip, year), 15, skin.marketing ? 7.5 : 4);
     cmds.push({ op: "path", d, fill: palette.surface, fillAlpha: 0.7 });
     cmds.push({ op: "path", d, stroke: ink, strokeAlpha: overdue ? 0.65 : 0.4, strokeWidth: 1 });
     cmds.push({ op: "text", x: x + DATE_PAD, y: y + 11, text, size: DATE_SIZE, font: skin.chipFont, weight: 500, color: ink });
@@ -2287,10 +2311,11 @@ export function emitTemplate(
     // Wrapped and placed as the canvas does it (see edgeLabelLayout).
     // What its neighbour says for it, it doesn't say itself.
     const said = (edge as ViewEdge).hush === "words" ? { label: "", tech: undefined, date: undefined } : edge;
+    const when = lineWhen(said, exportDate);
     const words = edgeLabelLayout(
       geo,
       edge.labelT ?? 0.5,
-      { label: said.label, tech: skin.edgeTech ? said.tech : undefined, date: said.date ? exportDate(said.date) : undefined, seq: !!edge.seq },
+      { label: said.label, tech: skin.edgeTech ? said.tech : undefined, date: when, seq: !!edge.seq },
       skin.labelSize,
       skin.labelFont,
       edge.labelAlign ? { which: edge.labelAlign, marks: marks[edge.labelAlign] } : undefined,
@@ -2349,12 +2374,12 @@ export function emitTemplate(
         halo: { color: palette.bg, width: 3.5 },
       });
     }
-    if (said.date) {
+    if (when) {
       cmds.push({
         op: "text",
         x: words.subX,
         y: words.dateY,
-        text: exportDate(said.date),
+        text: when,
         size: 9,
         font: skin.chipFont,
         color: palette.textDim,
@@ -2806,7 +2831,7 @@ export function emitTemplate(
     // an empty row in marketing — a small, deliberate difference, so reaching
     // it in the page never lands the pill on the title.)
     const hasPills = isTask
-      ? !!node.priority || !!node.stage || !!taskStatePill(node, template.settings?.taskStates)
+      ? !!node.priority || !!node.stage || node.progress !== undefined || !!taskStatePill(node, template.settings?.taskStates)
       : reached;
     // The row's last item on the canvas is the `⊞ N` of a card with things
     // inside — which keeps the row in marketing too.
@@ -2980,6 +3005,10 @@ export function emitTemplate(
         ...(interactive ? { part: { name: "stage", on: !done } } : {}),
       });
     }
+    // How far along an open task is, in words here and as a line along its foot.
+    if (isTask && node.progress !== undefined && (!done || interactive)) {
+      fixedPills.push({ label: `${node.progress}%`, ink: "#16a34a", ...(interactive ? { part: { name: "stage", on: !done } } : {}) });
+    }
     const slot: Array<{ label: string; ink: string; name: string; on: boolean }> = [];
     if (isMilestone) slot.push({ label: "REACHED", ink: "#16a34a", name: "reached", on: reached });
     // A live page ticks tasks itself, so a task with states of its own
@@ -3067,6 +3096,17 @@ export function emitTemplate(
       const chipY = box.y + (box.height - FOLD_CHIP.h) / 2;
       cmds.push({ op: "path", d: roundedRectPath(chipX, chipY, chipW, FOLD_CHIP.h, FOLD_CHIP.h / 2), fill: palette.surface, stroke: accent, strokeAlpha: dim, strokeWidth: 1.2 });
       cmds.push({ op: "text", x: chipX + chipW / 2, y: chipY + 11.5, text: said, size: 10, font: "sans", weight: 700, color: palette.textDim, anchor: "middle" });
+    }
+    if (isTask && node.progress && (!done || interactive)) {
+      const foot = { x: box.x, y: box.y, w: box.width, h: box.height };
+      const along = node.progress / 100;
+      const draw = () => {
+        cmds.push({ op: "path", d: footBarPath(foot, skin.radius, 1), fill: palette.textDim, fillAlpha: 0.16 * dim });
+        const d = footBarPath(foot, skin.radius, along);
+        if (d) cmds.push({ op: "path", d, fill: "#16a34a", fillAlpha: dim });
+      };
+      if (interactive) liveParts.push({ name: "stage", on: !done, draw });
+      else draw();
     }
     const strikeW = approxTextWidth(titleLines[0] ?? "", fontSize, "sans");
     const strikeX = align === "center" ? anchorX - strikeW / 2 : align === "right" ? anchorX - strikeW : textX;
@@ -3208,7 +3248,10 @@ export function emitTemplate(
         : ty(DESC_DY - 9 + titleOverflow + descLines.length * descLineH);
       // Aligned with the text it follows, as the canvas's inline chip is: in
       // the middle of a centred node, at the end of a right-aligned one.
-      const chipW = dateChipW(node.date, node.startDate);
+      const slip = isWork ? dateSlip(node) : undefined;
+      // On a roadmap the ruler says the year, so a short card's dates leave it out.
+      const year = roadmapAxis && dateChipW(node.date, node.startDate, slip) > descW ? "never" : "always";
+      const chipW = dateChipW(node.date, node.startDate, slip, year);
       const dateX = rows.length
         ? descX
         : align === "center"
@@ -3222,10 +3265,10 @@ export function emitTemplate(
       if (live) {
         const date = node.date;
         const late = overdue.has(node.id);
-        liveParts.push({ name: "due", on: !late, draw: () => pushDateChip(date, dateX, below, false, node.startDate) });
-        liveParts.push({ name: "due-late", on: late, draw: () => pushDateChip(date, dateX, below, true, node.startDate) });
+        liveParts.push({ name: "due", on: !late, draw: () => pushDateChip(date, dateX, below, false, node.startDate, slip, year) });
+        liveParts.push({ name: "due-late", on: late, draw: () => pushDateChip(date, dateX, below, true, node.startDate, slip, year) });
       } else {
-        pushDateChip(node.date, dateX, below, isWork ? overdue.has(node.id) : isOverdue(node.date, node.status), node.startDate);
+        pushDateChip(node.date, dateX, below, isWork ? overdue.has(node.id) : isOverdue(node.date, node.status), node.startDate, slip, year);
       }
       dateBottom = below + DATE_CHIP_H;
     }
@@ -3519,6 +3562,22 @@ export function emitTemplate(
     // rewrites both rows as checks change — the bar's geometry rides along.
     if (planRows) {
       const closePlan = openSection("plan", "PLAN");
+      if (statusRows) {
+        // How it stands on the left, when it ends on the right; under them, why it is late.
+        const from = cmds.length;
+        const tone = statusRows.tone === "late" ? (palette.overdue ?? "#f59e0b") : statusRows.tone === "done" ? "#16a34a" : palette.text;
+        cmds.push({ op: "text", x: lx + LEGEND_PAD, y: cursor + 13, text: statusRows.short, size: 11, font: "sans", weight: 700, color: tone });
+        cmds.push({ op: "text", x: lx + boxW - LEGEND_PAD, y: cursor + 13, text: statusRows.end, size: 10, font: skin.chipFont, color: palette.textDim, anchor: "end" });
+        cursor += rowH;
+        if (statusRowCount > 1) {
+          cmds.push({ op: "text", x: lx + LEGEND_PAD, y: cursor + 11, text: ellipsise(statusRows.why, 10, "sans", boxW - LEGEND_PAD * 2), size: 10, font: "sans", color: palette.textDim });
+          cursor += rowH;
+        }
+        if (opts.taskHits) {
+          const tag: DrawTag = { id: "plan:", attrs: { "data-plan-status": "", "data-inks": `${palette.text},${palette.overdue ?? "#f59e0b"},#16a34a` } };
+          for (let i = from; i < cmds.length; i++) cmds[i].tag = tag;
+        }
+      }
       const planStart = cmds.length;
       let bar = "";
       if (plan.tasks) {

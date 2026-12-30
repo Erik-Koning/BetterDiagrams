@@ -53,8 +53,24 @@ All notable changes to `@mosphere/better-diagrams`. The public API is pinned in
 - **`better-diagrams import <list.md>`** makes a diagram from an indented list: `--as mind-map`, `fishbone` or `boxes`.
 - Mermaid gets `mindmap` or `ishikawa-beta` for a document that is one of these. Two examples: `mind-map`, `fishbone`.
 
+- **Plans that say when they end, and why they are late.** Where a plan has dates, the critical path goes by them,
+  with how many weekdays each task can slip, and the Plan legend, the exports, the task report and an agent's check
+  open with one line: "6 days late. Ends Apr 1, 6 days after the baseline. Build the set is 9 days late, and Opening
+  night waits on it."
+- **Percent complete, a baseline, lag and four kinds of dependency**: `progress` and `baseline` on a task,
+  `dependency` and `lag` on a line, `settings.baseline`. A roadmap draws the baseline over the bars, stretching a bar
+  by a side changes its dates, and "Move later work along" gives what is in the way the first dates that work.
+- `planSchedule`, `planStatus`, `planStatusWords`, `workStatusText`, `setBaseline`, `clearBaseline`, `moveLaterWork`,
+  `dependencyOf`, `dependencyText`, `progressOf` and `isStarted`; style rules can ask `$critical`, `$slack` and
+  `$slip`; `move_along` and `set_baseline` are steps of the agents' build tool, and a state patch takes `progress`.
+- The tasks CSV gains progress, baseline, slip, expected finish, slack, predecessors and milestones, after the columns
+  it had, and reads back in; importing a scheduling tool's CSV reads predecessors, percent complete and the baseline.
+  A roadmap exports to Mermaid as a `gantt` chart. Example: `opening-night`.
+
 ### Changed
 
+- `criticalPath` goes by a plan's dates where it has them, and says which (`by`); its `weight` is then days. Give it
+  `{ today }` for a fixed day. A plan without dates goes by points as before.
 - Right-angled lines of a method pack keep a long straight run only at an end that has a marker to show, so they
   turn nearer a box where they end in a plain arrow or in nothing.
 - The layout check no longer calls a name cut off for want of room for an icon the box doesn't have.

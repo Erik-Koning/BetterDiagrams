@@ -70,6 +70,32 @@ export interface Silhouette {
   contentInlinePad: number;
 }
 
+/**
+ * A line along the foot of a rounded box, `fraction` of its width and cut to
+ * its corners: how far along a task is. Empty when there is nothing to show.
+ */
+export function footBarPath(box: { x: number; y: number; w: number; h: number }, radius: number, fraction: number, height = 4): string {
+  const r = Math.max(height, Math.min(radius, box.w / 2, box.h / 2));
+  const top = box.y + box.h - height;
+  const foot = box.y + box.h;
+  // Where the band's upper edge meets the corner's arc, and where a cut across the arc lands on it.
+  const inset = r - Math.sqrt(r * r - (r - height) ** 2);
+  const across = Math.min(1, Math.max(0, fraction)) * box.w;
+  const onArc = (fromSide: number) => foot - r + Math.sqrt(r * r - (r - fromSide) ** 2);
+  if (across <= inset) return "";
+  const left = box.x + inset;
+  const x = box.x + across;
+  const start = `M ${left} ${top}`;
+  if (across < r) return `${start} H ${x} V ${onArc(across)} A ${r} ${r} 0 0 1 ${left} ${top} Z`;
+  const back = `H ${box.x + r} A ${r} ${r} 0 0 1 ${left} ${top} Z`;
+  const rest = box.w - across;
+  if (rest >= r) return `${start} H ${x} V ${foot} ${back}`;
+  const right = box.x + box.w - r;
+  return rest <= inset
+    ? `${start} H ${box.x + box.w - inset} A ${r} ${r} 0 0 1 ${right} ${foot} ${back}`
+    : `${start} H ${x} V ${onArc(rest)} A ${r} ${r} 0 0 1 ${right} ${foot} ${back}`;
+}
+
 export function silhouettePath(
   shape: NodeShape,
   x: number,

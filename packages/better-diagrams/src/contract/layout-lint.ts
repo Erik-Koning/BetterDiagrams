@@ -58,7 +58,7 @@ import { alignedWords, endRoom, lineEndMarks, placeEndBadge, sideOfEnd, type End
 import { approxTextWidth, wrapText, wrappedLineCount } from "./text";
 import { laneBandRect, laneRuns, shapeInsets } from "./shapes";
 import type { DiagramZone } from "./zones";
-import { DEPENDENCY_RELATION } from "./tasks";
+import { DEPENDENCY_RELATION, lineWhen } from "./tasks";
 import { captionRect, captionSides } from "./captions";
 import { frameKeyword } from "./open-frames";
 import { aimedOnChart, isChartKind } from "./charts";
@@ -139,7 +139,8 @@ export function edgeWordsRect(
   edge: Partial<DiagramEdge>,
   notation?: Notation,
 ): Rect | undefined {
-  if (!edge.label && !edge.tech && !edge.seq && !edge.date) return undefined;
+  const when = lineWhen(edge);
+  if (!edge.label && !edge.tech && !edge.seq && !when) return undefined;
   if (edge.labelAlign && !geo.loop) {
     const marks = lineEndMarks(edge, notation)[edge.labelAlign];
     return alignedWords(geo, edge.labelAlign, marks, edge, WORDS_FONT, "mono").rect;
@@ -148,10 +149,10 @@ export function edgeWordsRect(
     // A loop back to its own box: the words sit outside it, never wrapped to its width.
     const lines = edge.label ? wrapText(edge.label, WORDS_FONT, "mono", WORDS_SIDE_WRAP, WORDS_MAX_LINES) : [];
     const widest = lines.reduce((m, l) => Math.max(m, approxTextWidth(l, WORDS_FONT, "mono")), 0);
-    const subLines = (edge.tech ? 1 : 0) + (edge.date ? 1 : 0);
+    const subLines = (edge.tech ? 1 : 0) + (when ? 1 : 0);
     const sub = Math.max(
       edge.tech ? approxTextWidth(`[${edge.tech}]`, TECH_FONT, "mono") : 0,
-      edge.date ? approxTextWidth(String(edge.date), TECH_FONT, "mono") : 0,
+      when ? approxTextWidth(when, TECH_FONT, "mono") : 0,
     );
     const w = Math.max(widest, sub, edge.seq ? 16 : 0);
     const h = lines.length * WORDS_PITCH + subLines * WORDS_SUB_PITCH;
@@ -168,9 +169,9 @@ export function edgeWordsRect(
   const widest = lines.reduce((m, l) => Math.max(m, approxTextWidth(l, WORDS_FONT, "mono")), 0);
   const sub = Math.max(
     edge.tech ? approxTextWidth(`[${edge.tech}]`, TECH_FONT, "mono") : 0,
-    edge.date ? approxTextWidth(String(edge.date), TECH_FONT, "mono") : 0,
+    when ? approxTextWidth(when, TECH_FONT, "mono") : 0,
   );
-  const subLines = (edge.tech ? 1 : 0) + (edge.date ? 1 : 0);
+  const subLines = (edge.tech ? 1 : 0) + (when ? 1 : 0);
   const w = Math.max(widest, sub, edge.seq ? 16 : 0);
   if (beside) {
     const left = x + WORDS_SIDE_GAP + (edge.seq ? 10 : 0);

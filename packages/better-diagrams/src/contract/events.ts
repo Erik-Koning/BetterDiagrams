@@ -3,7 +3,7 @@
  * who made it and when.
  *
  * State is what work moves through, never where a box sits: a task's
- * `stage` and `done`, the values in `data`, a gate's `met`, its `links`. An
+ * `stage`, `done` and `progress`, the values in `data`, a gate's `met`, its `links`. An
  * agent's update (state-patch.ts) appends an event for what it set, and the
  * editor appends one for a state field a person changes; a layout edit never
  * does. Each event keeps what it replaced (`was`), so `stateAt` can rebuild
@@ -22,7 +22,7 @@ export interface StateEvent {
   node: string;
   /** Who: `agent:<name>` or `person:<name>`. */
   by?: string;
-  /** What it set, by path (`data.status`, `stage`, `done`, `gates.<id>.met`, `links`); null = removed. */
+  /** What it set, by path (`data.status`, `stage`, `done`, `progress`, `gates.<id>.met`, `links`); null = removed. */
   set: Record<string, unknown>;
   /** What each path held before; a path absent here was absent before. */
   was?: Record<string, unknown>;
@@ -38,12 +38,13 @@ export interface StatefulNode {
   id: string;
   stage?: string;
   done?: boolean;
+  progress?: number;
   data?: Record<string, unknown>;
   gates?: ReadonlyArray<{ id: string; met?: true }>;
   links?: ReadonlyArray<unknown>;
 }
 
-const PATH = /^(?:stage|done|links|data\.[^.]{1,64}|gates\.[a-z0-9-]{1,40}\.met)$/;
+const PATH = /^(?:stage|done|progress|links|data\.[^.]{1,64}|gates\.[a-z0-9-]{1,40}\.met)$/;
 const FORBIDDEN = /(?:^|\.)(?:__proto__|prototype|constructor)(?:\.|$)/;
 
 /** Whether `path` is one a state event may name. */
@@ -90,6 +91,7 @@ export function validateEvents(raw: unknown, nodeIds: ReadonlySet<string>): Stat
 export function stateValue(node: StatefulNode, path: string): unknown {
   if (path === "stage") return node.stage;
   if (path === "done") return node.done;
+  if (path === "progress") return node.progress;
   if (path === "links") return node.links?.length ? node.links : undefined;
   if (path.startsWith("data.")) {
     const key = path.slice(5);
@@ -111,6 +113,9 @@ export function withStateValues<N extends StatefulNode>(node: N, values: Record<
     } else if (path === "done") {
       if (gone || value === false) delete next.done;
       else next.done = true;
+    } else if (path === "progress") {
+      if (gone || typeof value !== "number") delete next.progress;
+      else next.progress = value;
     } else if (path === "links") {
       if (gone || !Array.isArray(value) || !value.length) delete next.links;
       else next.links = value as N["links"];
@@ -144,6 +149,7 @@ function statePaths(n: StatefulNode): string[] {
   const out: string[] = [];
   if (n.stage !== undefined) out.push("stage");
   if (n.done !== undefined) out.push("done");
+  if (n.progress !== undefined) out.push("progress");
   if (n.links?.length) out.push("links");
   for (const key of Object.keys(n.data ?? {})) out.push(`data.${key}`);
   for (const g of n.gates ?? []) out.push(`gates.${g.id}.met`);

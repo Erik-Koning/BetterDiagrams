@@ -2691,6 +2691,15 @@ input.as-node__captiontext {
   color: var(--as-overdue);
 }
 
+/* How far the date has moved from the one agreed (the baseline). */
+.as-date__slip {
+  font-weight: 700;
+}
+
+.as-date__slip--late {
+  color: var(--as-overdue);
+}
+
 /* In a header row (group label, zone chip, sequence header) the chip flows
    beside the label instead of stacking under it. */
 .as-date--inline {
@@ -3349,6 +3358,38 @@ input.as-node__captiontext {
   background: #16a34a;
 }
 
+/* When the plan ends, against what was agreed: the first line of its section. */
+.as-legend__status {
+  display: block;
+  width: 100%;
+  max-width: 230px;
+  margin: 0 0 4px;
+  padding: 4px 7px;
+  border: 1px solid color-mix(in srgb, var(--as-pill) 40%, transparent);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--as-pill) 9%, transparent);
+  color: var(--as-text);
+  font: inherit;
+  font-size: 0.6875rem;
+  line-height: 1.4;
+  text-align: left;
+  cursor: pointer;
+}
+
+.as-legend__status strong {
+  display: block;
+  color: color-mix(in srgb, var(--as-pill) 82%, var(--as-text));
+}
+
+.as-legend__status:hover,
+.as-legend__status[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--as-pill) 18%, transparent);
+}
+
+.as-legend__status--ok { --as-pill: var(--as-accent); }
+.as-legend__status--done { --as-pill: #16a34a; }
+.as-legend__status--late { --as-pill: var(--as-overdue); }
+
 .as-legend__states {
   display: flex;
   flex-wrap: wrap;
@@ -3976,6 +4017,52 @@ button.as-task__check--blocked[aria-disabled="true"] {
 
 .as-rollup--over {
   color: var(--as-warn);
+}
+
+/* How far along an open task is: a line along the card's foot, cut to its
+   corners. Behind the words, and out of the pointer's way. */
+.as-node__progress {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+.as-node__progress::before,
+.as-node__progress > span {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  height: 4px;
+}
+
+.as-node__progress::before {
+  right: 0;
+  background: color-mix(in srgb, var(--as-text-dim) 16%, transparent);
+  content: "";
+}
+
+.as-node__progress > span {
+  background: #16a34a;
+}
+
+.as-node__percent {
+  --as-pill: #16a34a;
+}
+
+/* The dates a plan was agreed at, over the bars that hold now. */
+.as-roadmap-baselines {
+  position: absolute;
+  top: 0;
+  left: 0;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.as-roadmap-baselines__bar {
+  fill: var(--as-text-dim);
+  opacity: 0.55;
 }
 
 .as-rollup--over .as-rollup__bar > span {
@@ -5178,8 +5265,20 @@ input.as-lane__name {
   line-height: 1.35;
 }
 
+/* What the plan makes of the task picked: words, not a control. */
+.as-inspector .as-inspector__note {
+  max-width: 340px;
+  color: var(--as-text-dim);
+  font-size: 0.75rem;
+  line-height: 1.35;
+}
+
 .as-inspector .as-inspector__points {
   width: 72px;
+}
+
+.as-inspector .as-inspector__points--wide {
+  width: 86px;
 }
 
 /* A task's own states: a small panel hung from the state picker, asked for
@@ -9234,8 +9333,8 @@ input.as-brief__name {
   display: none;
 }
 
-.as-node--quiet .as-node__kind:not(:has(.as-node__status, .as-node__drill, .as-node__points, .as-node__number)),
-.as-root--marketing .as-node__kind:not(:has(.as-node__status, .as-node__drill, .as-node__points, .as-node__priority, .as-node__stage, .as-node__reached, .as-node__number)) {
+.as-node--quiet .as-node__kind:not(:has(.as-node__status, .as-node__drill, .as-node__points, .as-node__percent, .as-node__number)),
+.as-root--marketing .as-node__kind:not(:has(.as-node__status, .as-node__drill, .as-node__points, .as-node__percent, .as-node__priority, .as-node__stage, .as-node__reached, .as-node__number)) {
   display: none;
 }
 

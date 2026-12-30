@@ -37,7 +37,8 @@ import { GatePanel } from "./gate-panel";
 import { metricText } from "../contract/metric";
 import { pointIsMarked } from "../contract/line-ends";
 import { DateChip } from "./chrome";
-import { isOverdue } from "../contract/timeline";
+import { formatDiagramDate, isOverdue } from "../contract/timeline";
+import { dateSlip } from "../contract/schedule";
 import { kindDef, iconArt } from "./registry-types";
 import { ZoneNode } from "./ZoneNode";
 import {
@@ -49,7 +50,7 @@ import {
   swatchColor,
   teamColor,
 } from "./shapes";
-import { MILESTONE_KIND, TASK_KIND, hasAssigneeStrip, rollupFraction, rollupLabel, type TaskRollup } from "../contract/tasks";
+import { MILESTONE_KIND, TASK_KIND, hasAssigneeStrip, rollupFraction, rollupLabel, slipText, type TaskRollup } from "../contract/tasks";
 import { CAPTION_WIDTH, ICON_SHAPE_FILL, isGlyphShape, isIconShape, laneRuns } from "../contract/shapes";
 
 import { TASK_DONE_INK, taskStateInk, taskStatePill } from "../contract/task-states";
@@ -411,7 +412,7 @@ export const ShapeNode = memo(function ShapeNode({
   width,
   height,
 }: NodeProps<ShapeNodeType>) {
-  const { registry, readOnly, mode, tagFilter, showTeams, showAssignees, fitNames, showLinks, requestCommit, navigateFile, drillInto, navigateToNode, setRenamingId, childCounts, captionSides, numbers, dimmedIds, pinnedFields, highlightFields, domainTint, blockedIds, taskStates, taskLabelOf, personPreview, personFocus, overdueIds, reachedIds, taskFilterIds, today, nodeDecorations, ruleStyles, gated, openLinks, currentUser, fieldLabelOf, addMoreLike, topics, foldTopic } = useStudio();
+  const { registry, readOnly, mode, tagFilter, showTeams, showAssignees, fitNames, showLinks, requestCommit, navigateFile, drillInto, navigateToNode, setRenamingId, childCounts, captionSides, numbers, dimmedIds, pinnedFields, highlightFields, domainTint, blockedIds, taskStates, taskLabelOf, personPreview, personFocus, overdueIds, reachedIds, taskFilterIds, today, nodeDecorations, ruleStyles, gated, openLinks, currentUser, fieldLabelOf, addMoreLike, topics, foldTopic, stretchDates, ruled } = useStudio();
   const { updateNodeData, updateNode } = useReactFlow();
   // A topic of a mind map looks as its place in the map says (contract/trees.ts).
   const topic = stored.topic;
@@ -467,11 +468,27 @@ export const ShapeNode = memo(function ShapeNode({
   // Stable, like `requestCommit` alone was: React Flow rebuilds a resizer
   // whenever its callbacks change identity, and this renders every frame of
   // a resize.
-  const onResizeEnd = useCallback(() => {
+  // On a roadmap a task's sides are its dates, so stretching it is a way of setting them.
+  const stretchFrom = useRef<{ x: number; width: number } | null>(null);
+  const onResizeStart = useCallback((_event: unknown, params: { x: number; width: number }) => {
+    handles.onResizeStart();
+    stretchFrom.current = { x: params.x, width: params.width };
+  }, [handles.onResizeStart]);
+  const onResizeEnd = useCallback((_event: unknown, params: { x: number; width: number }) => {
     handles.onResizeEnd();
+    const from = stretchFrom.current;
+    stretchFrom.current = null;
+    const [left, right] = [params.x, params.x + params.width];
+    const dates =
+      from &&
+      stretchDates?.(id, {
+        ...(Math.abs(left - from.x) >= 1 ? { left } : {}),
+        ...(Math.abs(right - from.x - from.width) >= 1 ? { right } : {}),
+      });
+    if (dates) updateNodeData(id, dates);
     // A box that changed size moved its sides: its connectors go with them.
     requestCommit(undefined, [id]);
-  }, [handles.onResizeEnd, requestCommit, id]);
+  }, [handles.onResizeEnd, requestCommit, id, stretchDates, updateNodeData]);
 
   const w = width ?? 170;
   const h = height ?? 76;
@@ -591,7 +608,13 @@ export const ShapeNode = memo(function ShapeNode({
       : {}),
   } as CSSProperties;
 
-  const dateChip = <DateChip date={data.date} start={data.startDate} prefix={isWork ? "Due" : "Lands"} overdue={overdue} />;
+  const slip = isWork ? dateSlip(data) : undefined;
+  // On a roadmap the ruler says the year, so a card too short for it leaves it out.
+  const bothDates = `${data.startDate ? `${formatDiagramDate(data.startDate)} – ` : ""}${formatDiagramDate(data.date)}${slip ? ` ${slipText(slip)}` : ""}`;
+  const dateYear = ruled && approxTextWidth(bothDates, 10, "mono") + 12 > w - 24 ? "never" : undefined;
+  const dateChip = <DateChip date={data.date} start={data.startDate} prefix={isWork ? "Due" : "Lands"} overdue={overdue} slip={slip} year={dateYear} />;
+  // How far along, while it is open: a line along the card's foot.
+  const progress = isTask && !done ? data.progress : undefined;
   const textAlign = data.textAlign ?? defaultTextAlign(data.kind);
 
   const className = [
@@ -652,7 +675,7 @@ export const ShapeNode = memo(function ShapeNode({
         minHeight={glyph ? NODE_MIN_SIZE.glyph.h : minHeight}
         keepAspectRatio={glyph}
         lineClassName="as-resize-line"
-        onResizeStart={handles.onResizeStart}
+        onResizeStart={onResizeStart}
         onResizeEnd={onResizeEnd}
       />
       <ConnectHandles hidden={readOnly} />
@@ -751,6 +774,11 @@ export const ShapeNode = memo(function ShapeNode({
             </div>
           </>
         ) : null}
+        {progress ? (
+          <span className="as-node__progress" aria-hidden="true">
+            <span style={{ width: `${progress}%` }} />
+          </span>
+        ) : null}
         {art && !glyph ? (
           <span className="as-node__iconbox" aria-hidden="true">
             <SvgIcon paths={art.paths} image={art.image} size={iconSize} color={accent} />
@@ -807,6 +835,11 @@ export const ShapeNode = memo(function ShapeNode({
               </span>
             ) : isTask && !done && data.stage && STAGE_LABELS[data.stage] ? (
               <span className={`as-node__stage as-node__stage--${data.stage}`}>{STAGE_LABELS[data.stage]}</span>
+            ) : null}
+            {progress !== undefined ? (
+              <span className="as-node__stage as-node__percent" title={`${progress}% done`}>
+                {progress}%
+              </span>
             ) : null}
             {childCount > 0 ? (
               <button

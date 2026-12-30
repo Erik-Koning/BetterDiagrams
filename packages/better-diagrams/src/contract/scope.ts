@@ -540,7 +540,7 @@ export function scopedView(
     // interior remaps follow the collapse precedent: a stand-in shows no one
     // original's text.
     const keepPayload = speaksForOne(line);
-    const { start, end, points: _points, tech, seq, date, startBadge, endBadge, labelAlign, sourcePart: _sourcePart, targetPart: _targetPart, ...rest } = first;
+    const { start, end, points: _points, tech, seq, date, dependency, lag, startBadge, endBadge, labelAlign, sourcePart: _sourcePart, targetPart: _targetPart, ...rest } = first;
     return {
       ...rest,
       id: line.id,
@@ -550,6 +550,8 @@ export function scopedView(
       ...(keepPayload && tech !== undefined ? { tech } : {}),
       ...(keepPayload && seq !== undefined ? { seq } : {}),
       ...(keepPayload && date !== undefined ? { date } : {}),
+      ...(keepPayload && dependency ? { dependency } : {}),
+      ...(keepPayload && lag ? { lag } : {}),
       ...(keepPayload && startBadge ? { startBadge } : {}),
       ...(keepPayload && endBadge ? { endBadge } : {}),
       ...(keepPayload && labelAlign ? { labelAlign } : {}),
@@ -862,6 +864,8 @@ function ghostOf(node: DiagramNode, id: string, size: { w: number; h: number }, 
     ...(date !== undefined ? { date } : {}),
     // Its start only beside its own due date, not a date rolled up from inside.
     ...(node.startDate !== undefined && date === node.date ? { startDate: node.startDate } : {}),
+    ...(node.progress !== undefined ? { progress: node.progress } : {}),
+    ...(node.baseline !== undefined && date === node.date ? { baseline: node.baseline } : {}),
   };
 }
 
@@ -1119,7 +1123,7 @@ function letGo(line: DiagramEdge, ends: ReadonlyArray<"start" | "end"> = ["start
 
 /** What a line's own data says of the line itself, wherever it is drawn. */
 const LINE_WORDS = [
-  "label", "tech", "style", "color", "direction", "relation", "secondary", "providers", "date", "seq", "routing", "labelAlign",
+  "label", "tech", "style", "color", "direction", "relation", "dependency", "lag", "secondary", "providers", "date", "seq", "routing", "labelAlign",
   "startHead", "endHead", "startBadge", "endBadge", "startLabel", "endLabel", "startField", "endField", "data",
 ] as const;
 /** What it says of the line as it is drawn here, which the level keeps for itself. */

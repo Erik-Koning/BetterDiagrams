@@ -45,7 +45,20 @@ import { fitNodeLabels, fittedBox, type FitContext } from "./fit-labels";
 import { validateGates, type NodeGate } from "./gates";
 import { validateEvents, type StateEvent } from "./events";
 import { parseDuration, readCondition, type StyleCondition } from "./conditions";
-import { ASSIGNEE_STRIP_HEIGHT, hasAssigneeStrip, MILESTONE_KIND, TASK_KIND } from "./tasks";
+import {
+  ASSIGNEE_STRIP_HEIGHT,
+  MILESTONE_KIND,
+  TASK_DEPENDENCIES,
+  TASK_KIND,
+  dependencyOf,
+  hasAssigneeStrip,
+  isWorkItem,
+  normalizeLag,
+  normalizeProgress,
+  type PlanBaseline,
+  type TaskDependency,
+  type WorkBaseline,
+} from "./tasks";
 import { normalizeTaskStates, sameTaskStates } from "./task-states";
 import {
   COMPUTED_NODE_FIELDS,
@@ -1579,6 +1592,19 @@ export interface DiagramNode {
    * scrubber ignores it.
    */
   startDate?: DiagramDate;
+  /**
+   * Tasks only: how far along the work is, a whole number from 0 to 100. Drawn as a
+   * bar along the card's foot, counted for its part in its phase's progress,
+   * and used to work out when the task will finish. `done` still says it is
+   * finished; while that is set this isn't read.
+   */
+  progress?: number;
+  /**
+   * Tasks and milestones: the dates it was agreed at (`settings.baseline` says
+   * when). A roadmap draws them as a thin bar over the task's own, and says
+   * how many days it has slipped. See schedule.ts.
+   */
+  baseline?: WorkBaseline;
   /** Pinned in place — the editor refuses to drag or resize it. */
   locked?: boolean;
   /**
@@ -1698,6 +1724,17 @@ export interface DiagramEdge {
    * and a hand-edited line keeps its edit. Free vocabulary, like `kind`.
    */
   relation?: string;
+  /**
+   * Between two tasks, which end of one waits on which end of the other (see
+   * `TASK_DEPENDENCIES`): "start-start" lets the second start once the first
+   * has. Absent = "finish-start", the second starting when the first is done.
+   */
+  dependency?: TaskDependency;
+  /**
+   * Between two tasks, the days that pass between those two ends: 2 leaves two
+   * clear days after the first finishes, -2 lets the second begin two days before.
+   */
+  lag?: number;
   /** Arrowheads: `forward` (default), `both`, or `none`. Stored only when non-default. */
   direction?: EdgeDirection;
   /**
@@ -1876,6 +1913,12 @@ export interface DiagramSettings {
    */
   capacity?: Record<string, number>;
   /**
+   * When the plan's baseline was set, and when the plan was to end then. The
+   * dates agreed are on each task and milestone (`baseline`). Set and cleared
+   * from View → Tasks.
+   */
+  baseline?: PlanBaseline;
+  /**
    * The states every task can be in, in order — "todo", "doing", "review",
    * "shipped". The first is where a task starts and the last counts as done.
    * Absent means "notDone" then "done"; one task may name its own in
@@ -2022,6 +2065,7 @@ const SETTINGS_KEY_MAP: Record<keyof DiagramSettings, true> = {
   boundaryView: true,
   inferBoundary: true,
   capacity: true,
+  baseline: true,
   taskStates: true,
   styleRules: true,
   dataFields: true,
@@ -2073,6 +2117,8 @@ const NODE_KEY_MAP: Record<keyof DiagramNode, true> = {
   status: true,
   date: true,
   startDate: true,
+  progress: true,
+  baseline: true,
   locked: true,
   plain: true,
   collapsed: true,
@@ -2095,6 +2141,8 @@ const EDGE_KEY_MAP: Record<keyof DiagramEdge, true> = {
   providers: true,
   tech: true,
   relation: true,
+  dependency: true,
+  lag: true,
   secondary: true,
   direction: true,
   startHead: true,
@@ -2288,7 +2336,7 @@ Rules:
 - CHARTS: a "chart" is a container whose boxes stand where their values say. Its "axes" are "quadrant" (two scales), "wardley", "journey" or "blueprint", or {"x":…,"y":…} of your own; each box in it has the chart's id as parentId and "at":{"x":…,"y":…}: a number from 0 to 1 on a scale (y going UP), the column's or row's name on named ones. NEVER give a box on a chart x, y, w or h. Use one for a quadrant, a prioritisation matrix, a Wardley map, a customer journey or a service blueprint, or when the user asks for things placed by two values.
 - STATE MACHINES: one "state" per state, "start" (label "") for the initial pseudo-state and "end" (label "") for a final one, and one edge per transition labelled "event [guard] / action". A transition from a state to itself is an edge with "source"==="target"; two states that go back and forth get two edges, one each way.
 - LANGUAGE MODELS: "lm-small" (on-device or a few B params), "lm-medium" (self-hosted mid-size), "llm" (frontier, typically hosted) — pick by the weight class the design depends on, and name the actual model in the description ("Phi-3 mini", "Llama 3 8B", "Claude Opus 5"). When the box is the cloud SERVICE hosting a model rather than the model itself, prefer that provider's own model kind where one is listed below.
-- TASKS: "task" = a unit of work, like a ticket. label = the summary; description = the detail (may span lines); "storyPoints" = the estimate as a number; "assignees" = the people's names as written ("Ana","Ravi"); "done":true only for finished work; "stage":"in-progress"|"in-review" for open work that has started; "priority":"p0"…"p3" when the user ranks urgency; ONLY when the user names their own workflow states, list them in order in settings.taskStates (["todo","doing","review","shipped"]: the first is where a task starts, the last counts as done), then a task in a state between says "stage":"review" and a task in the last says "done":true; "date" is a task's due date. "milestone" = a checkpoint (a release, a sign-off) that is reached when everything feeding it is done; give it a "date" and no assignees. A "group" of tasks is a phase or sprint; "capacity" on it caps its story points, and settings.capacity {"Name": points} caps each person's open points. An ordinary edge A→B means A is a PREREQUISITE of B (the arrow points at the next task); "relation":"dependency" marks a dependency on a task elsewhere in the plan, drawn only when either end is hovered. Use "task" only for work planning, and omit storyPoints/assignees/done when the user gives none.
+- TASKS: "task" = a unit of work, like a ticket. label = the summary; description = the detail (may span lines); "storyPoints" = the estimate as a number; "assignees" = the people's names as written ("Ana","Ravi"); "done":true only for finished work; "stage":"in-progress"|"in-review" for open work that has started; "priority":"p0"…"p3" when the user ranks urgency; ONLY when the user names their own workflow states, list them in order in settings.taskStates (["todo","doing","review","shipped"]: the first is where a task starts, the last counts as done), then a task in a state between says "stage":"review" and a task in the last says "done":true; "date" is a task's due date; "progress" (0-100) how much of open work is done, only when the user says. "milestone" = a checkpoint (a release, a sign-off) that is reached when everything feeding it is done; give it a "date" and no assignees. A "group" of tasks is a phase or sprint; "capacity" on it caps its story points, and settings.capacity {"Name": points} caps each person's open points. An ordinary edge A→B means A is a PREREQUISITE of B (the arrow points at the next task); "relation":"dependency" marks a dependency on a task elsewhere in the plan, drawn only when either end is hovered; "lag":2 on either leaves 2 days between them (-2 overlaps), "dependency":"start-start" lets both run together. Use "task" only for work planning, and omit storyPoints/assignees/done when the user gives none.
 - Edge "startHead"/"endHead" (${EDGE_HEADS.join("|")}) override the glyph at each end when the user asks for UML-style notation (a hollow "diamond" at the whole's end = aggregation, "diamond-filled" at the whole's end = composition, hollow "triangle" at the target = generalization/inheritance, "open" arrow = dependency); omit for normal arrows.
 - Edge "startBadge"/"endBadge" put a small shape with a short word in it where the line meets its source/target box, in place of the arrowhead: "text" (1-4 characters is best), "shape" (${END_BADGE_SHAPES.join("|")}; default squircle) and "fill" (default outline). Use them when the user wants marks, roles or codes at the ends of lines; omit them otherwise. Say what each word stands for in settings.legend.badges ({"S":"Supplier"}) with "symbols":"show".
 - CONTEXT MAPS (one bounded context or system and everything round it, in the domain-driven design sense): one node or "group" for the subject, an edge from each SOURCE into it, an edge from it to each interface, API or consumer it serves, and an edge from it to each supporting technology ("database", "queue"…). Set settings.arrange "context-map" with settings.contextMap {"hub":"<the subject's id>"}: sources are then laid out on its left, interfaces on its right and technologies below${geo ? ", so leave x/y/w/h off" : ""}. Mark the relationship patterns the user names with badges: {"text":"S","shape":"circle","fill":"solid"} at the supplier's end, {"text":"CF"} (conformist) or {"text":"ACL"} (anti-corruption layer) at the consumer's end, with their meanings in settings.legend.badges.
@@ -2337,7 +2385,7 @@ const FACTORY_RULE = `AGENT WORK, ITS GATES, LINKS AND METRICS — only when the
 const STYLE_RULES_RULE = `CUSTOM FIELDS AND STYLE RULES — for STATE THAT CHANGES, and only then: use them when the diagram tracks live or in-between states that people or agents update as work moves (an agent's run: queued, running, passed, failed; whether its output is validated; awaiting review; a confidence or risk score that moves; what a proposed change adds or removes) and that state should SHOW on the diagram. Never to decorate a diagram whose look doesn't change: a fixed look is a node's own color, status, tags and kind, and a task's progress already has built-in fields (done, stage, priority, assignees, settings.taskStates) — use those first, and add a custom field only for state they can't hold. Set the fields and rules up ONCE; to report progress afterwards an agent changes only the values in "data" (or the built-in fields) and leaves the rules alone, so the look follows the state. Keep it small: a field or two, and one rule per state worth seeing. To set them up: put the values in each element's "data" object ("data":{"agentValidated":false,"agent":"coder"}); declare each field once in settings.dataFields so people can edit it — [{"key":"agentValidated","label":"Checked by agent","type":"${DATA_FIELD_TYPES.join("|")}","options":["…"] (select only),"kinds":["task"]}]; and say how values look in settings.styleRules, an ordered list of {"id":"slug","label":"legend name","target":"node|edge","kinds":["task"],"when":CONDITION,"style":STYLE}. A CONDITION is {"field":"data.agentValidated","equals":true} with one or more of equals|notEquals|in|notIn|exists|gt|gte|lt|lte|contains|startsWith, or {"all":[…]}, {"any":[…]}, {"not":CONDITION}; "field" is data.<key>, a built-in field (kind, status, tags, priority, done, team, assignees, date…), a computed one (${COMPUTED_NODE_FIELDS.join(" ")}), parent.<field> on a node, source.<field> or target.<field> on an edge; "$today" is today's date for gt/lt. A node STYLE takes accent, fill, fillOpacity (0.05-1), border, borderStyle (${STYLE_BORDER_STYLES.join("|")}), borderWidth (1-6), ring, text, opacity (0.15-1), strike, icon, badge (a word or two; "{data.attempts}" or "{$sinceUpdate}" fills in a value, as in "Attempt {data.attempts}"), badgeColor, pulse (for work in flight); an edge STYLE takes color, style (${STYLE_LINE_STYLES.join("|")}), width (1-6), opacity, animated. Colours are hex or one of ${Object.keys(STYLE_COLOR_NAMES).join(" ")}. Later rules win; give each rule worth a key a "label" and it shows in the legend. These are the only style properties: never write CSS. A flag nobody has confirmed is left out of "data" (absent counts as false). One more use, with no rule needed: a NUMBER the user gives the elements to compare them by (incidents, complexity, cost) goes in each one's "data" as a number, its field declared with "type":"number"; leave it out where you were not told it, never guess one. Omit data, dataFields and styleRules entirely when the user asks for none of this.`;
 
 /** What `focus: "tasks"` appends: the brief for a task graph. */
-const TASK_FOCUS_RULES = `TASK FLOW: this diagram is a work plan, not an architecture. Make every work item a "task" node (no zones, no services) and connect prerequisites with ordinary edges pointing at the task they unblock, so chains read left to right. Use "relation":"dependency" only for a link to a task far away in the plan that would clutter the picture as a line. Group tasks with a "group" node for a phase, sprint or epic when the user describes one (give a sprint a "capacity"), and mark checkpoints — a release, a sign-off — with a "milestone" node fed by the tasks it needs. When the user gives dates, a task's "date" is its due date and "startDate" when work begins (both YYYY-MM-DD); for a roadmap or timeline, set settings {"arrange":"roadmap"} and the plan is laid out by date. Example node: {"id":"login","label":"Build login page","kind":"task","description":"OAuth + magic link","storyPoints":3,"assignees":["Ana"]}.`;
+const TASK_FOCUS_RULES = `TASK FLOW: this diagram is a work plan, not an architecture. Make every work item a "task" node (no zones, no services) and connect prerequisites with ordinary edges pointing at the task they unblock, so chains read left to right. Use "relation":"dependency" only for a link to a task far away in the plan that would clutter the picture as a line. Group tasks with a "group" node for a phase, sprint or epic when the user describes one (give a sprint a "capacity"), and mark checkpoints — a release, a sign-off — with a "milestone" node fed by the tasks it needs. When the user gives dates, a task's "date" is its due date and "startDate" when work begins (both YYYY-MM-DD); for a roadmap or timeline, set settings {"arrange":"roadmap"} and the plan is laid out by date. "lag" on an edge is the days between the two tasks (negative overlaps them), and "dependency" says when they don't simply follow: ${TASK_DEPENDENCIES.map((d) => `"${d}"`).join(", ")}. "baseline" is the editor's to set, when the user asks to keep the dates as agreed. Example node: {"id":"login","label":"Build login page","kind":"task","description":"OAuth + magic link","storyPoints":3,"assignees":["Ana"]}.`;
 
 /**
  * The prompt for the built-in vocabulary, with no registry extensions.
@@ -2544,6 +2592,8 @@ export function validateTemplate(raw: unknown, opts: ValidateOptions = {}): Diag
       const date = normalizeDate(n.date);
       // When work starts means something only on a task.
       const startDate = kind === TASK_KIND ? normalizeDate(n.startDate) : undefined;
+      const progress = kind === TASK_KIND ? normalizeProgress(n.progress) : undefined;
+      const baseline = isWorkItem({ kind }) ? validateWorkBaseline(n.baseline) : undefined;
       const fields = validateFields(n.fields);
       const description = n.description ? String(n.description) : "";
       const fontSize = positive(n.fontSize, DEFAULT_FONT_SIZE);
@@ -2650,6 +2700,8 @@ export function validateTemplate(raw: unknown, opts: ValidateOptions = {}): Diag
         ...(containerSet.has(kind) && storyPointsOf(n.capacity) ? { capacity: storyPointsOf(n.capacity) } : {}),
         ...(date ? { date } : {}),
         ...(startDate ? { startDate } : {}),
+        ...(progress !== undefined ? { progress } : {}),
+        ...(baseline ? { baseline } : {}),
         // `active` is the default and never added, but a document that writes
         // it keeps it: it is the one way to tell these from the rest.
         ...(NODE_STATUSES.includes(n.status as NodeStatus) ? { status: n.status as NodeStatus } : {}),
@@ -2756,6 +2808,10 @@ export function validateTemplate(raw: unknown, opts: ValidateOptions = {}): Diag
       const tech = typeof e.tech === "string" ? e.tech.trim() : "";
       const relation = typeof e.relation === "string" ? e.relation.trim() : "";
       const seq = Math.floor(num(e.seq, 0));
+      // How one task waits on another is said only of a line between two.
+      const timed = isWorkItem(byId.get(String(e.source))!) && isWorkItem(byId.get(String(e.target))!);
+      const dependency = timed ? dependencyOf(e) : "finish-start";
+      const lag = timed ? normalizeLag(e.lag) : undefined;
       const date = normalizeDate(e.date);
       // An end that says nothing is where the line's kind says, if it says: an IDEF0 control comes in at the top.
       const held = (which: "start" | "end", id: string): EdgeAnchor | undefined => {
@@ -2795,6 +2851,8 @@ export function validateTemplate(raw: unknown, opts: ValidateOptions = {}): Diag
         ...(providers && providers.length ? { providers } : {}),
         ...(tech ? { tech } : {}),
         ...(relation ? { relation } : {}),
+        ...(dependency !== "finish-start" ? { dependency } : {}),
+        ...(lag ? { lag } : {}),
         ...(e.secondary === true ? { secondary: true } : {}),
         ...(date ? { date } : {}),
         // Defaults are stripped so an old document round-trips byte-identical.
@@ -3096,6 +3154,11 @@ function validateSettings(raw: unknown, nodeIds: { has(id: string): boolean }): 
       if (name.trim() && Number.isFinite(points) && points > 0) capacity[name.trim()] = points;
     }
     if (Object.keys(capacity).length) out.capacity = capacity;
+  }
+  if (r.baseline && typeof r.baseline === "object" && !Array.isArray(r.baseline)) {
+    const set = normalizeDate((r.baseline as Record<string, unknown>).set);
+    const finish = normalizeDate((r.baseline as Record<string, unknown>).finish);
+    if (set) out.baseline = { set, ...(finish ? { finish } : {}) };
   }
   const taskStates = documentTaskStatesOf(r);
   if (taskStates) out.taskStates = taskStates;
@@ -4577,6 +4640,15 @@ function storyPointsOf(raw: unknown): number | undefined {
   return Number.isFinite(n) && n >= 0 ? n : undefined;
 }
 
+/** The dates a task or a milestone was agreed at, or undefined when neither reads as one. */
+function validateWorkBaseline(raw: unknown): WorkBaseline | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const { startDate, date } = raw as Record<string, unknown>;
+  const start = normalizeDate(startDate);
+  const due = normalizeDate(date);
+  return start || due ? { ...(start ? { startDate: start } : {}), ...(due ? { date: due } : {}) } : undefined;
+}
+
 function stringList(raw: unknown): string[] | undefined {
   const items = Array.isArray(raw) ? raw : typeof raw === "string" ? [raw] : null;
   if (!items) return undefined;
@@ -4903,6 +4975,8 @@ export type DiagramNodeData = {
   trustBoundary?: boolean;
   date?: DiagramDate;
   startDate?: DiagramDate;
+  progress?: number;
+  baseline?: WorkBaseline;
   textAlign?: NodeTextAlign;
   textVAlign?: NodeTextVAlign;
   captionSide?: CaptionSide;
@@ -4980,6 +5054,9 @@ export type DiagramEdgeData = {
   /** The part inside the box at each end; see the schema field of the same name. */
   sourcePart?: string;
   targetPart?: string;
+  /** Between two tasks; see the schema fields of the same names. */
+  dependency?: TaskDependency;
+  lag?: number;
   seq?: number;
   date?: DiagramDate;
   /**
@@ -5391,6 +5468,8 @@ export function toReactFlow(
           ...(n.status ? { status: n.status } : {}),
           ...(n.date ? { date: n.date } : {}),
           ...(n.startDate ? { startDate: n.startDate } : {}),
+          ...(n.progress !== undefined ? { progress: n.progress } : {}),
+          ...(n.baseline ? { baseline: n.baseline } : {}),
           ...(n.plain ? { plain: true } : {}),
           ...(n.locked ? { locked: true } : {}),
           ...(n.collapsed ? { collapsed: true } : {}),
@@ -5516,6 +5595,8 @@ function lineData(
     ...(e.providers?.length ? { providers: e.providers } : {}),
     ...(!summarising && e.tech ? { tech: e.tech } : {}),
     ...(!summarising && e.relation ? { relation: e.relation } : {}),
+    ...(!summarising && e.dependency ? { dependency: e.dependency } : {}),
+    ...(!summarising && e.lag ? { lag: e.lag } : {}),
     ...(summarising ? { bundle: true } : {}),
     ...(e.secondary ? { secondary: true } : {}),
     ...((e as ViewEdge).hush ? { hush: (e as ViewEdge).hush } : {}),
@@ -5707,6 +5788,8 @@ export function fromReactFlow(
       status: n.data?.status,
       date: n.data?.date,
       startDate: n.data?.startDate,
+      progress: n.data?.progress,
+      baseline: n.data?.baseline,
       trustBoundary: n.data?.trustBoundary,
       plain: n.data?.plain,
       locked: n.data?.locked,
@@ -5765,6 +5848,8 @@ export function fromReactFlow(
       providers: e.data?.providers,
       tech: e.data?.tech,
       relation: e.data?.relation,
+      dependency: e.data?.dependency,
+      lag: e.data?.lag,
       ...(e.data?.secondary ? { secondary: true } : {}),
       direction: e.data?.direction,
       startHead: e.data?.startHead,

@@ -15,8 +15,8 @@
  * fit), so zooming out goes from weeks to months to quarters. Both ignore the
  * pointer; the cards under them are what a reader acts on.
  */
-import { useViewportStore } from "@xyflow/react";
-import { dayX, roadmapTicks, type RoadmapAxis, type RoadmapTick } from "../contract/roadmap";
+import { ViewportPortal, useViewportStore } from "@xyflow/react";
+import { baselineDiamond, dayX, roadmapTicks, type BaselineMark, type RoadmapAxis, type RoadmapTick } from "../contract/roadmap";
 import type { DiagramDate } from "../contract/timeline";
 
 /**
@@ -81,6 +81,27 @@ export function RoadmapBackdrop({
         <line className="as-roadmap-backdrop__today" x1={now} x2={now} y1={0} y2="100%" />
       ) : null}
     </svg>
+  );
+}
+
+/**
+ * The plan as it was agreed: a thin bar over each card where its baseline
+ * put it. Drawn on the canvas itself, so it pans and zooms with the cards.
+ */
+export function RoadmapBaselines({ marks }: { marks: readonly BaselineMark[] }) {
+  if (!marks.length) return null;
+  return (
+    <ViewportPortal>
+      <svg className="as-roadmap-baselines" aria-hidden="true" width={1} height={1}>
+        {marks.map((m) =>
+          m.point ? (
+            <path key={m.id} className="as-roadmap-baselines__bar" d={baselineDiamond(m)} />
+          ) : (
+            <rect key={m.id} className="as-roadmap-baselines__bar" x={m.x} y={m.y} width={m.w} height={m.h} rx={m.h / 2} />
+          ),
+        )}
+      </svg>
+    </ViewportPortal>
   );
 }
 

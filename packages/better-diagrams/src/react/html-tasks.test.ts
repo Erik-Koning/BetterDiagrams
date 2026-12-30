@@ -7,7 +7,7 @@
  * are kept in the browser and saved back into the file through a stand-in
  * for the browser's file picker.
  */
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { validateTemplate, type DiagramTemplate } from "../contract/schema";
 import { BUILTIN_EXPORTERS } from "./exporters";
 import { createRegistry } from "./create-registry";
@@ -397,5 +397,76 @@ describe("the plan in the page", () => {
     now = new Date(2026, 9, 3, 8, 0).getTime();
     p.doc.dispatchEvent(new p.win.Event("visibilitychange"));
     expect(p.on(p.part("t", "due-late"))).toBe(true);
+  });
+});
+
+describe("when the plan ends, in the page", () => {
+  /** Pack slipped to the 13th; Drive waits on it, and Moved in on Drive. Keys has time to spare. */
+  const SLIPPED = {
+    version: 1,
+    meta: { title: "Move" },
+    settings: { baseline: { set: "2027-01-04", finish: "2027-01-15" } },
+    nodes: [
+      { id: "pack", label: "Pack", kind: "task", x: 0, y: 0, startDate: "2027-01-04", date: "2027-01-13", progress: 50, baseline: { startDate: "2027-01-04", date: "2027-01-08" } },
+      { id: "drive", label: "Drive", kind: "task", x: 300, y: 0, startDate: "2027-01-11", date: "2027-01-12" },
+      { id: "keys", label: "Keys", kind: "task", x: 0, y: 200, startDate: "2027-01-04", date: "2027-01-06" },
+      { id: "in", label: "Moved in", kind: "milestone", x: 600, y: 0, date: "2027-01-15", baseline: { date: "2027-01-15" } },
+    ],
+    edges: [
+      { id: "p-d", source: "pack", target: "drive" },
+      { id: "d-i", source: "drive", target: "in", lag: 3 },
+      { id: "k-i", source: "keys", target: "in" },
+    ],
+  };
+  const rows = (p: Awaited<ReturnType<typeof openPage>>) => [...p.doc.querySelector(".bd-el[data-plan-status]")!.querySelectorAll("text")].map((t) => t.textContent);
+
+  it("opens with how late it is and why, and works it out again as work is ticked", async () => {
+    vi.useFakeTimers({ now: new Date(2027, 0, 5, 12), toFake: ["Date"] });
+    try {
+      const html = await exportHtml(validateTemplate(SLIPPED));
+      const p = await openPage(html, (win) => {
+        const day = win.Date;
+        win.Date = class extends day {
+          constructor(...args: []) {
+            super(...((args.length ? args : [new Date(2027, 0, 5, 12).getTime()]) as []));
+          }
+        } as DateConstructor;
+      });
+      expect(rows(p)).toEqual(["3 days late", "ends Jan 18 ’27", "Pack: 5 days late"]);
+      p.click(p.part("pack", "check-open"));
+      expect(rows(p)).toEqual(["On time", "ends Jan 15 ’27", ""]);
+      p.click(p.part("pack", "check-done"));
+      expect(rows(p)[0]).toBe("3 days late");
+      // In the legend's corner with the rest of the key, not left behind in the drawing.
+      expect(p.doc.querySelector(".bd-el[data-plan-status]")!.closest(".bd-key")).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("carries the schedule only for a plan with dates", async () => {
+    expect(await exportHtml(validateTemplate(SLIPPED))).toContain("BDPlan=");
+    expect(await exportHtml()).not.toContain("BDPlan=");
+  });
+
+  it("knows a task that waits only for a start", async () => {
+    const p = await openPage(
+      await exportHtml(
+        validateTemplate({
+          version: 1,
+          nodes: [
+            { id: "a", label: "A", kind: "task", x: 0, y: 0, stage: "in-progress" },
+            { id: "b", label: "B", kind: "task", x: 300, y: 0 },
+            { id: "c", label: "C", kind: "task", x: 600, y: 0 },
+          ],
+          edges: [
+            { id: "1", source: "a", target: "b", dependency: "start-start" },
+            { id: "2", source: "a", target: "c" },
+          ],
+        }),
+      ),
+    );
+    expect(p.on(p.part("b", "check-open"))).toBe(true);
+    expect(p.on(p.part("c", "check-blocked"))).toBe(true);
   });
 });

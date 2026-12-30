@@ -36,6 +36,8 @@ import { isDiamondShape, isPointedShape } from "./shapes";
 import { cardParentIdsOf } from "./layout-frames";
 import { aimedOnChart } from "./charts";
 import { retraceTrees } from "./trees";
+import { hasAssigneeStrip } from "./tasks";
+import { approxTextWidth } from "./text";
 
 type Pt = { x: number; y: number };
 
@@ -205,7 +207,8 @@ function withEdges(
   change: ReadonlyMap<string, (edge: DiagramEdge) => DiagramEdge>,
 ): DiagramTemplate {
   if (!change.size) return doc;
-  return { ...doc, edges: doc.edges.map((e) => change.get(e.id)?.(e) ?? e) };
+  const edges = doc.edges.map((e) => change.get(e.id)?.(e) ?? e);
+  return edges.every((e, i) => e === doc.edges[i]) ? doc : { ...doc, edges };
 }
 
 // ─── Routes ──────────────────────────────────────────────────────────────────
@@ -856,16 +859,22 @@ const WORD_BESIDE = 9;
 /** Where along its line a label may sit, nearest the middle first. */
 const WORD_SLOTS = [0.5, 0.45, 0.55, 0.4, 0.6, 0.35, 0.65, 0.3, 0.7, 0.25, 0.75, 0.2, 0.8, 0.16, 0.84];
 
+/** About where a task's people are, under its card. */
+function assigneeRect(box: Rect, names: readonly string[]): Rect {
+  const w = names.reduce((sum, name) => sum + approxTextWidth(name, 10, "sans") + 18, 0);
+  return { x: box.x + 8, y: box.y + box.h - 2, w: Math.min(w, box.w), h: 14 };
+}
+
 /**
  * Slide each label along its line to the spot that collides with the least.
  * Two passes, so the first label placed gets to reconsider once it can see
  * where the others went. A label already clear of everything stays exactly
  * where it is, including one a person dragged there.
  */
-function placeWords(doc: DiagramTemplate, frame: string | null, opts: SettleOptions): DiagramTemplate {
+function placeWords(doc: DiagramTemplate, frame: string | null, opts: SettleOptions, only?: (edge: DiagramEdge) => boolean): DiagramTemplate {
   const scene = buildScene(doc, { containerKinds: opts.containerKinds, frame });
   const worded = scene.lines
-    .filter((l) => l.words && l.source.id !== l.target.id)
+    .filter((l) => l.words && l.source.id !== l.target.id && (!only || only(l.edge)))
     .sort((a, b) => b.words!.w * b.words!.h - a.words!.w * a.words!.h);
   if (!worded.length) return doc;
   const solids = scene.boxes.filter((b) => !b.frame);
@@ -880,6 +889,8 @@ function placeWords(doc: DiagramTemplate, frame: string | null, opts: SettleOpti
   const titles = [
     ...scene.boxes.filter((b) => b.frame).map((b) => titleRect(b)),
     ...scene.zones.map((z) => zoneTitleRect(z)),
+    // The people a task is given to hang under its card.
+    ...solids.flatMap((b) => (hasAssigneeStrip(b.node) ? [assigneeRect(b, b.node.assignees!)] : [])),
   ];
   const frames: Rect[] = [...scene.boxes.filter((b) => b.frame), ...scene.zones];
   const reach = scene.lines.map((l) => ({ line: l, bounds: boundsOf(l.samples) }));
@@ -947,4 +958,9 @@ function placeWords(doc: DiagramTemplate, frame: string | null, opts: SettleOpti
     });
   }
   return withEdges(doc, change);
+}
+
+/** The words of the lines `only` picks slid along them to clear ground, and nothing else moved. */
+export function placeLineWords(doc: DiagramTemplate, only: (edge: DiagramEdge) => boolean, opts: SettleOptions = {}): DiagramTemplate {
+  return doc.edges.some(only) ? placeWords(doc, null, opts, only) : doc;
 }

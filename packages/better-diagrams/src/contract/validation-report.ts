@@ -75,7 +75,7 @@ import {
 import { parseLlmJsonReport } from "./json-repair";
 import { ZONE_KEYS, ZONE_OUTLINES, ZONE_SHAPES } from "./zones";
 import { PATH_KEYS } from "./paths";
-import { TASK_KIND } from "./tasks";
+import { TASK_DEPENDENCIES, TASK_KIND, isWorkItem } from "./tasks";
 import { sameTaskStates, taskStatesOf } from "./task-states";
 import { styleRuleIssues } from "./style-rules";
 import { MAX_LEGEND_MEANING } from "./legend";
@@ -331,6 +331,14 @@ export function validateTemplateReport(raw: unknown, opts: ValidateOptions = {})
     } else {
       date(node, at, out.startDate, "startDate");
     }
+    if (given(node.progress) && out.progress === undefined) {
+      if (out.kind !== TASK_KIND) add("not-applicable", `${at}/progress`, `"progress" applies to tasks only, and kind "${out.kind}" isn't one, so it was dropped.`);
+      else add("unknown-value", `${at}/progress`, `${show(node.progress)} isn't a number from 0 to 100, so the task says nothing of how far along it is.`);
+    }
+    if (given(node.baseline) && !out.baseline) {
+      if (!isWorkItem(out)) add("not-applicable", `${at}/baseline`, `"baseline" applies to tasks and milestones only, and kind "${out.kind}" isn't one, so it was dropped.`);
+      else add("unknown-value", `${at}/baseline`, `The baseline has no date that reads as YYYY-MM-DD, so it was dropped.`);
+    }
 
     const isContainer = containers.has(out.kind);
     if (isContainer) vocab(node, "outline", NODE_OUTLINES, at, `the frame is dashed`);
@@ -432,6 +440,17 @@ export function validateTemplateReport(raw: unknown, opts: ValidateOptions = {})
         add("unknown-value", isObj(badge) ? `${bat}/text` : bat, `A badge's text is a short word, so ${show(word)} was dropped.`);
       } else if ([...String(word ?? "").replace(/\s+/g, " ").trim()].length > MAX_END_BADGE_TEXT) {
         add("unknown-value", isObj(badge) ? `${bat}/text` : bat, `A badge's text is at most ${MAX_END_BADGE_TEXT} characters, so this one was cut short.`);
+      }
+    }
+    const nodeOf = (id: unknown) => template.nodes.find((n) => n.id === id);
+    if ((given(edge.dependency) && edge.dependency !== "finish-start") || given(edge.lag)) {
+      if (![out.source, out.target].every((id) => isWorkItem(nodeOf(id) ?? {}))) {
+        for (const key of ["dependency", "lag"] as const) {
+          if (given(edge[key])) add("not-applicable", `${at}/${key}`, `"${key}" is said of a line between two tasks or milestones, and this one isn't, so it was dropped.`);
+        }
+      } else {
+        vocab(edge, "dependency", TASK_DEPENDENCIES, at, `the second starts when the first finishes`);
+        if (given(edge.lag) && Number(edge.lag) !== 0 && out.lag === undefined) add("unknown-value", `${at}/lag`, `${show(edge.lag)} isn't a whole number of days, so the line has no lag.`);
       }
     }
     vocab(edge, "labelAlign", LABEL_ALIGNS, at, `the label rides the line`);

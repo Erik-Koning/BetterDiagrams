@@ -1,0 +1,423 @@
+{
+  "version": 1,
+  "nodes": [
+    {
+      "id": "stage",
+      "label": "Stage",
+      "kind": "group",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": -28,
+      "y": 0,
+      "w": 2016,
+      "h": 312,
+      "fontSize": 13
+    },
+    {
+      "id": "company",
+      "label": "Company",
+      "kind": "group",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": -28,
+      "y": 340,
+      "w": 2136,
+      "h": 312,
+      "fontSize": 13
+    },
+    {
+      "id": "house",
+      "label": "Front of house",
+      "kind": "group",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": 812,
+      "y": 680,
+      "w": 1296,
+      "h": 312,
+      "fontSize": 13
+    },
+    {
+      "id": "design",
+      "label": "Design the set",
+      "kind": "task",
+      "icon": "none",
+      "description": "",
+      "parentId": "stage",
+      "zoneId": null,
+      "assignees": [
+        "Mina"
+      ],
+      "storyPoints": 5,
+      "done": true,
+      "date": "2027-02-12",
+      "startDate": "2027-02-01",
+      "baseline": {
+        "startDate": "2027-02-01",
+        "date": "2027-02-12"
+      },
+      "x": 28,
+      "y": 52,
+      "w": 480,
+      "h": 84,
+      "fontSize": 13
+    },
+    {
+      "id": "build",
+      "label": "Build the set",
+      "kind": "task",
+      "icon": "none",
+      "description": "",
+      "parentId": "stage",
+      "zoneId": null,
+      "assignees": [
+        "Mina",
+        "Theo"
+      ],
+      "storyPoints": 13,
+      "stage": "in-progress",
+      "date": "2027-03-21",
+      "startDate": "2027-02-15",
+      "progress": 40,
+      "baseline": {
+        "startDate": "2027-02-15",
+        "date": "2027-03-12"
+      },
+      "x": 588,
+      "y": 52,
+      "w": 1400,
+      "h": 84,
+      "fontSize": 13
+    },
+    {
+      "id": "lights",
+      "label": "Hang and focus the lights",
+      "kind": "task",
+      "icon": "none",
+      "description": "",
+      "parentId": "stage",
+      "zoneId": null,
+      "assignees": [
+        "Theo"
+      ],
+      "storyPoints": 5,
+      "date": "2027-03-19",
+      "startDate": "2027-03-15",
+      "baseline": {
+        "startDate": "2027-03-15",
+        "date": "2027-03-19"
+      },
+      "x": 1708,
+      "y": 182,
+      "w": 200,
+      "h": 84,
+      "fontSize": 13
+    },
+    {
+      "id": "cast",
+      "label": "Cast the parts",
+      "kind": "task",
+      "icon": "none",
+      "description": "",
+      "parentId": "company",
+      "zoneId": null,
+      "assignees": [
+        "Ada"
+      ],
+      "storyPoints": 3,
+      "done": true,
+      "date": "2027-02-05",
+      "startDate": "2027-02-01",
+      "baseline": {
+        "startDate": "2027-02-01",
+        "date": "2027-02-05"
+      },
+      "x": 28,
+      "y": 52,
+      "w": 200,
+      "h": 84,
+      "fontSize": 13
+    },
+    {
+      "id": "rehearse",
+      "label": "Rehearse",
+      "kind": "task",
+      "icon": "none",
+      "description": "",
+      "parentId": "company",
+      "zoneId": null,
+      "assignees": [
+        "Ada"
+      ],
+      "storyPoints": 13,
+      "stage": "in-progress",
+      "date": "2027-03-19",
+      "startDate": "2027-02-08",
+      "progress": 60,
+      "baseline": {
+        "startDate": "2027-02-08",
+        "date": "2027-03-19"
+      },
+      "x": 308,
+      "y": 52,
+      "w": 1600,
+      "h": 84,
+      "fontSize": 13
+    },
+    {
+      "id": "costumes",
+      "label": "Make the costumes",
+      "kind": "task",
+      "icon": "none",
+      "description": "",
+      "parentId": "company",
+      "zoneId": null,
+      "assignees": [
+        "Jo"
+      ],
+      "storyPoints": 8,
+      "stage": "in-progress",
+      "date": "2027-03-12",
+      "startDate": "2027-02-15",
+      "progress": 50,
+      "baseline": {
+        "startDate": "2027-02-15",
+        "date": "2027-03-12"
+      },
+      "x": 588,
+      "y": 182,
+      "w": 1040,
+      "h": 84,
+      "fontSize": 13
+    },
+    {
+      "id": "dress",
+      "label": "Dress rehearsal",
+      "kind": "task",
+      "icon": "none",
+      "description": "",
+      "parentId": "company",
+      "zoneId": null,
+      "assignees": [
+        "Ada",
+        "Jo"
+      ],
+      "storyPoints": 2,
+      "date": "2027-03-24",
+      "startDate": "2027-03-22",
+      "baseline": {
+        "startDate": "2027-03-22",
+        "date": "2027-03-24"
+      },
+      "x": 1988,
+      "y": 52,
+      "w": 120,
+      "h": 84,
+      "fontSize": 13
+    },
+    {
+      "id": "tickets",
+      "label": "Sell tickets",
+      "kind": "task",
+      "icon": "none",
+      "description": "",
+      "parentId": "house",
+      "zoneId": null,
+      "assignees": [
+        "Sam"
+      ],
+      "storyPoints": 5,
+      "date": "2027-03-24",
+      "startDate": "2027-02-22",
+      "baseline": {
+        "startDate": "2027-02-22",
+        "date": "2027-03-24"
+      },
+      "x": 28,
+      "y": 52,
+      "w": 1240,
+      "h": 84,
+      "fontSize": 13
+    },
+    {
+      "id": "programme",
+      "label": "Print the programme",
+      "kind": "task",
+      "icon": "none",
+      "description": "",
+      "parentId": "house",
+      "zoneId": null,
+      "assignees": [
+        "Sam"
+      ],
+      "storyPoints": 2,
+      "date": "2027-03-16",
+      "startDate": "2027-03-08",
+      "baseline": {
+        "startDate": "2027-03-08",
+        "date": "2027-03-16"
+      },
+      "x": 588,
+      "y": 182,
+      "w": 360,
+      "h": 84,
+      "fontSize": 13
+    },
+    {
+      "id": "opening",
+      "label": "Opening night",
+      "kind": "milestone",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "date": "2027-03-26",
+      "baseline": {
+        "date": "2027-03-26"
+      },
+      "x": 2055,
+      "y": 0,
+      "w": 170,
+      "h": 96,
+      "fontSize": 13
+    }
+  ],
+  "edges": [
+    {
+      "id": "design-build",
+      "source": "design",
+      "target": "build",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate"
+    },
+    {
+      "id": "build-lights",
+      "source": "build",
+      "target": "lights",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate"
+    },
+    {
+      "id": "lights-dress",
+      "source": "lights",
+      "target": "dress",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate"
+    },
+    {
+      "id": "cast-rehearse",
+      "source": "cast",
+      "target": "rehearse",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate"
+    },
+    {
+      "id": "rehearse-dress",
+      "source": "rehearse",
+      "target": "dress",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate"
+    },
+    {
+      "id": "cast-costumes",
+      "source": "cast",
+      "target": "costumes",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "lag": 7
+    },
+    {
+      "id": "costumes-dress",
+      "source": "costumes",
+      "target": "dress",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate"
+    },
+    {
+      "id": "rehearse-programme",
+      "source": "rehearse",
+      "target": "programme",
+      "label": "",
+      "labelT": 0.35,
+      "style": "solid",
+      "color": "slate",
+      "dependency": "start-start",
+      "lag": 28,
+      "start": {
+        "side": "left"
+      },
+      "end": {
+        "side": "left"
+      }
+    },
+    {
+      "id": "dress-opening",
+      "source": "dress",
+      "target": "opening",
+      "label": "",
+      "labelT": 0.75,
+      "style": "solid",
+      "color": "slate",
+      "lag": 1
+    },
+    {
+      "id": "tickets-opening",
+      "source": "tickets",
+      "target": "opening",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "dependency": "finish-finish",
+      "start": {
+        "side": "right"
+      },
+      "end": {
+        "side": "right"
+      }
+    },
+    {
+      "id": "programme-opening",
+      "source": "programme",
+      "target": "opening",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate"
+    }
+  ],
+  "meta": {
+    "title": "Opening night"
+  },
+  "settings": {
+    "arrange": "roadmap",
+    "roadmap": {
+      "from": "2027-02-01",
+      "dayWidth": 40
+    },
+    "baseline": {
+      "set": "2027-01-25",
+      "finish": "2027-03-26"
+    }
+  }
+}

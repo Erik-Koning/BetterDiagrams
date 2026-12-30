@@ -67,6 +67,7 @@ import {
 } from "./schema";
 import { ZONE_OUTLINES, ZONE_SHAPES } from "./zones";
 import { MAX_GATES, MAX_GATE_LABEL } from "./gates";
+import { MAX_TASK_LAG, TASK_DEPENDENCIES } from "./tasks";
 import { MAX_EVENTS } from "./events";
 import { MAX_LEGEND_MEANING } from "./legend";
 import { END_BADGE_FILLS, END_BADGE_SHAPES, LABEL_ALIGNS, MAX_END_BADGE_TEXT } from "./line-ends";
@@ -248,6 +249,13 @@ export function diagramJsonSchema(options: JsonSchemaOptions = {}): JsonSchema {
       status: oneOf(NODE_STATUSES, "Lifecycle stage. Default active."),
       date: ref("date", "When this lands, for the timeline. A task's due date."),
       startDate: ref("date", "Tasks: when work starts. With `date`, a bar on a roadmap."),
+      progress: num("Tasks: how far along the work is, in per cent. `done` says it is finished.", { minimum: 0, maximum: 100 }),
+      baseline: {
+        type: "object",
+        properties: { startDate: ref("date", "When it was to start."), date: ref("date", "When it was due.") },
+        additionalProperties: false,
+        description: "Tasks and milestones: the dates it was agreed at. The editor sets it (View, Set baseline); `settings.baseline` says when.",
+      },
       locked: bool("Pinned in place in the editor."),
       plain: bool("Text notes: bare text without a box."),
       collapsed: bool("Containers: folded into a chip. On a topic of a mind map or a fishbone: what is under it folded away."),
@@ -285,6 +293,8 @@ export function diagramJsonSchema(options: JsonSchemaOptions = {}): JsonSchema {
       providers: strings("Provider ids this connection exists on."),
       tech: str("Technology or protocol, C4 style: `[JSON/HTTPS]`."),
       relation: str("What kind of relationship: composition, reference, hierarchy, polymorphic, or a registry's own."),
+      dependency: oneOf(TASK_DEPENDENCIES, "Between two tasks: which end of the second waits on which end of the first. Default finish-start, the second starting once the first is done."),
+      lag: { type: "integer", minimum: -MAX_TASK_LAG, maximum: MAX_TASK_LAG, description: "Between two tasks: days that pass between those two ends. Negative overlaps them." },
       secondary: { type: "boolean", description: "Real, but shouldn't shape the layout: a return path, a monitoring tap." },
       direction: oneOf(EDGE_DIRECTIONS, "Arrowheads. Default forward."),
       startHead: oneOf(EDGE_HEADS, "The glyph at the source end."),
@@ -501,6 +511,13 @@ export function diagramJsonSchema(options: JsonSchemaOptions = {}): JsonSchema {
           boundaryView: oneOf(BOUNDARY_VIEWS, "How the inside of a box shows what is round it. map draws each source, API and technology as a box, with words on the lines; focus draws them as an icon and a name close to the frame, giving the room to what is inside; summary lists them on one card a side, joined by one arrow. Default map."),
           inferBoundary: { type: "boolean", description: "Whether the inside of a box starts from the level above: everything joined to the box there stands round it. Default false: a box's level shows what was put on it, and whatever has a line to something inside." },
           capacity: { type: "object", additionalProperties: { type: "number", minimum: 0 }, description: "Story points per person, by name." },
+          baseline: {
+            type: "object",
+            properties: { set: ref("date", "The day it was set."), finish: ref("date", "When the plan was to end.") },
+            required: ["set"],
+            additionalProperties: false,
+            description: "When the plan's dates were last agreed. The dates themselves are each task's `baseline`.",
+          },
           taskStates: { ...strings("The states every task can be in, in order. The first is where a task starts; the last counts as done. Absent means notDone, then done."), minItems: 2 },
           styleRules: {
             type: "array",

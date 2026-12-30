@@ -407,7 +407,7 @@ export function buildTimelineHtml(opts: TimelineHtmlOptions): string {
   //    and the one for the level on show is the one shown. ──
   var dockEl = $("bd-dock"), showKey = $("bd-showkey"), keys = [], keyView = "";
   [].slice.call(document.querySelectorAll("#bd-stage svg")).forEach(function (svg) {
-    var parts = [].slice.call(svg.querySelectorAll('.bd-el[data-el^="legend:"], .bd-el[data-plan], .bd-el[data-person]'));
+    var parts = [].slice.call(svg.querySelectorAll('.bd-el[data-el^="legend:"], .bd-el[data-plan], .bd-el[data-plan-status], .bd-el[data-person]'));
     var box = parts.length ? (parts[0].getAttribute("data-box") || "").split(" ").map(Number) : [];
     if (box.length !== 4 || box.some(isNaN)) return;
     var key = document.createElement("div"), section = svg.closest("section[data-view]");

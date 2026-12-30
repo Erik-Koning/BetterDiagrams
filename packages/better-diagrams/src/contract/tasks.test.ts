@@ -1,6 +1,7 @@
 import { cardKindOf } from "./open-frames";
 import { describe, expect, it } from "vitest";
 import { blockedTasks, isTaskLink, taskAssignees, type TaskDocument } from "./tasks";
+import { criticalPath } from "./schedule";
 
 const task = (id: string, extra: Partial<TaskDocument["nodes"][number]> = {}) => ({ id, kind: "task", label: id.toUpperCase(), ...extra });
 const link = (source: string, target: string, extra: Partial<TaskDocument["edges"][number]> = {}) => ({ source, target, ...extra });
@@ -76,7 +77,6 @@ describe("taskAssignees", () => {
 });
 
 import {
-  criticalPath,
   overdueWork,
   planProgress,
   readyTasks,
@@ -193,7 +193,7 @@ describe("criticalPath", () => {
         { id: "qa-l", source: "qa", target: "launch" },
       ],
     };
-    expect(criticalPath(doc)).toEqual({ nodes: ["api", "qa", "launch"], edges: ["api-qa", "qa-l"], weight: 10 });
+    expect(criticalPath(doc)).toEqual({ nodes: ["api", "qa", "launch"], edges: ["api-qa", "qa-l"], weight: 10, by: "points" });
   });
 
   it("is null when nothing is left to do", () => {

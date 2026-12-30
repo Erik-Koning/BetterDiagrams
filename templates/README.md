@@ -91,6 +91,9 @@ nested: a card with ⊞ opens onto the level inside it.
 - `delivery-plan-states`: a plan dressed by what the editor works out rather
   than what is stored — blocked, ready, in review, building, overdue — and by
   priority and a custom risk score.
+- `opening-night`: a plan laid out by date that has slipped. A baseline over
+  the bars, percent complete, a lag and a finish-to-finish line, and one line
+  in the legend that says how late the end is and which task did it.
 - `release-train` (nested): epics that open onto their team's tasks and
   velocity, a code freeze, and a release gated on legal and an app-store
   review that opens by itself.

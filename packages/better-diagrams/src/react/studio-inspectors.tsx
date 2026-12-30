@@ -75,7 +75,14 @@ import { UiIcon, type UiIconName } from "./ui-icons";
 import {
   DEPENDENCY_RELATION,
   MILESTONE_KIND,
+  TASK_DEPENDENCIES,
+  TASK_DEPENDENCY_CODES,
+  TASK_DEPENDENCY_LABELS,
   TASK_KIND,
+  isWorkItem,
+  normalizeLag,
+  normalizeProgress,
+  type TaskDependency,
 } from "../contract/tasks";
 import {
   DEFAULT_TASK_STATES,
@@ -998,6 +1005,7 @@ export function NodeInspector({
   currentUser,
   history,
   onShowMoment,
+  planNote,
   compact = false,
 }: {
   /**
@@ -1014,6 +1022,8 @@ export function NodeInspector({
   history?: readonly StateEvent[];
   /** Show the diagram as it stood at a moment of its history. */
   onShowMoment?: (at: string) => void;
+  /** What the plan's dates make of this one task or milestone (`workStatusText`). */
+  planNote?: string;
   /** Name the states of every task in the diagram (`settings.taskStates`); null goes back to the default pair. Absent hides the offer. */
   onSetDiagramTaskStates?: (states: string[] | null, nodeIds: readonly string[]) => void;
   /** The host's own fields, each editing one key of `node.data` — see `StudioDataField`. */
@@ -1179,6 +1189,7 @@ export function NodeInspector({
   const assigneeUnion = [...new Set([...assigneeOptions, ...datas.flatMap((d) => d.assignees ?? [])])];
   const assigneesOnAll = assigneeUnion.filter((name) => datas.every((d) => d.assignees?.includes(name)));
   const storyPoints = read((d) => d.storyPoints);
+  const progress = read((d) => d.progress);
   const done = read((d) => !!d.done);
   const stage = read((d) => (d.done ? "done" : (d.stage ?? "todo")));
   // The states the selection can be in: a task's own, else the document's.
@@ -1441,6 +1452,20 @@ export function NodeInspector({
             aria-label="Story points"
             title="Estimate in story points — shown in the card's header"
           />
+          {done.value && !done.mixed ? null : (
+            <input
+              className="as-input as-inspector__points as-inspector__points--wide"
+              type="number"
+              min={0}
+              max={100}
+              step={5}
+              value={progress.mixed ? "" : (progress.value ?? "")}
+              placeholder={progress.mixed ? "Mixed" : "% done"}
+              onChange={(event) => patch({ progress: normalizeProgress(event.target.value) })}
+              aria-label="Progress"
+              title="How far along the work is, 0 to 100 — a line along the card's foot, and what the plan's end is worked out from"
+            />
+          )}
           <SearchSelect
             value={priority.value}
             mixed={priority.mixed}
@@ -1975,6 +2000,11 @@ export function NodeInspector({
           }
           onChange={(next) => patch({ startDate: next })}
         />
+      ) : null}
+      {allWork && planNote ? (
+        <InspectorSection caption="Plan">
+          <span className="as-inspector__note">{planNote}</span>
+        </InspectorSection>
       ) : null}
 
       {single && noAnnotations ? (
@@ -2861,6 +2891,10 @@ export function EdgeInspector({
     if (id === DEPENDENCY_RELATION) return false;
     return !methodLines || anyEndRows || !(id in RELATION_KINDS);
   };
+  /** Between tasks and milestones: how one waits on the other, and how long. */
+  const allWorkLinks = !!kindOf && edges.every((e) => isWorkItem({ kind: kindOf(e.source) }) && isWorkItem({ kind: kindOf(e.target) }));
+  const dependency = read((d) => d.dependency ?? "finish-start");
+  const lag = read((d) => d.lag ?? 0);
   const allTaskLinks =
     !!kindOf && edges.every((e) => kindOf(e.source) === TASK_KIND && kindOf(e.target) === TASK_KIND);
   const routed = edges.filter((e) => (e.data as DiagramEdgeData | undefined)?.points?.length);
@@ -3063,6 +3097,29 @@ export function EdgeInspector({
             );
           }}
         />
+      ) : null}
+
+      {allWorkLinks ? (
+        <InspectorSection caption="Waits">
+          <SearchSelect
+            value={dependency.value}
+            mixed={dependency.mixed}
+            options={TASK_DEPENDENCIES.map((value) => ({ value, label: TASK_DEPENDENCY_LABELS[value], keywords: `${value} ${TASK_DEPENDENCY_CODES[value]}` }))}
+            onChange={(value) => patch({ dependency: value === "finish-start" ? undefined : (value as TaskDependency) })}
+            aria-label="How it waits"
+            title="How the task the arrow points at waits on the one it comes from"
+          />
+          <input
+            className="as-input as-inspector__points as-inspector__points--wide"
+            type="number"
+            step={1}
+            value={lag.mixed ? "" : lag.value || ""}
+            placeholder={lag.mixed ? "Mixed" : "0 days"}
+            onChange={(event) => patch({ lag: normalizeLag(event.target.value) })}
+            aria-label="Days between"
+            title="Days that pass between the two; negative lets them overlap"
+          />
+        </InspectorSection>
       ) : null}
 
       {/* Cardinality and the rows each end attaches to. Offered where it means

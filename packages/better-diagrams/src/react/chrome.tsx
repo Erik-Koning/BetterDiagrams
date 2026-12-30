@@ -6,6 +6,7 @@
  * bar of captioned sections, and the corner version-tag chip. These live here
  * so the two stay pixel-identical without either importing the other.
  */
+import { daysText, slipText } from "../contract/tasks";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { EDGE_COLOR_HEX, EDGE_DASH, VERSION_TAG_POSITIONS, type EdgeColor, type EdgeStyle, type VersionTagPosition } from "../contract/schema";
 import type { NodeShape } from "../contract/shapes";
@@ -522,6 +523,8 @@ export function DateChip({
   inline = false,
   prefix,
   overdue = false,
+  slip = 0,
+  year,
 }: {
   date?: DiagramDate;
   /** When a task's work starts: the chip reads as the range, start to `date`. */
@@ -535,17 +538,23 @@ export function DateChip({
    * this chip needs to be louder than grey. Compute with `isOverdue`.
    */
   overdue?: boolean;
+  /** Days past the date it was agreed at (`dateSlip`), or before it; said after the date. */
+  slip?: number;
+  /** "never" where the year is said elsewhere and the chip has no room for it. The tooltip always has it. */
+  year?: "auto" | "never";
 }) {
   if (!date) return null;
   const full = formatDiagramDate(date, { year: "always" });
   const ranged = !!start && start <= date;
   const label = `${ranged ? `Starts ${formatDiagramDate(start, { year: "always" })} · ` : ""}${prefix ? `${prefix} ${full}` : full}`;
+  const told = slip ? `${label} · ${daysText(slip)} ${slip > 0 ? "after" : "before"} the baseline` : label;
   return (
     <span
       className={`as-date${inline ? " as-date--inline" : ""}${overdue ? " as-date--overdue" : ""}`}
-      title={overdue ? `${label} — overdue` : label}
+      title={overdue ? `${told} — overdue` : told}
     >
-      {ranged ? `${formatDiagramDate(start)} – ${formatDiagramDate(date)}` : formatDiagramDate(date)}
+      {ranged ? `${formatDiagramDate(start, { year })} – ${formatDiagramDate(date, { year })}` : formatDiagramDate(date, { year })}
+      {slip ? <span className={`as-date__slip${slip > 0 ? " as-date__slip--late" : ""}`}> {slipText(slip)}</span> : null}
     </span>
   );
 }

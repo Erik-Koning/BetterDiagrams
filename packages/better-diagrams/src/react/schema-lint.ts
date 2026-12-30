@@ -80,6 +80,7 @@ import {
 import { ALL_CLOUD_KIND_IDS } from "../contract/cloud";
 import { ALL_METHOD_KIND_IDS } from "../contract/methods";
 import { nearestWord } from "../contract/nearest";
+import { TASK_DEPENDENCIES } from "../contract/tasks";
 
 /**
  * Allowed keys for the object at `path` (array indices normalised to "*"),
@@ -166,6 +167,10 @@ const architectureKeyLookup: KeyLookup = (path) => {
       return SETTINGS_KEYS;
     case "settings.roadmap":
       return ROADMAP_AXIS_KEYS;
+    case "nodes.*.baseline":
+      return WORK_BASELINE_KEYS;
+    case "settings.baseline":
+      return PLAN_BASELINE_KEYS;
     case "edges.*.startBadge":
     case "edges.*.endBadge":
       return END_BADGE_KEYS;
@@ -175,6 +180,8 @@ const architectureKeyLookup: KeyLookup = (path) => {
 };
 
 const ROADMAP_AXIS_KEYS: readonly string[] = ["from", "dayWidth"];
+const WORK_BASELINE_KEYS: readonly string[] = ["startDate", "date"];
+const PLAN_BASELINE_KEYS: readonly string[] = ["set", "finish"];
 
 const sequenceKeyLookup: KeyLookup = (path) => {
   switch (path.join(".")) {
@@ -315,6 +322,7 @@ export function buildArchitectureLint(
         { path, key: "shape", allowed: setOf(END_BADGE_SHAPES), noun: "badge shape", describe: "a badge shape", consequence: "It will be ignored (the badge is a squircle)." },
         { path, key: "fill", allowed: setOf(END_BADGE_FILLS), noun: "badge fill", describe: "a badge fill", consequence: "It will be ignored (the badge is an outline)." },
       ]),
+      { path: "edges.*", key: "dependency", allowed: setOf(TASK_DEPENDENCIES), noun: "dependency", describe: "a way one task waits on another", consequence: "It will be ignored (the second task starts when the first finishes)." },
       { path: "edges.*", key: "labelAlign", allowed: setOf(LABEL_ALIGNS), noun: "label end", describe: "an end of the line", consequence: "It will be ignored (the label rides the line)." },
       { path: "nodes.*", key: "markers", allowed: setOf(NODE_MARKERS), noun: "mark", describe: "a mark a step can have", consequence: "It will be ignored.", each: true },
       { path: "nodes.*.attached", key: "side", allowed: setOf(ATTACHED_SIDES), noun: "side", describe: "a side of a box", consequence: "It will be ignored (it sits on the box's foot)." },
@@ -359,6 +367,10 @@ export function buildArchitectureLint(
     dates: [
       { path: "nodes.*", key: "date" },
       { path: "nodes.*", key: "startDate" },
+      { path: "nodes.*.baseline", key: "startDate" },
+      { path: "nodes.*.baseline", key: "date" },
+      { path: "settings.baseline", key: "set" },
+      { path: "settings.baseline", key: "finish" },
       { path: "edges.*", key: "date" },
       { path: "zones.*", key: "date" },
       { path: "settings.roadmap", key: "from" },

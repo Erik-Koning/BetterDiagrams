@@ -11,7 +11,8 @@
 import type { DiagramTemplate } from "./schema";
 import type { LintIssue, LintRuleDef } from "./lint";
 import { lintIgnored } from "./lint-ignore";
-import { TASK_KIND, isWorkItem, overdueWork, prerequisites, taskDeadlocks, taskRollups, taskWorkload, workDone } from "./tasks";
+import { dateToDay, dayToDate } from "./timeline";
+import { TASK_KIND, daysText, dependencyOf, isTaskLink, isWorkItem, overdueWork, taskDeadlocks, taskRollups, taskWorkload, workDone } from "./tasks";
 
 export interface TaskLintOptions {
   /** Today as `YYYY-MM-DD` — for tests; absent, the local date. */
@@ -65,18 +66,23 @@ export function taskLintRules(opts: TaskLintOptions = {}): Record<string, LintRu
         const byId = new Map(t.nodes.map((n) => [n.id, n]));
         const done = workDone(t);
         const issues: LintIssue[] = [];
-        for (const [id, feeding] of prerequisites(t)) {
-          const n = byId.get(id);
-          if (!n?.date || done.get(id) || lintIgnored(n, "task-due-before-prereq")) continue;
-          for (const p of feeding) {
-            const pre = byId.get(p);
-            if (pre?.date && pre.date > n.date && !done.get(p)) {
-              issues.push({
-                message: `"${n.label}" is due ${n.date} but waits on "${pre.label}", due ${pre.date}`,
-                nodeIds: [id, p],
-              });
-            }
-          }
+        const seen = new Set<string>();
+        for (const e of t.edges) {
+          const n = byId.get(e.target);
+          const pre = byId.get(e.source);
+          if (!n?.date || !pre || n === pre || !isTaskLink(e) || !isWorkItem(n) || !isWorkItem(pre)) continue;
+          if (done.get(n.id) || done.get(pre.id) || lintIgnored(n, "task-due-before-prereq")) continue;
+          // One that waits only for the other to start is measured from that; days between the two count either way.
+          const kind = dependencyOf(e);
+          const onStart = kind === "start-start" || kind === "start-finish";
+          const from = onStart ? pre.startDate : pre.date;
+          const first = from && (e.lag ? dayToDate(dateToDay(from) + e.lag) : from);
+          if (!first || first <= n.date || seen.has(`${n.id}\u0000${pre.id}`)) continue;
+          seen.add(`${n.id}\u0000${pre.id}`);
+          issues.push({
+            message: `"${n.label}" is due ${n.date} but waits on "${pre.label}", ${onStart ? "which starts" : "due"} ${from}${e.lag ? `, and ${daysText(e.lag)} ${e.lag > 0 ? "more" : "less"}` : ""}`,
+            nodeIds: [n.id, pre.id],
+          });
         }
         return issues;
       },

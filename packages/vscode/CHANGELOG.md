@@ -18,6 +18,10 @@
 - **Mind maps and fishbones**, under Insert, or paste an indented list on an empty canvas. Type to grow one: Tab for a
   topic under, Enter for the next, `/` to fold; drag a topic to move its branch. `#betterDiagramsBuild` can add one and
   change it.
+- **Plans that say when they end, and why they are late.** Percent complete, a baseline, lag and all four kinds of
+  dependency; the critical path goes by dates; drag a bar's edge to change its dates, and move later work along in one
+  step. Export a roadmap as a Mermaid Gantt chart. `#betterDiagramsBuild` can set the baseline and move work along, and
+  `#betterDiagramsUpdateState` reports progress.
 - **Fixed:** double-clicking a box could type into the inspector that opened under the pointer.
 - **Fixed:** ⌘S while a box is being named saves the name too. The file was saved without it.
 - **Fixed:** PowerPoint reported some exported decks as damaged and lost the slide.

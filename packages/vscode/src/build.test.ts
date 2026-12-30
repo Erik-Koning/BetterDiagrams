@@ -288,4 +288,34 @@ describe("buildDiagram", () => {
     expect(await reason({ op: "move_under", id: "a", parent: "t" })).toMatch(/^a is a "service" and t a topic of a map.*connect joins/);
     expect(await reason({ op: "open", id: "t" })).toBe("t has nothing under it to show");
   });
+
+  it("moves later work along, keeps a baseline, and says how one task waits on another", async () => {
+    const task = (id: string, startDate: string, date: string) => ({ ...box(id, id, 0, 0, { kind: "task" }), startDate, date });
+    const plan = {
+      version: 1,
+      nodes: [{ ...task("a", "2099-01-05", "2099-01-14"), x: 0 }, { ...task("b", "2099-01-12", "2099-01-14"), x: 300 }, { ...task("c", "2099-01-12", "2099-01-13"), x: 600 }],
+      edges: [line("a", "b")],
+    };
+    const { text, report } = await buildDiagram("plan.json", json(plan), {
+      ops: [{ op: "set_baseline" }, { op: "move_along" }, { op: "connect", from: "a", to: "c", dependency: "start-start", lag: 7 }, { op: "connect", from: "a", to: "b", lag: 2 }],
+    });
+    const doc = parsed(text) as unknown as { nodes: Array<Record<string, unknown>>; edges: Array<Record<string, unknown>>; settings: Record<string, unknown> };
+    // Thursday the 15th is the first day after a is done; three weekdays from there.
+    expect(doc.nodes[1]).toMatchObject({ startDate: "2099-01-15", date: "2099-01-19", baseline: { startDate: "2099-01-12", date: "2099-01-14" } });
+    expect(doc.settings.baseline).toMatchObject({ finish: "2099-01-14" });
+    expect(doc.edges.find((e) => e.target === "c")).toMatchObject({ dependency: "start-start", lag: 7 });
+    expect(doc.edges.find((e) => e.target === "b")).toMatchObject({ id: "a-b", lag: 2 });
+    expect(report).toContain("1. set_baseline: kept the dates as they are as the baseline, which ends 2099-01-14.");
+    expect(report).toContain("2. move_along: gave 1 piece of later work the first dates that work: b 2099-01-15 to 2099-01-19.");
+    expect(report).toContain("4. connect a → b: line a-b from a to b now waits +2 days.");
+    expect(report).toMatch(/^Plan: \d+ days late\. Ends 2099-/m);
+  });
+
+  it("says why a plan can't be changed that way", async () => {
+    const reason = async (op: Record<string, unknown>) => (await buildDiagram("shop.json", json(shop), { ops: [op] })).refused[0]!.reason;
+    expect(await reason({ op: "move_along" })).toBe("nothing starts before what it waits on is done");
+    expect(await reason({ op: "set_baseline" })).toBe("no task or milestone has a date to keep");
+    expect(await reason({ op: "set_baseline", clear: true })).toBe("there is no baseline to clear");
+    expect(await reason({ op: "connect", from: "ship", to: "bill", lag: 2 })).toMatch(/^dependency and lag are for lines between tasks/);
+  });
 });

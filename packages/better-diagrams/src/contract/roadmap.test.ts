@@ -1,22 +1,25 @@
 import { describe, expect, it } from "vitest";
 import {
   MIN_BAR_W,
-  besideDates,
+  type RoadmapAxis,
   UNSCHEDULED_GAP,
+  baselineMarks,
+  besideDates,
   dateAtX,
   dayX,
+  dependencySidesPatch,
   fitRoadmapAxis,
   hasRoadmapWork,
   roadmapAxisOf,
   roadmapDragPatch,
   roadmapLayout,
+  roadmapStretchPatch,
   roadmapTickUnit,
   roadmapTicks,
   settleRoadmap,
   unscheduledEdge,
-  type RoadmapAxis,
 } from "./roadmap";
-import type { DiagramEdge, DiagramNode, DiagramTemplate } from "./schema";
+import { validateTemplate, type DiagramEdge, type DiagramNode, type DiagramTemplate } from "./schema";
 
 const node = (id: string, over: Partial<DiagramNode> = {}): DiagramNode => ({
   id,
@@ -403,5 +406,56 @@ describe("besideDates", () => {
     expect(besideDates({ kind: "milestone", date: "2026-03-06" }, "right")).toEqual({ date: "2026-03-13" });
     expect(besideDates({ kind: "task", date: "2026-03-06" }, "left")).toEqual({ date: "2026-02-27" });
     expect(besideDates({ kind: "task" }, "right")).toEqual({});
+  });
+});
+
+describe("dates from the bars, and the baseline over them", () => {
+  const AXIS = { from: "2027-01-04", dayWidth: 40 };
+  const bar = (more: Record<string, unknown> = {}) => ({ id: "a", kind: "task", startDate: "2027-01-05", date: "2027-01-08", x: 40, y: 0, w: 160, h: 80, ...more }) as unknown as DiagramNode;
+
+  it("reads a stretched side as the day it was let go on", () => {
+    expect(roadmapStretchPatch(bar(), AXIS, { right: 320 })).toEqual({ startDate: "2027-01-05", date: "2027-01-11" });
+    expect(roadmapStretchPatch(bar(), AXIS, { left: 82 })).toEqual({ startDate: "2027-01-06", date: "2027-01-08" });
+    expect(roadmapStretchPatch(bar(), AXIS, { right: 203 })).toBeNull();
+  });
+
+  it("marks what was agreed over a card, wherever the card is now", () => {
+    const doc = validateTemplate({
+      version: 1,
+      settings: { arrange: "roadmap", roadmap: AXIS },
+      nodes: [bar({ label: "A", baseline: { startDate: "2027-01-04", date: "2027-01-06" } }), bar({ id: "b", label: "B" })],
+      edges: [],
+    });
+    expect(baselineMarks(doc, AXIS)).toEqual([expect.objectContaining({ id: "a", x: 0, w: 120, point: false, slip: 2 })]);
+  });
+
+  it("puts a line's ends where its kind says, and keeps ends someone chose", () => {
+    const plan = (edge: Record<string, unknown>) =>
+      roadmapLayout(
+        validateTemplate({
+          version: 1,
+          settings: { arrange: "roadmap" },
+          nodes: [bar({ label: "A" }), bar({ id: "b", label: "B", startDate: "2027-01-12", date: "2027-01-20" })],
+          edges: [{ id: "1", source: "a", target: "b", ...edge }],
+        }),
+      ).edges[0]!;
+    expect(plan({ dependency: "start-start" })).toMatchObject({ start: { side: "left" }, end: { side: "left" } });
+    expect(plan({ dependency: "finish-finish" })).toMatchObject({ start: { side: "right" }, end: { side: "right" } });
+    expect(plan({}).start).toBeUndefined();
+    expect(plan({ dependency: "start-start", start: { side: "bottom" } }).start).toMatchObject({ side: "bottom" });
+    expect(dependencySidesPatch({ start: { side: "left" }, end: { side: "left" } }, "start-start", "finish-start")).toEqual({ start: undefined, end: undefined });
+    expect(dependencySidesPatch({ start: { side: "top" } }, "finish-start", "start-start")).toEqual({});
+  });
+
+  it("settles once: laying it out again changes nothing", () => {
+    const doc = roadmapLayout(
+      validateTemplate({
+        version: 1,
+        settings: { arrange: "roadmap" },
+        nodes: [bar({ label: "A" }), bar({ id: "b", label: "B", startDate: "2027-01-12", date: "2027-01-20" })],
+        edges: [{ id: "1", source: "a", target: "b", dependency: "start-start", lag: 7 }],
+      }),
+    );
+    expect(roadmapLayout(doc)).toBe(doc);
   });
 });

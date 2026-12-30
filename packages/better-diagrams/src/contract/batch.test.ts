@@ -920,6 +920,7 @@ describe("settings.groupContents — the document-wide fold", () => {
       "boundaryView",
       "inferBoundary",
       "capacity",
+      "baseline",
       "taskStates",
       "styleRules",
       "dataFields",

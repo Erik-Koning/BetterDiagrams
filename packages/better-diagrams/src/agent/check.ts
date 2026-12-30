@@ -11,6 +11,7 @@ import { LAYOUT_RULES, type LayoutReport, type LayoutRuleId } from "../contract/
 import { lintTemplate } from "../contract/lint";
 import type { DiagramTemplate } from "../contract/schema";
 import type { SequenceTemplate } from "../contract/sequence";
+import { moveLaterWork, planLine } from "../contract/schedule";
 import { applyStatePatchToText } from "../contract/state-patch";
 import { keepUnplaced } from "../contract/validation-report";
 import { ownVocabulary, type OwnVocabulary } from "../contract/schema";
@@ -101,6 +102,12 @@ function arrangeAdvice(host: AgentHost, standing: DiagramStanding, { messy, unpl
   return `Next: keep the person's arrangement: ${keep} Arrange all of it only if the person asks; ${host.says.confirm}.`;
 }
 
+/** When a plan with dates ends, against what, and why: undefined for any other diagram. */
+export function planWords(doc: DiagramTemplate): string | undefined {
+  const line = planLine(doc);
+  return line && `Plan: ${line}${moveLaterWork(doc).moved.length ? " build_better_diagram's move_along gives them the first that work." : ""}`;
+}
+
 /** The layout part of a check: how the picture measures, what has no position, how new it is, and what to arrange. */
 function layoutLines(host: AgentHost, doc: DiagramTemplate, raw: unknown, history: DiagramHistory | undefined, own?: OwnVocabulary): string[] {
   const { unplaced, none } = placementOf(doc, raw);
@@ -184,6 +191,8 @@ export function checkDiagram(host: AgentHost, name: string, text: string, histor
     } else {
       lines.push("", "Checks: none.");
     }
+    const plan = planWords(doc as DiagramTemplate);
+    if (plan) lines.push("", plan);
     lines.push(...layoutLines(host, doc as DiagramTemplate, raw, history, own));
   }
   return lines.join("\n");

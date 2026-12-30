@@ -172,11 +172,14 @@ async function look(contract, file, known) {
     if (!Array.isArray(raw?.nodes)) return { file, error: 'isn\'t a diagram: one has a "nodes" list, or a "participants" list for a sequence' };
     const { kinds, icons, notes, options } = contract.ownVocabulary(raw, known);
     const { template, issues } = contract.validateTemplateReport(raw, options);
-    return { file, type: "architecture", issues, unknown: { kinds, icons, notes }, checks: contract.lintTemplate(template, saidAlready(contract)) };
+    return { file, type: "architecture", issues, unknown: { kinds, icons, notes }, checks: contract.lintTemplate(template, saidAlready(contract)), plan: contract.planLine(template) };
   } catch (error) {
     return { file, error: `can't be read as a diagram: ${error.message}` };
   }
 }
+
+/** When a plan with dates ends, and what makes it late. */
+const planLines = (plan) => (plan ? [`  Plan: ${plan}`] : []);
 
 /** What the editor's Checks menu lists: how the diagram reads, not what a save would lose, so it fails nothing. */
 function checkLines(checks = []) {
@@ -191,16 +194,17 @@ function checkLines(checks = []) {
   ];
 }
 
-function lines({ file, error, issues, unknown, checks }) {
+function lines({ file, error, issues, unknown, checks, plan }) {
   if (error) return [`${file} ${error.replace(/\.$/, "")}.`];
   const words = unknown.notes ?? [];
-  if (!issues.length && !words.length) return [`${file}: ${checks?.length ? "the" : "fine. The"} editor keeps all of it.`, ...checkLines(checks)];
+  if (!issues.length && !words.length) return [`${file}: ${checks?.length ? "the" : "fine. The"} editor keeps all of it.`, ...planLines(plan), ...checkLines(checks)];
   const some = (found) => [...found.slice(0, MOST).map((line) => `  ${line}`), ...(found.length > MOST ? [`  …and ${found.length - MOST} more (--json lists them all)`] : [])];
   return [
     ...(issues.length
       ? [`${file}: the editor would drop or change ${issues.length === 1 ? "one thing" : `${issues.length} things`}:`, ...some(issues.map(({ path, message }) => `${path || "/"}: ${message}`))]
       : []),
     ...(words.length ? [`${file}: it uses ${words.length === 1 ? "a word" : `${words.length} words`} Better Diagrams doesn't have:`, ...some(words)] : []),
+    ...planLines(plan),
     ...checkLines(checks),
   ];
 }

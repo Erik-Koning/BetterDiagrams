@@ -9,6 +9,7 @@
  */
 import { CHART_USES } from "../contract/charts";
 import { TREE_STARTERS } from "../contract/tree-edit";
+import { TASK_DEPENDENCIES } from "../contract/tasks";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { displayOf, isDir, isFile, isInside, lstatOrNull, realOrResolved, writeFileAtomic } from "../disk/files";
@@ -433,7 +434,7 @@ export function folderTools({ root: folder, home, documents }: FolderToolsOption
       name: "build_better_diagram",
       title: "Add to a diagram",
       description:
-        "Adds to or reshapes an existing architecture diagram or task flow by box id, places each new or moved box beside what it hangs from, and leaves the rest of the person's arrangement alone. Prefer it to rewriting the file. A line runs from what uses to what is used, so a box hangs under the boxes that lead to it. Operations: add_beside (a sibling, fed by what feeds id), add_below (a new box id leads to), move_under (hang id under parent, its branch with it), reorder (sibling boxes in the order of ids), connect (a line from from to to), group (frame ids in a new group), add_outline (an indented list, one box per line, each under the one it's indented under), open (draw a box open, with what is inside it on this canvas), close (draw it as one box again, what is inside it a level down), put_inside (move the boxes ids into the box frame, drawn open or closed), add_chart (a frame whose boxes stand on values: a quadrant, a Wardley map, a journey map, a service blueprint, or axes of its own), put_on_chart (a new box, or the one with id, worth at on a chart), change_bands (add, rename, move or remove a chart's columns or rows, its boxes going along), add_map (a mind map or a fishbone from an indented list, which places itself), change_map (draw a map in the other style, move its branches to one side, or fold it to a number of levels). In a map, add_below, add_beside, move_under, reorder and add_outline grow and change its branches, and open and close unfold and fold what is under a topic. They apply all together or not at all: when one can't be done nothing is written, and the answer says which and why. A later one may name a box an earlier one made: give it newId.",
+        "Adds to or reshapes an existing architecture diagram or task flow by box id, places each new or moved box beside what it hangs from, and leaves the rest of the person's arrangement alone. Prefer it to rewriting the file. A line runs from what uses to what is used, so a box hangs under the boxes that lead to it. Operations: add_beside (a sibling, fed by what feeds id), add_below (a new box id leads to), move_under (hang id under parent, its branch with it), reorder (sibling boxes in the order of ids), connect (a line from from to to), group (frame ids in a new group), add_outline (an indented list, one box per line, each under the one it's indented under), open (draw a box open, with what is inside it on this canvas), close (draw it as one box again, what is inside it a level down), put_inside (move the boxes ids into the box frame, drawn open or closed), add_chart (a frame whose boxes stand on values: a quadrant, a Wardley map, a journey map, a service blueprint, or axes of its own), put_on_chart (a new box, or the one with id, worth at on a chart), change_bands (add, rename, move or remove a chart's columns or rows, its boxes going along), add_map (a mind map or a fishbone from an indented list, which places itself), change_map (draw a map in the other style, move its branches to one side, or fold it to a number of levels). In a map, add_below, add_beside, move_under, reorder and add_outline grow and change its branches, and open and close unfold and fold what is under a topic. In a plan with dates, move_along gives each task that starts before what it waits on is done the first dates that work, set_baseline keeps the dates as they are to measure slips against, and connect takes how one task waits on another (dependency, lag). They apply all together or not at all: when one can't be done nothing is written, and the answer says which and why. A later one may name a box an earlier one made: give it newId.",
       inputSchema: {
         type: "object",
         properties: {
@@ -467,6 +468,9 @@ export function folderTools({ root: folder, home, documents }: FolderToolsOption
                 after: { type: "string", description: "change_bands: the column or row it goes after, for add and move. Default: add at the end, move to the start." },
                 style: { type: "string", enum: TREE_STARTERS.map((s) => s.id), description: "add_map: mind-map, fishbone (people, process, equipment, materials, measurement, environment), fishbone-service (policy, process, people, place) or fishbone-support (surroundings, suppliers, systems, skills). Default mind-map. change_map: mind-map or fishbone." },
                 sides: { type: "string", enum: ["both", "left", "right"], description: "change_map: where a mind map's main branches go." },
+                dependency: { type: "string", enum: TASK_DEPENDENCIES, description: "connect, between tasks: how the later one waits. finish-start: it starts once the other is done (the default). start-start: once the other has started. finish-finish: it is done no sooner than the other. start-finish: it is done no sooner than the other starts." },
+                lag: { type: "integer", description: "connect, between tasks: days that pass between the two; negative lets them overlap. Given for a line that is there already, dependency and lag change how it waits." },
+                clear: { type: "boolean", description: "set_baseline: true takes the baseline off instead." },
                 levels: { type: ["integer", "string"], description: "change_map: how many levels to show, the rest folded away, or \"all\"." },
               },
               required: ["op"],
@@ -489,7 +493,7 @@ export function folderTools({ root: folder, home, documents }: FolderToolsOption
       name: "update_better_diagram_state",
       title: "Report progress on a diagram",
       description:
-        "Reports progress on a diagram's elements without rewriting it: values in data (status, attempts…), a task's stage or done, a gate's met, links to add. Only the nodes named change, and each change joins the diagram's history. \"increment\" is for counters, \"expect\" refuses the change if someone moved the node on, and \"heartbeat\": [ids] says a step is still running. A person's approval (humanValidated) or a person-only gate is never an agent's to set.",
+        "Reports progress on a diagram's elements without rewriting it: values in data (status, attempts…), a task's stage, done or progress (0 to 100), a gate's met, links to add. Only the nodes named change, and each change joins the diagram's history. \"increment\" is for counters, \"expect\" refuses the change if someone moved the node on, and \"heartbeat\": [ids] says a step is still running. A person's approval (humanValidated) or a person-only gate is never an agent's to set.",
       inputSchema: {
         type: "object",
         properties: {
@@ -497,7 +501,7 @@ export function folderTools({ root: folder, home, documents }: FolderToolsOption
           patch: {
             type: "object",
             description:
-              '{ "by": "agent:<name>", "note"?: "why", "nodes": { "<id>": { "expect"?: { "stage": "build" }, "stage"?: "review", "done"?: true, "data"?: { "status": "passed" }, "increment"?: { "attempts": 1 }, "gates"?: { "<gate id>": { "met": true } }, "links"?: { "add": [{ "url": "https://…", "label": "PR #412", "kind": "pr" }] } } }, "heartbeat"?: ["<id>"] }',
+              '{ "by": "agent:<name>", "note"?: "why", "nodes": { "<id>": { "expect"?: { "stage": "build" }, "stage"?: "review", "done"?: true, "progress"?: 60, "data"?: { "status": "passed" }, "increment"?: { "attempts": 1 }, "gates"?: { "<gate id>": { "met": true } }, "links"?: { "add": [{ "url": "https://…", "label": "PR #412", "kind": "pr" }] } } }, "heartbeat"?: ["<id>"] }',
           },
         },
         required: ["file", "patch"],

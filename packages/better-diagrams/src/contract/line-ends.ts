@@ -24,6 +24,7 @@ import {
   type NotationSpec,
 } from "./geometry";
 import { approxTextWidth, wrapText, type TextFont } from "./text";
+import { dependencyText } from "./tasks";
 
 type Side = EdgeAnchorSpec["side"];
 type Pt = { x: number; y: number };
@@ -526,11 +527,13 @@ export function stepBetween(upper: EndRoom, lower: EndRoom): number {
  * How much room a line wants between its boxes: across (`labelW`) and up and
  * down (`labelH`), for its words and whatever stands at its ends.
  */
-export function lineWordsRoom(edge: LineEndsSpec & LineWords & { labelAlign?: LabelAlign }): { labelW?: number; labelH?: number } {
-  const worded = !!(edge.label || edge.tech || edge.seq);
+export function lineWordsRoom(edge: LineEndsSpec & LineWords & { labelAlign?: LabelAlign; dependency?: string; lag?: number }): { labelW?: number; labelH?: number } {
+  // How one task waits on another stands with the words, on the row the date has.
+  const timing = dependencyText(edge);
+  const worded = !!(edge.label || edge.tech || edge.seq || timing);
   const { startBadge, endBadge } = edge;
   if (!worded && !startBadge && !endBadge) return {};
-  const wide = worded ? Math.min(176, widestOf(edge.label ? [edge.label] : [], { tech: edge.tech }, 11, "mono")) : 0;
+  const wide = worded ? Math.min(176, widestOf(edge.label ? [edge.label] : [], { tech: edge.tech, date: timing }, 11, "mono")) : 0;
   const clear = worded ? WORDS_CLEAR : 12;
   const across = [startBadge, endBadge].reduce((sum, badge) => sum + (badge ? badgeDepth(badge, "left") + clear : 0), 0);
   const down = [startBadge, endBadge].reduce((sum, badge) => sum + (badge ? badgeDepth(badge, "top") + clear : 0), 0);

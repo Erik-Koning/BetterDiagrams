@@ -68,10 +68,40 @@ describe("states of the plan's own", () => {
 describe("tasksCsv", () => {
   it("is every task, one row each, with its status and what blocks it", () => {
     const rows = tasksCsv(PLAN, { today: "2026-06-01" }).trim().split("\r\n");
-    expect(rows[0]).toBe("id,title,status,priority,points,assignees,start,due,phase,blocked by,ready,overdue,description");
-    expect(rows).toHaveLength(5);
-    expect(rows.find((r) => r.startsWith("api,"))).toBe("api,API,In progress,P1,5,Ana,,,Sprint 1,,,,");
-    expect(rows.find((r) => r.startsWith("qa,"))).toBe("qa,QA,To do,,1,,,,,API,,,");
-    expect(rows.find((r) => r.startsWith("ui,"))).toBe("ui,UI,To do,,3,Ravi,2025-12-15,2026-01-01,,,yes,yes,");
+    expect(rows[0]).toBe("id,title,status,priority,points,assignees,start,due,phase,blocked by,ready,overdue,description,% complete,baseline start,baseline finish,slip (days),expected finish,slack (weekdays),critical,predecessors,milestone");
+    expect(rows).toHaveLength(6);
+    expect(rows.find((r) => r.startsWith("api,"))).toBe("api,API,In progress,P1,5,Ana,,,Sprint 1,,,,,,,,,,,,,");
+    expect(rows.find((r) => r.startsWith("qa,"))).toBe("qa,QA,To do,,1,,,,,API,,,,,,,,,,,api,");
+    expect(rows.find((r) => r.startsWith("ship,"))).toMatch(/^ship,Ship,Not yet reached,.*,qa,yes$/);
+    expect(rows.find((r) => r.startsWith("ui,"))).toBe("ui,UI,To do,,3,Ravi,2025-12-15,2026-01-01,,,yes,yes,,,,,,,,,,");
+  });
+});
+
+describe("a plan with dates", () => {
+  const DATED = validateTemplate({
+    version: 1,
+    meta: { title: "Move" },
+    settings: { baseline: { set: "2027-01-04", finish: "2027-01-15" } },
+    nodes: [
+      { id: "pack", label: "Pack", kind: "task", x: 0, y: 0, startDate: "2027-01-04", date: "2027-01-13", progress: 50, baseline: { startDate: "2027-01-04", date: "2027-01-08" } },
+      { id: "drive", label: "Drive", kind: "task", x: 0, y: 0, startDate: "2027-01-11", date: "2027-01-12", baseline: { startDate: "2027-01-11", date: "2027-01-12" } },
+      { id: "keys", label: "Hand the keys back", kind: "task", x: 0, y: 0, startDate: "2027-01-04", date: "2027-01-06" },
+      { id: "in", label: "Moved in", kind: "milestone", x: 0, y: 0, date: "2027-01-15", baseline: { date: "2027-01-15" } },
+    ],
+    edges: [
+      { id: "1", source: "pack", target: "drive" },
+      { id: "2", source: "drive", target: "in", lag: 3 },
+      { id: "3", source: "keys", target: "in" },
+    ],
+  });
+
+  it("says how late it is and why, what decides the end, and how long the rest can wait", () => {
+    const md = taskReportMarkdown(DATED, { today: "2027-01-05" });
+    expect(md).toContain("**3 days late.** Ends 2027-01-18, 3 days after the baseline (2027-01-15). Pack is 5 days late, and Moved in waits on it.");
+    expect(md).toContain("**Critical path:** Pack → Drive → Moved in");
+    expect(md).toContain("- **Slipped:** Pack — 5 days after the baseline (2027-01-08 → 2027-01-13)");
+    expect(md).toContain("- **Can't keep its date:** Drive — due 2027-01-12, expected 2027-01-15 (3 days late)");
+    expect(md).toContain("- **Pack** — unassigned · due 2027-01-13 · 50% done · to do · on the critical path");
+    expect(md).toMatch(/\*\*Hand the keys back\*\* — .* · can slip 8 weekdays/);
   });
 });

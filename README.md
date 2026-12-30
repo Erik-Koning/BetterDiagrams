@@ -193,8 +193,8 @@ each. **Not covered** says where a notation goes further than this package does.
 
 | Method | What it shows | How it is drawn here | Not covered |
 |---|---|---|---|
-| **Task graph (PERT, critical path)** | What has to be done before what | `task` and `milestone`; the critical path is lit · [example](templates/examples/task-flow.json) | The critical path is worked out from points, not from dates; no slack |
-| **Roadmap (Gantt)** | What happens when | Dates and `settings.arrange: "roadmap"` · [example](templates/examples/roadmap.json) | No baseline, and no percent complete |
+| **Task graph (PERT, critical path)** | What has to be done before what | `task` and `milestone`; the critical path, by dates or by points, is lit · [example](templates/examples/task-flow.json) | No resource levelling: who is free doesn't move a date |
+| **Roadmap (Gantt)** | What happens when | Dates and `settings.arrange: "roadmap"`, with percent complete and a baseline · [example](templates/examples/roadmap.json) | No calendar of holidays: work planned on weekdays stays on them, and no more |
 | **Software factory, agent work** | What agents are working on, and what waits for a person | Tasks with states, gates and events · [example](templates/examples/software-factory/agent-factory.json) |  |
 
 Whole frameworks such as TOGAF and Zachman are not notations: draw their diagrams with ArchiMate, BPMN
@@ -2602,7 +2602,8 @@ operator given must hold, so `{ "field": "data.score", "gte": 0.4, "lt": 0.7 }` 
   `parent.<field>` on a node, and `source.<field>` / `target.<field>` on an edge.
 - **Computed fields**, which the editor works out: `$state` (a task's state, in the document's own
   words), `$blocked`, `$ready`, `$overdue`, `$reached` (a milestone), `$children`, `$in`, `$out`,
-  `$degree`, `$gated` (waits on an open gate), `$stale` (running, and silent past
+  `$degree`, `$gated` (waits on an open gate), `$critical` (decides when the plan ends), `$slack`
+  (weekdays it can slip), `$slip` (days its due date is past the baseline), `$stale` (running, and silent past
   `settings.heartbeat`), `$sinceUpdate` (minutes since `data.updatedAt`) and `$quietFor` (the same,
   in words: `45m`, `3h`, `2d`).
 - **Comparisons.** A field holding a list passes when any one item does. Equality is loose between
@@ -3255,7 +3256,9 @@ three optional fields, all stored only when set:
   "stage": "in-progress",                 // or "in-review": where open work stands
   "priority": "p1",                       // p0 (most urgent) … p3
   "startDate": "2026-06-01",              // when work starts — a bar on a roadmap
-  "date": "2026-06-15"                    // the due date
+  "date": "2026-06-15",                   // the due date
+  "progress": 40,                         // how far along it is, 0 to 100
+  "baseline": { "startDate": "2026-06-01", "date": "2026-06-12" }   // the dates it was agreed at
 }
 ```
 
@@ -3397,9 +3400,16 @@ offers everyone already in the document, and you can type a new name.
   overdue. Each count is a toggle that keeps only those tasks bright.
 - **Task filter.** View → Tasks keeps one kind of task bright: Open, Ready, In progress,
   Blocked or Overdue.
-- **Critical path.** View → **Show critical path** lights the chain of prerequisites with the
-  most work left: open points, or 1 per unestimated task. That chain decides when the plan can
-  finish.
+- **Progress.** A task's `progress` (the inspector's **% done**) shows as a green line along the
+  card's foot and a pill in its header. Part-done work counts for its part in the roll-ups' and the
+  Plan legend's bars.
+- **Are we late?** Where at least half the open tasks have dates, the Plan legend opens with when the
+  plan ends and what decides that: "4 days late. Ends Mar 30, 4 days after the baseline. Build the
+  set is 9 days late, and Opening night waits on it." See
+  [when a plan ends](#when-a-plan-ends-dates-slack-and-the-baseline).
+- **Critical path.** View → **Show critical path**, or a click on that line, lights the chain that
+  decides when the plan can finish: the tasks with no room to slip where the plan has dates, else
+  the chain of prerequisites with the most points left (1 per unestimated task).
 - **Plan checks.** These sit in the Checks panel alongside the architecture checks; unassigned
   and unestimated only start once the plan assigns or estimates anything:
   - deadlocked tasks (a prerequisite loop)
@@ -3411,20 +3421,25 @@ offers everyone already in the document, and you can type a new name.
   - a person over capacity
   - a phase over capacity
 - **Compare.** A task line reads, for example, "+3 tasks · 2 done · scope +8 pts".
-- **Reports.** Export → **Task report (.md)** is a status report: progress, what needs
-  attention, in progress, ready, milestones, a table by person, and done. **Tasks (.csv)** has
-  one row per task.
-- **Import from a tracker.** Import a `.csv` or `.tsv` from Jira, Linear or GitHub, or paste
-  one into the Welcome box. Columns are recognised by name:
-  - summary or title, key, description;
+- **Reports.** Export → **Task report (.md)** is a status report: progress, how late the plan is and
+  why, what needs attention (overdue, slipped, can't keep its date, blocked), in progress and ready
+  with how long each can wait, milestones, a table by person, and done. **Tasks (.csv)** has one row
+  per task and milestone, with percent complete, the baseline, the slip, the expected finish, the
+  slack and the predecessors ("design SS+2 days"), and imports back as the same plan. **Mermaid**
+  writes a roadmap as a `gantt` chart.
+- **Import from a tracker.** Import a `.csv` or `.tsv` from Jira, Linear, GitHub or a scheduling
+  tool, or paste one into the Welcome box. Columns are recognised by name:
+  - summary, title or task name, key, description;
   - assignees, story points or estimate, status, priority, start date, due date, labels;
   - a sprint, cycle, epic or parent becomes a group;
   - "blocked by", "depends on" and "blocks", including Jira's issue-link columns, become
-    prerequisite arrows.
-- **Library functions.** All of it is pure in `contract/tasks.ts`, `task-lint.ts`,
+    prerequisite arrows; "predecessors" may say how they hold a task back ("3SS+2 days");
+  - percent complete, and baseline start and finish. A row that lasts 0 days is a milestone.
+- **Library functions.** All of it is pure in `contract/tasks.ts`, `schedule.ts`, `task-lint.ts`,
   `task-report.ts` and `import/task-csv.ts`:
   - `readyTasks`, `overdueWork`, `workDone`, `taskWorkload`, `taskRollups`, `planProgress`
   - `criticalPath`, `taskDeadlocks`, `taskChanges`
+  - `planSchedule`, `planStatus`, `planStatusWords`, `setBaseline`, `clearBaseline`, `moveLaterWork`
   - `taskLintRules`, `taskReportMarkdown`, `tasksCsv`
 
 The interactive HTML export keeps all of this live as checks change. A check struck through
@@ -3434,6 +3449,36 @@ today's date, and a page or editor left open past midnight re-counts on its own.
 
 **Tidy** ranks by prerequisites only. A dependency is a long-range link, so it doesn't pull its
 ends into neighbouring columns. Each task is spaced as its card plus its tabs.
+
+### When a plan ends: dates, slack and the baseline
+
+The dates in a plan are what someone wrote down. The editor works out what follows from them:
+
+- **Expected dates.** A task can't start before what it waits on lets it, nothing open can finish
+  before today, and work that is part done takes as long again as what is left of it. So every task
+  has an expected finish, which is its due date for as long as the plan holds. The inspector says it,
+  with how many weekdays the task can slip before the plan ends later.
+- **How one task waits on another.** A line between two tasks is finish to start. Its `dependency`
+  makes it `start-start`, `finish-finish` or `start-finish`, and `lag` puts days between the two
+  (negative: they overlap). Both are in the line's inspector under **Waits**, and are written on it.
+
+  ```jsonc
+  { "id": "e1", "source": "rehearse", "target": "programme", "dependency": "start-start", "lag": 28 }
+  ```
+
+- **Weekdays.** Work planned on weekdays stays on them: moved along, a task that ran Monday to
+  Wednesday still takes three weekdays. A task whose dates include a weekend runs through them all.
+- **Move later work along.** When a task slips past the ones that wait on it, the Plan legend and
+  View → Tasks offer to give each of those the first dates that work, as one undo step. Nothing
+  moves until you ask, and work already started stays where it is.
+- **The baseline.** View → Tasks → **Set baseline** keeps the dates as they are now
+  (`settings.baseline`, and `baseline` on each task and milestone). From then on a card says how far
+  its due date is from it ("+9 d"), a roadmap draws the old dates as a thin bar over the new, and the
+  plan is late or early against it. **Clear baseline** takes it off.
+
+Agents do the same through the build tool (`move_along`, `set_baseline`, and `connect` with
+`dependency` and `lag`), report `progress` with the state tool, and read the plan's status line from
+the check. `templates/examples/delivery/opening-night.json` is a plan that has slipped.
 
 ### Roadmap: a plan laid out by date
 
@@ -3453,6 +3498,7 @@ reopens as a roadmap and its exports draw one.
 - **Bars.** A task with a `startDate` runs from the start of that day to the end of its due
   day, never narrower than 120px (it then keeps its due edge; a name too long for its bar is cut). A task with only a due
   date is a standard card ending on its due day; a milestone sits centred on its day.
+- **Stretching a bar** by either side changes that date by whole days.
 - **Unscheduled.** Work with no date waits in a column of its own, left of the first date.
   Drag a card out of it onto the calendar and it takes the date it lands on.
 - **Bands.** Each group fits round its work. Groups that follow one another — sprints — share a
