@@ -54,6 +54,14 @@ Built with the first feature that needs them, then shared.
 | 7 | Checks that know each notation | 2 to 6, so that it can check them |
 | 8 | Import and export: Mermaid, DBML, Prisma, SQL, BPMN XML | 2 to 6, so that nothing is lost |
 | 9 | Lanes keep their shape, and Best fit for large grouped systems | |
+| 10 | Classes, requirements and cloud boxes that show all they hold | |
+| 11 | Organisation charts, and use cases with their actors at the sides | The trees of 5 |
+| 12 | Sequence diagrams: made and ended part way, `ref`, several at once | |
+| 13 | Threats and column lineage in every picture | |
+| 14 | Hotspots: totals from the parts, numbers from a CSV, shading | |
+| 15 | ArchiMate's exchange file, in and out | The import and export of 8 |
+| 16 | The editor: focus view with many neighbours, VS Code's own colours | |
+| 17 | The diagram inside a chat | |
 
 ## 0. Decks that PowerPoint opens
 
@@ -225,7 +233,89 @@ engine orders them. On eight documents a small model's rows went from 31–79 ou
 85–96, and a reader who didn't know which was which chose the strong model's picture over Best fit four times in eight. That is
 why both are shown. Agents have the same as `untangle`.
 
-## Afterwards
+## 10. Classes, requirements and cloud boxes that show all they hold
 
-Hotspots' second round, the diagram inside a chat, ArchiMate's exchange file, and the small work on single types, as in
-[next-features-plan.md](next-features-plan.md), items 10 to 13.
+Drawn small on 2026-12-30 and looked at: an operation is cut to `renew(borrower: …`, a line's `1` and `0..*` sit on its words,
+a requirement shows one line of its text, and a cloud box says what it is only in the technical look.
+
+1. **A class shows its operations whole.** A box whose kind has operations widens to its longest row, to 460 pixels; past that the
+   row is cut and says the rest under the pointer. A thin rule parts attributes from operations when it has both, in every picture.
+2. **Numbers at the ends stay off the words.** The room a line is given counts them, and the layout check sees them.
+3. **A line that is UML's or SysML's** draws its ends as text when the document doesn't say which notation it uses. Crow's feet stay
+   on a data model's.
+4. **A requirement shows its whole text**, wrapped, whether or not it has an id or a risk under it.
+5. **Cloud and ArchiMate boxes** take their kind's own icon when the file gives none. One saved with `"icon": "none"` stays bare.
+6. **More cloud kinds**: load balancers, containers, private networks (a frame), event routers, workflows, streams, sign-in, secrets, DNS and
+   monitoring, for all three clouds, each beside its counterparts in the other two.
+
+**Done when:** none of the five drawings above has a word cut or covered, on any surface.
+
+## 11. Organisation charts and use cases
+
+**Organisation chart.** A third kind of tree beside the mind map and the fishbone: `org-person`, joined by `org-line`, lays itself out.
+
+1. A person is a card: name, job under it, a colour for the team. `org-dotted` is a second manager. A vacancy is drawn dashed.
+2. Reports stand in a row under their manager. Where they are many and have nobody under them they stand in columns, so that a team of
+   twelve is not twelve cards wide. Lines are right-angled and share a rail.
+3. Made as a mind map is: Insert, or paste a list; Tab for a report, Enter for a colleague, `/` to fold; drag a person and their
+   team goes with them. Agents have `add_map` and `change_map`.
+4. **From a CSV** with a name and a manager (and a job, a team, an email if it has them): `bd import people.csv`, the web app and VS Code.
+   Someone who reports to nobody in the file, or to themselves in a ring, is said so and stands alone.
+
+**Use cases.** Best fit puts who starts something on the left and who is called on (a use case's line runs to them) on the right, the
+system between them with its use cases in a column, or two, in the order that crosses fewest lines; an included one stands right of the
+one that includes it.
+
+**Done when:** sixty people read on one screen with no line through a name, and a use case diagram is recognisable as one across a room.
+
+## 12. Sequence diagrams
+
+1. **Made and ended part way**: `from` and `to` on a participant name the messages that make and end it. Its box stands level with the
+   first, its line stops at a cross after the last. In the editor, right-click the message.
+2. **`ref`**: a frame over some participants that names another sequence, and opens it where the host has it.
+3. Two frames one after the other don't touch.
+4. **Several messages at once** in the inspector: style, status, team, date, as the menu already does.
+5. Mermaid (`create participant`, `destroy`) and PlantUML (`create`, `destroy`, `ref over`), out and back in. Checks: a message to
+   something not made yet, or already ended.
+
+**Done when:** a request handled by a short-lived worker is drawn from a sentence, edited by hand, and comes back from Mermaid the same.
+
+## 13. Threats and lineage in every picture
+
+1. **Threats**: a mark on each box and line that has some, with how many are open, in the editor and in every picture, and a list of
+   them in the exported deck and page. A check names what has one open. What a threat is stays as it is stored today.
+2. **Column lineage**: an exported picture and the interactive page draw it when the editor shows it, in its own dashes, and the
+   legend says so. The prompt tells a model how to write it.
+3. **C4**: a line left out because more exact ones stand for it is counted in the check and the picture's note.
+4. The legend never opens over a box: it takes the emptiest corner. A short dashed line shows at least two dashes.
+
+**Done when:** a threat model handed over as a PNG still says what is open.
+
+## 14. Hotspots, second round
+
+1. A box with no number of its own shows its parts' total, marked as one, or their average for a percentage or an age.
+2. Numbers from a CSV: matched by id, then name, with what didn't match said before anything is written; one undo step.
+   `bd import numbers.csv --into file.json` does the same.
+3. The canvas shaded by the number in use, with a key, off until asked for, and in the exported picture when it is on.
+
+**Done when:** an example with numbers only on its innermost boxes says at the top where to start.
+
+## 15. ArchiMate's exchange file
+
+The Open Group's exchange format, version 3.1 of the file for ArchiMate 3.x, in and out: elements, relationships, properties, folders
+as groups, and a view's places. What it has no word for (our layout choices, notes) is listed. Checked against the published schema.
+
+**Done when:** our two examples go out, pass the schema, and come back the same but for position.
+
+## 16. The editor
+
+1. **Focus view**: past a dozen neighbours on a side they stand in two columns, and past two dozen the rest fold into "and 12 more".
+2. **VS Code**: "Follow the window's theme" takes the panel, text, border and accent colours of the theme, not only light or dark.
+3. **A level with too much on it** says so once and offers to fold its busiest group.
+
+## 17. The diagram inside a chat
+
+A tool's own page (MCP Apps) for the clients that show one: the read-only explorer, with a button that opens the editor. A terminal keeps
+the picture and the link. The server as a `.mcpb` file, which Claude Desktop installs when it is opened.
+
+**Done when:** asking for a diagram in a client that shows pages shows it there, and nothing changes in one that doesn't.
