@@ -16,6 +16,7 @@
  * exactly `validateTemplate(raw, opts)`.
  */
 import { ATTACHED_SIDES } from "./attached";
+import { CHART_AT_KEYS, CHART_AXES_KEYS, CHART_AXIS_KEYS, CHART_BAND_KEYS, CHART_USES, isBanded, isChartKind } from "./charts";
 import { NODE_MARKERS } from "./markers";
 import {
   ANNOTATION_KINDS,
@@ -233,6 +234,24 @@ export function validateTemplateReport(raw: unknown, opts: ValidateOptions = {})
 
   // ── Nodes ──
   const finalIds = new Set(template.nodes.map((node) => node.id));
+  const byFinalId = new Map(template.nodes.map((node) => [node.id, node]));
+  const chartAxes = (said: unknown, at: string) => {
+    if (typeof said === "string") {
+      if (!(CHART_USES as readonly string[]).includes(said)) add("unknown-value", at, `${show(said)} isn't a ready-made chart (${CHART_USES.join(", ")}), so the chart has two plain scales.`);
+      return;
+    }
+    if (!isObj(said)) return;
+    unknownKeys(said, CHART_AXES_KEYS, at, "chart");
+    vocab(said, "use", CHART_USES, at, "only what else is given is used");
+    for (const which of ["x", "y"] as const) {
+      const axis = said[which];
+      if (!isObj(axis)) continue;
+      unknownKeys(axis, CHART_AXIS_KEYS, `${at}/${which}`, "axis");
+      list(axis.bands).forEach((band, i) => {
+        if (isObj(band)) unknownKeys(band, CHART_BAND_KEYS, `${at}/${which}/bands/${i}`, which === "x" ? "column" : "row");
+      });
+    }
+  };
   let n = 0;
   list(doc.nodes).forEach((node, i) => {
     const at = pointer("nodes", i);
@@ -277,6 +296,18 @@ export function validateTemplateReport(raw: unknown, opts: ValidateOptions = {})
       else if (!out.attached) {
         add("not-applicable", `${at}/attached`, `Only a mark (an event, a port) sits on a box's edge, and only on a box, so this ${out.kind} stands on its own.`);
       }
+    }
+    if (given(node.axes)) {
+      if (!isChartKind(out.kind)) add("not-applicable", `${at}/axes`, `"axes" applies to a chart only, and this node is a "${out.kind}", so it was dropped.`);
+      else chartAxes(node.axes, `${at}/axes`);
+    }
+    if (given(node.at)) {
+      const chart = out.parentId ? byFinalId.get(out.parentId) : undefined;
+      if (isObj(node.at)) unknownKeys(node.at, CHART_AT_KEYS, `${at}/at`, "chart value");
+      if (!chart || !isChartKind(chart.kind)) add("not-applicable", `${at}/at`, `"at" says what a box in a chart is worth, and this one is in no chart, so it was dropped.`);
+      // A value the chart hasn't got is kept as it was said: the checks point at it (lint.ts, "chart-values").
+    } else if (out.at && !given(node.x) && !given(node.y)) {
+      add("unknown-value", `${at}/at`, `It is on a chart and doesn't say what it is worth ("at"), so it was put in the ${isBanded(byFinalId.get(out.parentId!)!.axes!.x) ? "first column" : "middle"}.`);
     }
     vocab(node, "outside", LEVEL_SIDES, at, `the node is inside its parent`);
     if (LEVEL_SIDES.includes(node.outside as (typeof LEVEL_SIDES)[number]) && !out.outside) {

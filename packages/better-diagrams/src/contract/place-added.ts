@@ -62,7 +62,7 @@ const ZONE_PAD = 24;
  */
 export function placeAdded(template: DiagramTemplate, ids: readonly string[], options: PlaceAddedOptions = {}): PlaceAddedResult {
   const known = new Map(template.nodes.map((n) => [n.id, n]));
-  const pending = new Set(ids.filter((id) => known.has(id) && !known.get(id)!.locked && !known.get(id)!.outside && !known.get(id)!.attached));
+  const pending = new Set(ids.filter((id) => known.has(id) && !known.get(id)!.locked && !known.get(id)!.outside && !known.get(id)!.attached && !known.get(id)!.at));
   const beside: string[] = [];
   const stacked: string[] = [];
   if (!pending.size) return { template, beside, stacked };

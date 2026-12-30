@@ -407,8 +407,8 @@ function problemsIn(template: DiagramTemplate, sketch: LayoutSketch, models: Rea
 export function sketchLayout(template: DiagramTemplate, sketch: LayoutSketch, options: ArrangeOptions = {}): SketchResult {
   const left: string[] = [];
   const locked: string[] = [];
-  // An event on a step's edge goes where its step goes, whether or not the rows name it.
-  const marks = new Set(template.nodes.flatMap((n) => (n.attached ? [n.id] : [])));
+  // An event on a step's edge goes where its step goes, whether or not the rows name it; and a box on a chart is on its value.
+  const marks = new Set(template.nodes.flatMap((n) => (n.attached || n.at ? [n.id] : [])));
   const rows = marks.size
     ? Object.fromEntries(
         Object.entries(sketch).map(([frame, grid]) => [frame, grid.map((row) => row.map((id) => (id !== null && marks.has(id) ? null : id))).filter((row) => row.some((id) => id !== null))]),

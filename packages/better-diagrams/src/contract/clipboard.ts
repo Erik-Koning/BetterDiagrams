@@ -17,6 +17,8 @@ import {
   type ValidateOptions,
 } from "./schema";
 
+import { besideOnChart, isChartKind, type ChartAt } from "./charts";
+
 /** Marks a template as a clipboard fragment rather than a whole document. */
 export const FRAGMENT_MARKER = "better-diagrams/fragment";
 
@@ -41,6 +43,8 @@ export interface FragmentHome {
   parentId: string;
   x: number;
   y: number;
+  /** What it was worth on the chart it stood on. */
+  at?: ChartAt;
   /** The side of the parent's frame it stood on, on the parent's own level. */
   outside?: LevelSide;
   /** The lines that joined it to that frame, which a copy on a level has too. */
@@ -126,10 +130,10 @@ export function copyFragment(
   // onto a box's own level: neither its place there nor the side of the frame
   // it stood on can be read off a copy that is at the root.
   const homes: Record<string, FragmentHome> = {};
-  for (const { id, parentId, x, y, outside } of template.nodes) {
+  for (const { id, parentId, x, y, outside, at } of template.nodes) {
     if (!parentId || !selected.has(id) || selected.has(parentId)) continue;
     const lines = outside ? template.edges.filter((e) => (e.source === id && e.target === parentId) || (e.source === parentId && e.target === id)) : [];
-    homes[id] = { parentId, x, y, ...(outside ? { outside } : {}), ...(lines.length ? { lines } : {}) };
+    homes[id] = { parentId, x, y, ...(at ? { at } : {}), ...(outside ? { outside } : {}), ...(lines.length ? { lines } : {}) };
   }
 
   // Carry the zones the fragment references, so pasting into an empty diagram
@@ -259,9 +263,15 @@ export function pasteFragment(
     return home?.parentId === into ? { x: home.x + offset, y: home.y + offset } : { x: node.x + shift.x, y: node.y + shift.y };
   };
 
+  // A box copied off a chart that is here goes back on it, a step along each scale and in the same column and row.
+  const chartOf = (source: DiagramNode): DiagramNode | undefined => {
+    const home = homes[source.id];
+    return home?.at ? template.nodes.find((n) => n.id === home.parentId && isChartKind(n.kind)) : undefined;
+  };
   const nodes = fragment.nodes.map((source) => {
     const { outside, attached, ...node } = source;
     const rooted = isRoot(source);
+    const chart = rooted ? chartOf(source) : undefined;
     // Still on its box if the box came along; copied alone, it is put on the same one, which may not be here.
     const host = attached && (nodeMap.get(attached.to) ?? (template.nodes.some((n) => n.id === attached.to) ? attached.to : undefined));
     return {
@@ -271,11 +281,12 @@ export function pasteFragment(
       id: nodeMap.get(node.id)!,
       // Keep the parent only if it came along; otherwise the copy is on the
       // canvas it was pasted onto.
-      parentId: rooted ? into : nodeMap.get(node.parentId!)!,
+      parentId: chart ? chart.id : rooted ? into : nodeMap.get(node.parentId!)!,
       zoneId: node.zoneId ? (zoneMap.get(node.zoneId) ?? null) : null,
       // Offset only the roots — a child is positioned relative to its parent,
       // which has already moved, so offsetting it too would double the shift.
       ...(rooted ? rootPlace(source) : {}),
+      ...(chart ? { at: besideOnChart(chart.axes, homes[source.id]!.at!) } : {}),
     };
   });
 

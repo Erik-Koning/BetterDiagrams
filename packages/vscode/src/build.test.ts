@@ -192,4 +192,52 @@ describe("buildDiagram", () => {
     const named = await buildDiagram("d.json", json(doc), { ops: [{ op: "close", id: "g", kind: "system" }] });
     expect(at(parsed(named.text), "g").kind).toBe("system");
   });
+
+  it("makes a chart, puts boxes on it by value, and changes its columns", async () => {
+    const { text, report, refused, created } = await buildDiagram("trip.json", json({ version: 1, nodes: [], edges: [] }), {
+      ops: [
+        { op: "add_chart", label: "A first visit", newId: "trip", axes: { use: "journey", x: { bands: ["Search", "Book"] } } },
+        { op: "put_on_chart", chart: "trip", label: "Types a city", at: { x: "Search", y: "Doing" } },
+        { op: "put_on_chart", chart: "trip", label: "Hopeful", newId: "mood", at: { x: "Search", y: "Feeling", level: 0.8 } },
+        { op: "change_bands", chart: "trip", axis: "x", change: "add", name: "Travel" },
+        { op: "change_bands", chart: "trip", axis: "x", change: "rename", band: "Book", name: "Pay" },
+        { op: "put_on_chart", id: "mood", at: { level: 0.2 } },
+      ],
+    });
+    expect(refused).toEqual([]);
+    expect(created).toEqual(["trip", "types-a-city", "mood"]);
+    const doc = parsed(text);
+    expect((at(doc, "trip") as unknown as { axes: { x: { bands: Array<{ name: string }> } } }).axes.x.bands.map((b) => b.name)).toEqual(["Search", "Pay", "Travel"]);
+    expect(at(doc, "types-a-city")).toMatchObject({ kind: "chart-note", parentId: "trip", at: { x: "Search", y: "Doing" } });
+    expect(at(doc, "mood")).toMatchObject({ kind: "chart-point", at: { x: "Search", y: "Feeling", level: 0.2 } });
+    expect(report).toContain('1. add_chart "A first visit": added the chart trip');
+    expect(report).toContain("4. change_bands trip add: columns are now Search, Book, Travel");
+    expect(report).toContain("Layout score");
+  });
+
+  it("puts a box from anywhere on a chart, and one on a Wardley map as a component", async () => {
+    const both = { version: 1, nodes: [{ id: "m", label: "M", kind: "chart", axes: "wardley", x: 0, y: 0 }, box("s", "S", 1400, 0)], edges: [] };
+    const { text, refused } = await buildDiagram("m.json", json(both), {
+      ops: [
+        { op: "put_on_chart", chart: "m", label: "Power", at: { x: 0.85, y: 0.1 } },
+        { op: "put_on_chart", chart: "m", id: "s", at: { x: "Genesis", y: 0.9 } },
+      ],
+    });
+    expect(refused).toEqual([]);
+    expect(at(parsed(text), "power").kind).toBe("wardley-component");
+    expect(at(parsed(text), "s")).toMatchObject({ kind: "service", parentId: "m" });
+  });
+
+  it("says why a chart can't be made, or a value can't be placed", async () => {
+    const doc = { version: 1, nodes: [{ id: "c", label: "C", kind: "chart", axes: { use: "journey", x: { bands: ["One"] } }, x: 0, y: 0 }, box("a", "A", 1200, 0)], edges: [] };
+    const reason = async (op: Record<string, unknown>) => (await buildDiagram("d.json", json(doc), { ops: [op] })).refused[0]!.reason;
+    expect(await reason({ op: "add_chart", label: "X" })).toMatch(/^give axes: a ready-made chart \(quadrant, wardley, journey, blueprint\)/);
+    expect(await reason({ op: "add_chart", label: "X", axes: "radar" })).toMatch(/^no ready-made chart is called "radar"/);
+    expect(await reason({ op: "put_on_chart", chart: "a", label: "X", at: { x: 1 } })).toBe('a is a "service", not a chart');
+    expect(await reason({ op: "put_on_chart", chart: "c", label: "X" })).toMatch(/^give at, what it is worth: x is one of "One"; y is one of "Doing"/);
+    expect(await reason({ op: "put_on_chart", chart: "c", label: "X", at: { x: "Two", y: "Doing" } })).toMatch(/^"Two" isn't a column of c/);
+    expect(await reason({ op: "put_on_chart", id: "a", at: { x: "One" } })).toMatch(/^a isn't on a chart: give chart/);
+    expect(await reason({ op: "change_bands", chart: "c", axis: "x", change: "remove", band: "One" })).toBe("a chart keeps at least one");
+    expect(await reason({ op: "change_bands", chart: "c", axis: "y", change: "rename", band: "Selling", name: "X" })).toMatch(/^c has no row called "Selling": it has Doing/);
+  });
 });

@@ -141,6 +141,8 @@ export const BUILTIN_NODE_KINDS: Record<string, NodeKindDef> = {
   inclusive: { label: "Inclusive gateway", fill: "#431407", accent: "#fb923c", text: "#fed7aa", icon: "none", shape: "diamond-ring" },
   // A swimlane: a frame like a group, drawn as a band with its name along one end.
   lane: { label: "Swimlane", fill: "transparent", accent: "#475569", text: "#94a3b8", icon: "none", container: true },
+  // A frame whose boxes stand on their values: a quadrant, a Wardley map, a journey map.
+  chart: { label: "Chart", fill: "transparent", accent: "#38bdf8", text: "#94a3b8", icon: "none", container: true },
   // A work item. Indigo, the one hue no other built-in wears; no icon — the
   // corner check and the assignee tabs already say what it is.
   task: { label: "Task", fill: "#1e1b4b", accent: "#818cf8", text: "#c7d2fe", icon: "none" },
@@ -189,6 +191,7 @@ const BUILTIN_KIND_ORDER = [
   "parallel",
   "inclusive",
   "lane",
+  "chart",
   "task",
   "milestone",
   "metric",

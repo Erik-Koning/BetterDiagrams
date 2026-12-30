@@ -101,6 +101,8 @@ import { useStudio } from "./context";
 import { isNodeLocked, type AlignMode, type EdgePatch, type NodePatch, type PatchOptions, type StudioDataField } from "./studio-shared";
 import type { NodeLink } from "../contract/schema";
 import { ATTACHED_SIDES } from "../contract/attached";
+import { isChartKind, type ChartAxes } from "../contract/charts";
+import { ChartFields, ChartValueFields } from "./chart-inspector";
 import { markerPath, validateMarkers, type NodeMarker } from "../contract/markers";
 import type { NodeGate } from "../contract/gates";
 import type { StateEvent } from "../contract/events";
@@ -374,6 +376,7 @@ export function MultiInspector({
   onPatchEdges,
   onPatchZone,
   onSwapEnds,
+  onChart,
   leavesGroup,
   onClearRoutes,
   onAlign,
@@ -387,6 +390,8 @@ export function MultiInspector({
   dataFields,
   currentUser,
 }: {
+  /** The axes of the chart they all stand on — see NodeInspector. */
+  onChart?: ChartAxes;
   /** The custom fields to offer for the selection — see NodeInspector. */
   dataFields?: readonly StudioDataField[];
   /** Who is editing: the name an approval records. */
@@ -489,6 +494,7 @@ export function MultiInspector({
           relevantProviders={relevantProviders}
           relevantMethods={relevantMethods}
           lock={false}
+          onChart={onChart}
           onPatch={onPatchNodes}
           assigneeOptions={assigneeOptions}
           taskStates={taskStates}
@@ -981,6 +987,7 @@ export function NodeInspector({
   editFieldId,
   onEditFieldFocused,
   hosts = [],
+  onChart,
   viewFieldsCount = 0,
   onViewFields,
   assigneeOptions = EMPTY_NAMES,
@@ -1022,6 +1029,8 @@ export function NodeInspector({
   onEditFieldFocused?: () => void;
   /** The steps on this canvas an event can be put on the edge of. */
   hosts?: ReadonlyArray<{ id: string; label: string }>;
+  /** The axes of the chart these boxes stand on, when it is one chart. */
+  onChart?: ChartAxes;
   /** Field records on the single selected node; > 0 offers the grid. */
   viewFieldsCount?: number;
   onViewFields?: (nodeId: string) => void;
@@ -1039,6 +1048,7 @@ export function NodeInspector({
   lock?: boolean;
   onPatch: (ids: readonly string[], patch: NodePatch, options?: PatchOptions) => void;
 }) {
+  const { changeChartBands } = useStudio();
   const ids = nodes.map((n) => n.id);
   const datas = nodes.map((n) => n.data as DiagramNodeData);
   const single = nodes.length === 1;
@@ -1055,6 +1065,8 @@ export function NodeInspector({
 
   // Which sections the selection qualifies for — ALL of it, or none.
   const allContainers = defs.every((d) => d.container);
+  /** A chart sets its own words, and is no phase of a plan. */
+  const anyCharts = datas.some((d) => isChartKind(d.kind));
   /** What sits on any box's edge, a port, rather than an event on a step's. */
   const ports = datas.every((d) => METHOD_SITS_ON[d.kind] === "box");
   const allAnnotations = defs.every((d) => d.annotation);
@@ -1250,6 +1262,16 @@ export function NodeInspector({
           />
         ) : null}
       </InspectorSection>
+
+      {single && isChartKind(data.kind) ? (
+        <ChartFields
+          key={ids[0]}
+          axes={data.axes}
+          onAxes={(axes, continuous) => patch({ axes }, continuous ? { continuous, typing: "axes" } : undefined)}
+          onBands={(which, change) => changeChartBands(ids[0]!, which, change)}
+        />
+      ) : null}
+      {onChart && datas.every((d) => !d.attached) ? <ChartValueFields axes={onChart} ats={datas.map((d) => d.at)} onChange={(at) => patch((d) => ({ at: { ...d.at, ...at } }))} /> : null}
 
       {allContainers && defs.every((d) => d.frameOf) ? (
         <InspectorSection caption="Style">
@@ -1580,7 +1602,7 @@ export function NodeInspector({
           )}
         </InspectorSection>
       ) : null}
-      {noAnnotations && !allGlyphs ? (
+      {noAnnotations && !allGlyphs && !anyCharts ? (
         <InspectorSection caption="Text">
           <SearchSelect
             value={textAlign.value}
@@ -1632,7 +1654,7 @@ export function NodeInspector({
       ) : null}
 
       {/* A sprint's or phase's capacity — what its task roll-up is weighed against. */}
-      {allContainers ? (
+      {allContainers && !anyCharts ? (
         <InspectorSection caption="Capacity">
           <input
             className="as-input as-inspector__points"

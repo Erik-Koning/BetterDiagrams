@@ -16,6 +16,7 @@
  * against them, so it cannot fall behind a new property or enum value.
  */
 import { ATTACHED_SIDES } from "./attached";
+import { CHART_USES } from "./charts";
 import { NODE_MARKERS } from "./markers";
 import {
   ARRANGE_MODES,
@@ -127,6 +128,38 @@ export function diagramJsonSchema(options: JsonSchemaOptions = {}): JsonSchema {
   const icons = [...ICON_NAMES, ...(options.knownIcons ?? [])];
   const providers = [...PROVIDER_IDS, ...(options.knownProviders ?? [])];
 
+  const chartAxis = (description: string): JsonSchema =>
+    object(
+      {
+        label: str("What it measures or lists."),
+        from: str("Words at its low end."),
+        to: str("Words at its high end."),
+        min: num("A scale's lowest number. Default 0."),
+        max: num("A scale's highest number. Default 1."),
+        bands: {
+          type: "array",
+          description: "Named columns or rows in place of a scale; or, with `until` on each but the last, named stages along one.",
+          items: {
+            anyOf: [
+              { type: "string", minLength: 1 },
+              object(
+                {
+                  name: str("Unique on its axis.", { minLength: 1 }),
+                  until: num("On a scale: where this stage ends."),
+                  line: str('Words on a line drawn under this row: "Line of visibility".'),
+                  curve: bool("Join this row's boxes with a curve, each as high as its `level`."),
+                  color: ref("color", "`#rrggbb`"),
+                },
+                ["name"],
+              ),
+            ],
+          },
+        },
+      },
+      [],
+      description,
+    );
+
   const node = object(
     {
       id: str("Unique among nodes. Edges, children and paths refer to it.", { minLength: 1 }),
@@ -158,6 +191,29 @@ export function diagramJsonSchema(options: JsonSchemaOptions = {}): JsonSchema {
         },
         ["to"],
         "A mark that sits on a box's edge: an event on a task, saying what happens if it comes up while the task runs. x and y follow from it.",
+      ),
+      axes: {
+        anyOf: [
+          oneOf(CHART_USES, "A ready-made chart's axes, by name."),
+          object(
+            {
+              use: oneOf(CHART_USES, "Start from a ready-made chart's axes; what else is given here replaces its own."),
+              x: chartAxis("What runs across."),
+              y: chartAxis("What runs up. Rows are listed from the top."),
+              quadrants: { type: "array", items: { type: "string" }, maxItems: 4, description: "The four corners' names: top left, top right, bottom left, bottom right." },
+            },
+          ),
+        ],
+        description: "On a `chart`: what its boxes are placed by, each axis a scale or named columns or rows.",
+      },
+      at: object(
+        {
+          x: { type: ["number", "string"], description: "Its value across: a number on a scale, a column's name, or a stage's." },
+          y: { type: ["number", "string"], description: "Its value up: a number on a scale, higher being further up, or a row's name." },
+          level: num("In a row with a curve, how high: 0 at its foot, 1 at its top.", { minimum: 0, maximum: 1 }),
+        },
+        [],
+        "In a `chart`: what this box is worth on each axis. Its place follows from it, so it needs no x or y.",
       ),
       wrap: bool("Show all the text: the title wraps and the card grows to fit — a diamond in proportion, about its middle."),
       fill: bool("Containers: false draws the frame without its tint."),

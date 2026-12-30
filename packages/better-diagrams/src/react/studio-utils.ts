@@ -23,6 +23,7 @@ import {
   type GroupContents,
 } from "../contract/schema";
 import { levelCardSide } from "../contract/boundary-views";
+import { isChartKind } from "../contract/charts";
 import { documentNodeId } from "./path-view";
 import {
   type TimelineFuture,
@@ -308,4 +309,32 @@ export function freeSpot(wanted: Spot, taken: readonly Spot[]): { x: number; y: 
     .sort((a, b) => a.far - b.far || b.y - a.y || b.x - a.x);
   const free = spots.find((s) => !taken.some((t) => s.x < t.x + t.w && t.x < s.x + wanted.w && s.y < t.y + t.h && t.y < s.y + wanted.h));
   return { x: free?.x ?? wanted.x, y: free?.y ?? wanted.y };
+}
+
+/** The boxes of a document's charts, and the charts, as the canvas has them this moment; the same document when that is where they are. */
+export function canvasBoxes(nodes: readonly Node[], doc: DiagramTemplate): DiagramTemplate {
+  const at = new Map(nodes.map((n) => [n.id, n]));
+  const charts = new Set(doc.nodes.flatMap((n) => (isChartKind(n.kind) ? [n.id] : [])));
+  let moved = false;
+  const out = doc.nodes.map((n) => {
+    if (!charts.has(n.id) && !(n.parentId && charts.has(n.parentId))) return n;
+    const drawn = at.get(n.id);
+    if (!drawn || n.collapsed) return n;
+    // What is on a chart is placed from its corner whatever the canvas is a view of; where the chart is, is the edit's to say.
+    const place = charts.has(n.id) && !n.at ? { x: n.x, y: n.y } : { x: Math.round(drawn.position.x), y: Math.round(drawn.position.y) };
+    const box = { ...place, w: Math.round(drawn.width ?? n.w), h: Math.round(drawn.height ?? n.h) };
+    if (box.x === n.x && box.y === n.y && box.w === n.w && box.h === n.h) return n;
+    moved = true;
+    return { ...n, ...box };
+  });
+  return moved ? { ...doc, nodes: out } : doc;
+}
+
+/** Whether two documents' charts are the same, with what stands on them where it stands. */
+export function sameCharts(a: DiagramTemplate, b: DiagramTemplate): boolean {
+  const said = (doc: DiagramTemplate) => {
+    const charts = new Set(doc.nodes.flatMap((n) => (isChartKind(n.kind) ? [n.id] : [])));
+    return JSON.stringify(doc.nodes.flatMap((n) => (charts.has(n.id) || (n.parentId && charts.has(n.parentId)) ? [[n.id, n.parentId, n.x, n.y, n.w, n.h, n.at, n.axes]] : [])));
+  };
+  return said(a) === said(b);
 }

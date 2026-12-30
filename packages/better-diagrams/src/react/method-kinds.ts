@@ -37,6 +37,7 @@ export const METHOD_NODE_KINDS: Record<string, NodeKindDef> = Object.fromEntries
         ...(kind.shape ? { shape: kind.shape } : {}),
         ...(kind.record ? { record: true } : {}),
         ...(kind.solidIcon ? { solidIcon: true } : {}),
+        ...(kind.quiet ? { quiet: true } : {}),
       };
       // The same element drawn open, with its parts in it.
       const frame = frameKindOf(kind.id);

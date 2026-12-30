@@ -45,6 +45,8 @@ import { dataDictionary, dictionaryCsv, dictionaryMarkdown } from "../contract/d
 import { schemaDiff } from "../contract/schema-diff";
 import { ACTOR_KIND, ICON_KIND, topLevel } from "../contract/c4";
 import { loadIconImages } from "./svg-icon";
+import { chartToMermaid } from "./mermaid-charts";
+import { bandNamed, chartBoxes, isBanded, isChartKind } from "../contract/charts";
 import { buildSchemaReportHtml } from "./schema-report-html";
 import {
   blobToUint8,
@@ -548,6 +550,8 @@ export function renderTemplateToMermaid(rawTemplate: DiagramTemplate): string {
       !isFrameKind(n.kind as string) &&
       !POINT_KINDS.includes(n.kind as string),
   );
+  const chart = chartToMermaid(template, visible);
+  if (chart) return chart;
   const reads = template.settings?.layout?.direction ?? processReads(template);
   if (boxes.some((n) => (n.kind as string) in CLASS_KINDS) && boxes.every((n) => (n.kind as string) in CLASS_KINDS || n.kind === "uml-note")) {
     return renderTemplateToMermaidClasses(template, reads);
@@ -621,20 +625,43 @@ export function renderTemplateToMermaid(rawTemplate: DiagramTemplate): string {
   };
 
   const emitLevel = (parentId: string | null, indent: string) => {
-    for (const n of children.get(parentId) ?? []) {
-      if (n.kind === "text") continue;
-      const card = cardKindOf(n.kind as string);
-      // An open element with nothing in it is that element: Mermaid draws an empty subgraph as a stray box.
-      if (card && !children.get(n.id)?.some((c) => c.kind !== "text")) {
-        emitNode({ ...n, kind: card as DiagramNode["kind"] }, indent);
-      } else if (isFrameKind(n.kind as string)) {
-        lines.push(`${indent}subgraph ${safe(n.id)}["${oneLine(n.label).replace(/"/g, "'")}"]`);
-        emitLevel(n.id, `${indent}  `);
-        lines.push(`${indent}end`);
-      } else {
-        emitNode(n, indent);
-      }
+    for (const n of children.get(parentId) ?? []) emitOne(n, indent);
+  };
+  const emitOne = (n: DiagramNode, indent: string) => {
+    if (n.kind === "text") return;
+    const card = cardKindOf(n.kind as string);
+    // An open element with nothing in it is that element: Mermaid draws an empty subgraph as a stray box.
+    if (card && !children.get(n.id)?.some((c) => c.kind !== "text")) {
+      emitNode({ ...n, kind: card as DiagramNode["kind"] }, indent);
+    } else if (isFrameKind(n.kind as string)) {
+      lines.push(`${indent}subgraph ${safe(n.id)}["${oneLine(n.label).replace(/"/g, "'")}"]`);
+      if (isChartKind(n.kind) && n.axes) emitChart(n, `${indent}  `);
+      else emitLevel(n.id, `${indent}  `);
+      lines.push(`${indent}end`);
+    } else {
+      emitNode(n, indent);
     }
+  };
+  // A flowchart has no axes: a chart's rows (or its columns, when it has no
+  // rows) are subgraphs, and what a box is worth the other way is said under
+  // its name.
+  const emitChart = (chart: DiagramNode, indent: string) => {
+    const axes = chart.axes!;
+    const by = isBanded(axes.y) || !isBanded(axes.x) ? "y" : "x";
+    const across = by === "y" ? "x" : "y";
+    const bands = isBanded(axes[by]) ? axes[by].bands! : [];
+    const inside = children.get(chart.id) ?? [];
+    const on = new Set(chartBoxes(inside, chart.id).filter((n) => n.at && bandNamed(bands, n.at[by]) >= 0));
+    const worth = (n: DiagramNode, which: "x" | "y") => (n.at?.[which] === undefined ? [] : [`${axes[which].label ? `${axes[which].label}: ` : ""}${n.at[which]}`]);
+    const emitOn = (n: DiagramNode, under: string, words: string[]) => emitOne({ ...n, description: [n.description, ...words].filter(Boolean).join(" · ") }, under);
+    bands.forEach((band, i) => {
+      const here = [...on].filter((n) => bandNamed(bands, n.at![by]) === i);
+      if (!here.length) return;
+      lines.push(`${indent}subgraph ${safe(chart.id)}_${by}${i + 1}["${oneLine(band.name).replace(/"/g, "'")}"]`);
+      for (const n of here) emitOn(n, `${indent}  `, worth(n, across));
+      lines.push(`${indent}end`);
+    });
+    for (const n of inside) if (!on.has(n)) emitOn(n, indent, [...worth(n, "x"), ...worth(n, "y")]);
   };
   emitLevel(null, "  ");
 

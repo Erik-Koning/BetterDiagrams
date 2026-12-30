@@ -361,6 +361,15 @@ describe("what is on the slides", () => {
     expect(prstIn(example("methods/archimate-nested.json"), "either")).toBe("ellipse");
   });
 
+  it("keeps a box's words in its middle when nothing else is written in it, however many lines the slide's font takes", () => {
+    const doc = example("methods/service-blueprint.json");
+    const { deck, slides } = checkContent(doc);
+    const card = doc.nodes.find((n) => n.label === "Text: ready to collect")!;
+    const body = shapeById(slides[0]!, deck.slides[0]!.nodeShapes.get(card.id)!)[0]!.getElementsByTagNameNS(NS_A, "bodyPr")[0]!;
+    expect(body.getAttribute("anchor")).toBe("ctr");
+    expect(Math.abs(Number(body.getAttribute("tIns")) - Number(body.getAttribute("bIns")))).toBeLessThan(40_000); // about 3pt
+  });
+
   it("puts a group's frame and members in one real group, frame first", () => {
     const doc = example("swimlane-approvals.json");
     const { deck, slides } = checkContent(doc);

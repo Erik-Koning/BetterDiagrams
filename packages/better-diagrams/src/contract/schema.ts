@@ -29,17 +29,18 @@ import {
   type ZoneShape,
 } from "./zones";
 import { ALL_CLOUD_KIND_IDS, CLOUD_KIND_SHAPES } from "./cloud";
+import { chartSize, isChartKind, readCharts, settleCharts, validateAt, validateAxes, type ChartAt, type ChartAxes } from "./charts";
 import { attachedSide, reattach, settleAttached, validateAttached, type AttachedTo } from "./attached";
 import { MARKER_ROOM, markersShown, validateMarkers, type NodeMarker } from "./markers";
 import { nearestWord } from "./nearest";
 import { OWN_FRAME_KINDS, cardKindOf, defaultFrameOutline } from "./open-frames";
-import { ALL_METHOD_KIND_IDS, METHOD_CENTRED_KINDS, METHOD_KIND_SHAPES, METHOD_KIND_SIZES, METHOD_PROCESS_KINDS, METHOD_FRAME_ICONS, METHOD_SITS_ON, METHOD_STEP_KINDS, mainMethod, methodOfRelation } from "./methods";
+import { ALL_METHOD_KIND_IDS, METHOD_CENTRED_KINDS, METHOD_KIND_SHAPES, METHOD_KIND_SIZES, METHOD_PROCESS_KINDS, METHOD_QUIET_KINDS, METHOD_FRAME_ICONS, METHOD_SITS_ON, METHOD_STEP_KINDS, mainMethod, methodOfRelation } from "./methods";
 import { CAPTION_GAP, CAPTION_SIDE_GAP, captionSize, isGlyphShape, shapeInsets, type NodeShape, type ShapeInsets } from "./shapes";
 import { normalizeDate, type DiagramDate } from "./timeline";
 import { parseLlmJson } from "./json-repair";
 import { approxTextWidth, wrappedLineCount } from "./text";
 import type { NodeBrief } from "./brief";
-import { fitNodeLabels } from "./fit-labels";
+import { fitNodeLabels, fittedBox, type FitContext } from "./fit-labels";
 import { validateGates, type NodeGate } from "./gates";
 import { validateEvents, type StateEvent } from "./events";
 import { parseDuration, readCondition, type StyleCondition } from "./conditions";
@@ -126,6 +127,7 @@ export const NODE_KINDS = [
   "parallel", // gateway: every path is taken, or all are waited for — a diamond with a plus
   "inclusive", // gateway: one or more paths are taken — a diamond with a ring
   "lane", // swimlane — a container for everything one role or system does
+  "chart", // a frame whose boxes stand where their values say: a quadrant, a Wardley map, a journey map
 ] as const;
 export type NodeKind = (typeof NODE_KINDS)[number] | (string & {});
 
@@ -152,8 +154,8 @@ export function c4LevelFrom(value: unknown): C4Level | undefined {
   return (C4_LEVELS as readonly string[]).includes(singular) ? (singular as C4Level) : undefined;
 }
 
-/** Kinds with container semantics, drawn round their children, which reference them via `parentId`: a group, a lane, and an element drawn open. */
-export const CONTAINER_KINDS: readonly string[] = /* @__PURE__ */ (() => ["group", "lane", ...OWN_FRAME_KINDS])();
+/** Kinds with container semantics, drawn round their children, which reference them via `parentId`: a group, a lane, a chart, and an element drawn open. */
+export const CONTAINER_KINDS: readonly string[] = /* @__PURE__ */ (() => ["group", "lane", "chart", ...OWN_FRAME_KINDS])();
 /**
  * Kinds that are swimlanes: containers laid side by side, each as long as the
  * process, with the name along one end. What is in a lane is done by whoever
@@ -768,7 +770,8 @@ function cardTextHeight(node: WrappedText, w: number, hasIcon: boolean): number 
     : 0;
   return (
     Math.round(titleLines * fontSize * TITLE_LINE_HEIGHT) +
-    WRAP_BOX_PADDING +
+    WRAP_BOX_PADDING -
+    (METHOD_QUIET_KINDS.includes(node.kind ?? "") ? KIND_LINE_H + (node.description ? 0 : DESC_LINE_H) : 0) +
     Math.max(0, descLines - 1) * DESC_LINE_H +
     (node.date ? DATE_CHIP_H : 0) +
     markerRoom(node)
@@ -1302,7 +1305,7 @@ export const STEP_KINDS: readonly string[] = /* @__PURE__ */ (() => ["process", 
  * their words at that size, and a chart of them reads as one text.
  */
 export function isProcessKind(kind: string): boolean {
-  return PROCESS_KINDS.includes(kind);
+  return PROCESS_KINDS.includes(kind) || METHOD_QUIET_KINDS.includes(kind);
 }
 
 /** Vertical placement of a node's text block. "middle" is the default and never stored. */
@@ -1327,6 +1330,8 @@ export const DEFAULT_FONT_SIZE = 13;
 
 /** Space a wrapped title needs beyond the text itself: eyebrow, padding, chrome. */
 const WRAP_BOX_PADDING = 46;
+/** The part of it that is the line saying what kind of thing the box is. */
+const KIND_LINE_H = 14;
 
 export const EDGE_COLOR_HEX: Record<EdgeColor, string> = {
   slate: "#64748b",
@@ -1386,6 +1391,7 @@ export const KIND_DEFAULT_SIZE: Record<string, { w: number; h: number }> = /* @_
   inclusive: { w: 52, h: 52 },
   // A lane runs the length of its process.
   lane: { w: 900, h: 170 },
+  chart: { w: 720, h: 540 },
   ...METHOD_KIND_SIZES,
   ...Object.fromEntries(OWN_FRAME_KINDS.map((kind) => [kind, { w: 320, h: 240 }] as const)),
   default: { w: 170, h: 76 },
@@ -1459,6 +1465,17 @@ export interface DiagramNode {
    * Only for what is drawn as a mark (`isGlyphKind`).
    */
   attached?: AttachedTo;
+  /**
+   * On a `chart`: what runs across it and up it, each a scale or named
+   * columns or rows. See charts.ts.
+   */
+  axes?: ChartAxes;
+  /**
+   * In a `chart`: this box's value on each axis, a number on a scale and a
+   * name on columns or rows. Its `x` and `y` follow from this, whatever the
+   * document says of them.
+   */
+  at?: ChartAt;
   /**
    * Show all of the text: the label wraps across as many lines as it needs
    * instead of ellipsising on one, and on a card the description runs the
@@ -2029,6 +2046,8 @@ const NODE_KEY_MAP: Record<keyof DiagramNode, true> = {
   captionSide: true,
   markers: true,
   attached: true,
+  axes: true,
+  at: true,
   wrap: true,
   fill: true,
   outline: true,
@@ -2264,6 +2283,7 @@ Rules:
 - FLOW CHARTS: "terminator" (stadium) for start/end, "process" (plain box) for a step, "decision" (diamond) for a branch — put the question in its label and label its outgoing edges "yes"/"no" — "io" (parallelogram) for input/output, "document" (wavy foot) for a document or report, "subprocess" (doubled sides) for a step that is a process of its own. LOOPS are ordinary edges: an edge back to an earlier step draws a loop-back (label it with the condition, "no", "retry", "needs changes"), a rework loop goes out through its own step and back, and an edge whose "source"==="target" draws a retry/self loop on that one box. Never duplicate a step to avoid a loop. Use these kinds only for flow charts, processes and state machines, not architecture.
 - PROCESS MODELS (BPMN-style): "start" and "end" are small circles whose label is drawn UNDER them (name the event: "Order received"); "event" is something that happens on the way — give it the icon that says what ("clock" for a timer, "mail" for a message, "warning" for an error); the gateways "exclusive" (one path), "parallel" (all paths; use one to split and another to join) and "inclusive" (one or more) are small marked diamonds, also labelled underneath — or use "decision" when the question should sit inside the diamond. Steps are "process". What can interrupt a step (it takes too long, it fails) is an "event" on that step's edge: "attached":{"to":"<the step's id>"}, and an edge from the event to what happens then. Leave ${geo ? "the size of these glyphs alone (w=h 36-52) and " : ""}their labels short.
 - SWIMLANES: a "lane" is a container for everything one role, team or system does: one "lane" node per role, each step's parentId naming its lane, and edges crossing between lanes freely. Put the lanes of one organisation inside a "group" (the pool) when there is more than one organisation. Lanes run across the page with the flow going left to right; when the user asks for columns, set settings.layout {"direction":"down"} and the lanes stand side by side with the flow going down.${geo ? " Leave x/y/w/h off the lanes and everything in them: the lane layout sets them." : ""} Use lanes only when the user asks who does what.
+- CHARTS: a "chart" is a container whose boxes stand where their values say. Its "axes" are "quadrant" (two scales), "wardley", "journey" or "blueprint", or {"x":…,"y":…} of your own; each box in it has the chart's id as parentId and "at":{"x":…,"y":…}: a number from 0 to 1 on a scale (y going UP), the column's or row's name on named ones. NEVER give a box on a chart x, y, w or h. Use one for a quadrant, a prioritisation matrix, a Wardley map, a customer journey or a service blueprint, or when the user asks for things placed by two values.
 - STATE MACHINES: one "state" per state, "start" (label "") for the initial pseudo-state and "end" (label "") for a final one, and one edge per transition labelled "event [guard] / action". A transition from a state to itself is an edge with "source"==="target"; two states that go back and forth get two edges, one each way.
 - LANGUAGE MODELS: "lm-small" (on-device or a few B params), "lm-medium" (self-hosted mid-size), "llm" (frontier, typically hosted) — pick by the weight class the design depends on, and name the actual model in the description ("Phi-3 mini", "Llama 3 8B", "Claude Opus 5"). When the box is the cloud SERVICE hosting a model rather than the model itself, prefer that provider's own model kind where one is listed below.
 - TASKS: "task" = a unit of work, like a ticket. label = the summary; description = the detail (may span lines); "storyPoints" = the estimate as a number; "assignees" = the people's names as written ("Ana","Ravi"); "done":true only for finished work; "stage":"in-progress"|"in-review" for open work that has started; "priority":"p0"…"p3" when the user ranks urgency; ONLY when the user names their own workflow states, list them in order in settings.taskStates (["todo","doing","review","shipped"]: the first is where a task starts, the last counts as done), then a task in a state between says "stage":"review" and a task in the last says "done":true; "date" is a task's due date. "milestone" = a checkpoint (a release, a sign-off) that is reached when everything feeding it is done; give it a "date" and no assignees. A "group" of tasks is a phase or sprint; "capacity" on it caps its story points, and settings.capacity {"Name": points} caps each person's open points. An ordinary edge A→B means A is a PREREQUISITE of B (the arrow points at the next task); "relation":"dependency" marks a dependency on a task elsewhere in the plan, drawn only when either end is hovered. Use "task" only for work planning, and omit storyPoints/assignees/done when the user gives none.
@@ -2506,7 +2526,7 @@ export function validateTemplate(raw: unknown, opts: ValidateOptions = {}): Diag
       seen.add(id);
 
       const kind: NodeKind = kindSet.has(n.kind as string) ? n.kind : "service";
-      const size = KIND_DEFAULT_SIZE[kind] ?? KIND_DEFAULT_SIZE.default;
+      const size = isChartKind(kind) ? chartSize(n.axes) : (KIND_DEFAULT_SIZE[kind] ?? KIND_DEFAULT_SIZE.default);
 
       // A node lists the providers it exists on. An empty list would hide it
       // everywhere, which is never what anyone means — treat it as "always".
@@ -2538,6 +2558,7 @@ export function validateTemplate(raw: unknown, opts: ValidateOptions = {}): Diag
       const wrap = n.wrap === true;
       const markers = validateMarkers(n.markers);
       const attached = validateAttached(n.attached);
+      const at = validateAt(n.at);
 
       // Container frame styling, mirroring the zone rules exactly: an explicit
       // `opacity` beats an alpha carried on the colour, which beats the default.
@@ -2647,6 +2668,8 @@ export function validateTemplate(raw: unknown, opts: ValidateOptions = {}): Diag
         ...(captionSide ? { captionSide } : {}),
         ...(markers ? { markers } : {}),
         ...(attached ? { attached: { ...attached, to: idOf(attached.to) ?? attached.to } } : {}),
+        ...(isChartKind(kind) ? { axes: validateAxes(n.axes) } : {}),
+        ...(at ? { at } : {}),
         ...(wrap ? { wrap: true } : {}),
         // Frame styling means nothing on a leaf node — it draws its own shape.
         ...(isContainer && n.fill === false ? { fill: false } : {}),
@@ -2708,6 +2731,15 @@ export function validateTemplate(raw: unknown, opts: ValidateOptions = {}): Diag
     byId.set(n.id, n);
     if (n.attached) unplaced.delete(n.id);
   });
+  // Nor is a box on a chart: it stands on its values.
+  const onChart = (n: DiagramNode) => !!n.parentId && isChartKind(byId.get(n.parentId)?.kind) && !n.attached && !n.outside;
+  settleCharts(nodes, unplaced).forEach((n, i) => {
+    if (n !== nodes[i]) {
+      nodes[i] = n;
+      byId.set(n.id, n);
+    }
+  });
+  for (const n of nodes) if (onChart(n)) unplaced.delete(n.id);
 
   // Self-loops (source === target) are legal: a retry / iterate-until-done
   // arrow is core flow-chart vocabulary, drawn as a loop out one face and
@@ -2845,9 +2877,11 @@ export function validateTemplate(raw: unknown, opts: ValidateOptions = {}): Diag
   // on a roadmap, whose boxes are dates: a bar's width is how long it takes.
   if (settings?.nodeLabels !== "truncate" && settings?.arrange !== "roadmap") {
     // A mark on a box's edge has no place to keep and is in nobody's way: it
-    // goes back on its box once the boxes are settled.
-    const marks = nodes.some((n) => n.attached);
-    const fit = fitNodeLabels(marks ? { ...out, nodes: nodes.filter((n) => !n.attached) } : out, {
+    // goes back on its box once the boxes are settled. So does a box on a
+    // chart, on its value, which takes the size its words need by itself.
+    const charted = new Set(inCharts(nodes).map((n) => n.id));
+    const aside = charted.size > 0 || nodes.some((n) => n.attached);
+    const context: FitContext = {
       shapeOf: (kind) => kindShapes[kind] ?? "card",
       skips: (n) =>
         containerSet.has(n.kind as string) ||
@@ -2877,18 +2911,42 @@ export function validateTemplate(raw: unknown, opts: ValidateOptions = {}): Diag
         return box.w - 2 * CARD_PAD_X - 2 * wrappedTextBox(text, box.w, box.h, hasIcon, "diamond").inline;
       },
       foldAll: settings?.groupContents === "hide",
-      // With nothing placed there is no arrangement to keep: it is all laid out next.
-    }, givenBoxes, unplaced.size < nodes.length ? unplaced : undefined);
+    };
+    // With nothing placed there is no arrangement to keep: it is all laid out next.
+    const fit = fitNodeLabels(aside ? { ...out, nodes: nodes.filter((n) => !n.attached && !charted.has(n.id)) } : out, context, givenBoxes, unplaced.size < nodes.length ? unplaced : undefined);
+    const own = new Map(
+      nodes.flatMap((n) => {
+        const box = charted.has(n.id) && !n.attached ? fittedBox(n, { ...context, keepsWidth: onChart }) : null;
+        return box ? [[n.id, { ...n, ...box }] as const] : [];
+      }),
+    );
     // Once more over what grew: a box set to wrap takes its key's own place
     // and its wrapped size, as it will on every load from now on — and the
     // fit, finding everything fits, leaves it as it is.
-    if (fit) {
-      const fitted = marks ? new Map(fit.nodes.map((n) => [n.id, n])) : undefined;
-      const all = fitted ? nodes.map((n) => fitted.get(n.id) ?? n) : fit.nodes;
-      return validateTemplate({ ...out, nodes: all, edges: fit.edges, ...(fit.zones ? { zones: fit.zones } : {}) }, opts);
+    if (fit || own.size) {
+      const fitted = new Map(fit?.nodes.map((n) => [n.id, n]));
+      const all = nodes.map((n) => own.get(n.id) ?? fitted.get(n.id) ?? n);
+      return validateTemplate({ ...out, nodes: all, edges: fit?.edges ?? edges, ...(fit?.zones ? { zones: fit.zones } : {}) }, opts);
     }
   }
   return out;
+}
+
+/** The boxes that are in a chart, however deep. */
+function inCharts(nodes: readonly DiagramNode[]): DiagramNode[] {
+  if (!nodes.some((n) => isChartKind(n.kind))) return [];
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  const known = new Map<string, boolean>();
+  const inside = (n: DiagramNode): boolean => {
+    const at = known.get(n.id);
+    if (at !== undefined) return at;
+    known.set(n.id, false);
+    const parent = n.parentId ? byId.get(n.parentId) : undefined;
+    const is = !!parent && (isChartKind(parent.kind) || inside(parent));
+    known.set(n.id, is);
+    return is;
+  };
+  return nodes.filter(inside);
 }
 
 /**
@@ -3653,7 +3711,10 @@ function dressed(edge: DiagramEdge, byId: ReadonlyMap<string, DiagramNode>): Dia
   // «extend» and «include» are drawn alike, so the word stays beside a condition: "«extend» [overdue]".
   const words = typeof edge.label === "string" ? edge.label.trim() : "";
   const label = def.keyword && !words.includes(def.keyword) ? `${def.keyword} ${words}`.trim() : words;
-  return { ...relationDressing(def, ends), ...said, label } as DiagramEdge;
+  const { routing, ...dressing } = relationDressing(def, ends);
+  // Straight from place to place on a chart; anywhere else its lines go round what is in their way, as the document's do.
+  const charted = !!routing && [edge.source, edge.target].every((id) => isChartKind(byId.get(String(byId.get(String(id))!.parentId))?.kind));
+  return { ...dressing, ...(charted ? { routing } : {}), ...said, label } as DiagramEdge;
 }
 
 /**
@@ -4832,6 +4893,8 @@ export type DiagramNodeData = {
   captionSide?: CaptionSide;
   markers?: NodeMarker[];
   attached?: AttachedTo;
+  axes?: ChartAxes;
+  at?: ChartAt;
   wrap?: boolean;
   fill?: boolean;
   outline?: NodeOutline;
@@ -5314,6 +5377,8 @@ export function toReactFlow(
           ...(n.captionSide ? { captionSide: n.captionSide } : {}),
           ...(n.markers ? { markers: n.markers } : {}),
           ...(n.attached ? { attached: n.attached } : {}),
+          ...(n.axes ? { axes: n.axes } : {}),
+          ...(n.at ? { at: n.at } : {}),
           ...(n.wrap ? { wrap: true } : {}),
           ...(n.data ? { data: n.data } : {}),
           ...(n.links ? { links: n.links } : {}),
@@ -5626,6 +5691,8 @@ export function fromReactFlow(
       captionSide: n.data?.captionSide,
       markers: n.data?.markers,
       attached: n.data?.attached,
+      axes: n.data?.axes,
+      at: n.data?.at,
       wrap: n.data?.wrap,
       fill: n.data?.fill,
       outline: n.data?.outline,
@@ -5762,7 +5829,8 @@ export function fromReactFlow(
       version: 1,
       meta: opts.meta,
       ...(carriedZones.length ? { zones: carriedZones } : {}),
-      nodes: built,
+      // A box moved on a chart is worth what its new place says, before it is put on what it is worth.
+      nodes: readCharts(opts.base?.nodes ?? [], built as DiagramNode[]),
       edges: builtEdges,
       ...(carriedPaths?.length ? { paths: carriedPaths } : {}),
       ...(carriedSettings ? { settings: carriedSettings } : {}),

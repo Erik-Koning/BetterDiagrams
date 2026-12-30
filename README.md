@@ -180,7 +180,10 @@ each. **Not covered** says where a notation goes further than this package does.
 
 | Method | What it shows | How it is drawn here | Not covered |
 |---|---|---|---|
-| **Wardley map** | What users need, what that stands on, and how evolved each part is | `wardley-*` kinds in four `lane` columns, one for each stage of evolution · [example](templates/examples/methods/wardley-map.json) | A component's lane is its stage; where it stands within the lane is by hand |
+| **Wardley map** | What users need, what that stands on, and how evolved each part is | `wardley-*` kinds on a `chart` of evolution and visibility, each where its values say · [example](templates/examples/methods/wardley-map.json) |  |
+| **Quadrant chart, prioritisation matrix** | Where things stand on two scales at once | A `chart` with two axes and four named corners; a `chart-point` for each thing, placed by its values · [example](templates/examples/methods/quadrant.json) |  |
+| **Customer journey map** | What somebody does, thinks and feels at each stage | A `chart` with a column for each stage and a row for each question; `chart-note` in the cells, and a curve through the feelings · [example](templates/examples/methods/journey-map.json) |  |
+| **Service blueprint** | What a service shows its customer, and what has to happen behind it | A `chart` with a column for each step and rows parted by the lines of interaction and visibility; `chart-note` in the cells, joined by lines · [example](templates/examples/methods/service-blueprint.json) |  |
 | **Team Topologies** | Which kind each team is, and how they work together | `tt-*` kinds and the three interaction modes · [example](templates/examples/methods/team-topologies.json) |  |
 | **Opportunity solution tree, impact map, OKR tree** | How the things a team builds serve an outcome | `ost-*` kinds and the tree layout · [example](templates/examples/methods/opportunity-tree.json) |  |
 
@@ -193,8 +196,8 @@ each. **Not covered** says where a notation goes further than this package does.
 | **Software factory, agent work** | What agents are working on, and what waits for a person | Tasks with states, gates and events · [example](templates/examples/software-factory/agent-factory.json) |  |
 
 Whole frameworks such as TOGAF and Zachman are not notations: draw their diagrams with ArchiMate, BPMN
-and the entity–relationship kinds. There is no support for charts with two scaled axes (quadrants,
-technology radars), value stream maps, fishbone diagrams or Petri nets.
+and the entity–relationship kinds. There is no support for technology radars, value stream maps, fishbone diagrams or
+Petri nets.
 
 ### Method packs
 
@@ -3117,6 +3120,67 @@ C4-PlantUML draws a lane as a boundary, like a group.
 Six worked examples ship in `templates/examples/`: `methods/bpmn-refund`, `flowchart-euclid`, `bpmn-shipment`,
 `swimlane-approvals`, `state-machine-turnstile` and `automation-job-poller` (see
 `templates/README.md`).
+
+## Charts: boxes that stand where their values say
+
+A quadrant, a Wardley map, a customer journey and a service blueprint are the same thing underneath: a frame
+with two axes, where a box's place *is* what it says. That frame is kind `chart`. Its `axes` name what runs
+across (`x`) and up (`y`), and a box in it says what it is worth with `at`:
+
+```json
+{ "version": 1, "edges": [], "nodes": [
+  { "id": "map", "kind": "chart", "label": "What to build next",
+    "axes": { "use": "quadrant", "x": { "label": "Effort", "from": "Low", "to": "High" },
+              "y": { "label": "Value", "from": "Low", "to": "High" },
+              "quadrants": ["Do first", "Plan", "Fill in", "Leave"] } },
+  { "id": "offline", "kind": "chart-point", "label": "Work offline", "parentId": "map", "at": { "x": 0.86, "y": 0.88 } }
+] }
+```
+
+There is no `x`, `y`, `w` or `h` to write: places and sizes follow from the values when the document is read.
+
+**An axis** is a scale or a list. A **scale** has words at its ends (`from`, `to`), runs from 0 to 1 unless it
+says `min` and `max`, and can be cut into named stages (`"bands": [{ "name": "Genesis", "until": 0.175 }, …]`); a
+value is a number, or a stage's name for the middle of it. Up is more. **Bands** without an `until` are named columns or rows, top
+row first, and a value is a band's name. A band can have a `color`, a named `line` under it ("Line of
+visibility"), and `curve: true`, which joins its boxes, each as high as its `level` from 0 to 1.
+
+**Four are ready made**, in the Insert menu and by name in `axes` or `axes.use`:
+
+| `use` | Across | Up | What stands on it |
+|---|---|---|---|
+| `quadrant` | a scale | a scale, and four names for the corners | `chart-point` |
+| `wardley` | Evolution, in its four stages | Value chain: how visible it is to the user | `wardley-anchor`, `wardley-component` |
+| `journey` | the stages, yours to name | Doing, Thinking, Feeling (a curve), Pains, Ideas | `chart-note`, and a `chart-point` for each feeling |
+| `blueprint` | the steps, yours to name | Evidence, Customer, Front of stage, Back of stage, Support, with the lines between them | `chart-note`, joined by lines |
+
+Any kind of node can stand on a chart, and what `axes` says beside `use` replaces that part of it.
+
+**In the editor**, dragging a box changes its value, which is read out as it moves, and typing the value in the
+inspector moves the box. Double-click an empty place to add something there; double-click a column or a row to
+rename it, and press the **+** at the end of them to add one. The inspector has the rest: words, numbers, colours, order. Columns and
+rows grow to hold what is in them, and boxes whose names would run into each other on a scale are moved apart, with a mark at
+their true place. Resizing a chart keeps every value, and Tidy never moves a box off one: to every arrangement
+a chart is a single box.
+
+A Wardley map drawn in four `lane` columns, as they were before, stays as it is. Right-click one of its lanes
+and pick **Turn into a chart** to change it over in one step.
+
+```ts
+import { changeBands, chartFromLanes, putOnChart } from "@mosphere/better-diagrams";
+
+putOnChart(template, "offline", "map", { x: 0.4 });                     // a new value; the rest stays
+changeBands(template, "journey", "x", { type: "add", name: "Renew" });  // a column at the end
+chartFromLanes(template);                                               // a lane-drawn Wardley map, as a chart
+```
+
+Each gives `null` when there is nothing to do. Agents have `add_chart`, `put_on_chart` and `change_bands` in
+`build_better_diagram`. Checks list a value the chart doesn't have. **Out of the app**, every picture export and
+PowerPoint draw the chart as the canvas does, and a document that is one chart exports to Mermaid as its own
+`quadrantChart`, `journey` or `wardley-beta`; what that form has no word for (what somebody thinks at a stage) goes
+in as a comment.
+
+Four examples ship in `templates/examples/methods/`: `quadrant`, `wardley-map`, `journey-map` and `service-blueprint`.
 
 ## Task graphs
 

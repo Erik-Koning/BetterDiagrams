@@ -132,7 +132,8 @@
                   "gsn",
                   "fault-tree",
                   "causal-loop",
-                  "discovery"
+                  "discovery",
+                  "chart"
                 ]
               },
               "description": "Diagramming methods whose elements and lines the diagram may use. bpmn draws a process to the BPMN standard; dfd also covers STRIDE threat models. Default: the ones the file already uses, else none."
@@ -203,7 +204,8 @@
                   "gsn",
                   "fault-tree",
                   "causal-loop",
-                  "discovery"
+                  "discovery",
+                  "chart"
                 ]
               },
               "description": "Diagramming methods whose elements and lines the prompt teaches. bpmn draws a process to the BPMN standard; dfd also covers STRIDE threat models. Default: the ones the file already uses, else none."
@@ -358,7 +360,7 @@
           "diagrams"
         ],
         "userDescription": "Build up a Better Diagrams diagram box by box, as in the hierarchy view: boxes beside or below others, boxes moved under others, an outline, each placed beside what it hangs from.",
-        "modelDescription": "Builds up a Better Diagrams architecture diagram or task flow the way a person does in the editor's hierarchy view, and writes it back as one edit (one Undo); answers with what each operation did, the new box ids, what moved, and the layout score before and after, not the file. A line runs from what uses to what is used, so a box hangs under the boxes that lead to it. Each operation names boxes by id: add_beside (a sibling: a new box fed by what feeds id, before or after it), add_below (a new box id leads to: its child), move_under (hang id under parent: its lines in from boxes are replaced by one from parent, which keeps the first one's label; its branch comes with it), reorder (put sibling boxes in the order of ids), connect (a line from from to to), group (frame ids in a new group), add_outline (an indented list, one box per line, each line under the one it's indented under: Markdown bullets, numbers, checkboxes, headings or plain indented lines; under a box, in a frame, or at the top), open (draw box id open, with what is inside it drawn in it on this canvas: a UML node, package or component, a SysML block, a BPMN sub-process or an ArchiMate element keeps its own outline, and any other box with something in it opens as a group), close (draw box id as one box again, with what is inside it one level down), put_inside (move the boxes ids into the box frame, whether it is drawn open or closed). Every new or moved box is placed on the canvas beside what it hangs from, after its siblings; nothing else moves but to make room. Prefer this to editing the JSON for adding to or reshaping an existing diagram's hierarchy: it keeps the person's arrangement. The operations apply all together or not at all: when one can't be done (a box that isn't there, a box hung under its own branch, an id that's taken) nothing is written, and the answer says which and why; fix it and send the whole list again. A later operation may name a box an earlier one made: give it newId. Not for sequence diagrams.",
+        "modelDescription": "Builds up a Better Diagrams architecture diagram or task flow the way a person does in the editor's hierarchy view, and writes it back as one edit (one Undo); answers with what each operation did, the new box ids, what moved, and the layout score before and after, not the file. A line runs from what uses to what is used, so a box hangs under the boxes that lead to it. Each operation names boxes by id: add_beside (a sibling: a new box fed by what feeds id, before or after it), add_below (a new box id leads to: its child), move_under (hang id under parent: its lines in from boxes are replaced by one from parent, which keeps the first one's label; its branch comes with it), reorder (put sibling boxes in the order of ids), connect (a line from from to to), group (frame ids in a new group), add_outline (an indented list, one box per line, each line under the one it's indented under: Markdown bullets, numbers, checkboxes, headings or plain indented lines; under a box, in a frame, or at the top), open (draw box id open, with what is inside it drawn in it on this canvas: a UML node, package or component, a SysML block, a BPMN sub-process or an ArchiMate element keeps its own outline, and any other box with something in it opens as a group), close (draw box id as one box again, with what is inside it one level down), put_inside (move the boxes ids into the box frame, whether it is drawn open or closed), add_chart (a frame whose boxes stand on values: a quadrant, a Wardley map, a journey map, a service blueprint, or axes of its own), put_on_chart (a new box, or the one with id, worth at on a chart), change_bands (add, rename, move or remove a chart's columns or rows, its boxes going along). Every new or moved box is placed on the canvas beside what it hangs from, after its siblings; nothing else moves but to make room. Prefer this to editing the JSON for adding to or reshaping an existing diagram's hierarchy: it keeps the person's arrangement. The operations apply all together or not at all: when one can't be done (a box that isn't there, a box hung under its own branch, an id that's taken) nothing is written, and the answer says which and why; fix it and send the whole list again. A later operation may name a box an earlier one made: give it newId. Not for sequence diagrams.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -384,7 +386,10 @@
                       "add_outline",
                       "open",
                       "close",
-                      "put_inside"
+                      "put_inside",
+                      "add_chart",
+                      "put_on_chart",
+                      "change_bands"
                     ]
                   },
                   "id": {
@@ -393,7 +398,7 @@
                   },
                   "label": {
                     "type": "string",
-                    "description": "add_beside, add_below: the new box's name (required). connect: the line's words. group: the group's name."
+                    "description": "add_beside, add_below: the new box's name (required). connect: the line's words. group: the group's name. add_chart: its title. put_on_chart: the new box's name."
                   },
                   "kind": {
                     "type": "string",
@@ -401,7 +406,7 @@
                   },
                   "newId": {
                     "type": "string",
-                    "description": "add_beside, add_below, group: the new box's id, for a later operation to name. Default: made from its label."
+                    "description": "add_beside, add_below, group, add_chart, put_on_chart: the new box's id, for a later operation to name. Default: made from its label."
                   },
                   "side": {
                     "type": "string",
@@ -440,7 +445,52 @@
                   },
                   "frame": {
                     "type": "string",
-                    "description": "add_outline without under: the group or box whose inside the new top boxes go in. Default: the top of the diagram. put_inside: the box to move them into. Default: the top canvas."
+                    "description": "add_outline without under: the group or box whose inside the new top boxes go in. Default: the top of the diagram. put_inside: the box to move them into. Default: the top canvas. add_chart: the box to put the chart in. Default: the top canvas."
+                  },
+                  "axes": {
+                    "type": [
+                      "string",
+                      "object"
+                    ],
+                    "description": "add_chart: quadrant, wardley, journey, blueprint, or { \"use\"?, \"x\", \"y\", \"quadrants\"? }, each of x and y a scale { \"label\"?, \"from\"?, \"to\"?, \"min\"?, \"max\"? } or named columns or rows { \"bands\": [\"…\"] }. With \"use\": \"journey\" or \"blueprint\", give x's bands: the stages."
+                  },
+                  "chart": {
+                    "type": "string",
+                    "description": "put_on_chart, change_bands: the chart. put_on_chart leaves it out for a box that is on one already."
+                  },
+                  "at": {
+                    "type": "object",
+                    "description": "put_on_chart: what the box is worth, { \"x\", \"y\", \"level\"? }: a number on a scale (0 to 1 unless the axis says otherwise, y going up), a column's or row's name on bands, and in a row with a curve a level from 0 to 1. What it leaves out stays as it was."
+                  },
+                  "axis": {
+                    "type": "string",
+                    "enum": [
+                      "x",
+                      "y"
+                    ],
+                    "description": "change_bands: x for columns, y for rows."
+                  },
+                  "change": {
+                    "type": "string",
+                    "enum": [
+                      "add",
+                      "rename",
+                      "move",
+                      "remove"
+                    ],
+                    "description": "change_bands: what to do."
+                  },
+                  "band": {
+                    "type": "string",
+                    "description": "change_bands: the column or row to rename, move or remove, by name."
+                  },
+                  "name": {
+                    "type": "string",
+                    "description": "change_bands: the new name, for add and rename."
+                  },
+                  "after": {
+                    "type": "string",
+                    "description": "change_bands: the column or row it goes after, for add and move. Default: add at the end, move to the start."
                   }
                 },
                 "required": [

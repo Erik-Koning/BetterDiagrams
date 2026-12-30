@@ -296,6 +296,7 @@ const LIGHT_NODE_ACCENTS: Record<string, string> = {
   parallel: "#c2410c",
   inclusive: "#c2410c",
   lane: "#475569",
+  chart: "#0369a1",
   "lm-small": "#a21caf",
   "lm-medium": "#9333ea",
   llm: "#7e22ce",
@@ -736,6 +737,7 @@ type RawDrawCmd =
 // height with the same measurement the renderer lays it out with. Re-exported
 // here so the drawing code keeps reading as one module.
 import { approxTextWidth, ellipsise, wrapText, wrappedLineCount } from "../contract/text";
+import { CHART_TITLE, CHART_WASH, aimedOnChart, chartArrow, chartMarks, chartPlan, isChartKind, shiftPath, validateAxes } from "../contract/charts";
 import { levelCardSide } from "../contract/boundary-views";
 import { methodNumbers } from "../contract/method-numbers";
 import { BRIEF_ICON, BRIEF_NAME_SIZE, BRIEF_NOTE_SIZE, briefParts } from "../contract/brief";
@@ -1077,6 +1079,7 @@ function routeEdges(
       points: edge.points,
       startShape: briefOf(s.node) ? undefined : kindDef(registry, s.node.kind).shape,
       endShape: briefOf(t.node) ? undefined : kindDef(registry, t.node.kind).shape,
+      aimed: aimedOnChart(edge, s.node, t.node),
     });
   });
 }
@@ -2040,6 +2043,67 @@ export function emitTemplate(
       stamp(nodeStart, `node:${node.id}`, dayOf(nodeDates.get(node.id)));
       continue;
     }
+    if (isChartKind(node.kind)) {
+      // A chart (`.as-chart`): a plain panel, then the areas, lines and words
+      // its axes come to (`chartMarks`), the same list the canvas draws.
+      const axes = node.axes ?? validateAxes(undefined);
+      const boxes = placed.flatMap((p) => (p.node.parentId === node.id && !p.node.attached && !p.node.outside ? [{ id: p.node.id, kind: p.node.kind as string, label: p.node.label, x: p.box.x - box.x, y: p.box.y - box.y, w: p.box.width, h: p.box.height, at: p.node.at }] : []));
+      const plan = chartPlan({ label: node.label, w: box.width, h: box.height, axes }, boxes);
+      const dim = frameDim < 1 ? { alpha: frameDim } : {};
+      const lineDim = frameDim < 1 ? { strokeAlpha: frameDim } : {};
+      cmds.push({
+        op: "path",
+        d: roundedRectPath(box.x, box.y, box.width, box.height, skin.groupRadius),
+        ...(frameFill ?? (node.fill === false ? {} : (ownFill ?? { fill: palette.surface, ...(frameDim < 1 ? { fillAlpha: frameDim } : {}) }))),
+        ...(node.outline === "none" && !frameRule?.border ? {} : { stroke: frameRule?.border ?? (node.color ? frameInk : palette.border), strokeWidth: frameRule?.borderWidth ?? 1, ...lineDim, ...(frameDash && node.outline ? { dash: frameDash } : {}) }),
+      });
+      if (node.label.trim()) {
+        cmds.push({ op: "text", x: box.x + CHART_TITLE.x, y: box.y + CHART_TITLE.y, text: ellipsise(node.label, CHART_TITLE.size, "sans", box.width - 2 * CHART_TITLE.x), size: CHART_TITLE.size, font: "sans", weight: 600, color: frameRule?.text ?? palette.text, ...dim });
+      }
+      const [ox, oy] = [box.x, box.y];
+      const inkOf = (tone: "grid" | "axis" | "strong") => (tone === "grid" ? palette.border : tone === "axis" ? mix(palette.textDim, palette.border, 0.5) : palette.textDim);
+      for (const mark of chartMarks(axes, plan)) {
+        if (mark.kind === "area") {
+          cmds.push({
+            op: "path",
+            d: `M ${ox + mark.x} ${oy + mark.y} h ${mark.w} v ${mark.h} h ${-mark.w} Z`,
+            ...(mark.color ? { fill: mark.color, fillAlpha: CHART_WASH * frameDim } : { fill: palette.surface2, fillAlpha: (mark.tone === "head" ? 0.55 : 0.22) * frameDim }),
+          });
+        } else if (mark.kind === "line") {
+          const [x1, y1, x2, y2] = [ox + mark.x1, oy + mark.y1, ox + mark.x2, oy + mark.y2];
+          const ink = inkOf(mark.tone);
+          cmds.push({ op: "path", d: `M ${x1} ${y1} L ${x2} ${y2}`, stroke: ink, strokeWidth: mark.tone === "grid" ? 1 : 1.3, ...(mark.dash ? { dash: mark.dash } : {}), ...lineDim });
+          if (mark.arrow) cmds.push({ op: "path", d: chartArrow(x1, y1, x2, y2), fill: ink, ...(frameDim < 1 ? { fillAlpha: frameDim } : {}) });
+        } else if (mark.kind === "curve") {
+          cmds.push({ op: "path", d: shiftPath(mark.d, ox, oy), stroke: mark.color ?? frameInk, strokeWidth: 2.2, round: true, ...lineDim });
+        } else {
+          cmds.push({
+            op: "text",
+            x: ox + mark.x,
+            y: oy + mark.y,
+            text: mark.text,
+            size: mark.size,
+            font: "sans",
+            color: mark.color ? mix(mark.color, palette.text, 0.55) : mark.tone === "strong" ? palette.text : palette.textDim,
+            ...(mark.weight ? { weight: mark.weight } : {}),
+            ...(mark.anchor ? { anchor: mark.anchor } : {}),
+            ...(mark.rotateDeg === undefined ? {} : { rotateDeg: mark.rotateDeg }),
+            ...dim,
+          });
+        }
+      }
+      // From a box a crowd moved to where its value is.
+      for (const [id, at] of plan.marks) {
+        const p = byId.get(id);
+        if (!p) continue;
+        cmds.push({ op: "path", d: `M ${p.box.x + p.box.width / 2} ${p.box.y + p.box.height / 2} L ${ox + at.x} ${oy + at.y}`, stroke: palette.textDim, strokeWidth: 1, dash: [2, 3], ...lineDim });
+        cmds.push({ op: "circle", cx: ox + at.x, cy: oy + at.y, r: 2.5, fill: palette.textDim });
+      }
+      pushRuleMarks(frameRule, box, skin.groupRadius, "right", frameDim);
+      pushMapMark(node, box);
+      stamp(nodeStart, `node:${node.id}`, dayOf(nodeDates.get(node.id)));
+      continue;
+    }
     const ownShape = own && def.shape && def.shape !== "card" ? silhouettePath(def.shape, box.x, box.y, box.width, box.height) : undefined;
     const strip = ownShape?.contentTop ?? 0;
     const frameD = ownShape?.body ?? roundedRectPath(box.x, box.y, box.width, box.height, skin.groupRadius);
@@ -2707,7 +2771,8 @@ export function emitTemplate(
     const kindText = `${number ? `${number} ` : ""}${def.label.toUpperCase()}`;
     // After the kind: the lifecycle status, then a task's estimate.
     const pointsText = isTask && node.storyPoints !== undefined ? formatPoints(node.storyPoints).toUpperCase() : "";
-    const eyebrowTail = [number && !skin.kindEyebrow ? number : "", status ? status.toUpperCase() : "", pointsText].filter(Boolean).join(" · ");
+    const kindEyebrow = skin.kindEyebrow && !def.quiet;
+    const eyebrowTail = [number && !kindEyebrow ? number : "", status ? status.toUpperCase() : "", pointsText].filter(Boolean).join(" · ");
 
     // Text layout — mirrors the CSS classes ShapeNode applies, so an export
     // reproduces what the user arranged rather than a second interpretation.
@@ -2739,7 +2804,7 @@ export function emitTemplate(
     // The row's last item on the canvas is the `⊞ N` of a card with things
     // inside — which keeps the row in marketing too.
     const drillCount = drillCountOf(node.id);
-    const eyebrow = skin.kindEyebrow || !!eyebrowTail || hasPills || (live && isMilestone) || drillCount > 0;
+    const eyebrow = kindEyebrow || !!eyebrowTail || hasPills || (live && isMilestone) || drillCount > 0;
     const align = node.textAlign ?? defaultTextAlign(node.kind);
     const anchor = align === "center" ? "middle" : align === "right" ? "end" : "start";
     const anchorX = align === "center" ? textX + textW / 2 : align === "right" ? textX + textW : textX;
@@ -2809,7 +2874,7 @@ export function emitTemplate(
     const slack = Math.max(0, box.height - cTop - cBottom - blockH);
     // Wrapped text reads from the top, as a document does — except in a
     // diamond, which only has room for it in the middle.
-    const stepCentred = !!node.wrap && (STEP_KINDS.includes(node.kind as string) || node.kind === "io" || def.shape === "bracket") && !node.description && !node.date;
+    const stepCentred = !!node.wrap && (STEP_KINDS.includes(node.kind as string) || def.quiet || node.kind === "io" || def.shape === "bracket") && !node.description && !node.date;
     const vShift = room.centred || stepCentred
       ? slack / 2
       : rows.length || textBelow
@@ -2869,9 +2934,9 @@ export function emitTemplate(
 
     // The kind half of the eyebrow, dropped in marketing; the status half is
     // never dropped, in either mode.
-    const eyebrowKind = skin.kindEyebrow ? kindText : "";
+    const eyebrowKind = kindEyebrow ? kindText : "";
     const tail = eyebrowTail;
-    const eyebrowSep = skin.kindEyebrow ? (tail ? ` · ${tail}` : "") : tail;
+    const eyebrowSep = kindEyebrow ? (tail ? ` · ${tail}` : "") : tail;
     const eyebrowFont = skin.marketing ? "sans" : "mono";
     // After the run, the canvas's pills in its order: a milestone's Reached,
     // or a task's priority then its stage, each a faint tint of its own ink.

@@ -61,6 +61,7 @@ import type { DiagramZone } from "./zones";
 import { DEPENDENCY_RELATION } from "./tasks";
 import { captionRect, captionSides } from "./captions";
 import { frameKeyword } from "./open-frames";
+import { aimedOnChart, isChartKind } from "./charts";
 import { cardParentIdsOf, frameResolver } from "./layout-frames";
 import type { LintFinding, LintIssue, LintRuleDef, LintSeverity } from "./lint";
 
@@ -88,6 +89,8 @@ export interface SceneLine {
   edge: DiagramEdge;
   source: SceneBox;
   target: SceneBox;
+  /** It joins two places on a chart, middle to middle. */
+  aimed?: boolean;
   geo: EdgeGeometry;
   /** The drawn line, flattened. */
   samples: Pt[];
@@ -359,11 +362,13 @@ export function buildScene(
 
   const lines: SceneLine[] = drawn.map(({ edge, source, target }) => {
     const labelT = edge.labelT ?? 0.5;
+    const aimed = (edge.routing ?? routing) === "straight" && !edge.points?.length && aimedOnChart(edge, source.node, target.node);
     const geo = edgeGeometryFor(edge.routing ?? routing, asBox(source), asBox(target), labelT, {
       ...withEndSlots(fieldAnchors(edge, anchorNode(source), anchorNode(target)), slots.get(edge.id)),
       points: edge.points,
       startShape: KIND_SHAPES[source.node.kind as string],
       endShape: KIND_SHAPES[target.node.kind as string],
+      aimed,
     });
     // What runs straight out of a group behind what is in it is meant to: the
     // line that is judged starts where it comes out.
@@ -378,6 +383,7 @@ export function buildScene(
       edge,
       source,
       target,
+      ...(aimed ? { aimed } : {}),
       geo,
       samples,
       length: polylineLength(samples),
@@ -939,11 +945,13 @@ function lintScene(scene: Scene, emit: Emit): void {
         if (b.x > a.x + a.w + 10) break;
         // A mark on a box's edge is meant to be there.
         if (a.node.attached?.to === b.id || b.node.attached?.to === a.id) continue;
+        // On a chart a box is where its value is, and those of near values are near.
+        const charted = !!a.node.at && !!b.node.at && siblings(a, b);
         // Provider alternates stacked on purpose are never visible together,
         // and the scene only holds what is visible.
         if (rectsOverlap(a, b)) {
           emit("box-overlap", { message: `${name(a)} and ${name(b)} overlap`, nodeIds: [a.id, b.id] });
-        } else if (rectsOverlap(a, b, 8) && !point(a) && !point(b)) {
+        } else if (rectsOverlap(a, b, 8) && !point(a) && !point(b) && !charted) {
           emit("box-too-close", { message: `${name(a)} and ${name(b)} nearly touch`, nodeIds: [a.id, b.id] });
         }
       }
@@ -1030,6 +1038,8 @@ function lintScene(scene: Scene, emit: Emit): void {
   for (const f of frames) {
     // A swimlane is as long as its process, however little of it this role does.
     if (LANE_KINDS.includes(f.node.kind as string)) continue;
+    // What is empty on a chart says as much as what is in it.
+    if (isChartKind(f.node.kind)) continue;
     const members = boxes.filter((b) => b.ancestors[0] === f.id);
     if (!members.length) continue;
     // Lanes fill the pool they are in: its room is theirs to account for.
@@ -1250,7 +1260,7 @@ function lintScene(scene: Scene, emit: Emit): void {
       for (let j = i + 1; j < solids.length; j += 1) {
         const a = solids[i]!;
         const b = solids[j]!;
-        if (!siblings(a, b) || textual(a) || textual(b) || point(a) || point(b) || a.node.attached || b.node.attached) continue;
+        if (!siblings(a, b) || textual(a) || textual(b) || point(a) || point(b) || a.node.attached || b.node.attached || a.node.at || b.node.at) continue;
         // A box only reads as "meant to line up" with what is next to it.
         const dx = Math.abs(a.x + a.w / 2 - b.x - b.w / 2);
         const dy = Math.abs(a.y + a.h / 2 - b.y - b.h / 2);
@@ -1267,7 +1277,7 @@ function lintScene(scene: Scene, emit: Emit): void {
     const bands = (key: "x" | "y", size: "w" | "h", along: "x" | "y", span: "w" | "h") => {
       const groups = new Map<string, SceneBox[]>();
       for (const b of solids) {
-        if (textual(b) || point(b) || b.node.attached) continue;
+        if (textual(b) || point(b) || b.node.attached || b.node.at) continue;
         const k = `${b.ancestors[0] ?? ""}|${Math.round((b[key] + b[size] / 2) / 2)}`;
         const g = groups.get(k);
         if (g) g.push(b);
@@ -1402,6 +1412,8 @@ function lintScene(scene: Scene, emit: Emit): void {
   const ends = new Map<string, Array<{ at: number; room: EndRoom; line: SceneLine; box: SceneBox }>>();
   for (const l of lines) {
     if (l.source.id === l.target.id) continue;
+    // Two lines to one place on a chart meet at it, as they should.
+    if (l.aimed) continue;
     for (const [box, p, which] of [[l.source, l.samples[0]!, "start"], [l.target, l.samples[l.samples.length - 1]!, "end"]] as const) {
       const sides: Array<{ side: EdgeAnchorSide; gap: number; at: number }> = [
         { side: "left", gap: Math.abs(p.x - box.x), at: p.y },
@@ -1441,7 +1453,7 @@ function lintScene(scene: Scene, emit: Emit): void {
 
   // ── Is the canvas earning its space? ────────────────────────────────────────
   const spread = extentOf(scene);
-  if (solids.length >= 4 && spread.w * spread.h > 0) {
+  if (solids.length >= 4 && spread.w * spread.h > 0 && !frames.some((f) => isChartKind(f.node.kind))) {
     const covered = solids.reduce((sum, b) => sum + b.w * b.h, 0);
     if (covered / (spread.w * spread.h) < 0.07) {
       emit("sparse-canvas", { message: "The boxes cover very little of the canvas they are spread over" });

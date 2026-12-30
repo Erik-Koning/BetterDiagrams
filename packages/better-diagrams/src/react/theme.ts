@@ -265,6 +265,7 @@ export const LIGHT_THEME: Theme = {
     parallel: "#c2410c",
     inclusive: "#c2410c",
     lane: "#475569",
+    chart: "#475569",
     task: "#4338ca",
     milestone: "#be123c",
     metric: "#0f766e",

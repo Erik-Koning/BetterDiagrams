@@ -257,6 +257,28 @@ export function autoPlace(template: DiagramTemplate, options?: ArrangeOptions): 
 // @public
 export function badgeText(template: string, read: (path: string) => unknown): string | null;
 
+// @public (undocumented)
+export type BandChange = {
+    type: "add"; /** After this one; absent, at the end. */
+    after?: number;
+    name?: string;
+} | {
+    type: "rename";
+    index: number;
+    name: string;
+} | {
+    type: "move";
+    index: number;
+    to: number;
+} | {
+    type: "remove";
+    index: number;
+} | {
+    type: "set";
+    index: number;
+    band: Partial<Omit<ChartBand, "name" | "until">>;
+};
+
 // @public
 export function between(doc: GraphDocument, a: FieldEndpoint, b: FieldEndpoint, opts?: BetweenOptions): BetweenResult;
 
@@ -430,6 +452,9 @@ export function captionSize(label: string): {
 // @public
 export function cardKindOf(kind: string): string | undefined;
 
+// @public
+export function changeBands(template: DiagramTemplate, chartId: string, which: "x" | "y", change: BandChange): DiagramTemplate | null;
+
 // @public (undocumented)
 export interface ChangedEntry {
     fields: string[];
@@ -439,6 +464,68 @@ export interface ChangedEntry {
 
 // @public (undocumented)
 export type ChangeImpact = "breaking" | "caution" | "safe";
+
+// @public (undocumented)
+export const CHART_KIND = "chart";
+
+// @public
+export const CHART_STARTERS: ReadonlyArray<{
+    use: ChartUse;
+    label: string;
+    hint: string;
+    axes: ChartAxes;
+}>;
+
+// @public (undocumented)
+export const CHART_USES: readonly ["quadrant", "wardley", "journey", "blueprint"];
+
+// @public
+export interface ChartAt {
+    level?: number;
+    // (undocumented)
+    x?: number | string;
+    // (undocumented)
+    y?: number | string;
+}
+
+// @public (undocumented)
+export interface ChartAxes {
+    quadrants?: string[];
+    use?: ChartUse;
+    // (undocumented)
+    x: ChartAxis;
+    // (undocumented)
+    y: ChartAxis;
+}
+
+// @public (undocumented)
+export interface ChartAxis {
+    // (undocumented)
+    bands?: ChartBand[];
+    from?: string;
+    label?: string;
+    // (undocumented)
+    max?: number;
+    min?: number;
+    // (undocumented)
+    to?: string;
+}
+
+// @public (undocumented)
+export interface ChartBand {
+    color?: string;
+    curve?: boolean;
+    line?: string;
+    // (undocumented)
+    name: string;
+    until?: number;
+}
+
+// @public
+export function chartFromLanes(template: DiagramTemplate): DiagramTemplate | null;
+
+// @public (undocumented)
+export type ChartUse = (typeof CHART_USES)[number];
 
 // @public
 export interface Clock {
@@ -917,7 +1004,9 @@ export function diagramJsonSchema(options?: JsonSchemaOptions): JsonSchema;
 // @public (undocumented)
 export interface DiagramNode {
     assignees?: string[];
+    at?: ChartAt;
     attached?: AttachedTo;
+    axes?: ChartAxes;
     capacity?: number;
     captionSide?: CaptionSide;
     collapsed?: boolean;
@@ -1006,6 +1095,8 @@ export type DiagramNodeData = {
     captionSide?: CaptionSide;
     markers?: NodeMarker[];
     attached?: AttachedTo;
+    axes?: ChartAxes;
+    at?: ChartAt;
     wrap?: boolean;
     fill?: boolean;
     outline?: NodeOutline;
@@ -2704,6 +2795,9 @@ export interface InlineOptions {
 // @public (undocumented)
 export const isBoundaryNodeId: (id: string) => boolean;
 
+// @public (undocumented)
+export const isChartKind: (kind: unknown) => boolean;
+
 // @public
 export function isDbtManifest(raw: unknown): boolean;
 
@@ -3356,7 +3450,7 @@ export const METHOD_FAMILIES: readonly ["software", "process", "data", "domain",
 export const METHOD_FAMILY_NAMES: Readonly<Record<MethodFamily, string>>;
 
 // @public (undocumented)
-export const METHOD_PACK_IDS: readonly ["bpmn", "idef0", "dfd", "archimate", "uml", "sysml", "ddd", "event-storming", "wardley", "team-topologies", "agentic", "gsn", "fault-tree", "causal-loop", "discovery"];
+export const METHOD_PACK_IDS: readonly ["bpmn", "idef0", "dfd", "archimate", "uml", "sysml", "ddd", "event-storming", "wardley", "team-topologies", "agentic", "gsn", "fault-tree", "causal-loop", "discovery", "chart"];
 
 // @public
 export const METHOD_PACKS: Readonly<Record<MethodPackId, MethodPack>>;
@@ -3389,6 +3483,7 @@ export interface MethodKindDef {
     id: string;
     label: string;
     leftAligned?: boolean;
+    quiet?: boolean;
     record?: boolean;
     shape?: NodeShape;
     sitsOn?: "step" | "box";
@@ -3570,7 +3665,7 @@ export interface NestOptions {
 }
 
 // @public (undocumented)
-export const NODE_KINDS: readonly ["service", "database", "queue", "gateway", "client", "external", "actor", "icon", "system", "table", "enum", "group", "text", "point", "decision", "terminator", "io", "task", "milestone", "metric", "lm-small", "lm-medium", "llm", "process", "subprocess", "document", "state", "start", "end", "event", "exclusive", "parallel", "inclusive", "lane"];
+export const NODE_KINDS: readonly ["service", "database", "queue", "gateway", "client", "external", "actor", "icon", "system", "table", "enum", "group", "text", "point", "decision", "terminator", "io", "task", "milestone", "metric", "lm-small", "lm-medium", "llm", "process", "subprocess", "document", "state", "start", "end", "event", "exclusive", "parallel", "inclusive", "lane", "chart"];
 
 // @public
 export const NODE_LABEL_MODES: readonly ["fit", "truncate"];
@@ -4047,6 +4142,11 @@ export function putInside(t: DiagramTemplate, ids: readonly string[], holderId: 
 }) | null;
 
 // @public
+export function putOnChart(template: DiagramTemplate, nodeId: string, chartId: string, at: ChartAt, opts?: {
+    containerKinds?: readonly string[];
+}): DiagramTemplate | null;
+
+// @public
 export function reachableFrom(doc: GraphDocument, starts: readonly FieldEndpoint[], opts?: GraphOptions & {
     maxDepth?: number;
 }): ReachableResult;
@@ -4091,7 +4191,7 @@ export const RELATION_KINDS: Record<string, RelationKindDef>;
 export function relationChange(edge: Partial<DiagramEdge>, next: RelationKindDef, prev?: RelationKindDef, ends?: RelationEnds): Partial<DiagramEdge>;
 
 // @public
-export type RelationDressing = Pick<DiagramEdge, "style" | "color"> & Partial<Pick<DiagramEdge, "startHead" | "endHead" | "startLabel" | "endLabel" | "direction" | "startBadge" | "endBadge" | "start" | "end">>;
+export type RelationDressing = Pick<DiagramEdge, "style" | "color"> & Partial<Pick<DiagramEdge, "startHead" | "endHead" | "startLabel" | "endLabel" | "direction" | "startBadge" | "endBadge" | "start" | "end" | "routing">>;
 
 // @public
 export function relationDressing(def: RelationKindDef, ends?: RelationEnds): RelationDressing;
@@ -4121,6 +4221,7 @@ export interface RelationKindDef {
     keyword?: string;
     label: string;
     method?: string;
+    routing?: EdgeRouting;
     startBadge?: EndBadge;
     startHead?: EdgeHead;
     startLabel?: string;
@@ -5761,6 +5862,9 @@ export interface ValidationReport {
     issues: ValidationIssue[];
     template: DiagramTemplate;
 }
+
+// @public
+export function valueProblem(axis: ChartAxis, value: unknown): "missing" | "unknown" | "outside" | null;
 
 // @public
 export function variantSummary(v: FieldVariant): string;

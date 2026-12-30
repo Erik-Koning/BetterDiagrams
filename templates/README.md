@@ -132,7 +132,9 @@ nested: a card with ⊞ opens onto the level inside it.
 - `ai-agents`: an orchestrator, two agents, their tools and memory, a guardrail,
   an evaluator and the person it escalates to.
 - `gsn-assurance-case`, `attack-tree`, `causal-loop`
-- `wardley-map`, `team-topologies`, `opportunity-tree`
+- `quadrant`, `wardley-map`, `journey-map`, `service-blueprint`: charts, where a box's
+  place is its value. Written with values alone (`at`), the places follow.
+- `team-topologies`, `opportunity-tree`
 
 Every architecture here is also a round-trip case in
 `folder/generic.test.ts` — it must survive export → import unchanged, so a file

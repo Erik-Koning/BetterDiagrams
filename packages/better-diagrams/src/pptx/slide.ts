@@ -351,13 +351,24 @@ export function buildSlide(input: SlideInput): BuiltSlide {
       paras.push({ runs: [runOf(desc, node.description)], align, spaceBefore: lastTitle ? len(Math.max(0, want - natural)) / EMU_PER_PT : 0 });
     }
     const firstText = title ?? desc;
+    const lastText = desc ? (cmds[descAt[descAt.length - 1]!] as TextCmd) : lastTitle;
     const top = firstText ? firstText.y - textPx(firstText.size) * ASCENT - boxPx.y : 0;
+    const upright = { t: Math.max(0, top), b: 2 };
+    // With no other words in the box, its text keeps to its own middle: the
+    // slide's font may set it in fewer lines than the picture measured.
+    const alone = !cmds.some((c, i) => c.op === "text" && !titleAt.includes(i) && !descAt.includes(i));
+    if (alone && lastText) {
+      const middle = (top + lastText.y + textPx(lastText.size) * (LINE - ASCENT) - boxPx.y) / 2;
+      const half = Math.max(0, Math.min(middle, boxPx.height - middle));
+      upright.t = middle - half;
+      upright.b = boxPx.height - middle - half;
+    }
     const body = bodySp(
       paint,
       {
         paras,
-        inset: { l: textLeft - boxPx.x, t: Math.max(0, top), r: boxPx.x + boxPx.width - textRight, b: 2 },
-        anchor: firstText ? "t" : "ctr",
+        inset: { l: textLeft - boxPx.x, r: boxPx.x + boxPx.width - textRight, ...upright },
+        anchor: alone || !firstText ? "ctr" : "t",
       },
     );
     return { body, extras: [...iconEls, ...rest()] };

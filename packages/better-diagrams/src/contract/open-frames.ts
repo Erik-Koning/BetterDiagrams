@@ -67,7 +67,7 @@ export function frameKindOf(kind: string): string | undefined {
 }
 
 /** The outline a frame has when the document doesn't say: an element's own is solid, a group's dashed. */
-export const defaultFrameOutline = (kind: string): "solid" | "dashed" => (cardKindOf(kind) ? "solid" : "dashed");
+export const defaultFrameOutline = (kind: string): "solid" | "dashed" => (cardKindOf(kind) || kind === "chart" ? "solid" : "dashed");
 
 /** What an open frame's name is preceded by, where its outline doesn't say what it is: SysML's «block». */
 export function frameKeyword(kind: string): string {

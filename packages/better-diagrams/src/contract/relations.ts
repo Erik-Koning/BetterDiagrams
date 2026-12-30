@@ -21,7 +21,7 @@ import { attachedSide, markSide } from "./attached";
 import type { EndBadge } from "./line-ends";
 import { METHOD_KIND_SHAPES, METHOD_RELATION_KINDS, methodOfKind, methodOfRelation, methodRelationFor } from "./methods";
 import { isPointedShape } from "./shapes";
-import type { DiagramEdge, DiagramNode, EdgeAnchorSide, EdgeColor, EdgeDirection, EdgeHead, EdgeStyle } from "./schema";
+import type { DiagramEdge, DiagramNode, EdgeAnchorSide, EdgeColor, EdgeDirection, EdgeHead, EdgeRouting, EdgeStyle } from "./schema";
 
 export interface RelationKindDef {
   /** The legend row and the inspector option. */
@@ -48,6 +48,8 @@ export interface RelationKindDef {
    */
   startSide?: EdgeAnchorSide;
   endSide?: EdgeAnchorSide;
+  /** How its lines run, where the notation draws them one way. */
+  routing?: EdgeRouting;
   /** What the line says when nobody has written on it: "«satisfy»". */
   keyword?: string;
   /** The pack (methods.ts) it comes with: the picker and the prompts offer it with that pack. */
@@ -156,7 +158,7 @@ export const FALLBACK_RELATION: RelationKindDef = {
 
 /** The edge fields a kind can dress a line with. */
 export type RelationDressing = Pick<DiagramEdge, "style" | "color"> &
-  Partial<Pick<DiagramEdge, "startHead" | "endHead" | "startLabel" | "endLabel" | "direction" | "startBadge" | "endBadge" | "start" | "end">>;
+  Partial<Pick<DiagramEdge, "startHead" | "endHead" | "startLabel" | "endLabel" | "direction" | "startBadge" | "endBadge" | "start" | "end" | "routing">>;
 
 const MANY = /^(?:\d+\s*\.\.\s*)?[*nm]$/i;
 
@@ -197,6 +199,7 @@ export function relationDressing(def: RelationKindDef, ends?: RelationEnds): Rel
     ...(def.direction && def.direction !== "forward" ? { direction: def.direction } : {}),
     ...(def.startBadge ? { startBadge: { ...def.startBadge } } : {}),
     ...(def.endBadge ? { endBadge: { ...def.endBadge } } : {}),
+    ...(def.routing ? { routing: def.routing } : {}),
     // `auto`: Tidy is free to say where along the side, and a person to move it.
     ...(def.startSide && sided(ends?.source) ? { start: { side: def.startSide, auto: true } } : {}),
     ...(def.endSide && sided(ends?.target) ? { end: { side: def.endSide, auto: true } } : {}),

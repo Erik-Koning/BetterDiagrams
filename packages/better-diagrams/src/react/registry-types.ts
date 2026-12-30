@@ -62,6 +62,8 @@ export interface NodeKindDef {
    * outline, colour and icon, and pickers offer the card, not this.
    */
   frameOf?: string;
+  /** Its words are all it says: no line over them naming its kind. */
+  quiet?: boolean;
   /** Rendered as bare text with no box or icon. */
   annotation?: boolean;
   /**

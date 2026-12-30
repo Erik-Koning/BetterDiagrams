@@ -5,6 +5,8 @@
  * the registry as a prop. A context keeps the alternative — stuffing a copy of
  * the registry into every node's `data` — out of the serialised document.
  */
+import type { BandChange } from "../contract/chart-edit";
+import type { ChartAt } from "../contract/charts";
 import type { NodeGate } from "../contract/gates";
 import type { Notation } from "../contract/schema";
 import type { CaptionSide } from "../contract/captions";
@@ -117,6 +119,10 @@ export interface StudioContextValue {
   drillInto: (id: string, tip?: boolean) => void;
   /** Draw an element open with its parts in it, or closed again as one box. */
   toggleOpen: (id: string) => void;
+  /** Add, name, order or remove a chart's columns or rows; its boxes go along. */
+  changeChartBands: (chartId: string, which: "x" | "y", change: BandChange) => void;
+  /** Put a new box on a chart, worth this, ready to be named. */
+  addOnChart: (chartId: string, at: ChartAt, point: { x: number; y: number }) => void;
   /** Jump to the level that shows a node — a ghost's "go to definition". */
   navigateToNode: (id: string) => void;
   /**
@@ -252,6 +258,8 @@ const FALLBACK: StudioContextValue = {
   focus: null,
   drillInto: () => {},
   toggleOpen: () => {},
+  changeChartBands: () => {},
+  addOnChart: () => {},
   navigateToNode: () => {},
   childCounts: new Map(),
   renamingId: null,

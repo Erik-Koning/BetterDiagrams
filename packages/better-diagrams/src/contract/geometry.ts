@@ -20,6 +20,7 @@ import {
   documentWave,
   folderTab,
   gateHollow,
+  isCircleShape,
   isPointedShape,
   noteFold,
   octagonCut,
@@ -65,6 +66,8 @@ export interface EdgePathSpec {
   endThrough?: number;
   /** How far along a right-angle line's way its one elbow is, 0–1: lines that leave a group together turn one after another. */
   bend?: number;
+  /** A straight line from the middle of one box to the middle of the other, seen between their outlines: how a line joins two places on a chart. */
+  aimed?: boolean;
 }
 
 /** Where a line comes out of the group one of its ends is in, and how far along the line (`EdgeGeometry.at`) that is. */
@@ -1099,6 +1102,18 @@ function cubicGeometry(segments: readonly CubicSegment[], labelT: number): EdgeG
   };
 }
 
+/** Where the line from the middle of `box` to the middle of `other` leaves `box`: on its circle, or on the box round anything else. */
+function toward(box: Box, other: Box, shape: NodeShape | undefined): Pt {
+  const [rx, ry] = [box.width / 2, box.height / 2];
+  const [cx, cy] = [box.x + rx, box.y + ry];
+  const [dx, dy] = [other.x + other.width / 2 - cx, other.y + other.height / 2 - cy];
+  if (!(rx > 0) || !(ry > 0) || (!dx && !dy)) return { x: cx, y: cy };
+  const round = shape === "ellipse" || isCircleShape(shape);
+  const k = round ? 1 / Math.hypot(dx / rx, dy / ry) : 1 / Math.max(Math.abs(dx) / rx, Math.abs(dy) / ry);
+  // Boxes over each other: the line stops halfway rather than coming out of the far side.
+  return { x: cx + dx * Math.min(k, 0.5), y: cy + dy * Math.min(k, 0.5) };
+}
+
 /**
  * One entry point for both routings, so the on-screen edge and the exporters
  * can never disagree about which router an edge uses. Pass the edge's stored
@@ -1125,6 +1140,9 @@ export function edgeGeometryFor(
     return selfLoopGeometry(source, routing, labelT, spec, waypoints);
   }
 
+  if (spec?.aimed && routing === "straight" && !waypoints.length) {
+    return { ...polylineGeometry([toward(source, target, spec.startShape), toward(target, source, spec.endShape)], labelT), sides: floatingSides(source, target) };
+  }
   const out = throughGeometry(routing, source, target, labelT, spec);
   if (out) return out;
   const sides = endSides(source, target, spec);

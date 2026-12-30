@@ -112,7 +112,7 @@ describe("resolveRegistry", () => {
   it("returns the built-ins when given nothing", () => {
     const r = resolveRegistry();
     expect(r.kindOrder).toContain("service");
-    expect(r.containerKinds).toEqual(["group", "lane", ...OPENING_KINDS.map((kind) => frameKindOf(kind)!)].sort((a, b) => r.kindOrder.indexOf(a) - r.kindOrder.indexOf(b)));
+    expect(r.containerKinds).toEqual(["group", "lane", "chart", ...OPENING_KINDS.map((kind) => frameKindOf(kind)!)].sort((a, b) => r.kindOrder.indexOf(a) - r.kindOrder.indexOf(b)));
     expect(r.annotationKinds).toEqual(["text"]);
     expect(r.exporterOrder).toContain("png");
   });
@@ -172,6 +172,7 @@ describe("resolveRegistry", () => {
       "parallel",
       "inclusive",
       "lane",
+      "chart",
       "task",
       "milestone",
       "metric",

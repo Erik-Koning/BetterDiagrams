@@ -290,6 +290,8 @@ import { rerouteAfterMove, restyleLines } from "../contract/route-lines";
 import { arrangeBest, arrangeSelection, autoPlace, polishLayout, straightenLines, type LayoutCandidate } from "../contract/arrange";
 import { lintLayout } from "../contract/layout-lint";
 import { besideDates, hasRoadmapWork, isRoadmap, roadmapAxisOf, roadmapDragPatch, settleRoadmap, unscheduledEdge } from "../contract/roadmap";
+import { chartSize, hasCharts, isBanded, isChartKind, type ChartAt, type ChartAxes } from "../contract/charts";
+import { CHART_STARTERS, changeBands, chartFromLanes, roomForCharts, wardleyLanes, type BandChange } from "../contract/chart-edit";
 import { collapseJunctions, junctionTables } from "../contract/junctions";
 import {
   PRESENTATION_FORMAT,
@@ -370,6 +372,8 @@ import {
   isBundleEdge,
   shownFrom,
   applyTimelineView,
+  canvasBoxes,
+  sameCharts,
   sortByDepth,
 } from "./studio-utils";
 
@@ -1968,6 +1972,7 @@ function StudioInner({
   const [dropTargetId, setDropTargetId] = useState<string | null>(null);
   /** `toggleOpen`, for the boxes' own buttons: a ref, so their context holds still while it changes. */
   const toggleOpenRef = useRef<(id: string) => void>(() => {});
+  const changeChartBandsRef = useRef<(chartId: string, which: "x" | "y", change: BandChange) => void>(() => {});
   /** The node under the pointer — only tracked while `edgesOnHover` is on. */
   const [hoveredNodeId, setHoveredNodeId] = useState<string | null>(null);
   /** Dormant twins of the view edges, keyed by the edge object they came from. */
@@ -2538,14 +2543,20 @@ function StudioInner({
       // changed — a date in the inspector, a card added or dragged — the plan
       // is re-laid in the SAME commit: one undo step, and the host only ever
       // hears of a laid-out document. A no-op on any other document.
-      const next = askHost(settleRoadmap(edited, { containerKinds: registry.containerKinds }));
+      // And a chart that had to grow for what was put on it makes room round itself.
+      const opts = { containerKinds: registry.containerKinds };
+      const onCanvas = hasCharts(edited.nodes) ? canvasBoxes(n, edited) : edited;
+      const next = askHost(settleRoadmap(onCanvas === edited ? edited : roomForCharts(onCanvas, edited, opts), opts));
       if (next === null) {
         // Refused: the canvas already shows the edit, so put back the
         // document it was made on — what an undo does, with nothing to undo.
         materializeTemplate(notifiedRef.current);
         return;
       }
-      if (next !== edited) ({ nodes: n, edges: e } = materializeTemplate(next));
+      // The boxes of a chart stand on their values, wherever on it one was let
+      // go of: the canvas shows the document, not the hand. And the document
+      // the next edit is read against is this one.
+      if (next !== edited || onCanvas !== edited || !sameCharts(baseRef.current, next)) ({ nodes: n, edges: e } = materializeTemplate(next));
       // The snapshot carries the full document so undo can re-materialize it
       // instead of re-deriving against whatever frame is current by then —
       // undoing across a provider toggle must not re-judge (and lose) nodes.
@@ -2932,9 +2943,36 @@ function StudioInner({
     [registry],
   );
 
+  /** Put a chart on the canvas, ready made or bare, clear of what is there. */
+  const addChart = useCallback(
+    (axes: ChartAxes, label: string) => {
+      if (readOnly) return;
+      const node = freshNode("chart");
+      const size = chartSize(axes);
+      const rect = canvasRef.current?.getBoundingClientRect();
+      const middle = rect ? flow.screenToFlowPosition({ x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }) : { x: 0, y: 0 };
+      const center = Number.isFinite(middle.x) && Number.isFinite(middle.y) ? middle : { x: 0, y: 0 };
+      const taken = flow.getNodes().flatMap((n) => {
+        if (n.hidden || n.parentId || isZoneNodeId(n.id) || isBoundaryNodeId(n.id)) return [];
+        return [{ x: n.position.x, y: n.position.y, w: n.measured?.width ?? n.width ?? 0, h: n.measured?.height ?? n.height ?? 0 }];
+      });
+      node.data = { ...node.data, label, axes };
+      // Not picked: what is picked has its settings laid over the foot of the canvas, and a new chart is looked at whole.
+      node.selected = false;
+      Object.assign(node, { width: size.w, height: size.h, style: { width: size.w, height: size.h } });
+      node.position = freeSpot({ x: center.x - size.w / 2, y: center.y - size.h / 2, ...size }, taken);
+      // A frame is written before what it will hold.
+      setNodes((current) => sortByDepth([node, ...current.map((n) => ({ ...n, selected: false }))]));
+      commitLater();
+      window.setTimeout(() => fitPicture(300), 60);
+    },
+    [readOnly, freshNode, flow, setNodes, commitLater, fitPicture],
+  );
+
   const addNode = useCallback(
     (kind: string) => {
       if (readOnly) return;
+      if (isChartKind(kind)) return addChart(CHART_STARTERS[0].axes, "New chart");
       const node = freshNode(kind);
       const w = node.width!;
       const h = node.height!;
@@ -2965,7 +3003,30 @@ function StudioInner({
       if (focusId && kind !== "text") setRenamingId(node.id);
       commitLater();
     },
-    [readOnly, freshNode, flow, setNodes, commitLater, focusId, registry],
+    [readOnly, freshNode, flow, setNodes, commitLater, focusId, registry, addChart],
+  );
+
+  /** Put a box on a chart where it was double-clicked, of the kind its neighbours are, ready to be named. */
+  const addOnChart = useCallback(
+    (chartId: string, at: ChartAt, point: { x: number; y: number }) => {
+      const chart = flow.getNode(chartId);
+      const axes = (chart?.data as DiagramNodeData | undefined)?.axes;
+      if (readOnly || !chart || !axes) return;
+      const beside = flow.getNodes().filter((n) => n.parentId === chartId && !(n.data as DiagramNodeData).attached).map((n) => n.data as DiagramNodeData);
+      const curved = isBanded(axes.y) && !!axes.y.bands!.find((b) => b.name === at.y)?.curve;
+      const scaled = !isBanded(axes.x) && !isBanded(axes.y);
+      // In a row of columns a box is like the others in its row; on scales, like the last one put there.
+      const like = beside.filter((d) => scaled || d.at?.y === at.y).pop()?.kind as string | undefined;
+      const node = freshNode(like ?? (axes.use === "wardley" ? "wardley-component" : scaled || curved ? "chart-point" : "chart-note"));
+      node.data = { ...node.data, at };
+      node.position = { x: Math.round(point.x - node.width! / 2), y: Math.round(point.y - node.height! / 2) };
+      node.parentId = chartId;
+      node.zIndex = LEAF_Z_INDEX + (chart.zIndex ?? 0) + 1;
+      setNodes((current) => sortByDepth([...current.map((n) => ({ ...n, selected: false })), node]));
+      setRenamingId(node.id);
+      commitLater();
+    },
+    [readOnly, freshNode, flow, setNodes, commitLater],
   );
 
   /** Put an event on a step's edge, ready to be named: what happens if it comes up while the step runs. */
@@ -6558,6 +6619,8 @@ function StudioInner({
       if (activeDiffBase) return; // compare mode owns the canvas
       // A reader can add nothing to an empty level, so there has to be something on it.
       const doc = templateRef.current;
+      // What is in a chart is on this canvas, on its values: there is no level in it.
+      if (isChartKind(doc.nodes.find((n) => n.id === id)?.kind)) return;
       if (readOnly && !doc.nodes.some((n) => n.parentId === id) && !levelSides(doc, id, levelOptions).size) return;
       const internal = flow.getInternalNode(id);
       const reduced =
@@ -9159,6 +9222,7 @@ function StudioInner({
   // Zones share React Flow's node array but need their own inspector.
   const selectedZoneNode = singleSelected && isZoneNodeId(singleSelected.id) ? singleSelected : undefined;
   const selectedNode = singleSelected && !isZoneNodeId(singleSelected.id) ? singleSelected : undefined;
+  const inspectorAbout = `${selectedNodeIds.join()}|${selectedEdgeIds.join()}`;
   const selectedEdge = selectedEdgeIds.length === 1 ? edges.find((e) => e.id === selectedEdgeIds[0]) : undefined;
 
   /**
@@ -9811,6 +9875,27 @@ function StudioInner({
     [readOnly, registry, applyTemplate, showToast],
   );
   toggleOpenRef.current = toggleOpen;
+
+  /** A chart's columns and rows, from its own names on the canvas and from the inspector. */
+  const changeChartBands = useCallback(
+    (chartId: string, which: "x" | "y", change: BandChange) => {
+      const chart = templateRef.current.nodes.find((n) => n.id === chartId);
+      if (readOnly || !chart || chart.locked) return;
+      const next = changeBands(templateRef.current, chartId, which, change);
+      if (next) applyTemplate(next, { fit: false, select: { nodes: [chartId] } });
+    },
+    [readOnly, applyTemplate],
+  );
+  changeChartBandsRef.current = changeChartBands;
+
+  /** The four lanes of a Wardley map drawn before there were charts, and that map as a chart. */
+  const lanesMap = useMemo(() => (readOnly ? undefined : wardleyLanes(template)), [readOnly, template]);
+  const lanesToChart = useCallback(() => {
+    const next = chartFromLanes(templateRef.current);
+    if (!next) return;
+    const had = new Set(templateRef.current.nodes.map((n) => n.id));
+    if (applyTemplate(next, { select: { nodes: next.nodes.filter((n) => !had.has(n.id)).map((n) => n.id) } })) showToast("Now a chart: drag a component, or type how evolved and how visible it is");
+  }, [applyTemplate, showToast]);
 
   /** What the selected box's menu can put on its edge: what can come up while a step runs, or a port. */
   const edgeMarks = (() => {
@@ -10472,6 +10557,8 @@ function StudioInner({
       focus: focusContext,
       drillInto,
       toggleOpen: (id: string) => toggleOpenRef.current(id),
+      changeChartBands: (chartId: string, which: "x" | "y", change: BandChange) => changeChartBandsRef.current(chartId, which, change),
+      addOnChart,
       navigateToNode,
       childCounts,
       captionSides: captionSideOf,
@@ -10569,6 +10656,13 @@ function StudioInner({
       const { kind, label, attached } = n.data as DiagramNodeData;
       return !attached && !isGhostNodeId(n.id) && !isZoneNodeId(n.id) && canSitOn(mark, kind) ? [{ id: n.id, label: label || n.id }] : [];
     });
+  /** The axes of the chart every one of these stands on, or undefined. */
+  const chartUnder = (boxes: readonly Node[]): ChartAxes | undefined => {
+    const parent = boxes[0]?.parentId;
+    if (!parent || boxes.some((n) => n.parentId !== parent)) return undefined;
+    const data = nodes.find((n) => n.id === parent)?.data as DiagramNodeData | undefined;
+    return data && isChartKind(data.kind) ? data.axes : undefined;
+  };
   /** The node inspector for one box: every setting, or the hierarchy's small form. */
   const nodeInspectorFor = (node: Node, compact = false) => (
     <NodeInspector
@@ -10584,6 +10678,7 @@ function StudioInner({
       editFieldId={editField?.nodeId === node.id ? editField.fieldId : undefined}
       onEditFieldFocused={() => setEditField(null)}
       hosts={edgeHostsFor((node.data as DiagramNodeData).kind)}
+      onChart={chartUnder([node])}
       viewFieldsCount={selectedFieldCount}
       onViewFields={(nodeId) => setFieldGrid({ nodeId })}
       assigneeOptions={assigneeNames}
@@ -10818,6 +10913,24 @@ function StudioInner({
                     <div className="as-menu__hint">{hint}</div>
                   </button>
                 ))}
+                <div className="as-menu__sep" role="separator" />
+                {/* A chart: what is in it stands on its values. */}
+                {CHART_STARTERS.map(({ use, label, hint, axes }) => (
+                  <button
+                    key={use}
+                    type="button"
+                    role="menuitem"
+                    className="as-menu__item"
+                    onClick={() => {
+                      addChart(axes, `New ${label[0]!.toLowerCase()}${label.slice(1)}`);
+                      setOpenMenu(null);
+                    }}
+                  >
+                    <div className="as-menu__label">{label}</div>
+                    <div className="as-menu__hint">{hint}</div>
+                  </button>
+                ))}
+                <div className="as-menu__sep" role="separator" />
                 <button
                   type="button"
                   role="menuitem"
@@ -13306,7 +13419,7 @@ function StudioInner({
               const kind = (selectedNode.data as DiagramNodeData).kind as string;
               const row = hierarchyRowSiblings(hierarchy, id).map((c) => c.id);
               return (
-                <InspectorBar collapsed={inspectorCollapsed} onToggle={toggleInspector} summary={inspectorSummary}>
+                <InspectorBar about={inspectorAbout} collapsed={inspectorCollapsed} onToggle={toggleInspector} summary={inspectorSummary}>
                   {nodeInspectorFor(selectedNode, !hierarchyInspectorFull)}
                   <HierarchyBuildSection
                     frame={!!kindDef(registry, kind).container}
@@ -13332,7 +13445,7 @@ function StudioInner({
           !activeDiffBase &&
           ui.inspector &&
           selectedNodeIds.every((id) => hierarchy.cellOf[id] === id) ? (
-            <InspectorBar collapsed={inspectorCollapsed} onToggle={toggleInspector} summary={inspectorSummary}>
+            <InspectorBar about={inspectorAbout} collapsed={inspectorCollapsed} onToggle={toggleInspector} summary={inspectorSummary}>
               <HierarchyMultiSection count={selectedNodeIds.length} onGroup={() => hierarchyBuild.group(selectedNodeIds)} onDelete={deleteSelection} />
             </InspectorBar>
           ) : null}
@@ -13342,12 +13455,14 @@ function StudioInner({
               fewer controls than selecting one. */}
           {multiSelected && !readOnly && !activeDiffBase && !canvasAway && !levelPick && ui.inspector ? (
             <InspectorBar
+              about={inspectorAbout}
               collapsed={inspectorCollapsed}
               onToggle={toggleInspector}
               summary={inspectorSummary}
             >
               <MultiInspector
                 nodes={selectedDocNodes}
+                onChart={chartUnder(selectedDocNodes)}
                 edges={selectedEdges}
                 zoneIds={selectedZoneIds}
                 registry={registry}
@@ -13382,7 +13497,7 @@ function StudioInner({
           {/* Several neighbours from other levels, which no form here edits:
               where they stand, and the ways to take them off the level. */}
           {placedHere.length > 1 && !multiSelected && !selectedEdge && !selectedZoneNode && !readOnly && !activeDiffBase && !canvasAway && !levelPick && ui.inspector ? (
-            <InspectorBar collapsed={inspectorCollapsed} onToggle={toggleInspector} summary={inspectorSummary}>
+            <InspectorBar about={inspectorAbout} collapsed={inspectorCollapsed} onToggle={toggleInspector} summary={inspectorSummary}>
               <InspectorSection caption="Selection">
                 <span className="as-inspector__count">{inspectorSummary}</span>
               </InspectorSection>
@@ -13401,6 +13516,7 @@ function StudioInner({
 
           {(selectedNode || selectedEdge || selectedZoneNode) && !multiSelected && !readOnly && !activeDiffBase && !canvasAway && !levelPick && ui.inspector ? (
             <InspectorBar
+              about={inspectorAbout}
               collapsed={inspectorCollapsed}
               onToggle={toggleInspector}
               summary={inspectorSummary}
@@ -13979,7 +14095,10 @@ function StudioInner({
                       close={closeContext}
                     />
                     {/* What a double-click does, for a box with nothing in it too. */}
-                    {contextMenu.kind === "node" && selectedDocNodeIds.length === 1 ? (
+                    {contextMenu.kind === "node" && selectedDocNodeIds.length === 1 && lanesMap?.some((lane) => lane.id === selectedDocNodeIds[0]) ? (
+                      <ContextItem label="Turn into a chart" hint="Wardley map" onPick={lanesToChart} close={closeContext} />
+                    ) : null}
+                    {contextMenu.kind === "node" && selectedDocNodeIds.length === 1 && !isChartKind(template.nodes.find((n) => n.id === selectedDocNodeIds[0])?.kind) ? (
                       <ContextItem
                         label="Open its level"
                         hint={

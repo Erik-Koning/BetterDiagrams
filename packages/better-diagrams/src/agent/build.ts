@@ -2,10 +2,10 @@
  * build.ts — a diagram built up by an agent the way a person builds one in
  * the hierarchy view: by box id, a box beside another, a box below one, a
  * box hung under another, siblings put in order, a line, a group, an
- * indented outline, a box drawn open or closed, a box put inside another. Each
+ * indented outline, a box drawn open or closed, a box put inside another, a chart and what stands on it. Each
  * is the library's own edit (addSibling, addConnected, moveUnder,
  * reorderSiblings, connectBoxes, groupBoxes, addOutline, openInPlace,
- * closeToCard, putInside), so what is added or moved gets a place on the canvas beside what it hangs from, and
+ * closeToCard, putInside, putOnChart, changeBands), so what is added or moved gets a place on the canvas beside what it hangs from, and
  * nothing else moves but to make room.
  *
  * The operations go in all together or not at all: one that can't be done
@@ -19,11 +19,14 @@ import { addSibling } from "../contract/add-sibling";
 import { connectBoxes, groupBoxes, moveUnder, reorderSiblings } from "../contract/hierarchy-edit";
 import { LAYOUT_RULES } from "../contract/layout-lint";
 import { closeToCard, openInPlace, putInside } from "../contract/nesting";
+import { CHART_USES, bandNamed, isBanded, isChartKind, scaleOf, validateAt, validateAxes, valueProblem, type ChartAt, type ChartAxes } from "../contract/charts";
+import { CHART_STARTERS, changeBands, putOnChart, roomForCharts, type BandChange } from "../contract/chart-edit";
+import { placeAdded } from "../contract/place-added";
 import { cardKindOf } from "../contract/open-frames";
 import { addOutline, parseOutline } from "../contract/outline";
 import type { DiagramTemplate } from "../contract/schema";
 import { isGlyphShape } from "../contract/shapes";
-import { ownVocabulary, type OwnVocabulary } from "../contract/schema";
+import { ownVocabulary, validateTemplate, type OwnVocabulary } from "../contract/schema";
 import { plainJson } from "../disk/format";
 import { isDiagram } from "../disk/store";
 import { resolveRegistry } from "../react/registry";
@@ -33,7 +36,7 @@ import { checkDiagram } from "./check";
 import { count, errorsIn, listed, measure, type AgentHost } from "./host";
 
 /** What the build tool can do, each by box id. */
-export const BUILD_OPS = ["add_beside", "add_below", "move_under", "reorder", "connect", "group", "add_outline", "open", "close", "put_inside"] as const;
+export const BUILD_OPS = ["add_beside", "add_below", "move_under", "reorder", "connect", "group", "add_outline", "open", "close", "put_inside", "add_chart", "put_on_chart", "change_bands"] as const;
 export type BuildOpName = (typeof BUILD_OPS)[number];
 
 export interface BuildRequest {
@@ -136,7 +139,7 @@ function opsOf(ops: unknown): unknown[] {
 }
 
 /** Each operation, applied to the document as the ones before it left it. */
-function applyOp(doc: DiagramTemplate, input: unknown, options: { kinds: ReturnType<typeof kindsOf>; gaps: { rankGap?: number; nodeGap?: number } }): Step {
+function applyOp(doc: DiagramTemplate, input: unknown, options: { kinds: ReturnType<typeof kindsOf>; gaps: { rankGap?: number; nodeGap?: number }; own: OwnVocabulary }): Step {
   if (!input || typeof input !== "object" || Array.isArray(input)) throw new Refused('each operation is an object with an "op"');
   const op = input as Record<string, unknown>;
   const name = op.op;
@@ -312,6 +315,77 @@ function applyOp(doc: DiagramTemplate, input: unknown, options: { kinds: ReturnT
         moved: [...result.put, ...result.moved],
       };
     }
+    case "add_chart": {
+      const label = text("label") ?? "";
+      const said = op.axes ?? op.use;
+      if (said === undefined) throw new Refused(`give axes: a ready-made chart (${CHART_USES.join(", ")}), or {"x":…,"y":…}, each a scale {"label","from","to"} or {"bands":["…","…"]}`);
+      if (typeof said === "string" && !(CHART_USES as readonly string[]).includes(said)) throw new Refused(`no ready-made chart is called ${JSON.stringify(said)}: they are ${CHART_USES.join(", ")}`);
+      const axes = said === "quadrant" ? CHART_STARTERS[0].axes : validateAxes(said);
+      const frame = op.frame === undefined || op.frame === null || op.frame === "" ? null : box("frame");
+      const asked = freshId();
+      const id = asked ?? freeId(doc, "chart");
+      const withIt = validateTemplate({ ...doc, nodes: [...doc.nodes, { id, label, kind: "chart", axes, ...(frame ? { parentId: frame } : {}) }] }, options.own.options);
+      const placed = doc.nodes.length ? placeAdded(withIt, [id], { containerKinds }).template : withIt;
+      const moved = placedOf(doc, placed);
+      return { doc: placed, said: `added the chart ${id}, ${axisWords(axes)}${along(moved)}`, created: [id], moved };
+    }
+    case "put_on_chart": {
+      const chartId = op.chart === undefined || op.chart === null || op.chart === "" ? undefined : box("chart");
+      const existing = op.id === undefined || op.id === null || op.id === "" ? undefined : box("id");
+      const chart = byId.get(chartId ?? byId.get(existing ?? "")?.parentId ?? "");
+      if (!chart || !isChartKind(chart.kind)) throw new Refused(chartId ? `${chartId} is a ${JSON.stringify(byId.get(chartId)!.kind)}, not a chart` : existing ? `${existing} isn't on a chart: give chart, the one to put it on` : "give chart, the chart to put it on");
+      const at = validateAt(op.at);
+      if (!at) throw new Refused(`give at, what it is worth: ${valueWords(chart.axes!)}`);
+      for (const which of ["x", "y"] as const) {
+        const axis = chart.axes![which];
+        const problem = at[which] === undefined ? null : valueProblem(axis, at[which]);
+        if (problem === "unknown") throw new Refused(`${JSON.stringify(at[which])} isn't ${isBanded(axis) ? (which === "x" ? "a column" : "a row") : "a value"} of ${chart.id}: ${valueWords(chart.axes!)}`);
+        if (problem === "outside") throw new Refused(`${at[which]} is off the scale of ${chart.id}, which runs from ${scaleOf(axis).min} to ${scaleOf(axis).max}`);
+      }
+      if (existing) {
+        const next = putOnChart(doc, existing, chart.id, at, { containerKinds });
+        if (!next) throw new Refused(byId.get(existing)!.locked ? `${existing} is locked` : `${existing} can't go on ${chart.id}`);
+        const moved = placedOf(doc, next).filter((id) => id !== existing);
+        return { doc: next, said: `put ${existing} on ${chart.id} at ${worthWords(next, existing)}${along(moved)}`, created: [], moved: [existing, ...moved] };
+      }
+      const label = text("label", true)!;
+      const asked = freshId();
+      const id = asked ?? freeId(doc, label);
+      const banded = isBanded(chart.axes!.y);
+      const row = banded ? chart.axes!.y.bands![Math.max(0, bandNamed(chart.axes!.y.bands, at.y))] : undefined;
+      const kind = text("kind") !== undefined ? kindFor() : chart.axes!.use === "wardley" ? "wardley-component" : (!banded && !isBanded(chart.axes!.x)) || row?.curve ? "chart-point" : "chart-note";
+      const withIt = roomForCharts(doc, validateTemplate({ ...doc, nodes: [...doc.nodes, { id, label, kind, parentId: chart.id, at }] }, options.own.options), { containerKinds });
+      const moved = placedOf(doc, withIt).filter((m) => m !== chart.id);
+      return { doc: withIt, said: `added ${id} to ${chart.id} at ${worthWords(withIt, id)}${along(moved)}`, created: [id], moved };
+    }
+    case "change_bands": {
+      const chart = byId.get(box("chart"))!;
+      if (!isChartKind(chart.kind)) throw new Refused(`${chart.id} is a ${JSON.stringify(chart.kind)}, not a chart`);
+      const axis = text("axis", true);
+      if (axis !== "x" && axis !== "y") throw new Refused(`axis is x (columns) or y (rows), not ${JSON.stringify(axis)}`);
+      const bands = chart.axes![axis].bands ?? [];
+      const named = (key: string): number => {
+        const name = text(key, true)!;
+        const i = bandNamed(bands, name);
+        if (i < 0) throw new Refused(`${chart.id} has no ${axis === "x" ? "column" : "row"} called ${JSON.stringify(name)}${bands.length ? `: it has ${bands.map((b) => b.name).join(", ")}` : ""}`);
+        return i;
+      };
+      const what = text("change", true);
+      const after = () => (text("after") === undefined ? undefined : named("after"));
+      let change: BandChange;
+      if (what === "add") change = { type: "add", name: text("name", true)!, ...(after() === undefined ? {} : { after: after()! }) };
+      else if (what === "rename") change = { type: "rename", index: named("band"), name: text("name", true)! };
+      else if (what === "remove") change = { type: "remove", index: named("band") };
+      else if (what === "move") {
+        const from = named("band");
+        const past = after();
+        change = { type: "move", index: from, to: past === undefined ? 0 : past < from ? past + 1 : past };
+      } else throw new Refused(`change is add, rename, move or remove, not ${JSON.stringify(what)}`);
+      const next = changeBands(doc, chart.id, axis, change);
+      if (!next) throw new Refused(what === "remove" ? "a chart keeps at least one" : "that changes nothing");
+      const moved = placedOf(doc, next).filter((id) => id !== chart.id);
+      return { doc: next, said: `${axis === "x" ? "columns" : "rows"} are now ${next.nodes.find((n) => n.id === chart.id)!.axes![axis].bands!.map((b) => b.name).join(", ")}${along(moved)}`, created: [], moved };
+    }
     case "add_outline": {
       const outline = text("text", true)!;
       const items = parseOutline(outline);
@@ -354,6 +428,33 @@ function usualKind(doc: DiagramTemplate, plain: (kind: string) => boolean, besid
   return best;
 }
 
+/** An id made from a name, that nothing in the document has. */
+function freeId(doc: DiagramTemplate, name: string): string {
+  const taken = new Set([...doc.nodes.map((n) => n.id), ...doc.edges.map((e) => e.id)]);
+  const base = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "box";
+  let id = base;
+  for (let i = 2; taken.has(id); i++) id = `${base}-${i}`;
+  return id;
+}
+
+/** What a chart's values can be, for an agent choosing one. */
+function valueWords(axes: ChartAxes): string {
+  const one = (which: "x" | "y") => {
+    const axis = axes[which];
+    const { min, max } = scaleOf(axis);
+    return isBanded(axis) ? `${which} is one of ${axis.bands!.map((b) => JSON.stringify(b.name)).join(", ")}` : `${which} is a number from ${min}${axis.from ? ` (${axis.from})` : ""} to ${max}${axis.to ? ` (${axis.to})` : ""}`;
+  };
+  return `${one("x")}; ${one("y")}`;
+}
+
+const axisWords = (axes: ChartAxes): string => valueWords(axes).replace("x is", "whose x is").replace("; y is", " and y is");
+
+/** What a box on a chart is worth, in words. */
+function worthWords(doc: DiagramTemplate, id: string): string {
+  const at: ChartAt = doc.nodes.find((n) => n.id === id)?.at ?? {};
+  return [at.x, at.y, ...(at.level === undefined ? [] : [`level ${at.level}`])].join(", ");
+}
+
 /** An operation in a few words, for the answer. */
 function opName(input: unknown): string {
   if (!input || typeof input !== "object") return JSON.stringify(input);
@@ -373,6 +474,12 @@ function opName(input: unknown): string {
       return `${op.op} ${s("id")}`;
     case "put_inside":
       return `put_inside ${Array.isArray(op.ids) ? op.ids.join(", ") : s("ids")}${typeof op.frame === "string" && op.frame ? ` → ${op.frame}` : ""}`;
+    case "add_chart":
+      return `add_chart ${typeof op.label === "string" ? JSON.stringify(op.label) : "?"}`;
+    case "put_on_chart":
+      return `put_on_chart ${typeof op.id === "string" ? op.id : typeof op.label === "string" ? JSON.stringify(op.label) : "?"}`;
+    case "change_bands":
+      return `change_bands ${s("chart")} ${s("change")}`;
     case "reorder":
     case "group":
       return `${op.op} ${Array.isArray(op.ids) ? op.ids.join(", ") : s("ids")}`;
@@ -417,7 +524,7 @@ export async function buildDiagram(
   const moved = new Set<string>();
   ops.forEach((input, i) => {
     try {
-      const step = applyOp(doc, input, { kinds, gaps });
+      const step = applyOp(doc, input, { kinds, gaps, own: read.own });
       doc = step.doc;
       done.push(`${i + 1}. ${opName(input)}: ${step.said}.`);
       created.push(...step.created);

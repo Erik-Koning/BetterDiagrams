@@ -24,6 +24,7 @@
  * element either way, and the boxes round it make room and close up again.
  */
 import { attachedTo, reattach } from "./attached";
+import { isChartKind } from "./charts";
 import { fitNodeLabels } from "./fit-labels";
 import { roomOnly } from "./insert-on-line";
 import { cardKindOf, frameKindOf } from "./open-frames";
@@ -327,7 +328,7 @@ function parentsFirst(nodes: DiagramTemplate["nodes"]): DiagramTemplate["nodes"]
 /** The frame round what closed up, taken in by as much, keeping the room its boxes left on each side. */
 function snug(before: DiagramTemplate, after: DiagramTemplate, parentId: string | null, containers: ReadonlySet<string>): DiagramTemplate {
   const parent = parentId ? after.nodes.find((n) => n.id === parentId) : undefined;
-  if (!parent || parent.locked || !containers.has(parent.kind as string) || parent.kind === "lane") return after;
+  if (!parent || parent.locked || !containers.has(parent.kind as string) || parent.kind === "lane" || isChartKind(parent.kind as string)) return after;
   const holds = (n: DiagramTemplate["nodes"][number]) => n.parentId === parentId && !n.outside;
   const reach = (t: DiagramTemplate) => {
     const kids = t.nodes.filter((n) => holds(n) && !n.attached);

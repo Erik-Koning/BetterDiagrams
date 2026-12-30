@@ -24,6 +24,8 @@ import type { CSSProperties, KeyboardEvent, MouseEvent as ReactMouseEvent, Synth
 import { fieldKey } from "../contract/fields";
 import { defaultFrameOutline, frameKeyword } from "../contract/open-frames";
 import { SvgIcon } from "./icons";
+import { chartPlan, isChartKind } from "../contract/charts";
+import { ChartFrame, chartFloor } from "./ChartFrame";
 import { useStudio, type NodeDecoration } from "./context";
 import { groupRuleClasses, groupRuleVars, nodeRuleClasses, nodeRuleVars } from "./rule-style";
 import { titleFitWidth } from "../contract/fit-labels";
@@ -445,14 +447,14 @@ export const ShapeNode = memo(function ShapeNode({
   // Otherwise double-click opens the box: what is in it, what feeds it, what
   // it offers and what it runs on. An empty one opens too, as the place where
   // its breakdown starts. A glyph (an event, a gateway) is a mark with a name
-  // and has no inside, so there it is the name that opens; everywhere else
-  // that is F2 or Enter. A viewer only opens what has something to see, which
+  // and has no inside, and a note on a chart is only its words, so there it is
+  // the name that opens; everywhere else that is F2 or Enter. A viewer only opens what has something to see, which
   // `drillInto` looks at when it is asked.
   const scopeGhost = isGhostNodeId(id);
   const childCount = scopeGhost ? 0 : (childCounts.get(id) ?? 0);
   const onDoubleClick = scopeGhost
     ? () => navigateToNode(ghostSourceId(id))
-    : childCount > 0 || !glyph
+    : childCount > 0 || !(glyph || def.quiet)
       ? () => drillInto(id, childCount === 0)
       : !readOnly
         ? () => setRenamingId(id)
@@ -512,7 +514,7 @@ export const ShapeNode = memo(function ShapeNode({
         : null);
   // A step's wrapped name sits in the middle of its box, as its one line
   // does: there is nothing under it to read on to.
-  const stepCentred = !!data.wrap && (STEP_KINDS.includes(data.kind) || data.kind === "io" || shape === "bracket") && !data.description && !data.date;
+  const stepCentred = !!data.wrap && (STEP_KINDS.includes(data.kind) || def.quiet || data.kind === "io" || shape === "bracket") && !data.description && !data.date;
 
   // The document node this card stands for — a ghost's rows and its place
   // in a reachable set belong to the real thing.
@@ -613,6 +615,7 @@ export const ShapeNode = memo(function ShapeNode({
     // reference or a search hit marks rows only and fades nothing.
     marksTables(highlightFields) && !nodeMarked(highlightFields, docId) ? "as-node--unmarked" : "",
     data.status ? `as-node--status-${data.status}` : "",
+    def.quiet ? "as-node--quiet" : "",
     isTask ? "as-node--task" : "",
     isMilestone ? "as-node--milestone" : "",
     done ? "as-node--done" : "",
@@ -1461,6 +1464,29 @@ export const GroupNode = memo(function GroupNode({ id, data, selected, draggable
     />
   );
 
+  // A chart is never smaller than its columns, rows and boxes come to; and while
+  // it is resized what is in it stays on its value, not where it was.
+  const chart = isChartKind(data.kind);
+  const chartNodes = chart ? getNodes().filter((n) => n.parentId === id && !(n.data as DiagramNodeData).attached) : [];
+  const chartLive = chartNodes.map((n) => ({ id: n.id, kind: (n.data as DiagramNodeData).kind as string, label: (n.data as DiagramNodeData).label, x: n.position.x, y: n.position.y, w: n.width ?? 0, h: n.height ?? 0, at: (n.data as DiagramNodeData).at }));
+  const chartMin = chart ? chartFloor(data.axes, data.label, chartLive) : null;
+  const chartResizer = chartMin ? (
+    <NodeResizer
+      isVisible={handles.visible}
+      minWidth={chartMin.w}
+      minHeight={chartMin.h}
+      onResizeStart={handles.onResizeStart}
+      onResize={(_event, params) => {
+        const { places } = chartPlan({ label: data.label, w: params.width, h: params.height, axes: data.axes }, chartLive);
+        setNodes((current) => current.map((n) => (places.has(n.id) ? { ...n, position: places.get(n.id)! } : n)));
+      }}
+      onResizeEnd={() => {
+        handles.onResizeEnd();
+        requestCommit(undefined, [id, ...chartLive.map((b) => b.id)]);
+      }}
+    />
+  ) : null;
+
   if (LANE_KINDS.includes(data.kind)) {
     // A swimlane: a plain band the length of its process, its name along one
     // end — up the left of a lane that runs across, over the top of one that
@@ -1497,6 +1523,47 @@ export const GroupNode = memo(function GroupNode({ id, data, selected, draggable
             />
           </div>
         </div>
+      </>
+    );
+  }
+
+  if (isChartKind(data.kind)) {
+    const chartStyle = {
+      ...decoStyle,
+      "--as-group-fill": data.fill === false ? "transparent" : tinted && (data.fillColor || data.opacity !== undefined) ? fill : "var(--as-surface)",
+      "--as-group-ink": data.color || "var(--as-border)",
+      "--as-group-outline": data.outline ?? "solid",
+      ...groupRuleVars(rule),
+    } as CSSProperties;
+    return (
+      <>
+        {chartResizer}
+        <ConnectHandles hidden={readOnly} />
+        <ChartFrame
+          id={id}
+          data={data}
+          width={width ?? 720}
+          height={height ?? 540}
+          hostRef={handles.hostRef}
+          className={`${selected ? " as-group--selected" : ""}${data.status ? ` as-node--status-${data.status}` : ""}${decoClass}`}
+          style={chartStyle}
+          still={readOnly || !!data.locked || scopeGhost}
+        >
+          <InlineName
+            id={id}
+            className="as-group__name"
+            value={data.label}
+            title={draggable && !readOnly ? `${data.label || "Chart"} — drag here to move the chart, double-click to rename it` : data.label}
+            onCommit={(label) => {
+              updateNodeData(id, { label });
+              requestCommit();
+            }}
+          />
+          <DateChip date={data.date} inline prefix="Lands" overdue={isOverdue(data.date, data.status, today)} />
+          {teamBadge}
+          <RuleBadges badges={rule?.badges} />
+          <DecorationBadge deco={deco} />
+        </ChartFrame>
       </>
     );
   }

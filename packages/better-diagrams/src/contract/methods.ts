@@ -42,6 +42,7 @@ export const METHOD_PACK_IDS = [
   "fault-tree",
   "causal-loop",
   "discovery",
+  "chart",
 ] as const;
 export type MethodPackId = (typeof METHOD_PACK_IDS)[number];
 
@@ -72,6 +73,8 @@ export interface MethodKindDef {
   step?: boolean;
   /** Its substance is its rows (`fields`): a class, a block. */
   record?: boolean;
+  /** Its words are all it says: no line over them naming its kind. */
+  quiet?: boolean;
   /** Default size, where it isn't an ordinary card's. */
   size?: { w: number; h: number };
 }
@@ -456,13 +459,14 @@ const packs: Record<MethodPackId, MethodPack> = /* @__PURE__ */ (() => ({
       { id: "wardley-pipeline", label: "Pipeline", hint: "a component made of several at different stages, its children", accent: "#94a3b8", size: { w: 180, h: 48 } },
     ],
     relations: [
-      { id: "wardley-needs", label: "Needs", description: "From a component to what it depends on, further down the chain", style: "solid", color: "slate", direction: "none" },
-      { id: "wardley-evolves", label: "Evolves to", description: "From where a component is to where it is going", style: "dashed", color: "rose", endHead: "arrow" },
+      { id: "wardley-needs", label: "Needs", description: "From a component to what it depends on, further down the chain", style: "solid", color: "slate", direction: "none", routing: "straight" },
+      { id: "wardley-evolves", label: "Evolves to", description: "From where a component is to where it is going", style: "dashed", color: "rose", endHead: "arrow", routing: "straight" },
     ],
     guide: [
-      'A Wardley map: up and down is how visible a component is to the user, left to right is how evolved it is. The four stages are four "lane" nodes, in this order: "Genesis", "Custom built", "Product (+rental)", "Commodity (+utility)", with settings.layout {"direction":"down"} so they stand side by side as columns.',
-      'Every "wardley-component" has the lane of its stage as its parentId; the "wardley-anchor" goes in the lane above what it needs. A "wardley-needs" edge runs from each component to what it depends on, so the anchor ends up at the top and the utilities at the bottom.',
-      'Movement is a second "wardley-component" in a later lane with "status":"planned", and a "wardley-evolves" edge to it.',
+      'A Wardley map is one "chart" node, {"id":"map","kind":"chart","label":"…","axes":"wardley"}, and every other node is on it: "parentId":"map" and "at":{"x":…,"y":…}, with NEVER x, y, w or h. "x" is how evolved the component is: Genesis up to 0.17, Custom built to 0.4, Product (+rental) to 0.7, Commodity (+utility) from there to 1. "y" is how visible it is to the user, 0 to 1.',
+      'The "wardley-anchor" is highest, near 0.95. A "wardley-needs" edge runs from each component to what it depends on, which stands lower than it does; utilities such as power are near 0.1. Give components that share a stage different values of x, so their names have room.',
+      'Movement is a second "wardley-component" with the same "y" further right, "status":"planned", and a "wardley-evolves" edge to it.',
+      'A map that is already drawn in four "lane" columns stays that way: put what you add in the lane of its stage.',
     ],
   },
   "team-topologies": {
@@ -610,6 +614,27 @@ const packs: Record<MethodPackId, MethodPack> = /* @__PURE__ */ (() => ({
       "The same kinds draw an impact map or an OKR tree: the goal, who can move it, how, and what to deliver.",
     ],
   },
+  chart: {
+    id: "chart",
+    label: "Charts and maps",
+    names: ["quadrant", "quadrant chart", "2x2", "two by two", "journey map", "customer journey", "user journey", "service blueprint", "experience map", "prioritisation matrix", "prioritization matrix"],
+    prefix: "chart-",
+    color: "#38bdf8",
+    loose: true,
+    kinds: [
+      { id: "chart-point", label: "Point", hint: "a thing with a value on each axis: a dot, its name beside it", accent: "#38bdf8", shape: "dot", size: { w: 16, h: 16 } },
+      { id: "chart-note", label: "Note", hint: "something said in a cell: what is done, thought, shown or wrong", accent: "#94a3b8", quiet: true, size: { w: 156, h: 48 } },
+    ],
+    relations: [],
+    guide: [
+      'A "chart" node is a frame whose boxes stand where their values say. Its "axes" say what runs across (x) and up (y). Each box in it has the chart\'s id as its parentId and "at":{"x":…,"y":…}, and NEVER x, y, w or h: places and sizes follow from the values.',
+      'An axis is a SCALE, {"label":"Effort","from":"Low","to":"High"}, where a box\'s value is a number between 0 and 1 (or between the axis\'s own "min" and "max"), y going UP; or BANDS, {"bands":["Search","Book","Ride"]}, named columns (x) or rows (y, top first), where a box\'s value is the band\'s name.',
+      'QUADRANT: "axes":{"use":"quadrant","x":{"label":"Effort","from":"Low","to":"High"},"y":{"label":"Value","from":"Low","to":"High"},"quadrants":["Do first","Plan","Fill in","Leave"]}; the four names are top left, top right, bottom left, bottom right. One "chart-point" for each thing, spread over the whole scale.',
+      'JOURNEY MAP: "axes":{"use":"journey","x":{"bands":[the stages, in order]}}. Its rows are "Doing", "Thinking", "Feeling", "Pains" and "Ideas". Put a "chart-note" or two in each cell that has something to say, and in "Feeling" one "chart-point" a stage, its label the feeling in a word or two and "at":{"x":stage,"y":"Feeling","level":0 (worst) to 1 (best)}: a curve joins them.',
+      'SERVICE BLUEPRINT: "axes":{"use":"blueprint","x":{"bands":[the steps, in order]}}. Its rows are "Evidence", "Customer", "Front of stage", "Back of stage" and "Support". "chart-note" nodes, one or two to a cell, with an edge from each to what it sets off, along a row or to the row under it.',
+      'Any other rows, columns or scales: leave out "use" and give both axes. A band may be {"name":"Pains","color":"#fb7185"}, with "line":"Line of visibility" to draw a named line under it. Any kind of node can stand on a chart, a chart can stand beside other boxes, and edges join its boxes like any others.',
+    ],
+  },
 }))();
 
 // Every table made from the packs is marked pure, so that a bundle that never
@@ -709,6 +734,9 @@ export const METHOD_CENTRED_KINDS: readonly string[] = /* @__PURE__ */ PACKS.fla
   pack.kinds.flatMap((kind) => (kind.shape === "ellipse" || (pack.centred && !kind.record && !kind.leftAligned) ? [kind.id] : [])),
 );
 
+/** The pack kinds that say only their own words: see `MethodKindDef.quiet`. */
+export const METHOD_QUIET_KINDS: readonly string[] = /* @__PURE__ */ PACKS.flatMap((pack) => pack.kinds.flatMap((kind) => (kind.quiet ? [kind.id] : [])));
+
 /** The pack kinds that are steps in a procedure, and those of them that are plain steps: see `PROCESS_KINDS` and `STEP_KINDS`. */
 export const METHOD_PROCESS_KINDS: readonly string[] = /* @__PURE__ */ PACKS.flatMap((pack) => (pack.process ? pack.kinds.map((kind) => kind.id) : []));
 /** What stands beside what it is joined to: see `MethodKindDef.beside`. */
@@ -754,7 +782,7 @@ export function mainMethod(template: { nodes: ReadonlyArray<{ kind: string }> })
   const plain = new Map<string, number>();
   let drawn = 0;
   for (const { kind } of template.nodes) {
-    if (kind === "group" || kind === "lane" || kind === "text" || kind === "point") continue;
+    if (kind === "group" || kind === "lane" || kind === "chart" || kind === "text" || kind === "point") continue;
     drawn += 1;
     const pack = KIND_PACK.get(kind);
     if (pack) counts.set(pack, (counts.get(pack) ?? 0) + 1);
@@ -861,7 +889,10 @@ export const METHODS: readonly MethodDef[] = [
   { id: "fault-tree", name: "Fault tree, attack tree", family: "systems", pack: "fault-tree", use: "What combination of causes leads to a failure, or to a breach", how: "`ft-*` kinds with AND and OR gates", example: "methods/attack-tree", gap: "Probabilities are written, not computed" },
   { id: "gsn", name: "Assurance case (GSN)", family: "systems", pack: "gsn", use: "Why a system, or an AI model, is safe enough: claims down to evidence", how: "`gsn-*` kinds; the checks find a claim with no evidence", example: "methods/gsn-assurance-case", gap: "No modules or patterns" },
   { id: "causal-loop", name: "Causal loop diagram", family: "systems", pack: "causal-loop", use: "The feedback that makes a system behave as it does", how: "`cl-*` kinds; + and − at the lines' ends", example: "methods/causal-loop" },
-  { id: "wardley", name: "Wardley map", family: "strategy", pack: "wardley", use: "What users need, what that stands on, and how evolved each part is", how: "`wardley-*` kinds in four `lane` columns, one for each stage of evolution", example: "methods/wardley-map", gap: "A component's lane is its stage; where it stands within the lane is by hand" },
+  { id: "wardley", name: "Wardley map", family: "strategy", pack: "wardley", use: "What users need, what that stands on, and how evolved each part is", how: "`wardley-*` kinds on a `chart` of evolution and visibility, each where its values say", example: "methods/wardley-map" },
+  { id: "quadrant", name: "Quadrant chart, prioritisation matrix", family: "strategy", pack: "chart", use: "Where things stand on two scales at once", how: "A `chart` with two axes and four named corners; a `chart-point` for each thing, placed by its values", example: "methods/quadrant" },
+  { id: "journey-map", name: "Customer journey map", family: "strategy", pack: "chart", use: "What somebody does, thinks and feels at each stage", how: "A `chart` with a column for each stage and a row for each question; `chart-note` in the cells, and a curve through the feelings", example: "methods/journey-map" },
+  { id: "service-blueprint", name: "Service blueprint", family: "strategy", pack: "chart", use: "What a service shows its customer, and what has to happen behind it", how: "A `chart` with a column for each step and rows parted by the lines of interaction and visibility; `chart-note` in the cells, joined by lines", example: "methods/service-blueprint" },
   { id: "team-topologies", name: "Team Topologies", family: "strategy", pack: "team-topologies", use: "Which kind each team is, and how they work together", how: "`tt-*` kinds and the three interaction modes", example: "methods/team-topologies" },
   { id: "opportunity-tree", name: "Opportunity solution tree, impact map, OKR tree", family: "strategy", pack: "discovery", use: "How the things a team builds serve an outcome", how: "`ost-*` kinds and the tree layout", example: "methods/opportunity-tree" },
   { id: "task-graph", name: "Task graph (PERT, critical path)", family: "delivery", use: "What has to be done before what", how: "`task` and `milestone`; the critical path is lit", example: "task-flow", gap: "The critical path is worked out from points, not from dates; no slack" },

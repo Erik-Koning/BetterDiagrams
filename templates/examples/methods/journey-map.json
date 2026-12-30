@@ -1,0 +1,465 @@
+{
+  "version": 1,
+  "nodes": [
+    {
+      "id": "journey",
+      "label": "Borrowing a first e-book from the library",
+      "kind": "chart",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "axes": {
+        "use": "journey",
+        "x": {
+          "label": "Stage",
+          "bands": [
+            {
+              "name": "Hear of it"
+            },
+            {
+              "name": "Join"
+            },
+            {
+              "name": "Find a book"
+            },
+            {
+              "name": "Read"
+            },
+            {
+              "name": "Return"
+            }
+          ]
+        },
+        "y": {
+          "bands": [
+            {
+              "name": "Doing"
+            },
+            {
+              "name": "Thinking"
+            },
+            {
+              "name": "Feeling",
+              "curve": true,
+              "color": "#38bdf8"
+            },
+            {
+              "name": "Pains",
+              "color": "#fb7185"
+            },
+            {
+              "name": "Ideas",
+              "color": "#34d399"
+            }
+          ]
+        }
+      },
+      "x": 0,
+      "y": 0,
+      "w": 1104,
+      "h": 695,
+      "fontSize": 13
+    },
+    {
+      "id": "poster",
+      "label": "Sees a poster by the tills",
+      "kind": "chart-note",
+      "icon": "none",
+      "description": "",
+      "parentId": "journey",
+      "zoneId": null,
+      "at": {
+        "x": "Hear of it",
+        "y": "Doing"
+      },
+      "wrap": true,
+      "x": 160,
+      "y": 135,
+      "w": 156,
+      "h": 53,
+      "fontSize": 13
+    },
+    {
+      "id": "card",
+      "label": "Types in a card number",
+      "kind": "chart-note",
+      "icon": "none",
+      "description": "",
+      "parentId": "journey",
+      "zoneId": null,
+      "at": {
+        "x": "Join",
+        "y": "Doing"
+      },
+      "wrap": true,
+      "x": 348,
+      "y": 103,
+      "w": 156,
+      "h": 53,
+      "fontSize": 13
+    },
+    {
+      "id": "pin",
+      "label": "Asks for a new PIN",
+      "kind": "chart-note",
+      "icon": "none",
+      "description": "",
+      "parentId": "journey",
+      "zoneId": null,
+      "at": {
+        "x": "Join",
+        "y": "Doing"
+      },
+      "wrap": true,
+      "x": 348,
+      "y": 166,
+      "w": 156,
+      "h": 53,
+      "fontSize": 13
+    },
+    {
+      "id": "browse",
+      "label": "Looks through what is free now",
+      "kind": "chart-note",
+      "icon": "none",
+      "description": "",
+      "parentId": "journey",
+      "zoneId": null,
+      "at": {
+        "x": "Find a book",
+        "y": "Doing"
+      },
+      "wrap": true,
+      "x": 536,
+      "y": 94,
+      "w": 156,
+      "h": 71,
+      "fontSize": 13
+    },
+    {
+      "id": "hold",
+      "label": "Puts a hold on one that isn't",
+      "kind": "chart-note",
+      "icon": "none",
+      "description": "",
+      "parentId": "journey",
+      "zoneId": null,
+      "at": {
+        "x": "Find a book",
+        "y": "Doing"
+      },
+      "wrap": true,
+      "x": 536,
+      "y": 175,
+      "w": 156,
+      "h": 53,
+      "fontSize": 13
+    },
+    {
+      "id": "reads",
+      "label": "Reads on the bus",
+      "kind": "chart-note",
+      "icon": "none",
+      "description": "",
+      "parentId": "journey",
+      "zoneId": null,
+      "at": {
+        "x": "Read",
+        "y": "Doing"
+      },
+      "x": 724,
+      "y": 137,
+      "w": 156,
+      "h": 48,
+      "fontSize": 13
+    },
+    {
+      "id": "back",
+      "label": "It goes back by itself",
+      "kind": "chart-note",
+      "icon": "none",
+      "description": "",
+      "parentId": "journey",
+      "zoneId": null,
+      "at": {
+        "x": "Return",
+        "y": "Doing"
+      },
+      "wrap": true,
+      "x": 912,
+      "y": 135,
+      "w": 156,
+      "h": 53,
+      "fontSize": 13
+    },
+    {
+      "id": "free",
+      "label": "Is it really free?",
+      "kind": "chart-note",
+      "icon": "none",
+      "description": "",
+      "parentId": "journey",
+      "zoneId": null,
+      "at": {
+        "x": "Hear of it",
+        "y": "Thinking"
+      },
+      "x": 160,
+      "y": 263,
+      "w": 156,
+      "h": 48,
+      "fontSize": 13
+    },
+    {
+      "id": "why",
+      "label": "Why do I need a PIN?",
+      "kind": "chart-note",
+      "icon": "none",
+      "description": "",
+      "parentId": "journey",
+      "zoneId": null,
+      "at": {
+        "x": "Join",
+        "y": "Thinking"
+      },
+      "wrap": true,
+      "x": 348,
+      "y": 260,
+      "w": 156,
+      "h": 53,
+      "fontSize": 13
+    },
+    {
+      "id": "wait",
+      "label": "Three weeks is a long wait",
+      "kind": "chart-note",
+      "icon": "none",
+      "description": "",
+      "parentId": "journey",
+      "zoneId": null,
+      "at": {
+        "x": "Find a book",
+        "y": "Thinking"
+      },
+      "wrap": true,
+      "x": 536,
+      "y": 260,
+      "w": 156,
+      "h": 53,
+      "fontSize": 13
+    },
+    {
+      "id": "fines",
+      "label": "No fines, then",
+      "kind": "chart-note",
+      "icon": "none",
+      "description": "",
+      "parentId": "journey",
+      "zoneId": null,
+      "at": {
+        "x": "Return",
+        "y": "Thinking"
+      },
+      "x": 912,
+      "y": 263,
+      "w": 156,
+      "h": 48,
+      "fontSize": 13
+    },
+    {
+      "id": "lost",
+      "label": "Nobody remembers a PIN",
+      "kind": "chart-note",
+      "icon": "none",
+      "description": "",
+      "parentId": "journey",
+      "zoneId": null,
+      "at": {
+        "x": "Join",
+        "y": "Pains"
+      },
+      "wrap": true,
+      "x": 348,
+      "y": 485,
+      "w": 156,
+      "h": 71,
+      "fontSize": 13
+    },
+    {
+      "id": "mixed",
+      "label": "Books you can't have yet are mixed in",
+      "kind": "chart-note",
+      "icon": "none",
+      "description": "",
+      "parentId": "journey",
+      "zoneId": null,
+      "at": {
+        "x": "Find a book",
+        "y": "Pains"
+      },
+      "wrap": true,
+      "x": 536,
+      "y": 485,
+      "w": 156,
+      "h": 71,
+      "fontSize": 13
+    },
+    {
+      "id": "byMail",
+      "label": "Sign in with a link by email",
+      "kind": "chart-note",
+      "icon": "none",
+      "description": "",
+      "parentId": "journey",
+      "zoneId": null,
+      "at": {
+        "x": "Join",
+        "y": "Ideas"
+      },
+      "wrap": true,
+      "x": 348,
+      "y": 597,
+      "w": 156,
+      "h": 53,
+      "fontSize": 13
+    },
+    {
+      "id": "now",
+      "label": "Show what can be read today first",
+      "kind": "chart-note",
+      "icon": "none",
+      "description": "",
+      "parentId": "journey",
+      "zoneId": null,
+      "at": {
+        "x": "Find a book",
+        "y": "Ideas"
+      },
+      "wrap": true,
+      "x": 536,
+      "y": 588,
+      "w": 156,
+      "h": 71,
+      "fontSize": 13
+    },
+    {
+      "id": "next",
+      "label": "Offer the next in the series",
+      "kind": "chart-note",
+      "icon": "none",
+      "description": "",
+      "parentId": "journey",
+      "zoneId": null,
+      "at": {
+        "x": "Return",
+        "y": "Ideas"
+      },
+      "wrap": true,
+      "x": 912,
+      "y": 597,
+      "w": 156,
+      "h": 53,
+      "fontSize": 13
+    },
+    {
+      "id": "f1",
+      "label": "Curious",
+      "kind": "chart-point",
+      "icon": "none",
+      "description": "",
+      "parentId": "journey",
+      "zoneId": null,
+      "at": {
+        "x": "Hear of it",
+        "y": "Feeling",
+        "level": 0.6
+      },
+      "x": 230,
+      "y": 384,
+      "w": 16,
+      "h": 16,
+      "fontSize": 13
+    },
+    {
+      "id": "f2",
+      "label": "Annoyed",
+      "kind": "chart-point",
+      "icon": "none",
+      "description": "",
+      "parentId": "journey",
+      "zoneId": null,
+      "at": {
+        "x": "Join",
+        "y": "Feeling",
+        "level": 0.15
+      },
+      "x": 418,
+      "y": 416,
+      "w": 16,
+      "h": 16,
+      "fontSize": 13
+    },
+    {
+      "id": "f3",
+      "label": "Let down",
+      "kind": "chart-point",
+      "icon": "none",
+      "description": "",
+      "parentId": "journey",
+      "zoneId": null,
+      "at": {
+        "x": "Find a book",
+        "y": "Feeling",
+        "level": 0.35
+      },
+      "x": 606,
+      "y": 402,
+      "w": 16,
+      "h": 16,
+      "fontSize": 13
+    },
+    {
+      "id": "f4",
+      "label": "Delighted",
+      "kind": "chart-point",
+      "icon": "none",
+      "description": "",
+      "parentId": "journey",
+      "zoneId": null,
+      "at": {
+        "x": "Read",
+        "y": "Feeling",
+        "level": 0.95
+      },
+      "x": 794,
+      "y": 359,
+      "w": 16,
+      "h": 16,
+      "fontSize": 13
+    },
+    {
+      "id": "f5",
+      "label": "Relieved",
+      "kind": "chart-point",
+      "icon": "none",
+      "description": "",
+      "parentId": "journey",
+      "zoneId": null,
+      "at": {
+        "x": "Return",
+        "y": "Feeling",
+        "level": 0.75
+      },
+      "x": 982,
+      "y": 373,
+      "w": 16,
+      "h": 16,
+      "fontSize": 13
+    }
+  ],
+  "edges": [],
+  "meta": {
+    "title": "Borrowing a first e-book from the library"
+  }
+}

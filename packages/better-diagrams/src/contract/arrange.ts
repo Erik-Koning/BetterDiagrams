@@ -1900,7 +1900,7 @@ function drawnBox(n: DiagramNode, leaf: boolean): { x: number; y: number; w: num
  */
 export function polishLayout(template: DiagramTemplate, options: PolishOptions = {}): DiagramTemplate {
   // What is said about a box stays where it was put: only what is on its edge has no place of its own.
-  if (template.nodes.some((n) => n.outside || n.attached)) return besideOutside(template, options.frames, (doc, frames) => polishLayout(doc, { ...options, frames }), options.containerKinds, { marksOnly: true });
+  if (template.nodes.some((n) => n.outside || n.attached || n.at)) return besideOutside(template, options.frames, (doc, frames) => polishLayout(doc, { ...options, frames }), options.containerKinds, { marksOnly: true });
   const prefs = resolvePrefs(template, options);
   const containerKinds = options.containerKinds ?? CONTAINER_KINDS;
   const alignWithin = options.alignWithin ?? 12;
@@ -2344,7 +2344,7 @@ export function arrangeSelection(
   const cardParents = cardParentIdsOf(template, options.containerKinds ?? CONTAINER_KINDS);
   const byParent = new Map<string, DiagramNode[]>();
   for (const n of template.nodes) {
-    if (!wanted.has(n.id) || n.locked || n.outside || n.attached) continue;
+    if (!wanted.has(n.id) || n.locked || n.outside || n.attached || n.at) continue;
     const key = n.parentId ? `group\u0000${n.parentId}` : n.zoneId && zoneById.has(n.zoneId) ? `zone\u0000${n.zoneId}` : "";
     const group = byParent.get(key);
     if (group) group.push(n);

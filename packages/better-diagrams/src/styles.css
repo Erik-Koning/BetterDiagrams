@@ -4219,6 +4219,172 @@ input.as-lane__name {
   text-overflow: ellipsis;
 }
 
+/* ── A chart ─────────────────────────────────────────────────────────────── */
+/* A plain panel with its axes, bands and words drawn on it (`chartMarks`), and
+   its boxes on their values. The bar over it is its title and what it moves by. */
+.as-chart__marks {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.as-chart__area--plot {
+  fill: color-mix(in srgb, var(--as-surface-2) 22%, transparent);
+}
+
+.as-chart__area--head {
+  fill: color-mix(in srgb, var(--as-surface-2) 55%, transparent);
+}
+
+.as-chart__area--own {
+  fill-opacity: 0.09;
+}
+
+.as-chart__line line {
+  stroke: var(--as-border);
+  stroke-width: 1px;
+}
+
+.as-chart__line--axis line {
+  stroke: color-mix(in srgb, var(--as-text-dim) 50%, var(--as-border));
+  stroke-width: 1.3px;
+}
+
+.as-chart__line--strong line {
+  stroke: var(--as-text-dim);
+  stroke-width: 1.3px;
+}
+
+.as-chart__line path {
+  fill: color-mix(in srgb, var(--as-text-dim) 50%, var(--as-border));
+}
+
+.as-chart__curve {
+  fill: none;
+  stroke: var(--as-node-accent);
+  stroke-width: 2.2px;
+  stroke-linecap: round;
+}
+
+.as-chart__text {
+  fill: var(--as-text-dim);
+  font-family: var(--as-font, inherit);
+}
+
+.as-chart__text--strong {
+  fill: var(--as-text);
+}
+
+.as-chart__lead line {
+  stroke: var(--as-text-dim);
+  stroke-dasharray: 2 3;
+}
+
+.as-chart__lead circle {
+  fill: var(--as-text-dim);
+}
+
+/* While a box is dragged: where it is, and what that is worth. */
+.as-chart__cell {
+  fill: color-mix(in srgb, var(--as-accent) 12%, transparent);
+  stroke: var(--as-accent);
+}
+
+.as-chart__cross {
+  stroke: var(--as-accent);
+  stroke-dasharray: 4 3;
+}
+
+.as-chart__pill {
+  fill: var(--as-accent);
+}
+
+.as-chart__pilltext {
+  fill: var(--as-accent-ink);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.as-root .as-chart > .as-group__label {
+  top: 0;
+  left: 0;
+  box-sizing: border-box;
+  width: 100%;
+  padding: 10px 20px 0;
+  align-items: flex-start;
+  border: 0;
+  background: none;
+  color: var(--as-text);
+  font-family: inherit;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.as-chart__add {
+  position: absolute;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 1px solid var(--as-border);
+  border-radius: 9px;
+  background: var(--as-surface);
+  color: var(--as-text-dim);
+  font-size: 13px;
+  line-height: 14px;
+  cursor: pointer;
+  opacity: 0;
+  pointer-events: auto;
+}
+
+.react-flow__node:hover > .as-chart .as-chart__add,
+.react-flow__node.selected > .as-chart .as-chart__add,
+.as-chart__add:focus-visible {
+  opacity: 1;
+}
+
+.as-chart__add:hover {
+  border-color: var(--as-accent);
+  color: var(--as-accent);
+}
+
+.as-chart__headfield {
+  position: absolute;
+  z-index: 5;
+  box-sizing: border-box;
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid var(--as-accent);
+  border-radius: 6px;
+  background: var(--as-surface);
+  color: var(--as-text);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  text-align: center;
+  pointer-events: auto;
+}
+
+.as-inspector .as-input.as-chartfield {
+  width: 150px;
+}
+
+.as-inspector .as-input.as-chartfield--narrow {
+  width: 84px;
+}
+
+.as-chartvalue {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--as-text-dim);
+  font-size: 0.75rem;
+}
+
+.as-chartvalue--wrong .as-input {
+  border-color: var(--as-danger, #dc2626);
+}
+
 /* ── An element drawn open ───────────────────────────────────────────────── */
 /* A UML node with what runs on it, an ArchiMate process with its steps: the
    element's own outline, solid, in its colour, with its name at the top left
@@ -8973,11 +9139,14 @@ input.as-brief__name {
 /* The kind's name is what the icon already says. The status and the drill
    badge beside it are not, so the row stays for those — and collapses when
    the name was all it had. */
+.as-node--quiet .as-node__kindname,
+.as-node--quiet .as-node__statussep,
 .as-root--marketing .as-node__kindname,
 .as-root--marketing .as-node__statussep {
   display: none;
 }
 
+.as-node--quiet .as-node__kind:not(:has(.as-node__status, .as-node__drill, .as-node__points, .as-node__number)),
 .as-root--marketing .as-node__kind:not(:has(.as-node__status, .as-node__drill, .as-node__points, .as-node__priority, .as-node__stage, .as-node__reached, .as-node__number)) {
   display: none;
 }

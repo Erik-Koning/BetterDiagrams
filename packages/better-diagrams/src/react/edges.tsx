@@ -23,6 +23,7 @@
  *   - on a selected edge, drag an endpoint to pin where it attaches — or drop
  *     it on another node to re-attach the edge there
  */
+import { aimedOnChart } from "../contract/charts";
 import { kindDef, type ResolvedRegistry } from "./registry-types";
 import { memo, useCallback, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
 import {
@@ -251,6 +252,9 @@ function useEndSlots(id: string, notation: Notation | undefined): EndSlots {
 }
 
 /** The outline a line's end meets: a node's own, or none for one drawn as an icon and a name. */
+/** What a node on the canvas is worth, and the chart it is on. */
+const chartPlace = (node: { data: unknown; parentId?: string } | undefined) => node && { at: (node.data as DiagramNodeData).at, parentId: node.parentId };
+
 const shapeOf = (registry: ResolvedRegistry, data: DiagramNodeData | undefined) =>
   data?.brief ? undefined : kindDef(registry, data?.kind as string).shape;
 
@@ -368,6 +372,7 @@ export const LabeledEdge = memo(function LabeledEdge({
       points: data?.points,
       startShape: shapeOf(registry, sourceNode?.data as DiagramNodeData | undefined),
       endShape: shapeOf(registry, targetNode?.data as DiagramNodeData | undefined),
+      aimed: aimedOnChart(data, chartPlace(sourceNode), chartPlace(targetNode)),
     };
   };
 

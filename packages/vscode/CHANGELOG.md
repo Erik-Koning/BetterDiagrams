@@ -12,6 +12,10 @@
   round its parts, in its own outline: right-click it for **Open in place**, or press O, and again to close it.
   `#betterDiagramsBuild` does the same for agents.
 - **Ports and junctions** for UML, SysML and ArchiMate. Right-click a component or a block to put a port on its edge.
+- **Charts.** A quadrant, a Wardley map, a customer journey and a service blueprint, under Insert. A box stands where
+  its value says: drag it to change the value, or type the value to move it. `#betterDiagramsBuild` can add one, put
+  boxes on it and change its columns and rows.
+- **Fixed:** double-clicking a box could type into the inspector that opened under the pointer.
 - **Fixed:** ⌘S while a box is being named saves the name too. The file was saved without it.
 - **Fixed:** PowerPoint reported some exported decks as damaged and lost the slide.
 

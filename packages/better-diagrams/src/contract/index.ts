@@ -582,6 +582,10 @@ export type { SurroundingFrame } from "./through";
 export { nestContents, inlineContents, openInPlace, putInside, closeToCard } from "./nesting";
 export type { NestOptions, InlineOptions, OpenedOrClosed } from "./nesting";
 export { OPENING_KINDS, cardKindOf, frameKindOf } from "./open-frames";
+export { CHART_KIND, CHART_USES, isChartKind, valueProblem } from "./charts";
+export type { ChartAt, ChartAxes, ChartAxis, ChartBand, ChartUse } from "./charts";
+export { CHART_STARTERS, changeBands, chartFromLanes, putOnChart } from "./chart-edit";
+export type { BandChange } from "./chart-edit";
 export {
   BOUNDARY_NODE_PREFIX,
   GHOST_NODE_PREFIX,

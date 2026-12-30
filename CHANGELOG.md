@@ -35,6 +35,15 @@ All notable changes to `@mosphere/better-diagrams`. The public API is pinned in
   inside; `archimate-junction` and `archimate-or-junction` join lines of one relationship. Shapes `dot`, `square`.
 - Three examples: `uml-deployment`, `archimate-nested`, `sysml-internal-block`.
 
+- **Charts: boxes that stand where their values say.** A `chart` frame has two `axes`, each a scale or named columns
+  or rows, and a box in it says `at: { x, y }`. Drag a box and its value changes; type the value and the box moves.
+  Four are ready made, in the Insert menu and for an agent: **quadrant**, **Wardley map**, **customer journey** and
+  **service blueprint**. Tidy leaves every box on its value. Kinds `chart-point` and `chart-note`.
+- `putOnChart`, `changeBands` and `chartFromLanes` from code; `add_chart`, `put_on_chart` and `change_bands` are steps
+  of the agents' build tool. A Wardley map drawn in lanes stays as it is, and turns into a chart from the menu of a lane.
+- **Mermaid** gets `quadrantChart`, `journey` or `wardley-beta` for a document that is one of those charts.
+- Three examples: `quadrant`, `journey-map`, `service-blueprint`; `wardley-map` is a chart now.
+
 ### Changed
 
 - Right-angled lines of a method pack keep a long straight run only at an end that has a marker to show, so they
@@ -45,6 +54,7 @@ All notable changes to `@mosphere/better-diagrams`. The public API is pinned in
 
 - A short curved line to a very wide box no longer runs past its arrowhead and back.
 - ⌘S while a box is being named on the canvas saves the name with the rest. The key was swallowed.
+- A double-click on a box near the foot of the canvas no longer lands its second click in the inspector that opens there.
 - A line's words are kept off the name beside an event or a gateway, and the layout check finds them there.
 - **PowerPoint opens every deck.** One with a line PowerPoint has no connector for, such as a line around a
   corner more than it can bend, was reported as damaged and lost the slide. That line is now a plain shape.

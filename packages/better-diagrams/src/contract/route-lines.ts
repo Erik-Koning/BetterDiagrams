@@ -34,6 +34,7 @@ import { routeOrthogonal } from "./route-orthogonal";
 import { endOffsets, stepBetween } from "./line-ends";
 import { isDiamondShape, isPointedShape } from "./shapes";
 import { cardParentIdsOf } from "./layout-frames";
+import { aimedOnChart } from "./charts";
 
 type Pt = { x: number; y: number };
 
@@ -307,6 +308,7 @@ function lineGeometry(line: SceneLine, routing: ReturnType<typeof resolveRouting
     points,
     startShape: KIND_SHAPES[line.source.node.kind as string],
     endShape: KIND_SHAPES[line.target.node.kind as string],
+    aimed: aimedOnChart(line.edge, line.source.node, line.target.node),
   });
 }
 

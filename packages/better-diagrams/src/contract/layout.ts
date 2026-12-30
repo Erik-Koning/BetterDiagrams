@@ -1376,7 +1376,7 @@ export function placeUnpositioned(
   const zones = (template.zones ?? []).map((z) => ({ ...z }));
   const zById = new Map(zones.map((z) => [z.id, z]));
   // One standing outside its parent is placed by its level, not here.
-  const pending = new Set([...wanted].filter((id) => nById.has(id) && !nById.get(id)!.outside && !nById.get(id)!.attached));
+  const pending = new Set([...wanted].filter((id) => nById.has(id) && !nById.get(id)!.outside && !nById.get(id)!.attached && !nById.get(id)!.at));
 
   const depthOf = (n: DiagramNode): number => {
     let d = 0;
@@ -1527,7 +1527,8 @@ export function hasOverlaps(
       visible.has(n.id) &&
       (!template.nodes.some((c) => c.parentId === n.id) || !containerSet.has(n.kind as string)) &&
       n.kind !== "text" &&
-      !n.attached,
+      !n.attached &&
+      !n.at,
   );
 
   // Compare only boxes that share a frame: a drilled canvas is its own

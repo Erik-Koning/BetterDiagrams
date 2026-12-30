@@ -1,6 +1,6 @@
 ---
 name: better-diagrams
-description: Draws and edits diagrams as JSON files the person can open, drag around and keep in git. Use when the user wants a diagram of code, a system, a database schema, a process, a plan or a sequence of calls (architecture, C4, ERD, flow chart, swimlanes, roadmap, BPMN, UML, IDEF0, ArchiMate, threat model), or a change to an existing Better Diagrams .json file.
+description: Draws and edits diagrams as JSON files the person can open, drag around and keep in git. Use when the user wants a diagram of code, a system, a database schema, a process, a plan or a sequence of calls (architecture, C4, ERD, flow chart, swimlanes, roadmap, BPMN, UML, IDEF0, ArchiMate, threat model, journey map, service blueprint, two-by-two, Wardley map), or a change to an existing Better Diagrams .json file.
 ---
 
 # Better Diagrams
@@ -68,6 +68,8 @@ orders billing .
   every group its own, and name every box once.
 - An element drawn open (UML, SysML, ArchiMate, a BPMN subprocess: its kind ends in `-frame`) is a group here:
   one name on the outside, and `[id]` rows for its parts. Ports and events on an edge take no cell.
+- A chart (`"kind": "chart"`: a journey map, service blueprint, two-by-two or Wardley map) is one name, with no
+  `[id]` rows: each box on it says its value in `at`, and stands there. `--methods chart` says how.
 - A lane (`"kind": "lane"`) takes no rows: its steps stand in the order of the process. The rows of the group
   round the lanes say the order the lanes stand in.
 - Put what is joined next to each other, side by side or one above the other. A line between two boxes

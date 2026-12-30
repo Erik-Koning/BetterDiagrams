@@ -1678,16 +1678,28 @@ export function InspectorBar({
   collapsed,
   onToggle,
   summary,
+  about = "",
   children,
 }: {
   collapsed: boolean;
   onToggle: () => void;
+  /** Which things are selected, by id: with another, the bar can grow under the pointer as one just opened does. */
+  about?: string;
   /** What is selected, for the collapsed pill — a label, or a count. */
   summary: string;
   children: ReactNode;
 }) {
+  const bar = useRef<HTMLDivElement>(null);
+  // The second click of a double-click is the box's, whether the first one opened the bar or only changed it (`as-inspector-arrives`).
+  useEffect(() => {
+    for (const arriving of bar.current?.getAnimations?.() ?? []) {
+      arriving.cancel();
+      arriving.play();
+    }
+  }, [about]);
   return (
     <div
+      ref={bar}
       className={`as-inspector${collapsed ? " as-inspector--collapsed" : ""}`}
       role="region"
       aria-label="Selection inspector"

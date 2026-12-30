@@ -118,6 +118,7 @@ const isSunset = (n: DiagramNode) => n.status === "deprecated" || n.status === "
 // (the data-model rules) share it without importing this one.
 export { LINT_IGNORE_TAG, lintIgnored } from "./lint-ignore";
 import { lintIgnored } from "./lint-ignore";
+import { isBanded, isChartKind, scaleOf, valueProblem } from "./charts";
 
 function nodeMap(template: DiagramTemplate): Map<string, DiagramNode> {
   return new Map(template.nodes.map((n) => [n.id, n]));
@@ -154,9 +155,32 @@ const ARCHITECTURE_RULES: Record<string, LintRuleDef> = {
             !parents.has(n.id) &&
             !(nested && n.parentId) &&
             !(n.parentId && wholes.has(n.parentId)) &&
+            // On a chart, what a box says is its value.
+            !n.at &&
             !lintIgnored(n, "no-orphans"),
         )
         .map((n) => ({ message: `"${n.label}" has no connections`, nodeIds: [n.id] }));
+    },
+  },
+
+  "chart-values": {
+    label: "Not on the chart",
+    description: "A box in a chart whose value the chart doesn't have: a column nobody named, or a number past the end of the scale.",
+    severity: "warning",
+    check(t) {
+      const charts = new Map(t.nodes.flatMap((n) => (isChartKind(n.kind) && n.axes ? [[n.id, n] as const] : [])));
+      return t.nodes.flatMap((n) => {
+        const chart = n.at && n.parentId ? charts.get(n.parentId) : undefined;
+        if (!chart) return [];
+        return (["x", "y"] as const).flatMap((which) => {
+          const axis = chart.axes![which];
+          const value = n.at![which];
+          const problem = valueProblem(axis, value);
+          if (problem !== "unknown" && problem !== "outside") return [];
+          const where = isBanded(axis) ? `no ${which === "x" ? "column" : "row"} called "${value}"` : problem === "unknown" ? `no "${value}" on the scale ${which === "x" ? "across" : "up"}` : `${value} is off the scale ${which === "x" ? "across" : "up"}, ${scaleOf(axis).min} to ${scaleOf(axis).max}`;
+          return [{ message: `"${n.label}": ${where}`, nodeIds: [n.id] }];
+        });
+      });
     },
   },
 

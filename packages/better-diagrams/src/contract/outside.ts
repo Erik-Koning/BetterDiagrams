@@ -10,9 +10,11 @@
  * those nodes, and they come back afterwards as they were.
  *
  * What a box takes along (the events on its edge, the notes about it) stands
- * aside in the same way: see carried.ts.
+ * aside in the same way: see carried.ts. And a chart is one box to every
+ * arrangement: what is in it stands on its values, and nowhere else.
  */
 import { carriesAny, carrying, type CarryOptions } from "./carried";
+import { isChartKind, settleCharts } from "./charts";
 import { settleLines } from "./route-lines";
 import type { DiagramNode, DiagramTemplate } from "./schema";
 
@@ -58,7 +60,7 @@ function piecesOf(template: DiagramTemplate): Piece[] {
 }
 
 /** Whether a document has anything `besideOutside` keeps out of an arrangement's way. */
-export const standsAside = (template: DiagramTemplate): boolean => template.nodes.some((n) => n.outside) || carriesAny(template);
+export const standsAside = (template: DiagramTemplate): boolean => template.nodes.some((n) => n.outside || n.at) || carriesAny(template);
 
 /**
  * Run an arrangement over a document as if nothing in it stood outside its
@@ -73,10 +75,69 @@ export function besideOutside(
   containerKinds?: readonly string[],
   carry: CarryOptions = {},
 ): DiagramTemplate {
+  const charted = inCharts(template, typeof frames === "object" ? frames.drill : undefined);
+  if (charted) {
+    const settle = carry.settle ?? ((doc: DiagramTemplate) => settleLines(doc, { containerKinds, frames, keepSides: true }));
+    return aroundCharts(template, charted, (doc) => besideOutside(doc, frames, run, containerKinds, carry), settle);
+  }
   if (carriesAny(template)) {
     return carrying(template, (doc) => insideOnly(doc, frames, run), { settle: (doc) => settleLines(doc, { containerKinds, frames, keepSides: true }), ...carry });
   }
   return insideOnly(template, frames, run);
+}
+
+/** Every node that is in a chart, however deep, with the chart it is in; or null, when no arrangement of these frames has one in its way. */
+function inCharts(template: DiagramTemplate, drill: string | undefined): Map<string, string> | null {
+  if (!template.nodes.some((n) => n.at)) return null;
+  const byId = new Map(template.nodes.map((n) => [n.id, n]));
+  const chartOf = (id: string): string | undefined => {
+    let chart: string | undefined;
+    const seen = new Set<string>();
+    for (let at = byId.get(id)?.parentId; at && !seen.has(at); at = byId.get(at)?.parentId) {
+      if (isChartKind(byId.get(at)?.kind)) chart = at;
+      seen.add(at);
+    }
+    return chart;
+  };
+  // The level inside a box that stands on a chart is a canvas like any other.
+  if (drill !== undefined && (chartOf(drill) || isChartKind(byId.get(drill)?.kind))) {
+    if (!isChartKind(byId.get(drill)?.kind)) return null;
+  }
+  const out = new Map<string, string>();
+  for (const n of template.nodes) {
+    const chart = chartOf(n.id);
+    if (chart) out.set(n.id, chart);
+  }
+  return out.size ? out : null;
+}
+
+/** Run an arrangement over a document whose charts are boxes with nothing in them, and put back what is in them. */
+function aroundCharts(template: DiagramTemplate, charted: ReadonlyMap<string, string>, run: (template: DiagramTemplate) => DiagramTemplate, settle: (template: DiagramTemplate) => DiagramTemplate): DiagramTemplate {
+  const joins = (e: DiagramTemplate["edges"][number]) => charted.has(e.source) || charted.has(e.target);
+  const laid = run({
+    ...template,
+    nodes: template.nodes.filter((n) => !charted.has(n.id)),
+    edges: template.edges.flatMap((e) => {
+      if (!joins(e)) return [e];
+      const [source, target] = [charted.get(e.source) ?? e.source, charted.get(e.target) ?? e.target];
+      if (source === target) return [];
+      const { points: _points, start: _start, end: _end, ...rest } = e;
+      return [{ ...rest, source, target }];
+    }),
+  });
+  const placed = new Map(laid.nodes.map((n) => [n.id, n]));
+  const drawn = new Map(laid.edges.map((e) => [e.id, e]));
+  return settle({
+    ...laid,
+    nodes: settleCharts(template.nodes.map((n) => placed.get(n.id) ?? n)),
+    edges: template.edges.map((e) => {
+      if (!joins(e)) return drawn.get(e.id) ?? e;
+      const { points: _points, ...rest } = e;
+      if (rest.start?.auto) delete rest.start;
+      if (rest.end?.auto) delete rest.end;
+      return rest;
+    }),
+  });
 }
 
 function insideOnly(template: DiagramTemplate, frames: Frames, run: (template: DiagramTemplate, frames: Frames) => DiagramTemplate): DiagramTemplate {

@@ -24,6 +24,7 @@
  * warnings.
  */
 import { ATTACHED_SIDES } from "../contract/attached";
+import { CHART_AT_KEYS, CHART_AXES_KEYS, CHART_AXIS_KEYS, CHART_BAND_KEYS, CHART_USES } from "../contract/charts";
 import { NODE_MARKERS } from "../contract/markers";
 import {
   ARRANGE_MODES,
@@ -141,6 +142,16 @@ const architectureKeyLookup: KeyLookup = (path) => {
       return TEMPLATE_KEYS;
     case "nodes.*.attached":
       return ["to", "side", "at"];
+    case "nodes.*.axes":
+      return CHART_AXES_KEYS;
+    case "nodes.*.axes.x":
+    case "nodes.*.axes.y":
+      return CHART_AXIS_KEYS;
+    case "nodes.*.axes.x.bands.*":
+    case "nodes.*.axes.y.bands.*":
+      return CHART_BAND_KEYS;
+    case "nodes.*.at":
+      return CHART_AT_KEYS;
     case "nodes.*":
       return NODE_KEYS;
     case "nodes.*.fields.*":
@@ -307,6 +318,7 @@ export function buildArchitectureLint(
       { path: "edges.*", key: "labelAlign", allowed: setOf(LABEL_ALIGNS), noun: "label end", describe: "an end of the line", consequence: "It will be ignored (the label rides the line)." },
       { path: "nodes.*", key: "markers", allowed: setOf(NODE_MARKERS), noun: "mark", describe: "a mark a step can have", consequence: "It will be ignored.", each: true },
       { path: "nodes.*.attached", key: "side", allowed: setOf(ATTACHED_SIDES), noun: "side", describe: "a side of a box", consequence: "It will be ignored (it sits on the box's foot)." },
+      { path: "nodes.*.axes", key: "use", allowed: setOf(CHART_USES), noun: "chart", describe: "a ready-made chart", consequence: "It will be ignored (only what else the axes say is used)." },
       { path: "nodes.*", key: "outside", allowed: setOf(LEVEL_SIDES), noun: "side", describe: "a side of the box it is in", consequence: "It will be ignored (the node stands inside its parent)." },
       { path: "edges.*", key: "routing", allowed: setOf(EDGE_ROUTINGS), noun: "routing", describe: "a routing", consequence: "It will be ignored (the edge inherits the diagram default)." },
       { path: "zones.*", key: "shape", allowed: setOf(ZONE_SHAPES), noun: "zone shape", describe: "a zone shape", consequence: 'It will be inserted as "rounded".' },

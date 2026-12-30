@@ -50,6 +50,8 @@ interface Box {
 
 /** What the pass needs to know about kinds and wrapping — supplied by validation. */
 export interface FitContext {
+  /** A box that wraps at the width it has rather than widening: one in a chart. */
+  keepsWidth?: (node: DiagramNode) => boolean;
   /** The silhouette a kind draws (`kindShapes`, else "card"). */
   shapeOf(kind: string): NodeShape;
   /** A kind with a name the fit doesn't size by: a frame (it grows from what it holds), a note, a glyph, a point. */
@@ -189,6 +191,8 @@ export function fittedBox(node: DiagramNode, ctx: FitContext): (Box & { wrap?: t
   const isProcess = ctx.isProcess(node.kind as string);
   const fits = oneLineFits(node, shape, isProcess);
   if (fits(node.w)) return null;
+  // One whose column says how wide it is wraps, and grows down.
+  if (!rows && ctx.keepsWidth?.(node)) return { ...wrappedFrom(boxOf(node)), wrap: true };
   const widest = Math.max(node.w, widestFor(node, shape, isProcess));
   let w = node.w;
   while (w < widest && !fits(w)) w += 2;
