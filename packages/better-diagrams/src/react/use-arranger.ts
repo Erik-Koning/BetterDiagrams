@@ -49,9 +49,15 @@ function ask<J extends ArrangeJob>(worker: Worker, job: J): Promise<ArrangeResul
   });
 }
 
+/**
+ * Why a job was called off: somebody `asked` for that, it was `replaced` by the
+ * next one, or what it was for is `gone`.
+ */
+export type CalledOff = "asked" | "replaced" | "gone";
+
 interface Told {
   failed?: (message: string) => void;
-  stopped?: (asked: boolean) => void;
+  stopped?: (why: CalledOff) => void;
 }
 
 export interface Arranger {
@@ -61,7 +67,7 @@ export interface Arranger {
    * Do a job and hand its result to `then`: at once for a small diagram, later
    * for a larger one. A job asked for while another is under way takes its
    * place. `failed` is told what went wrong; a job called off tells nobody but
-   * `stopped`, and whether somebody asked for that or it was dropped.
+   * `stopped`, and why it was.
    */
   run: <J extends ArrangeJob>(job: J, then: (result: ArrangeResult<J>) => void, on?: Told) => void;
   /** Call off what is under way, as somebody asked. */
@@ -75,7 +81,7 @@ export function useArranger(): Arranger {
   const worker = useRef<Worker | null>(null);
   const current = useRef<Pick<Told, "stopped"> | null>(null);
 
-  const end = useCallback((asked: boolean) => {
+  const end = useCallback((why: CalledOff) => {
     const was = current.current;
     if (!was) return;
     current.current = null;
@@ -83,10 +89,10 @@ export function useArranger(): Arranger {
     worker.current?.terminate();
     worker.current = null;
     setUnderWay(null);
-    was.stopped?.(asked);
+    was.stopped?.(why);
   }, []);
-  const stop = useCallback(() => end(true), [end]);
-  const drop = useCallback(() => end(false), [end]);
+  const stop = useCallback(() => end("asked"), [end]);
+  const drop = useCallback(() => end("gone"), [end]);
   useEffect(
     () => () => {
       drop();
@@ -98,7 +104,7 @@ export function useArranger(): Arranger {
 
   const run = useCallback<Arranger["run"]>(
     (job, then, on = {}) => {
-      drop();
+      end("replaced");
       const failed = (error: unknown) => on.failed?.(error instanceof Error ? error.message : String(error));
       if (isQuick(job)) {
         let result: ArrangeResult<typeof job>;
@@ -153,7 +159,7 @@ export function useArranger(): Arranger {
           },
         );
     },
-    [drop],
+    [end],
   );
 
   return useMemo(() => ({ underWay, run, stop, drop }), [underWay, run, stop, drop]);

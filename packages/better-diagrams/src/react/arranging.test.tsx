@@ -9,7 +9,7 @@ import { act, render, renderHook, screen, waitFor, within } from "@testing-libra
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { validateTemplate, type DiagramTemplate } from "../contract/schema";
-import { ArchitectureStudio, type StudioHandle } from "./ArchitectureStudio";
+import { ArchitectureStudio, type ArchitectureStudioProps, type StudioHandle } from "./ArchitectureStudio";
 import { doArrange, type ArrangeJob } from "./arrange-jobs";
 import { useArranger } from "./use-arranger";
 
@@ -51,13 +51,16 @@ const importFile = async (user: ReturnType<typeof userEvent.setup>, doc: Diagram
   const text = JSON.stringify({ ...doc, nodes: doc.nodes.map(({ x: _x, y: _y, ...n }) => n) });
   await user.upload(document.querySelector<HTMLInputElement>('input[type="file"][accept*="json"]')!, new File([text], name, { type: "application/json" }));
 };
-const mount = async (doc: DiagramTemplate) => {
+const mount = async (doc: DiagramTemplate, props: Partial<ArchitectureStudioProps> = {}) => {
   const ref = { current: null as StudioHandle | null };
-  render(<ArchitectureStudio ref={(handle) => void (ref.current = handle)} defaultValue={doc} />);
-  await screen.findByText("Part 1");
+  const studio = (more: Partial<ArchitectureStudioProps> = {}) => <ArchitectureStudio ref={(handle) => void (ref.current = handle)} defaultValue={doc} {...props} {...more} />;
+  const { rerender } = render(studio());
+  if (doc.nodes.length) await screen.findByText("Part 1");
   const places = () => JSON.stringify(ref.current!.getTemplate().nodes.map((n) => [n.id, n.x, n.y]));
-  return { studio: ref.current!, places, user: userEvent.setup() };
+  return { studio: ref.current!, places, user: userEvent.setup(), change: (more: Partial<ArchitectureStudioProps>) => rerender(studio(more)) };
 };
+const spots = (doc: DiagramTemplate) => new Set(doc.nodes.map((n) => `${n.x},${n.y}`)).size;
+const EMPTY: DiagramTemplate = { version: 1, nodes: [], edges: [] };
 const tidy = async (user: ReturnType<typeof userEvent.setup>) => {
   await user.click(screen.getByRole("button", { name: "Arrange" }));
   await user.click(screen.getByRole("menuitem", { name: /^Tidy/ }));
@@ -218,16 +221,144 @@ describe("arranging in the background", () => {
     expect(veil()).toBeNull();
   });
 
-  it("says that an import was left out when something else is started before it is done", async () => {
+  it("brings an import in all the same when something else is started before it is done", async () => {
     const { studio, user } = await mount(validateTemplate({ version: 1, nodes: [{ id: "n1", label: "Part 1", kind: "service" }], edges: [] }));
     await importFile(user, boxes(40, false), "forty.json");
     const replace = screen.queryByRole("button", { name: /^Replace/ });
     if (replace) await user.click(replace);
     const played = await worker();
     await tidy(user);
-    expect(await screen.findByText(/^It wasn't brought in/)).toBeInTheDocument();
+    expect(studio.getTemplate().nodes).toHaveLength(40);
+    expect(spots(studio.getTemplate())).toBe(40);
+    // What was asked of the diagram that was there isn't put over it.
     played.answer();
-    expect(studio.getTemplate().nodes).toHaveLength(1);
+    expect(studio.getTemplate().nodes).toHaveLength(40);
+  });
+
+  it("makes a file of each of two imports, one straight after the other", async () => {
+    const onFileCreate = vi.fn();
+    const { user } = await mount(boxes(3), { onFileCreate });
+    await importFile(user, boxes(40, false), "first.json");
+    await worker();
+    await importFile(user, boxes(41, false), "second.json");
+    await waitFor(() => expect(PlayedWorker.all.at(-1)!.job!.template.nodes).toHaveLength(41));
+    PlayedWorker.all.at(-1)!.answer();
+    await waitFor(() => expect(onFileCreate.mock.calls.map(([file]) => file.name)).toEqual(["first", "second"]));
+    expect(spots(onFileCreate.mock.calls[0]![0].doc)).toBe(40);
+  });
+
+  it("says why when the host can't take what was imported", async () => {
+    const onFileCreate = vi.fn(() => {
+      throw new Error("quota exceeded");
+    });
+    const { user } = await mount(boxes(3), { onFileCreate });
+    await importFile(user, boxes(40, false), "forty.json");
+    (await worker()).answer();
+    expect(await screen.findByText("Could not load forty.json: quota exceeded")).toBeInTheDocument();
+  });
+
+  it("hands the result to the host as it is by then, not as it was at the click", async () => {
+    const before = vi.fn();
+    const after = vi.fn();
+    const { user, change } = await mount(boxes(40), { onChange: before });
+    before.mockClear();
+    await tidy(user);
+    const played = await worker();
+    change({ onChange: after });
+    played.answer();
+    await waitFor(() => expect(after).toHaveBeenCalledOnce());
+    expect(before).not.toHaveBeenCalled();
+  });
+
+  it("changes nothing in a diagram that can only be read by the time it is done", async () => {
+    const { places, user, change } = await mount(boxes(40));
+    const before = places();
+    await tidy(user);
+    const played = await worker();
+    change({ readOnly: true });
+    expect(veil()).toBeNull();
+    played.answer();
+    expect(places()).toBe(before);
+  });
+
+  it("saves what there is meanwhile", async () => {
+    const onSave = vi.fn();
+    const { user } = await mount(boxes(40), { onSave });
+    await tidy(user);
+    await worker();
+    await user.keyboard("{Control>}s{/Control}");
+    expect(onSave).toHaveBeenCalledOnce();
+    expect(veil()).toBeInTheDocument();
+  });
+
+  describe("a choice in the panel that is still being arranged", () => {
+    const choose = async () => {
+      const mounted = await mount(boxes(40));
+      const { user } = mounted;
+      await user.click(screen.getByRole("button", { name: "Arrange" }));
+      await user.click(screen.getByRole("menuitem", { name: /Layout panel/ }));
+      const panel = await screen.findByRole("region", { name: "Layout" });
+      const compared = await waitFor(() => {
+        const one = PlayedWorker.all.find((w) => w.job?.do === "compare");
+        expect(one).toBeTruthy();
+        return one!;
+      });
+      compared.answer();
+      const card = await within(panel).findByTitle(/Use this arrangement: Best fit/);
+      await user.click(within(within(panel).getByRole("group", { name: "Spacing" })).getByRole("button", { name: "Airy" }));
+      return { ...mounted, panel, card };
+    };
+    const tidying = () =>
+      waitFor(() => {
+        const last = PlayedWorker.all.filter((w) => w.job?.do === "tidy" && !w.ended).at(-1);
+        expect(last).toBeTruthy();
+        return last!;
+      });
+
+    it("is kept by a card picked after it", async () => {
+      const { studio, user, card } = await choose();
+      await tidying();
+      await user.click(card);
+      (await tidying()).answer();
+      await waitFor(() => expect(studio.getTemplate().settings?.layout).toMatchObject({ spacing: "airy" }));
+    });
+
+    it("isn't given up for a polish", async () => {
+      const { studio, user, panel } = await choose();
+      const played = await tidying();
+      await user.click(within(panel).getByRole("button", { name: /^Polish/ }));
+      expect(played.ended).toBe(false);
+      expect(screen.getByText(/^Still arranging/)).toBeInTheDocument();
+      played.answer();
+      await waitFor(() => expect(studio.getTemplate().settings?.layout).toMatchObject({ spacing: "airy" }));
+    });
+  });
+
+  describe("an AI's reply", () => {
+    const ask = async () => {
+      const text = JSON.stringify({ ...boxes(40, false), nodes: boxes(40, false).nodes.map(({ x: _x, y: _y, ...n }) => n) });
+      const mounted = await mount(EMPTY, { generate: async () => text, welcome: false });
+      const { user } = mounted;
+      await user.click(screen.getByRole("button", { name: "AI" }));
+      await user.click(screen.getByPlaceholderText(/Paste requirements/));
+      await user.paste("forty parts");
+      await user.click(screen.getByRole("button", { name: "Generate diagram" }));
+      await worker();
+      return mounted;
+    };
+
+    it("without places has each box in one of its own when somebody won't wait", async () => {
+      const { studio, user } = await ask();
+      await user.click(await screen.findByRole("button", { name: "Skip" }));
+      await waitFor(() => expect(studio.getTemplate().nodes).toHaveLength(40));
+      expect(spots(studio.getTemplate())).toBe(40);
+    });
+
+    it("isn't lost when something else is started before it is arranged", async () => {
+      const { studio, user } = await ask();
+      await tidy(user);
+      await waitFor(() => expect(studio.getTemplate().nodes).toHaveLength(40));
+    });
   });
 
   it("says so when it can't be done, and changes nothing", async () => {
