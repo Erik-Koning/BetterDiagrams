@@ -6,7 +6,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { arrangeBest } from "./arrange";
-import { CHART_STARTERS, changeBands, chartFromLanes, followCharts, putOnChart } from "./chart-edit";
+import { CHART_STARTERS, changeBands, chartFromLanes, followCharts, putOnChart, roomForCharts } from "./chart-edit";
 import { besideOnChart, chartHeads, chartPlan, chartSize, isBanded, readCharts, validateAt, validateAxes, valueProblem, valuesAt } from "./charts";
 import { copyFragment, pasteFragment } from "./clipboard";
 import { autoLayout } from "./layout";
@@ -262,5 +262,23 @@ describe("what the checks and the notation say", () => {
     expect(on.routing).toBe("straight");
     const [off] = doc([{ id: "a", kind: "wardley-component" }, { id: "b", kind: "wardley-component" }], [{ source: "a", target: "b", relation: "wardley-needs" }]).edges;
     expect(off.routing).toBeUndefined();
+  });
+});
+
+describe("a chart that grows", () => {
+  it("moves the step beside it, and the event on that step's edge with it", () => {
+    const doc = validateTemplate({
+      version: 1,
+      nodes: [
+        { id: "c", label: "Chart", kind: "chart", x: 0, y: 0, w: 640, h: 480, axes: { x: { title: "X" }, y: { title: "Y" } } },
+        { id: "step", label: "Step", kind: "bpmn-task", x: 700, y: 100, w: 170, h: 76 },
+        { id: "late", label: "Late", kind: "bpmn-catch", attached: { to: "step" } },
+      ],
+      edges: [],
+    } as unknown as DiagramTemplate);
+    const grown = roomForCharts(doc, { ...doc, nodes: doc.nodes.map((n) => (n.id === "c" ? { ...n, w: 900 } : n)) });
+    const [was, now] = [doc, grown].map((d) => (id: string) => d.nodes.find((n) => n.id === id)!);
+    expect(now!("step").x).toBeGreaterThan(900);
+    expect(now!("late").x - was!("late").x).toBe(now!("step").x - was!("step").x);
   });
 });

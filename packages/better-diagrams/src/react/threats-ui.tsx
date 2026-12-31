@@ -24,6 +24,7 @@ import {
 import { InspectorSection } from "./chrome";
 import { SearchSelect } from "./SearchSelect";
 import { threatHeadline } from "./analysis-text";
+import type { PatchOptions } from "./studio-shared";
 import { UiIcon } from "./ui-icons";
 
 const STATUS_OPTIONS = [
@@ -43,24 +44,26 @@ export interface ThreatsPatch {
 }
 
 /** What threatens the picked box or line, each settled here by saying what was done about it. */
-export function ThreatsEditor({ el, kind, known, onChange }: { el: ThreatBearer; /** Its kind, or "line": which of STRIDE's threats are asked of it first. */ kind: string; /** The author's own words for a kind of threat, used elsewhere in the document. */ known: readonly string[]; onChange: (patch: ThreatsPatch) => void }) {
+export function ThreatsEditor({ el, kind, known, onChange }: { el: ThreatBearer; /** Its kind, or "line": which of STRIDE's threats are asked of it first. */ kind: string; /** The author's own words for a kind of threat, used elsewhere in the document. */ known: readonly string[]; onChange: (patch: ThreatsPatch, options?: PatchOptions) => void }) {
   const threats = threatsOf(el);
   const usual = usualThreats(kind);
   const next = usual.find((type) => !threats.some((t) => t.type === type)) ?? usual[0]!;
   const [picked, setPicked] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
-  const store = (list: readonly Threat[]) => {
+  const store = (list: readonly Threat[], options?: PatchOptions) => {
     const tagged = threatTags(el);
     const left = (el.tags ?? []).filter((tag) => !tagged.includes(tag));
-    onChange({ threats: list.length ? [...list] : undefined, ...(tagged.length ? { tags: left.length ? left : undefined } : {}) });
+    onChange({ threats: list.length ? [...list] : undefined, ...(tagged.length ? { tags: left.length ? left : undefined } : {}) }, options);
   };
-  const edit = (i: number, change: Partial<Threat>) =>
+  /** `typing`: the field a run of keystrokes is in, which is taken back as one edit. */
+  const edit = (i: number, change: Partial<Threat>, typing?: string) =>
     store(
       threats.map((t, j) => {
         if (j !== i) return t;
         const { type, text, severity, status, answer } = { ...t, ...change };
         return { type, ...(text ? { text } : {}), ...(severity ? { severity } : {}), ...(status ? { status } : {}), ...(answer ? { answer } : {}) };
       }),
+      typing ? { typing: `threats.${i}.${typing}` } : undefined,
     );
   const typeOptions = (own?: string) => [
     ...usual.map((type) => ({ value: type as string, label: STRIDE_THREATS[type] as string })),
@@ -80,14 +83,14 @@ export function ThreatsEditor({ el, kind, known, onChange }: { el: ThreatBearer;
               <UiIcon name="close" />
             </button>
           </div>
-          <input className="as-input" value={t.text ?? ""} placeholder="What could happen" aria-label="What could happen" onChange={(event) => edit(i, { text: event.target.value })} />
+          <input className="as-input" value={t.text ?? ""} placeholder="What could happen" aria-label="What could happen" onChange={(event) => edit(i, { text: event.target.value }, "text")} />
           {t.status || t.answer ? (
             <input
               className="as-input"
               value={t.answer ?? ""}
               placeholder={t.status === "accepted" ? "Why it is accepted" : "What was done against it"}
               aria-label={t.status === "accepted" ? "Why it is accepted" : "What was done against it"}
-              onChange={(event) => edit(i, { answer: event.target.value })}
+              onChange={(event) => edit(i, { answer: event.target.value }, "answer")}
             />
           ) : null}
         </div>

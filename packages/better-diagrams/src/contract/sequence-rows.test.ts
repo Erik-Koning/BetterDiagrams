@@ -142,3 +142,11 @@ describe("frames that start at one message", () => {
     for (const f of t.fragments!) expect(fragmentRowsAt(t, f, box[f.id]!, rows), f.id).toEqual({ from: 1, to: Number(f.to.slice(1)) - 1 });
   });
 });
+
+describe("what a participant's node says", () => {
+  it("still has the height of the diagram under the name it had", () => {
+    const { nodes } = toSequenceFlow(validateSequence({ version: 1, participants: [{ id: "a", label: "A", kind: "service" }, { id: "b", label: "B", kind: "service" }], messages: [{ id: "m", from: "a", to: "b", label: "go", style: "sync" }] } as unknown as SequenceTemplate));
+    const { data } = nodes.find((n) => n.id === "a")!;
+    expect(data.diagramHeight).toBe(data.floor);
+  });
+});

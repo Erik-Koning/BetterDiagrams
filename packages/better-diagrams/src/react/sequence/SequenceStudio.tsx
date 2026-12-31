@@ -1811,7 +1811,7 @@ function SequenceInner({
     land: (one, _source, report) => landRef.current(one.doc as SequenceTemplate, one.name, report),
   });
   const { bringIn } = reading;
-  const modalOpen = welcomeOpen || reading.asking || !!pendingExport || !!pendingDelete;
+  const modalOpen = welcomeOpen || reading.asking || !!pendingExport || !!pendingDelete || shortcutsOpen;
   const modalOpenRef = useRef(modalOpen);
   modalOpenRef.current = modalOpen;
 

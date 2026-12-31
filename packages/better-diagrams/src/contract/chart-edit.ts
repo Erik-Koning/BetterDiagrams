@@ -8,6 +8,7 @@
  * alignment and a paste all mean what they look like, and nothing else in the
  * editor has to know what a chart is.
  */
+import { reattach } from "./attached";
 import { CHART_KIND, bandNamed, isBanded, isChartKind, readCharts, scaleOf, settleCharts, validateAxes, type ChartAt, type ChartAxes, type ChartBand, type ChartUse } from "./charts";
 import { fitNodeLabels } from "./fit-labels";
 import { roomOnly } from "./insert-on-line";
@@ -47,7 +48,8 @@ export function roomForCharts(from: DiagramTemplate, to: DiagramTemplate, opts: 
     );
     if (roomy) {
       const at = new Map(roomy.nodes.map((n) => [n.id, n]));
-      out = { ...to, ...roomy, nodes: to.nodes.map((n) => at.get(n.id) ?? n) };
+      // An event on a step's edge goes where the step went.
+      out = reattach({ ...to, ...roomy, nodes: to.nodes.map((n) => at.get(n.id) ?? n) });
     }
   }
   const moved = out.nodes.flatMap((n) => {

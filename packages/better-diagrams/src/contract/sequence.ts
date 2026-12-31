@@ -895,7 +895,7 @@ export function toSequenceFlow(t: SequenceTemplate): { nodes: SeqRFNode[]; edges
       height: HEADER_H,
       style: { width: HEADER_W, height: HEADER_H },
       zIndex: 500,
-      data: { participant: p, order: i, lifeEnd: head.lifeEnd, floor: rows.end },
+      data: { participant: p, order: i, lifeEnd: head.lifeEnd, floor: rows.end, /** What `floor` was called up to 0.10. */ diagramHeight: rows.end },
     });
   });
 

@@ -6272,7 +6272,7 @@ function StudioInner({
 
   /** The edge twin of `patchNodes`. */
   const patchEdges = useCallback(
-    (ids: readonly string[], patch: EdgePatch) => {
+    (ids: readonly string[], patch: EdgePatch, options?: PatchOptions) => {
       if (readOnly || !ids.length) return;
       const targets = new Set(ids);
       setEdges((current) =>
@@ -6310,7 +6310,7 @@ function StudioInner({
           };
         }),
       );
-      commitLater(typeof patch === "function" ? undefined : typingRunKey("edge", ids.join("+"), patch));
+      commitLater(options?.typing ? `edge:${ids.join("+")}:${options.typing}` : typeof patch === "function" ? undefined : typingRunKey("edge", ids.join("+"), patch, options?.continuous));
     },
     [readOnly, setEdges, commitLater, kindsAt, registry],
   );
@@ -10236,7 +10236,10 @@ function StudioInner({
   const groupSelection = useCallback(() => {
     if (readOnly) return;
     // What stands beside a level's frame is not in it, and can't be framed there.
-    const ids = selectedDocNodeIds.filter((id) => !(flow.getNode(id)?.data as DiagramNodeData | undefined)?.outside);
+    const picked = selectedDocNodeIds.filter((id) => !(flow.getNode(id)?.data as DiagramNodeData | undefined)?.outside);
+    // A topic is where its map puts it, so a frame goes round the whole of the map.
+    const maps = picked.flatMap((id) => treeHolding(templateRef.current, id) ?? []);
+    const ids = [...new Set([...picked, ...maps.flatMap((tree) => [tree.root, ...tree.parent.keys()])])];
     if (ids.length < 1) return;
 
     const boxes = ids
@@ -10442,7 +10445,7 @@ function StudioInner({
   // they could not, and why, are commented at the point of divergence.
 
   /** Any dialog is up, so the canvas is not what the keyboard is aimed at. */
-  const modalOpen = welcomeOpen || reading.asking || numbersIn.asking || !!pendingReplace || !!pendingExport || !!pendingNest || !!fieldGrid || capacityOpen || htmlSettingsOpen;
+  const modalOpen = welcomeOpen || reading.asking || numbersIn.asking || !!pendingReplace || !!pendingExport || !!pendingNest || !!fieldGrid || capacityOpen || htmlSettingsOpen || !!askingArrange || shortcutsOpen || !!linksFor;
 
   /** Whether a keystroke on `window` was meant for THIS editor — see keys.ts. */
   const ownsKeyboard = useCallback((): boolean => ownsKeyboardOf(rootRef.current, studioId), [studioId]);
@@ -10772,10 +10775,6 @@ function StudioInner({
         // cursor you had scrubbed to; and jumping straight to drill-out meant
         // Escape with a node selected left the level instead of doing the one
         // thing Escape means everywhere else.
-        if (shortcutsOpen) {
-          setShortcutsOpen(false);
-          return;
-        }
         if (toolsOpen) {
           setToolsOpen(false);
           return;
@@ -10858,7 +10857,7 @@ function StudioInner({
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ui.hints, undoStep, redoStep, deleteSelection, onSave, onSaveFileAs, template, copySelection, pasteClipboard, duplicateSelection, cutSelection, selectAll, clearSelection, nudgeSelection, alignSelection, groupSelection, ungroupSelection, toggleLockSelection, restackZones, runExport, addNode, addZone, flow, readOnly, shortcutsOpen, activeDiffBase, timelineActive, stepTimelineStop, selectedNodeIds, selectedEdgeIds, openMenu, panelOpen, pathPanelOpen, refPanel, closeRefPanel, coverageOpen, usageOpen, analysis.state, closeAnalysis, timelineCursor, drillOut, modalOpen, ownsKeyboard, handleSave, tool, toolsOpen, ui.export]);
+  }, [ui.hints, undoStep, redoStep, deleteSelection, onSave, onSaveFileAs, template, copySelection, pasteClipboard, duplicateSelection, cutSelection, selectAll, clearSelection, nudgeSelection, alignSelection, groupSelection, ungroupSelection, toggleLockSelection, restackZones, runExport, addNode, addZone, flow, readOnly, activeDiffBase, timelineActive, stepTimelineStop, selectedNodeIds, selectedEdgeIds, openMenu, panelOpen, pathPanelOpen, refPanel, closeRefPanel, coverageOpen, usageOpen, analysis.state, closeAnalysis, timelineCursor, drillOut, modalOpen, ownsKeyboard, handleSave, tool, toolsOpen, ui.export]);
 
   // ── Zone resize gesture ───────────────────────────────────────────────────
   //
@@ -11213,7 +11212,7 @@ function StudioInner({
         el={data}
         kind={node ? (data.kind as string) : "line"}
         known={threatTypes}
-        onChange={(change) => (node ? patchNodes([id], change) : patchEdges([id], { threats: change.threats }))}
+        onChange={(change, options) => (node ? patchNodes([id], change, options) : patchEdges([id], { threats: change.threats }, options))}
       />
     );
   };

@@ -325,7 +325,9 @@ export function canvasBoxes(nodes: readonly Node[], doc: DiagramTemplate): Diagr
   const out = doc.nodes.map((n) => {
     if (!charts.has(n.id) && !(n.parentId && charts.has(n.parentId))) return n;
     const drawn = at.get(n.id);
-    if (!drawn || n.collapsed) return n;
+    // One drawn closed is a chip there, by its own fold, the document's or the level's: that size says nothing of the chart.
+    const look = drawn?.data as { collapsed?: boolean; folded?: boolean } | undefined;
+    if (!drawn || n.collapsed || look?.collapsed || look?.folded) return n;
     // What is on a chart is placed from its corner whatever the canvas is a view of; where the chart is, is the edit's to say.
     const place = charts.has(n.id) && !n.at ? { x: n.x, y: n.y } : { x: Math.round(drawn.position.x), y: Math.round(drawn.position.y) };
     const box = { ...place, w: Math.round(drawn.width ?? n.w), h: Math.round(drawn.height ?? n.h) };
