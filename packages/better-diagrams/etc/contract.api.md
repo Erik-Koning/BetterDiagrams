@@ -1076,6 +1076,7 @@ export interface DiagramEdge {
     // (undocumented)
     targetPart?: string;
     tech?: string;
+    threats?: Threat[];
 }
 
 // @public (undocumented)
@@ -1090,6 +1091,7 @@ export type DiagramEdgeData = {
     relation?: string;
     hush?: EdgeHush;
     bundle?: boolean;
+    threatsInside?: Threat[];
     branch?: string;
     secondary?: boolean;
     direction?: EdgeDirection;
@@ -1101,6 +1103,7 @@ export type DiagramEdgeData = {
     targetPart?: string;
     dependency?: TaskDependency;
     lag?: number;
+    threats?: Threat[];
     seq?: number;
     date?: DiagramDate;
     routing?: EdgeRouting;
@@ -1174,6 +1177,7 @@ export interface DiagramNode {
     team?: string;
     textAlign?: NodeTextAlign;
     textVAlign?: NodeTextVAlign;
+    threats?: Threat[];
     trustBoundary?: boolean;
     url?: string;
     // (undocumented)
@@ -1202,6 +1206,7 @@ export type DiagramNodeData = {
     url?: string;
     links?: NodeLink[];
     gates?: NodeGate[];
+    threats?: Threat[];
     team?: string;
     assignees?: string[];
     storyPoints?: number;
@@ -1293,11 +1298,13 @@ export interface DiagramSettings {
     inferBoundary?: boolean;
     layout?: LayoutPreferences;
     legend?: LegendSettings;
+    lineage?: LineageDisplay;
     nodeLabels?: NodeLabelMode;
     notation?: Notation;
     roadmap?: RoadmapAxis;
     styleRules?: StyleRule[];
     taskStates?: string[];
+    threats?: ThreatDisplay;
 }
 
 // @public (undocumented)
@@ -1359,7 +1366,7 @@ export interface Dialect<TCtx = unknown> {
     baseline?(node: DiagramNode): NodeBaseline | null;
     detect(tree: FolderTree): boolean;
     extraNodes?(ctx: TCtx, opts: FolderImportOptions): FolderNode[];
-    extras?(tree: FolderTree, ctx: TCtx): Pick<DiagramTemplate, "zones" | "paths" | "settings" | "events">;
+    extras?(tree: FolderTree, ctx: TCtx): Pick<DiagramTemplate, "zones" | "paths" | "settings" | "events" | "analyses" | "lineage">;
     // (undocumented)
     id: string;
     isNode(entry: FolderEntry, ctx: TCtx): boolean;
@@ -2184,6 +2191,8 @@ export interface FolderImportResult {
 // @public (undocumented)
 export interface FolderManifest {
     // (undocumented)
+    analyses?: DiagramTemplate["analyses"];
+    // (undocumented)
     dialect?: string;
     // (undocumented)
     edgeOrder?: string[];
@@ -2191,6 +2200,7 @@ export interface FolderManifest {
     // (undocumented)
     format: typeof FOLDER_FORMAT;
     kinds?: string[];
+    lineage?: DiagramTemplate["lineage"];
     // (undocumented)
     meta?: DiagramTemplate["meta"];
     order?: string[];
@@ -2563,6 +2573,9 @@ export function hasOverlaps(template: DiagramTemplate, opts?: {
 
 // @public
 export function hasPlacement(template: DiagramTemplate): boolean;
+
+// @public
+export const hasThreats: (doc: ThreatDocument) => boolean;
 
 // @public
 export interface HeartbeatSettings {
@@ -3298,6 +3311,12 @@ export function layoutStability(before: DiagramTemplate, after: DiagramTemplate,
 export function leaveLevel(t: DiagramTemplate, focusId: string, viewId: string, options?: LevelEditOptions): DiagramTemplate | null;
 
 // @public
+export function leftOutByLevel(whole: DiagramTemplate, kinds?: readonly string[]): string[];
+
+// @public
+export function leftOutWords(whole: DiagramTemplate, drawn?: DiagramTemplate, kinds?: readonly string[]): string | undefined;
+
+// @public
 export const LEGEND_SYMBOLS: readonly ["show", "hide"];
 
 // @public
@@ -3363,12 +3382,18 @@ export function levelSides(t: DiagramTemplate, focusId: string, opts?: LevelOpti
 export function levelSidesOf(t: DiagramTemplate, focusId: string, options?: LevelEditOptions): LevelSide[];
 
 // @public
+export function levelsOf(whole: DiagramTemplate, kinds?: readonly string[]): string[];
+
+// @public
 export function liftScopedReactFlow(nodes: readonly RFNodeLike[], edges: readonly RFEdgeLike[], focusId: string,
 opts: ValidateOptions & {
     meta?: DiagramTemplate["meta"];
     base: DiagramTemplate;
     includeHidden?: boolean;
 }): DiagramTemplate;
+
+// @public (undocumented)
+export const LINEAGE_DISPLAYS: readonly ["show", "hide"];
 
 // @public
 export function lineageChain(lineage: readonly LineageLink[], trace: LineageTrace, target: FieldRef): LineageLink[] | null;
@@ -3382,6 +3407,9 @@ export interface LineageColumn {
     ref: FieldRef;
     via: string;
 }
+
+// @public (undocumented)
+export type LineageDisplay = (typeof LINEAGE_DISPLAYS)[number];
 
 // @public
 export function lineageHeadline(trace: LineageTrace): string;
@@ -3409,6 +3437,12 @@ export interface LineageTrace {
 export function lineEndSlots(edges: ReadonlyArray<Pick<DiagramEdge, "id" | "source" | "target" | "start" | "end" | "startField" | "endField" | "points"> & Partial<Pick<DiagramEdge, "direction" | "startHead" | "endHead" | "startLabel" | "endLabel" | "startBadge" | "endBadge" | "label" | "labelAlign" | "tech" | "date" | "seq" | "relation"> & Pick<ViewEdge, "hush">>>, nodeOf: (id: string) => UncrossNode | undefined, notation?: Notation,
 framesOf?: (id: string) => readonly SurroundingFrame[],
 sharing?: LayoutEnds): Map<string, EndSlots>;
+
+// @public
+export function linesLeftOut(template: DiagramTemplate, containerKinds?: readonly string[]): Array<{
+    line: DiagramEdge;
+    by: DiagramEdge;
+}>;
 
 // @public
 export const LINK_KINDS: readonly ["pr", "ci", "log", "doc", "other"];
@@ -3514,6 +3548,9 @@ export type LintSeverity = "error" | "warning" | "info";
 export function lintTemplate(template: DiagramTemplate, rules?: Record<string, LintRuleDef>): LintFinding[];
 
 // @public
+export function listThreats(doc: ThreatDocument): ThreatEntry[];
+
+// @public
 export interface LlmSequenceReport extends SequenceValidationReport {
     repairs: string[];
     truncated: boolean;
@@ -3600,6 +3637,9 @@ export const MAX_TASK_STATE_LENGTH = 40;
 
 // @public
 export const MAX_TASK_STATES = 12;
+
+// @public
+export const MAX_THREATS = 40;
 
 // @public
 export function measureFlow(template: DiagramTemplate, opts?: MeasureFlowOptions): FlowMetrics;
@@ -5479,6 +5519,16 @@ export const storesFields: (node: CoverageNode) => boolean;
 // @public
 export function straightenLines(template: DiagramTemplate, edgeIds: readonly string[]): DiagramTemplate;
 
+// @public
+export const STRIDE_THREATS: {
+    readonly spoofing: "Spoofing";
+    readonly tampering: "Tampering";
+    readonly repudiation: "Repudiation";
+    readonly "information-disclosure": "Information disclosure";
+    readonly "denial-of-service": "Denial of service";
+    readonly "elevation-of-privilege": "Elevation of privilege";
+};
+
 // @public (undocumented)
 export interface StructureOptions {
     // (undocumented)
@@ -6066,6 +6116,98 @@ export function templateTimeline(template: DiagramTemplate): Timeline;
 
 // @public
 export type TextFont = "mono" | "sans";
+
+// @public (undocumented)
+export interface Threat {
+    answer?: string;
+    severity?: ThreatSeverity;
+    status?: ThreatStatus;
+    text?: string;
+    type: string;
+}
+
+// @public
+export const THREAT_DISPLAYS: readonly ["show", "hide"];
+
+// @public
+export const THREAT_SEVERITIES: readonly ["low", "medium", "high", "critical"];
+
+// @public
+export const THREAT_STATUSES: readonly ["mitigated", "accepted"];
+
+// @public
+export interface ThreatBearer {
+    // (undocumented)
+    tags?: readonly string[];
+    // (undocumented)
+    threats?: readonly Threat[];
+}
+
+// @public (undocumented)
+export type ThreatDisplay = (typeof THREAT_DISPLAYS)[number];
+
+// @public
+export interface ThreatDocument {
+    // (undocumented)
+    edges: ReadonlyArray<ThreatBearer & {
+        id: string;
+        source: string;
+        target: string;
+        label?: string;
+    }>;
+    // (undocumented)
+    nodes: ReadonlyArray<ThreatBearer & {
+        id: string;
+        label?: string;
+        kind?: string;
+        parentId?: string | null;
+    }>;
+    // (undocumented)
+    settings?: {
+        threats?: string;
+    };
+}
+
+// @public
+export interface ThreatEntry extends Threat {
+    // (undocumented)
+    id: string;
+    index: number;
+    on: "node" | "edge";
+    where: string;
+}
+
+// @public (undocumented)
+export interface ThreatMark {
+    // (undocumented)
+    color: string;
+    // (undocumented)
+    open: number;
+    text: string;
+    // (undocumented)
+    total: number;
+}
+
+// @public
+export function threatMark(el: ThreatBearer): ThreatMark | undefined;
+
+// @public
+export const threatName: (type: string) => string;
+
+// @public
+export function threatsCsv(doc: ThreatDocument): string;
+
+// @public (undocumented)
+export type ThreatSeverity = (typeof THREAT_SEVERITIES)[number];
+
+// @public
+export function threatsOf(el: ThreatBearer): Threat[];
+
+// @public
+export const threatState: (t: Pick<Threat, "status">) => string;
+
+// @public (undocumented)
+export type ThreatStatus = (typeof THREAT_STATUSES)[number];
 
 // @public (undocumented)
 export interface Timeline {

@@ -42,10 +42,10 @@ type Form = "words" | "number" | "flag" | "list" | "values" | "json";
 
 /** What is said of a box beside its place and its looks, in the order it is said. `group` is what it is in. */
 export const NODE_FACTS: Readonly<Record<string, Form>> = {
-  kind: "words", label: "words", description: "words", icon: "words", status: "words", tags: "list", axes: "json", at: "values", attached: "values", markers: "list", date: "words", startDate: "words", done: "flag", stage: "words", priority: "words", progress: "number", storyPoints: "number", capacity: "number", team: "words", assignees: "list", states: "list", gates: "json", baseline: "values", providers: "list", url: "words", links: "json", outside: "words", trustBoundary: "flag", data: "values",
+  kind: "words", label: "words", description: "words", icon: "words", status: "words", tags: "list", axes: "json", at: "values", attached: "values", markers: "list", date: "words", startDate: "words", done: "flag", stage: "words", priority: "words", progress: "number", storyPoints: "number", capacity: "number", team: "words", assignees: "list", states: "list", gates: "json", threats: "json", baseline: "values", providers: "list", url: "words", links: "json", outside: "words", trustBoundary: "flag", data: "values",
 };
 export const EDGE_FACTS: Readonly<Record<string, Form>> = {
-  relation: "words", label: "words", direction: "words", style: "words", startHead: "words", endHead: "words", startLabel: "words", endLabel: "words", startField: "words", endField: "words", seq: "number", tech: "words", dependency: "words", lag: "number", date: "words", secondary: "flag", providers: "list", data: "values",
+  relation: "words", label: "words", direction: "words", style: "words", startHead: "words", endHead: "words", startLabel: "words", endLabel: "words", startField: "words", endField: "words", seq: "number", tech: "words", dependency: "words", lag: "number", threats: "json", date: "words", secondary: "flag", providers: "list", data: "values",
 };
 /** What is said of the whole diagram: how a plan is counted and how it is laid out. Its colours, its rules for them and its legend are left out, as a box's are. */
 export const DIAGRAM_SETTINGS = ["arrange", "layout", "directed", "contextMap", "roadmap", "notation", "taskStates", "capacity", "baseline", "dataFields", "inferBoundary"] as const;

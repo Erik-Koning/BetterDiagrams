@@ -26,13 +26,15 @@ import { cardParentIdsOf, levelResolver } from "../contract/layout-frames";
 import { GHOST_NODE_PREFIX, BOUNDARY_NODE_PREFIX, type DiagramTemplate } from "../contract/schema";
 import type { SequenceTemplate } from "../contract/sequence";
 import type { StyleRule } from "../contract/style-rules";
-import { DARK_EXPORT_PALETTE, drawnGeometry, emitOptions, emitTemplate, makeSkin, type ExportPalette } from "../react/draw";
+import { listThreats, threatName, threatState, THREAT_OPEN_COLOR, THREAT_SETTLED_COLOR, type ThreatEntry } from "../contract/threats";
+import { DARK_EXPORT_PALETTE, drawnGeometry, emitOptions, emitTemplate, makeSkin, mix, type ExportPalette } from "../react/draw";
 import { resolveStudioMode } from "../react/theme";
 import { closedKindsOf, registryFor, type ResolvedRegistry } from "../react/registry-types";
 import { deckSize, fitFor, levelNotes, metaDescription, packDeck, titleDeckSlide, type DeckSlide } from "./assemble";
 import { buildHierarchyDeck } from "./hierarchy";
 import { buildSequenceDeck } from "./sequence";
 import { buildSlide, type BuiltSlide, type LevelPicture, type SlideLink } from "./slide";
+import { tableSlides } from "./table";
 
 /** How the deck is dressed — the picture exports' own settings, so a deck looks like the screen — and what it holds. */
 export interface PptxOptions {
@@ -156,6 +158,33 @@ export function renderSequenceToPptx(
   return buildSequenceDeck(template, palette, options).bytes;
 }
 
+/** The threat list, on as many slides as it takes: the open ones first, as they are marked on the pictures. */
+function threatSlides(threats: readonly ThreatEntry[], size: { cx: number; cy: number }, palette: ExportPalette, back: SlideLink): DeckSlide[] {
+  const state = (t: ThreatEntry) => mix(t.status ? THREAT_SETTLED_COLOR : THREAT_OPEN_COLOR, palette.text, 0.62);
+  return tableSlides({
+    size,
+    palette,
+    title: "Threats",
+    back,
+    columns: [
+      { head: "Status", share: 0.09 },
+      { head: "Threat", share: 0.15 },
+      { head: "Severity", share: 0.09 },
+      { head: "Where", share: 0.2 },
+      { head: "What could happen", share: 0.235 },
+      { head: "What was done", share: 0.235 },
+    ],
+    rows: threats.map((t) => [
+      { text: threatState(t), bold: true, color: state(t) },
+      { text: threatName(t.type), bold: true },
+      { text: t.severity ? t.severity.charAt(0).toUpperCase() + t.severity.slice(1) : "" },
+      { text: t.where },
+      { text: t.text ?? "" },
+      { text: t.answer ?? "" },
+    ]),
+  });
+}
+
 /** What the tests read: the bytes, and each level slide's number and its map from element to shape. */
 export interface BuiltDeck {
   bytes: Uint8Array<ArrayBuffer>;
@@ -264,6 +293,10 @@ export function buildDeck(
   });
 
   const slides: DeckSlide[] = built.map(({ xml, rels, notes }) => ({ xml, rels, notes }));
+  // What threatens it, as a list after the pictures that mark where.
+  const threats = template.settings?.threats === "hide" ? [] : listThreats(template);
+  const open = threats.filter((t) => !t.status).length;
+  if (threats.length) slides.push(...threatSlides(threats, size, palette, { slide: first, tooltip: `Back to ${rootName}` }));
   if (first > 1) {
     const depthOf = (l: Level) => (l.focus === null ? 0 : l.path.length + 1);
     const maps = levels.filter((l) => l.focus !== null && mapOnly.has(l.focus)).length;
@@ -278,9 +311,13 @@ export function buildDeck(
         facts: [
           ...(insides > 1 ? [`${insides} levels`] : []),
           ...(maps ? [`${maps} boundary map${maps === 1 ? "" : "s"}`] : []),
+          ...(threats.length ? [open ? `${open} threat${open === 1 ? "" : "s"} open` : "Every threat settled"] : []),
           ...(template.meta?.versionTag ? [String(template.meta.versionTag)] : []),
         ],
-        contents: listed.map(({ level: l, slide }) => ({ label: l.focus === null ? rootName : labelOf(l.focus), depth: depthOf(l), slide })),
+        contents: [
+          ...listed.map(({ level: l, slide }) => ({ label: l.focus === null ? rootName : labelOf(l.focus), depth: depthOf(l), slide })),
+          ...(threats.length ? [{ label: "Threats", depth: 0, slide: levels.length + first }] : []),
+        ],
         first,
       }),
     );

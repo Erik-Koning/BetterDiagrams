@@ -6,6 +6,7 @@
  * this split the two modules form a runtime import cycle.
  */
 import type { IconPaths } from "./icons";
+import type { FieldRef } from "../contract/fields";
 import type { LegendSection } from "./legend-sections";
 import type { DiagramTemplate, IconName, NodeKind, OwnVocabulary, ValidateOptions } from "../contract/schema";
 import { isGlyphShape, type NodeShape } from "../contract/shapes";
@@ -192,6 +193,8 @@ export interface ExportContext<TDoc = DiagramTemplate> {
    * row whatever the screen shows.
    */
   legendFolded?: readonly LegendSection[];
+  /** The column whose lineage the screen is tracing: the interactive HTML page opens tracing it. */
+  trace?: FieldRef;
 }
 
 export interface ExportResult {

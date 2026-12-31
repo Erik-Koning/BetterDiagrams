@@ -43,6 +43,7 @@ import { approxTextWidth, wrappedLineCount } from "./text";
 import type { NodeBrief } from "./brief";
 import { fitNodeLabels, fittedBox, type FitContext } from "./fit-labels";
 import { validateGates, type NodeGate } from "./gates";
+import { validateThreats, type Threat, type ThreatDisplay } from "./threats";
 import { validateEvents, type StateEvent } from "./events";
 import { parseDuration, readCondition, type StyleCondition } from "./conditions";
 import {
@@ -74,6 +75,7 @@ import {
 import { validatePaths, type DiagramPath, type PathGlow } from "./paths";
 import { validateAnalyses, type SavedAnalysis } from "./analyses";
 import { validateLineage, type LineageLink } from "./lineage-links";
+import type { LineageDisplay } from "./lineage-lines";
 import {
   bundleSideEnds,
   endGlyphSpan,
@@ -1544,6 +1546,12 @@ export interface DiagramNode {
    */
   gates?: NodeGate[];
   /**
+   * What can go wrong here, and what was done about it: a threat model's list,
+   * kept on the box each was found at. One is open until its `status` says
+   * otherwise. Every picture marks the box with how many are. See threats.ts.
+   */
+  threats?: Threat[];
+  /**
    * Owning / contact team ("Payments", "Platform"). Rendered as a small tag
    * riding the node's top edge, coloured stably per team name.
    */
@@ -1750,6 +1758,8 @@ export interface DiagramEdge {
    * clear days after the first finishes, -2 lets the second begin two days before.
    */
   lag?: number;
+  /** What can go wrong on the way, and what was done about it, as a box's `threats` say of the box. */
+  threats?: Threat[];
   /** Arrowheads: `forward` (default), `both`, or `none`. Stored only when non-default. */
   direction?: EdgeDirection;
   /**
@@ -1912,6 +1922,17 @@ export interface DiagramSettings {
   nodeLabels?: NodeLabelMode;
   /** Whether task cards show their assignees' names — see `ASSIGNEE_DISPLAYS`. Absent means "show". */
   assignees?: AssigneeDisplay;
+  /**
+   * Whether a picture, a deck and a page say what threatens the boxes and
+   * lines, as marks and as a list — see `THREAT_DISPLAYS`. Absent means "show".
+   */
+  threats?: ThreatDisplay;
+  /**
+   * Whether pictures draw the document's column lineage, a line from row to
+   * row — see `LINEAGE_DISPLAYS`. Absent means "hide": the editor and a page
+   * draw one column's when it is traced.
+   */
+  lineage?: LineageDisplay;
   /** How the inside of a box shows what is round it — see `BOUNDARY_VIEWS`. Absent means "map". */
   boundaryView?: BoundaryView;
   /**
@@ -2077,6 +2098,8 @@ const SETTINGS_KEY_MAP: Record<keyof DiagramSettings, true> = {
   legend: true,
   nodeLabels: true,
   assignees: true,
+  threats: true,
+  lineage: true,
   boundaryView: true,
   inferBoundary: true,
   capacity: true,
@@ -2121,6 +2144,7 @@ const NODE_KEY_MAP: Record<keyof DiagramNode, true> = {
   url: true,
   links: true,
   gates: true,
+  threats: true,
   team: true,
   assignees: true,
   storyPoints: true,
@@ -2158,6 +2182,7 @@ const EDGE_KEY_MAP: Record<keyof DiagramEdge, true> = {
   relation: true,
   dependency: true,
   lag: true,
+  threats: true,
   secondary: true,
   direction: true,
   startHead: true,
@@ -2374,6 +2399,8 @@ Rules:
 - ${iconRule(geo)}
 - ${C4_RULE}
 - DATA MODELS: an entity/table is a node of kind "table" whose columns are "fields" — {id, name, type, key:"pk"/"fk"/"pfk", required, unique, derived, description, tags}; "unique" marks a unique column, "derived" a computed/formula one; omit both when false. "description" is one short sentence saying what the column means (not drawn on the row); omit it when there is nothing to add to the name. "tags" is an optional list of short labels on the row ("ro" = read-only, "hidden" = not readable by the reader, or anything the user asks for such as "pii"); omit when none. An enumeration or picklist is a node of kind "enum" whose "fields" are its values (name only). Field ids are unique within their node.${geo ? " Give a table w 200-260; the editor grows its height to fit the rows, so h is only a hint." : ""} A relationship is an ordinary edge between the two tables: name the columns it joins with "startField"/"endField" (field ids on the source and target), and put cardinality in "startLabel"/"endLabel" ("1", "0..1", "0..*", "1..*") — these render as crow's-foot symbols, so write real cardinalities there rather than prose. Say what KIND of relationship it is with "relation": "composition" when the child cannot exist without the parent (owned, cascade delete), "reference" for an ordinary foreign key, "hierarchy" when a table points at itself, "polymorphic" when the target varies per row — "aggregation" for shared ownership (the part outlives the whole), "generalization" from a subtype to the type it extends (record types, table inheritance) — and dress the line to match (composition: solid rose with "endHead":"diamond-filled", "*" → "1"; aggregation: solid sky with "endHead":"diamond", "*" → "0..1"; reference: dashed slate, "*" → "0..1", or "*" → "1" when the foreign key is required; hierarchy: dashed violet; polymorphic: dotted amber; generalization: solid emerald with "endHead":"triangle" and no cardinality). Omit "relation" on an architecture edge. Use "fields" ONLY for data modelling — an ordinary architecture node omits the key entirely. Subject areas are "group" parents, exactly as elsewhere.
+- LINEAGE, when the user asks where a column's values come from or go: "lineage" beside "nodes" and "edges", one entry for each source column and the column made from it: {"id":"l1","from":{"nodeId":"orders","fieldId":"total"},"to":{"nodeId":"revenue","fieldId":"booked"},"transform":"SUM","job":"daily_revenue"}; "transform" (how) and "job" (what does it) only when known. Every table and column it names must exist. It is drawn from row to row as dashed lines of its own with settings {"lineage":"show"}, so never add an edge for it: edges stay for keys and relationships.
+- THREATS, only when the user asks what could go wrong, or for a threat model: "threats" on the box or the line it was found at, [{"type":"tampering","text":"A price is changed on its way","severity":"high"}]; type is STRIDE's word or your own, severity "low", "medium", "high" or "critical". It is open until it has "status" ("mitigated" or "accepted") and "answer" (what was done, or why it is lived with): give those only for what the user, or the code, says was done.
 - ZONES are infra backgrounds, drawn behind everything, in ABSOLUTE canvas coordinates (never relative). Provider ids: ${providers}. Omit the "zones" key entirely unless the request actually involves infrastructure or hosting.
 - Zone "color" (optional) is the OUTLINE hex; the background derives from it automatically. It may carry "/NN" percent alpha for fill strength ("#38bdf8/22"). Omit for the provider's default colour. Zone "outline" (optional): dashed for logical/planned boundaries, dotted for soft groupings, none for a pure background wash; omit for solid.
 - A zone's "providers" lists every provider it could run on; "provider" is the one shown. Use a higher "z" for a small zone that sits on top of a bigger one (e.g. a third-party SaaS island inside a cloud region).
@@ -2653,6 +2680,7 @@ export function validateTemplate(raw: unknown, opts: ValidateOptions = {}): Diag
       const data = validateDataBag(n.data);
       const links = validateLinks((n as { links?: unknown }).links);
       const gates = validateGates((n as { gates?: unknown }).gates);
+      const threats = validateThreats((n as { threats?: unknown }).threats);
 
       // The box. x/y may legitimately be 0; w/h/fontSize may not, so they
       // fall back to the kind default rather than collapsing the node to a
@@ -2760,6 +2788,7 @@ export function validateTemplate(raw: unknown, opts: ValidateOptions = {}): Diag
             : {}),
         ...(links ? { links } : {}),
         ...(gates ? { gates } : {}),
+        ...(threats ? { threats } : {}),
         ...(data ? { data } : {}),
         x: box.x,
         y: box.y,
@@ -2827,6 +2856,7 @@ export function validateTemplate(raw: unknown, opts: ValidateOptions = {}): Diag
       const timed = isWorkItem(byId.get(String(e.source))!) && isWorkItem(byId.get(String(e.target))!);
       const dependency = timed ? dependencyOf(e) : "finish-start";
       const lag = timed ? normalizeLag(e.lag) : undefined;
+      const threats = validateThreats(e.threats);
       const date = normalizeDate(e.date);
       // An end that says nothing is where the line's kind says, if it says: an IDEF0 control comes in at the top.
       const held = (which: "start" | "end", id: string): EdgeAnchor | undefined => {
@@ -2868,6 +2898,7 @@ export function validateTemplate(raw: unknown, opts: ValidateOptions = {}): Diag
         ...(relation ? { relation } : {}),
         ...(dependency !== "finish-start" ? { dependency } : {}),
         ...(lag ? { lag } : {}),
+        ...(threats ? { threats } : {}),
         ...(e.secondary === true ? { secondary: true } : {}),
         ...(date ? { date } : {}),
         // Defaults are stripped so an old document round-trips byte-identical.
@@ -3167,6 +3198,8 @@ function validateSettings(raw: unknown, nodeIds: { has(id: string): boolean }): 
   // round-trips without the key.
   if (r.nodeLabels === "truncate") out.nodeLabels = "truncate";
   if (r.assignees === "hide") out.assignees = "hide";
+  if (r.threats === "hide") out.threats = "hide";
+  if (r.lineage === "show") out.lineage = "show";
   if (r.boundaryView === "focus" || r.boundaryView === "summary") out.boundaryView = r.boundaryView;
   if (r.inferBoundary === true) out.inferBoundary = true;
   if (r.capacity && typeof r.capacity === "object" && !Array.isArray(r.capacity)) {
@@ -4077,6 +4110,8 @@ export interface RolledLine {
   summarising: boolean;
   /** The words to draw on it. */
   label: string;
+  /** The lines it is drawn for besides itself, which aren't drawn. */
+  under: readonly DiagramEdge[];
 }
 
 /**
@@ -4090,23 +4125,30 @@ export interface RolledLine {
  */
 export function rollUpLines(edges: readonly DiagramEdge[], anchor: (nodeId: string) => string): RolledLine[] {
   const key = (source: string, target: string) => `${source}\u0000${target}`;
-  const own = new Set<string>();
+  /** The first line of the canvas's own between two boxes, which speaks for those inside them. */
+  const own = new Map<string, DiagramEdge>();
   const alike = new Map<string, DiagramEdge[]>();
   const placed = edges.map((edge) => {
     const source = anchor(edge.source);
     const target = anchor(edge.target);
     const rerouted = source !== edge.source || target !== edge.target;
     const pair = key(source, target);
-    if (!rerouted) own.add(pair);
+    if (!rerouted) {
+      if (!own.has(pair)) own.set(pair, edge);
+    }
     else (alike.get(pair) ?? alike.set(pair, []).get(pair)!).push(edge);
     return { edge, source, target, rerouted, pair };
   });
   return placed.flatMap(({ edge, source, target, rerouted, pair }): RolledLine[] => {
-    if (!rerouted) return [{ edge, source, target, rerouted, summarising: false, label: edge.label }];
+    const before = (edge as ViewEdge).under ?? [];
+    if (!rerouted) {
+      const under = source !== target && own.get(pair) === edge ? (alike.get(pair) ?? []) : [];
+      return [{ edge, source, target, rerouted, summarising: false, label: edge.label, under: [...before, ...under] }];
+    }
     const all = alike.get(pair)!;
     if (source === target || own.has(pair) || all[0] !== edge) return [];
     const said = all.every((e) => e.label === edge.label);
-    return [{ edge, source, target, rerouted, summarising: all.length > 1, label: said ? edge.label : "" }];
+    return [{ edge, source, target, rerouted, summarising: all.length > 1, label: said ? edge.label : "", under: [...before, ...all.slice(1)] }];
   });
 }
 
@@ -4211,7 +4253,13 @@ export interface LevelCard {
  */
 export type EdgeHush = "words" | "line";
 /** A line as a level's view has it. Like `ViewNode`, never part of a document. */
-export type ViewEdge = DiagramEdge & { hush?: EdgeHush; /** A mind map's branch: the colour of what it leads to. */ branch?: string };
+export type ViewEdge = DiagramEdge & {
+  hush?: EdgeHush;
+  /** A mind map's branch: the colour of what it leads to. */
+  branch?: string;
+  /** Lines of the document that run the same way between the same two here, and aren't drawn because this one is. */
+  under?: readonly DiagramEdge[];
+};
 
 /** The document id a ghost stands in for — the target of click-to-navigate. */
 export const ghostSourceId = (id: string) => id.slice(GHOST_NODE_PREFIX.length);
@@ -4985,6 +5033,7 @@ export type DiagramNodeData = {
   url?: string;
   links?: NodeLink[];
   gates?: NodeGate[];
+  threats?: Threat[];
   team?: string;
   assignees?: string[];
   storyPoints?: number;
@@ -5065,6 +5114,8 @@ export type DiagramEdgeData = {
   hush?: EdgeHush;
   /** A view artifact: this line stands in for several that end inside a folded group, and is none of them. */
   bundle?: boolean;
+  /** A view artifact: what threatens the lines this one is drawn for. */
+  threatsInside?: Threat[];
   /** A view artifact: a mind map's branch, in the colour of what it leads to. */
   branch?: string;
   /** Doesn't shape the layout; see the schema field of the same name. */
@@ -5082,6 +5133,7 @@ export type DiagramEdgeData = {
   /** Between two tasks; see the schema fields of the same names. */
   dependency?: TaskDependency;
   lag?: number;
+  threats?: Threat[];
   seq?: number;
   date?: DiagramDate;
   /**
@@ -5512,6 +5564,7 @@ export function toReactFlow(
           ...(n.data ? { data: n.data } : {}),
           ...(n.links ? { links: n.links } : {}),
           ...(n.gates ? { gates: n.gates } : {}),
+          ...(n.threats ? { threats: n.threats } : {}),
           ...(n.fill === false ? { fill: false } : {}),
           ...(n.outline ? { outline: n.outline } : {}),
           ...(n.color ? { color: n.color } : {}),
@@ -5569,7 +5622,7 @@ export function toReactFlow(
   // edges that actually render: a hidden sibling must not talk one out of its
   // own label.
   const edges: RFEdge[] = rollUpLines(shown, (id) => visibleAnchor(id, byId, collapseHidden))
-    .flatMap(({ edge: e, source, target, rerouted, summarising, label }) => {
+    .flatMap(({ edge: e, source, target, rerouted, summarising, label, under }) => {
       if (!renderedNodeIds.has(source) || !renderedNodeIds.has(target)) return [];
       return [
         {
@@ -5586,7 +5639,7 @@ export function toReactFlow(
           zIndex:
             EDGE_Z_INDEX +
             Math.max(levels.get(source) ?? 0, levels.get(target) ?? 0) * STACK_BAND,
-          data: { ...lineData(e, { rerouted, summarising, label, routing: defaultRouting }), ...(looks.edges.has(e.id) ? { branch: looks.edges.get(e.id) } : {}) },
+          data: { ...lineData({ ...e, under } as ViewEdge, { rerouted, summarising, label, routing: defaultRouting }), ...(looks.edges.has(e.id) ? { branch: looks.edges.get(e.id) } : {}) },
           style: {
             stroke: EDGE_COLOR_HEX[e.color],
             strokeDasharray: EDGE_DASH[e.style].join(" ") || undefined,
@@ -5609,6 +5662,7 @@ function lineData(
   e: DiagramEdge,
   { rerouted, summarising, label, routing }: { rerouted: boolean; summarising: boolean; label: string; routing: EdgeRouting },
 ): DiagramEdgeData {
+  const threatsInside = ((e as ViewEdge).under ?? []).flatMap((line) => line.threats ?? []);
   return {
     style: e.style,
     color: e.color,
@@ -5622,6 +5676,8 @@ function lineData(
     ...(!summarising && e.relation ? { relation: e.relation } : {}),
     ...(!summarising && e.dependency ? { dependency: e.dependency } : {}),
     ...(!summarising && e.lag ? { lag: e.lag } : {}),
+    ...(e.threats ? { threats: e.threats } : {}),
+    ...(threatsInside.length ? { threatsInside } : {}),
     ...(summarising ? { bundle: true } : {}),
     ...(e.secondary ? { secondary: true } : {}),
     ...((e as ViewEdge).hush ? { hush: (e as ViewEdge).hush } : {}),
@@ -5675,7 +5731,7 @@ function claimLine(e: RFEdgeLike, base: DiagramTemplate, containerKinds: readonl
     return false;
   };
   const changed = [...new Set([...Object.keys(now), ...Object.keys(was)])].filter(
-    (key) => key !== "routingResolved" && key !== "hush" && JSON.stringify(now[key]) !== JSON.stringify(was[key]),
+    (key) => key !== "routingResolved" && key !== "hush" && key !== "threatsInside" && JSON.stringify(now[key]) !== JSON.stringify(was[key]),
   );
   if (!changed.length && holds(e.source, line.source) && holds(e.target, line.target)) return null;
   const inner = { source: line.sourcePart ?? line.source, target: line.targetPart ?? line.target };
@@ -5835,6 +5891,7 @@ export function fromReactFlow(
       data: n.data?.data,
       links: n.data?.links,
       gates: n.data?.gates,
+      threats: n.data?.threats,
       x: n.position.x,
       y: n.position.y,
       // Size can live in any of three places: `width`/`height` after a
@@ -5875,6 +5932,7 @@ export function fromReactFlow(
       relation: e.data?.relation,
       dependency: e.data?.dependency,
       lag: e.data?.lag,
+      threats: e.data?.threats,
       ...(e.data?.secondary ? { secondary: true } : {}),
       direction: e.data?.direction,
       startHead: e.data?.startHead,

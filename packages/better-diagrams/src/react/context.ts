@@ -57,6 +57,8 @@ export interface StudioContextValue {
    * filter — presentational only, so hiding badges can't touch what persists.
    */
   showTeams: boolean;
+  /** Mark lines with how many of their threats are open (`settings.threats`). Absent means they are. */
+  showThreats?: boolean;
   /**
    * Hang the assignees' name tabs under each task card — the document's
    * `settings.assignees` (or a read-only viewer's own say on it). Hidden, a

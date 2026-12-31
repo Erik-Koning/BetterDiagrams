@@ -10,6 +10,7 @@ import { levelView } from "../contract/scope";
 import type { SequenceTemplate } from "../contract/sequence";
 import { taskReportMarkdown, tasksCsv } from "../contract/task-report";
 import { peopleCsv } from "../contract/import/people-csv";
+import { threatsCsv, threatsMarkdown } from "../contract/threats";
 import { renderTemplateToMermaid } from "./mermaid";
 import { renderTemplateToPlantUml } from "./plantuml";
 import { renderSequenceToMermaid, renderSequenceToPlantUml } from "./sequence-text";
@@ -25,7 +26,7 @@ const prose = (words: unknown): string[] => (typeof words === "string" && words.
 
 /**
  * A page: the diagram as it opens, then the inside of every box that has one,
- * under a heading as deep as it is.
+ * under a heading as deep as it is, and what threatens it, as a table.
  */
 export function renderTemplateToMarkdown(template: DiagramTemplate, name = "Diagram", containerKinds?: readonly string[]): string {
   const frame = (kind: string) => isFrameKind(kind) || !!containerKinds?.includes(kind);
@@ -45,6 +46,8 @@ export function renderTemplateToMarkdown(template: DiagramTemplate, name = "Diag
     }
   };
   walk(null, 2);
+  const threats = template.settings?.threats === "hide" ? "" : threatsMarkdown(template);
+  if (threats) lines.push("", heading(2, "Threats"), "", threats);
   return `${lines.join("\n")}\n`;
 }
 
@@ -73,6 +76,8 @@ export function writeText(format: TextFormatId, template: DiagramTemplate, name:
       return tasksCsv(template);
     case "people-csv":
       return peopleCsv(template);
+    case "threats-csv":
+      return threatsCsv(template);
     case "dictionary-md":
       return dictionaryMarkdown(dataDictionary(template), `${titleOf(template, name)} — data dictionary`);
     case "dictionary-csv":

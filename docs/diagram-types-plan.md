@@ -304,13 +304,22 @@ plain groups in an open state.
 ## 13. Threats and lineage in every picture
 
 1. **Threats**: a mark on each box and line that has some, with how many are open, in the editor and in every picture, and a list of
-   them in the exported deck and page. A check names what has one open. What a threat is stays as it is stored today.
+   them in the exported deck and page. A check names what has one open. A threat becomes an item in a `threats` list, with what could
+   happen, how bad, what was decided and why; the STRIDE tags of older documents still read as open threats.
 2. **Column lineage**: an exported picture and the interactive page draw it when the editor shows it, in its own dashes, and the
    legend says so. The prompt tells a model how to write it.
 3. **C4**: a line left out because more exact ones stand for it is counted in the check and the picture's note.
 4. The legend never opens over a box: it takes the emptiest corner. A short dashed line shows at least two dashes.
 
 **Done when:** a threat model handed over as a PNG still says what is open.
+
+**How it came out.** As planned, and the threats are edited where they are: pick a box or a line and add, settle and answer them in the
+inspector; View → Threats lists them all; `threats-csv` takes them to a spreadsheet; the deck ends with an editable table. A closed box
+speaks for what is inside it, and a line that stands for others for theirs, which used to be lost. Lineage is switched by
+`settings.lineage` (View → Show lineage), and an export made during a trace shows that trace. The legend keeps its corner while nothing is
+under it; where every corner has a box, the diagram is fitted beside it. Found on the way: a folder export dropped a document's lineage
+and saved analyses; on the canvas, in the marketing look, a table's rows stood half a row above the lines that meet them; an exported
+page drew a traced column's lines beside its tables; a read-only viewer's picture ignored what they had hidden.
 
 ## 14. Hotspots, second round
 

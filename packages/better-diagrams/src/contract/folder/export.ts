@@ -118,6 +118,8 @@ function writeFull(t: DiagramTemplate, opts: FolderExportOptions): Map<string, s
     ...(content.paths?.length ? { paths: content.paths } : {}),
     ...(content.settings ? { settings: content.settings } : {}),
     ...(content.events?.length ? { events: content.events } : {}),
+    ...(content.analyses?.length ? { analyses: content.analyses } : {}),
+    ...(content.lineage?.length ? { lineage: content.lineage } : {}),
     order: content.nodes.map((n) => n.id),
     edgeOrder: content.edges.map((e) => e.id),
     kinds: [...new Set(content.nodes.map((n) => n.kind))],

@@ -60,7 +60,7 @@
  *   better-diagrams export <file.json> --as <format>
  *       The diagram in another format, beside the file: mermaid, markdown (a page
  *       with a Mermaid diagram for each level), plantuml, bpmn, sql, dbml, tasks-csv,
- *       people-csv, tasks-md, dictionary-md, dictionary-csv, pptx or html.
+ *       people-csv, threats-csv, tasks-md, dictionary-md, dictionary-csv, pptx or html.
  *         --out <file>                 somewhere else; its ending says the format too.
  *                                      - is stdout
  *         --level <id>                 the inside of that box (mermaid, plantuml)
@@ -204,7 +204,7 @@ async function look(contract, file, known, fix) {
     const { doc, made } = fix && !issues.length ? contract.applyLintFixes(read, (now) => contract.lintTemplate(now, rules)) : { doc: read, made: [] };
     const template = made.length ? contract.settleRoadmap(doc) : read;
     if (made.length) save(file, `${JSON.stringify(contract.keepUnplaced(template, raw), null, 2)}\n`);
-    return { file, type: "architecture", issues, unknown: { kinds, icons, notes }, checks: contract.lintTemplate(template, rules), plan: contract.planLine(template), ...(fix ? { fixed: made } : {}) };
+    return { file, type: "architecture", issues, unknown: { kinds, icons, notes }, checks: contract.lintTemplate(template, rules), plan: contract.planLine(template), leftOut: contract.leftOutByLevel(template, [...contract.CONTAINER_KINDS, ...(options.containerKinds ?? [])]), ...(fix ? { fixed: made } : {}) };
   } catch (error) {
     return { file, error: `can't be read as a diagram: ${error.message}` };
   }
@@ -223,6 +223,9 @@ function fixLines({ fixed, issues }) {
 /** When a plan with dates ends, and what makes it late. */
 const planLines = (plan) => (plan ? [`  Plan: ${plan}`] : []);
 
+/** The lines a level doesn't draw because another stands for them: nothing is wrong, and nothing is lost. */
+const leftOutLines = (leftOut = []) => leftOut.map((line) => `  ${line}`);
+
 /** What the editor's Checks menu lists: how the diagram reads, not what a save would lose, so it fails nothing. */
 function checkLines(checks = [], fixed) {
   if (!checks.length) return [];
@@ -237,10 +240,10 @@ function checkLines(checks = [], fixed) {
   ];
 }
 
-function lines({ file, error, issues, unknown, checks, plan, fixed }) {
+function lines({ file, error, issues, unknown, checks, plan, leftOut, fixed }) {
   if (error) return [`${file} ${error.replace(/\.$/, "")}.`];
   const words = unknown.notes ?? [];
-  if (!issues.length && !words.length) return [`${file}: ${checks?.length ? "the" : "fine. The"} editor keeps all of it.`, ...fixLines({ fixed, issues }), ...planLines(plan), ...checkLines(checks, fixed)];
+  if (!issues.length && !words.length) return [`${file}: ${checks?.length ? "the" : "fine. The"} editor keeps all of it.`, ...fixLines({ fixed, issues }), ...planLines(plan), ...leftOutLines(leftOut), ...checkLines(checks, fixed)];
   const some = (found) => [...found.slice(0, MOST).map((line) => `  ${line}`), ...(found.length > MOST ? [`  …and ${found.length - MOST} more (--json lists them all)`] : [])];
   return [
     ...(issues.length
@@ -249,6 +252,7 @@ function lines({ file, error, issues, unknown, checks, plan, fixed }) {
     ...(words.length ? [`${file}: it uses ${words.length === 1 ? "a word" : `${words.length} words`} Better Diagrams doesn't have:`, ...some(words)] : []),
     ...fixLines({ fixed, issues }),
     ...planLines(plan),
+    ...leftOutLines(leftOut),
     ...checkLines(checks, fixed),
   ];
 }

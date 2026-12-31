@@ -264,7 +264,7 @@ export interface Dialect<TCtx = unknown> {
   /** The document's `meta`, from the root manifest. */
   meta?(tree: FolderTree, ctx: TCtx, opts: FolderImportOptions): DiagramTemplate["meta"];
   /** Zones, paths, settings and the run history a dialect's manifest may carry. */
-  extras?(tree: FolderTree, ctx: TCtx): Pick<DiagramTemplate, "zones" | "paths" | "settings" | "events">;
+  extras?(tree: FolderTree, ctx: TCtx): Pick<DiagramTemplate, "zones" | "paths" | "settings" | "events" | "analyses" | "lineage">;
   registry?: DialectRegistry;
   /** What import would have produced for this node's curated fields, read back from `data`. */
   baseline?(node: DiagramNode): NodeBaseline | null;

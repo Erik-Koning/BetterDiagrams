@@ -37,6 +37,7 @@ import {
   DESC_FONT_SIZE,
   DESC_LINE_H,
   FIELD_ROW_H,
+  fieldRowT,
   FIELD_TAG_HIDDEN,
   fieldTagBadge,
   fieldAnchors,
@@ -75,10 +76,10 @@ import { zoneChipRadius, zoneCornerRadius, zoneOutline, type DiagramZone } from 
 import { dateToDay, effectiveNodeDates, formatDiagramDate, isOverdue, laterDate, type DiagramDate } from "../contract/timeline";
 import {
   crowsFootPath,
+  dashedStroke,
   edgeGeometryFor,
   edgeHeadPath,
   endGlyphInset,
-  strokePath,
   type Box,
   type EdgeGeometry,
 } from "../contract/geometry";
@@ -115,7 +116,7 @@ import {
   blockedTasks,
   hasAssigneeStrip,
   isWorkItem,
-  lineWhen,
+  lineNote,
   overdueWork,
   planProgress,
   readyTasks,
@@ -146,6 +147,11 @@ import {
   type StyleRule,
   type StyleRuleDocument,
 } from "../contract/style-rules";
+import { linesLeftOut } from "../contract/left-out";
+import { documentNodeId, representatives } from "./path-view";
+import { drawnLineage, LINEAGE_COLOR, LINEAGE_DASH, LINEAGE_WIDTH, lineageCurve, lineageLegend, MAX_LINEAGE_DRAWN, type LineageCurve, type LineagePoint } from "../contract/lineage-lines";
+import type { FieldRef } from "../contract/fields";
+import { lineThreats, threatLegend, threatMark, threatMarks, withThreatBadges } from "../contract/threats";
 
 export const PAD = 48;
 
@@ -925,7 +931,7 @@ interface Layout {
   placed: Placed[];
   byId: Map<string, Placed>;
   zones: DiagramZone[];
-  edges: DiagramEdge[];
+  edges: ViewEdge[];
   /** The drawn edges that stand in for several lines, into a folded group or to a side's card: drawn, but none of them. */
   bundles: ReadonlySet<string>;
   legend: Array<{ provider: string; count: number }>;
@@ -968,7 +974,7 @@ function layout(template: DiagramTemplate, containerKinds?: readonly string[], o
   const shown = template.edges.filter((e) => visible.edges.has(e.id) && !levelOnly.has(e.id) && (opts.hushed || (e as ViewEdge).hush !== "line"));
   // Rolled up as the canvas rolls them up (`rollUpLines`), so a PNG cannot
   // say less, or draw more, than the screen it was exported from.
-  const edges = rollUpLines(shown, (id) => visibleAnchor(id, nodeById, collapseHidden)).flatMap(({ edge: e, source, target, rerouted, summarising, label }) => {
+  const edges = rollUpLines(shown, (id) => visibleAnchor(id, nodeById, collapseHidden)).flatMap(({ edge: e, source, target, rerouted, summarising, label, under }) => {
       if (!placedIds.has(source) || !placedIds.has(target)) return [];
       if (levelCardSide(source) || levelCardSide(target)) bundles.add(e.id);
       if (rerouted) {
@@ -980,6 +986,7 @@ function layout(template: DiagramTemplate, containerKinds?: readonly string[], o
             ...e,
             source,
             target,
+            under,
             // A stand-in for several originals is none of them: no words but
             // what they all say, no step, and no relationship KIND — the rule
             // toReactFlow applies, so the picture's key counts what the
@@ -991,7 +998,7 @@ function layout(template: DiagramTemplate, containerKinds?: readonly string[], o
           },
         ];
       }
-      return [looks.edges.has(e.id) ? { ...e, branch: looks.edges.get(e.id) } : e];
+      return [looks.edges.has(e.id) || under.length ? { ...e, ...(under.length ? { under } : {}), ...(looks.edges.has(e.id) ? { branch: looks.edges.get(e.id) } : {}) } : e];
     });
 
   const relationCounts = new Map<string, number>();
@@ -1025,6 +1032,35 @@ export function drawnElements(
     nodes: placed.map((p) => p.node.id),
     edges: edges.map((e) => ({ id: e.id, source: e.source, target: e.target })),
   };
+}
+
+/**
+ * The lineage a picture draws, each link where its two rows are. A table that
+ * is folded away, or that another level holds, is met at the middle of what
+ * stands for it here, and links that come to the same two places are one line.
+ */
+function lineageInPicture(whole: Pick<WholeDocument, "nodes" | "settings" | "lineage">, placed: ReadonlyMap<string, Placed>): Array<{ id: string; curve: LineageCurve }> {
+  const links = drawnLineage(whole);
+  if (!links.length) return [];
+  const reps = representatives(whole, placed.keys());
+  const rowOf = (ref: FieldRef): (LineagePoint & { own: boolean; on: string }) | undefined => {
+    const on = reps.get(ref.nodeId);
+    const at = on === undefined ? undefined : placed.get(on);
+    if (on === undefined || !at) return undefined;
+    const own = documentNodeId(on) === ref.nodeId;
+    const t = own && !at.chip ? (fieldRowT({ ...at.node, h: at.box.height }, ref.fieldId) ?? 0.5) : 0.5;
+    return { x: at.box.x, y: at.box.y + t * at.box.height, w: at.box.width, own, on };
+  };
+  const lines = new Map<string, { id: string; curve: LineageCurve }>();
+  for (const link of links) {
+    if (lines.size >= MAX_LINEAGE_DRAWN) break;
+    const from = rowOf(link.from);
+    const to = rowOf(link.to);
+    if (!from || !to || (from.on === to.on && (!from.own || from.y === to.y))) continue;
+    const key = `${from.on} ${from.y} ${to.on} ${to.y}`;
+    if (!lines.has(key)) lines.set(key, { id: link.id, curve: lineageCurve(from, to) });
+  }
+  return [...lines.values()];
 }
 
 /**
@@ -1209,6 +1245,9 @@ export interface Emitted {
  * PNG in next year's slide deck saying "Mar 2" is ambiguous, and the file has
  * no way to say which March it meant. (Mermaid already did this.)
  */
+/** The whole document a drawn part belongs to: what a picture reads of it. */
+type WholeDocument = StyleRuleDocument & { settings?: { assignees?: string; threats?: string; lineage?: string }; lineage?: DiagramTemplate["lineage"] };
+
 /** Drawn height of a date chip — the pill, not its text. */
 const DATE_CHIP_H = 15;
 
@@ -1294,7 +1333,7 @@ export interface EmitOptions {
    * ones, not what the view kept. The legend still counts only what this
    * picture draws.
    */
-  wholeDocument?: StyleRuleDocument & { settings?: { assignees?: string } };
+  wholeDocument?: WholeDocument;
 }
 
 /**
@@ -1322,7 +1361,7 @@ export interface PictureOptions {
   /** See `EmitOptions.styleRules` — the host's style rules, after the document's. */
   styleRules?: readonly StyleRule[];
   /** See `EmitOptions.wholeDocument` — the whole document a drawn part belongs to. */
-  wholeDocument?: StyleRuleDocument & { settings?: { assignees?: string } };
+  wholeDocument?: WholeDocument;
 }
 
 export function emitOptions(opts: PictureOptions): EmitOptions {
@@ -1357,7 +1396,8 @@ export function emitTemplate(
   // matches them — against the whole document when this is a part of it —
   // so the picture wears the look the screen did.
   const ruleSource = opts.wholeDocument && opts.wholeDocument !== template ? opts.wholeDocument : null;
-  const ruled = styleRuleMatches(ruleSource ?? template, opts.styleRules?.length ? { extraRules: opts.styleRules } : {});
+  const threatened = threatMarks(ruleSource ?? template, new Set(placed.map(({ node }) => documentNodeId(node.id) ?? node.id)));
+  const ruled = withThreatBadges(styleRuleMatches(ruleSource ?? template, opts.styleRules?.length ? { extraRules: opts.styleRules } : {}), threatened);
   // The key counts what THIS picture draws, not the whole document.
   const drawnIds = ruleSource
     ? { node: new Set(template.nodes.map((n) => (isGhostNodeId(n.id) ? ghostSourceId(n.id) : n.id))), edge: new Set(template.edges.map((e) => e.id)) }
@@ -1368,6 +1408,12 @@ export function emitTemplate(
     for (const id of ruled.members.get(row.id) ?? []) if (drawnIds[row.target].has(id)) count++;
     return { ...row, count };
   });
+  const threatsShown = (opts.wholeDocument ?? template).settings?.threats !== "hide";
+  // Where only the threats, or only the lineage, have a look of their own, the section is theirs.
+  const lineage = lineageInPicture(opts.wholeDocument ?? template, byId);
+  const threatRows = threatLegend(threatened);
+  const stylesTitle = ruleRows.length || (threatRows.length && lineage.length) ? "STYLES" : lineage.length ? "LINEAGE" : "THREATS";
+  ruleRows.push(...threatRows, ...lineageLegend(lineage.length));
   /** A node's rule look; on a drilled level, a stand-in's is that of the node it is of, as on the canvas. */
   const ruleOf = (id: string) => ruled.nodes.get(isGhostNodeId(id) ? ghostSourceId(id) : id);
   // The key to the notation, when the document asks for it (read from the
@@ -1450,6 +1496,10 @@ export function emitTemplate(
       b.maxY = Math.max(b.maxY, drawn.y + drawn.h - spare);
     }
   });
+  for (const { curve } of lineage) {
+    b.minX = Math.min(b.minX, curve.minX);
+    b.maxX = Math.max(b.maxX, curve.maxX);
+  }
   const roadmapAxis = isRoadmap(template) ? roadmapAxisOf(template) : null;
   // What was agreed is over the cards, and can be off to one side of all of them.
   const baselines = roadmapAxis ? baselineMarks(template, roadmapAxis) : [];
@@ -2275,7 +2325,7 @@ export function emitTemplate(
     const edgeAlpha = edgeRule?.opacity !== undefined ? { strokeAlpha: edgeRule.opacity } : {};
     const headAlpha = edgeRule?.opacity !== undefined ? { fillAlpha: edgeRule.opacity } : {};
     // A line whose dashes flow on the canvas is a dashed line in a picture.
-    const edgeDash = edgeRule?.style
+    const ownDash = edgeRule?.style
       ? EDGE_DASH[edgeRule.style]
       : edgeRule?.animated && edge.style === "solid"
         ? EDGE_DASH.dashed
@@ -2285,7 +2335,7 @@ export function emitTemplate(
     const marks = lineEndMarks(edge, template.settings?.notation);
     const at = { start: glyphPlace(geo, "start", marks.start), end: glyphPlace(geo, "end", marks.end) };
     // The stroke stops where an end glyph takes over, as on the canvas.
-    const stroked = strokePath(geo, endInset(geo, "start", marks.start), endInset(geo, "end", marks.end));
+    const { path: stroked, dash: edgeDash } = dashedStroke(geo, endInset(geo, "start", marks.start), endInset(geo, "end", marks.end), ownDash);
     cmds.push({ op: "path", d: stroked, stroke: color, strokeWidth: edgeW, dash: edgeDash, ...edgeAlpha, ...(skin.marketing ? { round: true } : {}) });
     for (const which of ["end", "start"] as const) {
       const { head } = marks[which];
@@ -2316,7 +2366,9 @@ export function emitTemplate(
     // Wrapped and placed as the canvas does it (see edgeLabelLayout).
     // What its neighbour says for it, it doesn't say itself.
     const said = (edge as ViewEdge).hush === "words" ? { label: "", tech: undefined, date: undefined } : edge;
-    const when = lineWhen(said, exportDate);
+    const menaces = threatsShown ? lineThreats(edge) : [];
+    const when = lineNote({ ...said, threats: menaces }, exportDate);
+    const menace = menaces.length ? threatMark({ threats: menaces }) : undefined;
     const words = edgeLabelLayout(
       geo,
       edge.labelT ?? 0.5,
@@ -2387,8 +2439,7 @@ export function emitTemplate(
         text: when,
         size: 9,
         font: skin.chipFont,
-        color: palette.textDim,
-        alpha: 0.7,
+        ...(menace ? { weight: 600, color: mix(menace.color, palette.text, 0.62) } : { color: palette.textDim, alpha: 0.7 }),
         anchor: words.anchor,
         halo: { color: palette.bg, width: 3 },
       });
@@ -3425,6 +3476,14 @@ export function emitTemplate(
   // (legend, title, version tag) paints after this.
   cmds.push(...labelCmds);
 
+  // Column lineage, over the tables it runs between, as the canvas draws it.
+  for (const { id, curve } of lineage) {
+    const start = cmds.length;
+    cmds.push({ op: "path", d: curve.stroke, stroke: LINEAGE_COLOR, strokeWidth: LINEAGE_WIDTH, strokeAlpha: 0.8, dash: [...LINEAGE_DASH] });
+    cmds.push({ op: "path", d: edgeHeadPath("arrow", curve.tip, curve.angle).d, fill: LINEAGE_COLOR });
+    stamp(start, `lineage:${id}`);
+  }
+
   // Legend — in the right-hand gutter reserved for it above, clear of the
   // drawing rather than on top of it.
   if (legendSections) {
@@ -3673,7 +3732,7 @@ export function emitTemplate(
     // (or a line in its stroke, or a pill in its badge's colour), the name,
     // and how many it marks.
     if (ruleRows.length) {
-      const closeStyles = openSection("styles", "STYLES");
+      const closeStyles = openSection("styles", stylesTitle);
       for (const row of ruleRows) {
         const sw = row.swatch;
         const x0 = lx + LEGEND_PAD;
@@ -3722,12 +3781,14 @@ export function emitTemplate(
     const cardCount = placed.filter(({ node }) => (node as ViewNode).card).length;
     const arrowCount = cardCount ? edges.filter((e) => levelCardSide(e.source) || levelCardSide(e.target)).length : 0;
     const keptBack = cardCount && !opts.viewerHooks ? template.edges.filter((e) => (e as ViewEdge).hush === "line" && byId.has(e.source) && byId.has(e.target)).length : 0;
+    // Lines the drawn ones stand for: the detail of them, a level further in.
+    const inside = linesLeftOut(template, registry.containerKinds).length;
     cmds.push({ op: "text", x: b.minX - PAD + 10, y: b.minY - padTop + 24, text: String(template.meta.title), size: skin.marketing ? 17 : 15, font: "sans", weight: 700, color: palette.text });
     cmds.push({
       op: "text",
       x: b.minX - PAD + 10,
       y: b.minY - padTop + 40,
-      text: `${placed.length - cardCount} elements · ${edges.length - arrowCount + keptBack} connections`,
+      text: `${placed.length - cardCount} elements · ${edges.length - arrowCount + keptBack} connections${inside ? ` · ${inside} more inside` : ""}`,
       size: 10,
       font: "mono",
       color: palette.textFaint,

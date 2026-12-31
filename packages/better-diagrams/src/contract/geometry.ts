@@ -1886,6 +1886,33 @@ export function approxLength(geo: EdgeGeometry, samples = 24): number {
 }
 
 /**
+ * `strokePath` for a line in dashes, and the dashes for it at that length. On
+ * one too short to show two of them they are a dash, a gap and a dash of a
+ * third of it each: one dash with a gap after it reads as a solid line that
+ * stops early. A curve between two boxes nearly touching runs back over itself
+ * on its way, which fills its gaps in, so it is stroked straight.
+ */
+export function dashedStroke(geo: EdgeGeometry, startInset: number, endInset: number, dash: readonly number[]): { path: string; dash: number[] } {
+  const [on = 0, off = 0] = dash;
+  const whole = { path: strokePath(geo, startInset, endInset), dash: [...dash] };
+  if (!on) return whole;
+  const from = geo.at(0);
+  const to = geo.at(1);
+  const chord = Math.hypot(to.x - from.x, to.y - from.y);
+  const run = approxLength(geo);
+  if (!(chord > 0) || Math.min(chord, run) - startInset - endInset >= on * 2 + off) return whole;
+  const ux = (to.x - from.x) / chord;
+  const uy = (to.y - from.y) / chord;
+  const straight = Array.from({ length: 9 }, (_, i) => geo.at(i / 8)).every((p) => Math.abs((p.x - from.x) * uy - (p.y - from.y) * ux) < 0.5);
+  const length = (straight ? chord : run) - startInset - endInset;
+  if (length <= 0 || length >= on * 2 + off) return whole;
+  const third = Math.round((length * 10) / 3) / 10;
+  const num = (value: number) => Math.round(value * 1000) / 1000;
+  const put = (along: number) => `${num(from.x + ux * along)} ${num(from.y + uy * along)}`;
+  return { path: straight ? `M ${put(startInset)} L ${put(chord - endInset)}` : whole.path, dash: [third, third] };
+}
+
+/**
  * The `t` at a distance along the drawn line from its start. A curve between
  * two boxes hurries through its middle, so its `t` is no measure of length.
  */

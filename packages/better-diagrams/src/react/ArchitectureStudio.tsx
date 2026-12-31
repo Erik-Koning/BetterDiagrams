@@ -136,6 +136,7 @@ import { templateReplyLosses } from "../contract/reply-losses";
 import { diffTemplates, nodeMoves, type NodeMove, type TemplateDiff } from "../contract/diff";
 import { setTaskState, setTaskStates, taskState, taskStateChanges, taskStatesOf } from "../contract/task-states";
 import { gatedWork, type NodeGate } from "../contract/gates";
+import { hasThreats, listThreats, threatLegend, threatMarks, threatRowMembers, withThreatBadges, type ThreatDisplay } from "../contract/threats";
 import { guardPersonFields, MAX_EVENTS, stateAt, stateEvents, type StateEvent } from "../contract/events";
 import {
   dataFieldLabel,
@@ -235,7 +236,9 @@ import { ANALYSIS_KIND_LABEL, analysisDrift, analysisId, type SavedAnalysis, typ
 import { readAnalysis } from "./saved-analyses";
 import { SaveAnalysisDialog, SavedAnalysesMenu } from "./SavedAnalyses";
 import { importOpenLineage, mergeLineage } from "../contract/lineage";
-import { LineageOverlay } from "./LineageOverlay";
+import { LineageOverlay, type OverlayLink } from "./LineageOverlay";
+import { LINEAGE_ROW, lineageLegend, lineageTables, MAX_LINEAGE_DRAWN, type LineageDisplay } from "../contract/lineage-lines";
+import { legendCorner, type LegendCorner, type ScreenRect } from "./legend-corner";
 import { importDbt, isDbtManifest } from "../contract/import/dbt";
 import type { SchemaImport } from "../contract/import/table-model";
 import { CoveragePanel } from "./CoveragePanel";
@@ -370,6 +373,7 @@ import {
 } from "../contract/llm";
 import { isNodeLocked, type AlignMode, type EdgePatch, type NodePatch, type PatchOptions, type StudioDataField } from "./studio-shared";
 import { ContextItem, EdgeInspector, endPatch, MultiInspector, NodeInspector, WayOutRow, ZoneInspector } from "./studio-inspectors";
+import { ThreatsEditor } from "./threats-ui";
 import {
   documentSelection,
   withMetaTitle,
@@ -430,6 +434,9 @@ const NO_FOLDS: readonly string[] = [];
 const NO_TOPICS: ReadonlyMap<string, boolean> = new Map();
 /** The margin a fit leaves: a share of the view, or that with one side given in pixels. */
 type FitPadding = NonNullable<FitViewOptions["padding"]>;
+/** The strip along an open frame's top with its name on it, and the one a roadmap's ruler takes. */
+const FRAME_NAME_HEIGHT = 34;
+const RULER_BAND = 26;
 /** A canvas narrower than this has no room to give the legend; the fit ignores it. */
 const KEY_RESERVE_MIN_CANVAS = 720;
 /** As far out as the canvas zooms, fitted or by hand. */
@@ -1821,6 +1828,8 @@ function StudioInner({
    * never written, dropped once editing is allowed again.
    */
   const [assigneesOverride, setAssigneesOverride] = useState<AssigneeDisplay | null>(null);
+  const [threatsOverride, setThreatsOverride] = useState<ThreatDisplay | null>(null);
+  const [lineageOverride, setLineageOverride] = useState<LineageDisplay | null>(null);
   /** A read-only viewer's own way of seeing the inside of a box, over `settings.boundaryView`. */
   const [boundaryOverride, setBoundaryOverride] = useState<BoundaryView | null>(null);
   /** Their own say on whether a level starts from the one above, over `settings.inferBoundary`. */
@@ -2081,6 +2090,42 @@ function StudioInner({
   /** The legend's width when last drawn with its key, and the canvas's: what the reserve is worked out from. */
   const keyedLegendWidth = useRef(0);
   const canvasWidth = useRef(0);
+  /** The corner the legend stands in: one with no box under it (see legend-corner.ts). */
+  const [legendAt, setLegendAt] = useState<LegendCorner>("top-right");
+  const legendAtRef = useRef(legendAt);
+  legendAtRef.current = legendAt;
+  /** What else stands in the canvas's corners, and how far down its top ones start. */
+  const cornersRef = useRef<{ taken: string[]; top: number }>({ taken: [], top: 0 });
+  /**
+   * Stand the legend where no box is under it with the canvas at `viewport`.
+   * False when every corner has one under it, so a fit can leave it room.
+   */
+  const placeLegend = useCallback(
+    (viewport: { x: number; y: number; zoom: number }): boolean => {
+      const canvas = canvasRef.current?.querySelector<HTMLElement>(".react-flow");
+      const legend = canvas?.querySelector<HTMLElement>(".as-legend");
+      // One with the key to the notation has the right-hand side to itself.
+      if (!canvas || !legend || legend.classList.contains("as-legend--keyed")) {
+        setLegendAt("top-right");
+        return true;
+      }
+      const size = { w: legend.offsetWidth, h: legend.offsetHeight };
+      if (!size.w || !canvas.clientWidth) return true;
+      const boxes = flow.getNodes().flatMap((n): ScreenRect[] => {
+        const at = n.hidden || n.type === "zone" ? undefined : flow.getInternalNode(n.id);
+        if (!at) return [];
+        const { x, y } = at.internals.positionAbsolute;
+        const w = at.measured.width ?? 0;
+        // An open frame is not in the way; its name is.
+        const h = n.type === "group" && !(n.data as DiagramNodeData).collapsed ? Math.min(at.measured.height ?? 0, FRAME_NAME_HEIGHT) : (at.measured.height ?? 0);
+        return [{ x: x * viewport.zoom + viewport.x, y: y * viewport.zoom + viewport.y, w: w * viewport.zoom, h: h * viewport.zoom }];
+      });
+      const { corner, clear } = legendCorner({ pane: { w: canvas.clientWidth, h: canvas.clientHeight }, legend: size, boxes, current: legendAtRef.current, ...cornersRef.current });
+      setLegendAt(clear ? corner : "top-right");
+      return clear;
+    },
+    [flow],
+  );
 
   /**
    * Fit the picture, its lines included. The canvas's own fit looks only at
@@ -2110,13 +2155,21 @@ function StudioInner({
           maxY = Math.max(maxY, y + FIT_LINE_MARGIN);
         }
       }
-      if (minX >= boxes.x && minY >= boxes.y && maxX <= boxes.x + boxes.width && maxY <= boxes.y + boxes.height) {
-        return void flow.fitView({ padding: fitPaddingRef.current, maxZoom: FIT_MAX_ZOOM, duration });
+      const within = (padding: FitPadding) =>
+        getViewportForBounds({ x: minX, y: minY, width: maxX - minX, height: maxY - minY }, pane.width, pane.height, FIT_MIN_ZOOM, FIT_MAX_ZOOM, padding);
+      // The legend stands where the picture isn't. Where the picture is in
+      // every corner it is fitted smaller, beside the legend.
+      let padding = fitPaddingRef.current;
+      if (!placeLegend(within(padding)) && pane.width >= KEY_RESERVE_MIN_CANVAS) {
+        const wide = canvasRef.current?.querySelector<HTMLElement>(".as-legend")?.offsetWidth ?? 0;
+        padding = { top: FIT_MARGIN, bottom: FIT_MARGIN, left: FIT_MARGIN, right: `${wide + 32}px` };
       }
-      const viewport = getViewportForBounds({ x: minX, y: minY, width: maxX - minX, height: maxY - minY }, pane.width, pane.height, FIT_MIN_ZOOM, FIT_MAX_ZOOM, fitPaddingRef.current);
-      void flow.setViewport(viewport, { duration });
+      if (minX >= boxes.x && minY >= boxes.y && maxX <= boxes.x + boxes.width && maxY <= boxes.y + boxes.height) {
+        return void flow.fitView({ padding, maxZoom: FIT_MAX_ZOOM, duration });
+      }
+      void flow.setViewport(within(padding), { duration });
     },
-    [flow],
+    [flow, placeLegend],
   );
   const searchInputRef = useRef<HTMLInputElement>(null);
   /** The inspector's Link field, so ⌘⇧K can put the cursor in it. */
@@ -3972,19 +4025,36 @@ function StudioInner({
     const timer = window.setInterval(() => setClockNow(Date.now()), 60_000);
     return () => window.clearInterval(timer);
   }, [readsTime]);
+  // What threatens a box is hung beside the rules' badges, by the same way.
+  const anyThreats = useMemo(() => hasThreats(template), [template]);
+  const canBeThreatened = useMemo(() => template.nodes.some((n) => !isWorkItem(n) && !kindDef(registry, n.kind).annotation && !kindDef(registry, n.kind).container), [template, registry]);
+  /** Whether boxes and lines wear their marks: the viewer's say, else the document's (`settings.threats`). */
+  const threatsShown = ((readOnly ? threatsOverride : null) ?? template.settings?.threats ?? "show") !== "hide";
+  const drawnBoxes = anyThreats && threatsShown ? nodes.flatMap((n) => (n.hidden ? [] : [documentNodeId(n.id) ?? n.id])).join("\n") : "";
+  const threatened = useMemo(() => threatMarks(template, new Set(drawnBoxes.split("\n")), threatsShown), [template, drawnBoxes, threatsShown]);
   const ruleMatchesNow = useMemo(
     () =>
-      styleRuleMatches(historyDoc ?? template, {
-        extraRules: hostRules,
-        today,
-        now: historyAt ?? (readsTime ? clockNow : Date.now()),
-      }),
-    [template, historyDoc, historyAt, hostRules, today, readsTime, clockNow],
+      withThreatBadges(
+        styleRuleMatches(historyDoc ?? template, {
+          extraRules: hostRules,
+          today,
+          now: historyAt ?? (readsTime ? clockNow : Date.now()),
+        }),
+        threatened,
+      ),
+    [template, historyDoc, historyAt, hostRules, today, readsTime, clockNow, threatened],
   );
   const ruleMatchesKey = useMemo(() => styleMatchesKey(ruleMatchesNow), [ruleMatchesNow]);
   // eslint-disable-next-line react-hooks/exhaustive-deps -- held by content: see above
   const ruleMatches = useMemo<StyleRuleMatches>(() => ruleMatchesNow, [ruleMatchesKey]);
-  const ruleLegend = useMemo(() => styleLegend(ruleMatches), [ruleMatches]);
+  const ruleRows = useMemo(() => styleLegend(ruleMatches), [ruleMatches]);
+  /** Whether the canvas draws the document's column lineage: the viewer's say, else the document's (`settings.lineage`). */
+  const lineageShown = ((readOnly ? lineageOverride : null) ?? template.settings?.lineage ?? "hide") === "show";
+  /** The lineage on screen: the column being traced, else all of it when it is shown. */
+  const allLineage = useMemo<readonly OverlayLink[]>(() => (lineageShown ? (template.lineage ?? []).slice(0, MAX_LINEAGE_DRAWN) : []), [lineageShown, template.lineage]);
+  const lineageOnScreen = analysis.lineageLinks.length ? analysis.lineageLinks : allLineage;
+  const ruleLegend = useMemo(() => [...ruleRows, ...threatLegend(threatened), ...lineageLegend(lineageOnScreen.length)], [ruleRows, threatened, lineageOnScreen]);
+  const stylesTitle = ruleRows.length || (threatened.nodes.size + threatened.edges.size && lineageOnScreen.length) ? "Styles" : lineageOnScreen.length ? "Lineage" : "Threats";
   // The inspector's custom fields: the host's, then the document's own
   // (`settings.dataFields`) under any key the host doesn't define. Held by
   // content — the settings object is rebuilt with every derive.
@@ -4133,10 +4203,16 @@ function StudioInner({
    */
   const [ruleFocus, setRuleFocus] = useState<string | null>(null);
   useEffect(() => {
-    if (ruleFocus && !ruleMatches.members.has(ruleFocus)) setRuleFocus(null);
-  }, [ruleFocus, ruleMatches]);
+    if (ruleFocus && !ruleMatches.members.has(ruleFocus) && !ruleLegend.some((row) => row.id === ruleFocus)) setRuleFocus(null);
+  }, [ruleFocus, ruleMatches, ruleLegend]);
   const ruleFocusSig = useMemo(() => {
     if (!ruleFocus || comparing) return "";
+    if (ruleFocus === LINEAGE_ROW) return JSON.stringify([[...lineageTables(lineageOnScreen)], []]);
+    const threats = threatRowMembers(threatened, ruleFocus);
+    if (threats) {
+      const lines = template.edges.filter((e) => threats.edges.has(e.id));
+      return JSON.stringify([[...threats.nodes, ...lines.flatMap((e) => [e.source, e.target])], lines.map((e) => e.id)]);
+    }
     const members = ruleMatches.members.get(ruleFocus);
     const rule = ruleMatches.rules.find((r) => r.id === ruleFocus);
     if (!members || !rule) return "";
@@ -4154,7 +4230,7 @@ function StudioInner({
       for (const e of template.edges) if (members.has(e.source) && members.has(e.target)) keepEdges.push(e.id);
     }
     return JSON.stringify([[...keep], keepEdges]);
-  }, [ruleFocus, comparing, ruleMatches, template]);
+  }, [ruleFocus, comparing, ruleMatches, template, threatened, lineageOnScreen]);
   const ruleMask = useMemo<AnalysisMask | null>(() => {
     if (!ruleFocusSig) return null;
     const [keep, keepEdges] = JSON.parse(ruleFocusSig) as [string[], string[]];
@@ -4898,7 +4974,7 @@ function StudioInner({
 
   /** Write a document-wide setting, or take it back to its default, as one undoable edit. */
   const setDocumentSetting = useCallback(
-    <K extends "assignees" | "nodeLabels" | "boundaryView" | "inferBoundary">(key: K, value: NonNullable<DiagramSettings[K]> | undefined) => {
+    <K extends "assignees" | "threats" | "lineage" | "nodeLabels" | "boundaryView" | "inferBoundary">(key: K, value: NonNullable<DiagramSettings[K]> | undefined) => {
       const { [key]: _old, ...rest } = templateRef.current.settings ?? {};
       applyTemplate(
         { ...templateRef.current, settings: { ...rest, ...(value === undefined ? {} : { [key]: value }) } },
@@ -4959,6 +5035,24 @@ function StudioInner({
       if (readOnly) setAssigneesOverride(next);
       else setDocumentSetting("assignees", next === "hide" ? "hide" : undefined);
       showToast(next === "hide" ? "Assignees' names hidden on the cards" : "Assignees' names shown on the cards");
+    },
+    [readOnly, setDocumentSetting, showToast],
+  );
+
+  const setThreatDisplay = useCallback(
+    (next: ThreatDisplay) => {
+      if (readOnly) setThreatsOverride(next);
+      else setDocumentSetting("threats", next === "hide" ? "hide" : undefined);
+      showToast(next === "hide" ? "Threat marks hidden" : "Threat marks shown");
+    },
+    [readOnly, setDocumentSetting, showToast],
+  );
+
+  const setLineageDisplay = useCallback(
+    (next: LineageDisplay) => {
+      if (readOnly) setLineageOverride(next);
+      else setDocumentSetting("lineage", next === "show" ? "show" : undefined);
+      showToast(next === "show" ? "Column lineage shown" : "Column lineage hidden");
     },
     [readOnly, setDocumentSetting, showToast],
   );
@@ -5947,6 +6041,7 @@ function StudioInner({
             "priority",
             "capacity",
             "trustBoundary",
+            "threats",
             "status",
             "plain",
             "data",
@@ -6060,7 +6155,7 @@ function StudioInner({
           // A spread keeps keys explicitly set to undefined; delete them so
           // "routing: default" and a cleared seq, date, anchor, or route
           // genuinely unset the field.
-          for (const key of ["routing", "seq", "direction", "startHead", "endHead", "date", "start", "end", "points", "providers", "startLabel", "endLabel", "startField", "endField", "startBadge", "endBadge", "labelAlign", "tech", "relation", "dependency", "lag"] as const) {
+          for (const key of ["routing", "seq", "direction", "startHead", "endHead", "date", "start", "end", "points", "providers", "startLabel", "endLabel", "startField", "endField", "startBadge", "endBadge", "labelAlign", "tech", "relation", "dependency", "lag", "threats"] as const) {
             if ((key in own || key in meant) && data[key] === undefined) delete data[key];
           }
           // The edge's own routing changed (or was cleared) — recompute what
@@ -6792,7 +6887,7 @@ function StudioInner({
         if (tip && !readOnly && firstTime("rename")) showToast("This is the inside of the box. To rename a box, select it and press F2", undefined, 6000);
         canvasRef.current?.classList.remove("as-canvas--refocus");
         window.setTimeout(
-          () => flow.fitView({ padding: fitPaddingRef.current, maxZoom: FIT_MAX_ZOOM, duration: reduced ? 0 : 250 }),
+          () => fitPicture(reduced ? 0 : 250),
           60,
         );
       };
@@ -6813,7 +6908,7 @@ function StudioInner({
         swap();
       }
     },
-    [activeDiffBase, flow, drillTo, readOnly, levelOptions, showToast],
+    [activeDiffBase, flow, drillTo, readOnly, levelOptions, showToast, fitPicture],
   );
 
   /** Step one level out. Esc's "clean" press and the breadcrumbs share this. */
@@ -6823,9 +6918,9 @@ function StudioInner({
     canvasRef.current?.classList.add("as-canvas--refocus");
     window.setTimeout(() => {
       canvasRef.current?.classList.remove("as-canvas--refocus");
-      void flow.fitView({ padding: fitPaddingRef.current, maxZoom: FIT_MAX_ZOOM, duration: 250 });
+      fitPicture(250);
     }, 60);
-  }, [drillTo, flow]);
+  }, [drillTo, fitPicture]);
 
   // ── The hierarchy view's own steps ────────────────────────────────────────
 
@@ -7008,7 +7103,7 @@ function StudioInner({
             { zoom: Math.max(flow.getViewport().zoom, 0.9), duration: 300 },
           );
         } else {
-          void flow.fitView({ padding: fitPaddingRef.current, maxZoom: FIT_MAX_ZOOM, duration: 250 });
+          fitPicture(250);
         }
         // The canvas is mounted again as well as filled, so it needs a little longer.
       }, fromHotspots ? 160 : 80);
@@ -7043,10 +7138,10 @@ function StudioInner({
       canvasRef.current?.classList.add("as-canvas--refocus");
       window.setTimeout(() => {
         canvasRef.current?.classList.remove("as-canvas--refocus");
-        void flow.fitView({ padding: fitPaddingRef.current, maxZoom: FIT_MAX_ZOOM, duration: 250 });
+        fitPicture(250);
       }, 60);
     },
-    [activeDiffBase, drillTo, flow],
+    [activeDiffBase, drillTo, fitPicture],
   );
 
   const setActivePaths = useCallback((ids: readonly string[]) => {
@@ -7610,8 +7705,8 @@ function StudioInner({
       const row = ruleLegend.find((r) => r.id === ruleFocus);
       items.push({
         id: "style",
-        label: `Style: ${row?.label ?? ruleFocus}`,
-        hint: "What this style rule marks stays as it is; everything else steps back",
+        label: /^(threats|lineage):/.test(ruleFocus) ? (row?.label ?? "Threats") : `Style: ${row?.label ?? ruleFocus}`,
+        hint: "What this marks stays as it is; everything else steps back",
         ...(row?.swatch.ring ?? row?.swatch.border ?? row?.swatch.fill
           ? { color: row?.swatch.ring ?? row?.swatch.border ?? row?.swatch.fill }
           : {}),
@@ -7700,7 +7795,7 @@ function StudioInner({
       const frame = () => {
         const boxes = [...new Set(standIns())].flatMap((id) => (id === undefined ? [] : (flow.getInternalNode(id) ?? [])));
         if (!boxes.length) {
-          void flow.fitView({ padding: fitPaddingRef.current, maxZoom: FIT_MAX_ZOOM, duration: 250 });
+          fitPicture(250);
           return;
         }
         let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
@@ -8139,15 +8234,26 @@ function StudioInner({
    * all, the picture keeps the document's.
    */
   const pictureSource = useCallback(
-    (doc: DiagramTemplate): DiagramTemplate => {
-      const own = readOnly ? { ...(assigneesOverride ? { assignees: assigneesOverride } : {}), ...viewLevel } : {};
-      const viewed = Object.keys(own).length ? { ...doc, settings: { ...doc.settings, ...own } } : doc;
+    (doc: DiagramTemplate, wholeLineage = false): DiagramTemplate => {
+      const own = readOnly
+        ? {
+            ...(assigneesOverride ? { assignees: assigneesOverride } : {}),
+            ...(threatsOverride ? { threats: threatsOverride } : {}),
+            ...(lineageOverride ? { lineage: lineageOverride } : {}),
+            ...viewLevel,
+          }
+        : {};
+      const dressed = Object.keys(own).length ? { ...doc, settings: { ...doc.settings, ...own } } : doc;
+      // A column being traced is what the canvas draws of the lineage. A page
+      // keeps it all, and opens on the trace (`ExportContext.trace`).
+      const traced = new Set(wholeLineage ? [] : analysis.lineageLinks.map((l) => l.id));
+      const viewed: DiagramTemplate = traced.size ? { ...dressed, settings: { ...dressed.settings, lineage: "show" }, lineage: (doc.lineage ?? []).filter((l) => traced.has(l.id)) } : dressed;
       // Whether the key is on, as `symbolsOn` says it, but of THIS document:
       // an `update()` just before the export may have turned it on or off.
       const on = legend === "symbols" || ((readOnly ? symbolsOverride : null) ?? symbolsShown(viewed.settings));
       return legend && on !== symbolsShown(viewed.settings) ? setLegendSymbols(viewed, on) : viewed;
     },
-    [readOnly, assigneesOverride, viewLevel, legend, symbolsOverride],
+    [readOnly, assigneesOverride, threatsOverride, lineageOverride, viewLevel, legend, symbolsOverride, analysis.lineageLinks],
   );
 
   /** The level on screen of a document, as a picture's address: what Ask the AI shows to choose from. */
@@ -8182,7 +8288,7 @@ function StudioInner({
       // The document as it stands: `exportAs` straight after an `update()`
       // exports that edit, before the next render has seen it.
       const live = templateRef.current;
-      const shown = exporter.fullDocument && !exporter.dressed ? live : pictureSource(live);
+      const shown = exporter.fullDocument && !exporter.dressed ? live : pictureSource(live, key === "html");
       let subject =
         timelineActive && timelineFuture === "hide" && !exporter.fullDocument
           ? timelineView(shown, timelineAt, "hide").template
@@ -8238,9 +8344,10 @@ function StudioInner({
         view: hierarchyOn ? "hierarchy" : "diagram",
         ...(ui.hierarchy ? {} : { hierarchy: false }),
         ...(legendFoldedList.length ? { legendFolded: legendFoldedList } : {}),
+        ...(analysis.state?.kind === "lineage" ? { trace: analysis.state.subject } : {}),
       });
     },
-    [registry, template, filename, exportPalette, studioMode, gradients, timelineActive, timelineAt, timelineFuture, focusId, exportSelectionOnly, selectedDocNodeIds, selectedZoneIds, activeDiffBase, hostRules, pictureSource, hierarchyOn, ui.hierarchy, legendFoldedList],
+    [registry, template, filename, exportPalette, studioMode, gradients, timelineActive, timelineAt, timelineFuture, focusId, exportSelectionOnly, selectedDocNodeIds, selectedZoneIds, activeDiffBase, hostRules, pictureSource, hierarchyOn, ui.hierarchy, legendFoldedList, analysis.state],
   );
 
   const runDirectExport = useCallback(
@@ -9597,6 +9704,21 @@ function StudioInner({
     anyTasks ||
     ruleLegend.length
   );
+  cornersRef.current = { taken: [...(versionTag ? [versionTagPosition] : []), ...(minimap ? ["bottom-right"] : [])], top: roadmapAxis ? RULER_BAND : 0 };
+  // The first fit is the canvas's own, before there is a legend to measure:
+  // once there is, it is put where no box is, and the picture fitted beside it
+  // if there is nowhere. One that comes later finds its corner and leaves the
+  // view as the reader has it.
+  const legendMet = useRef(false);
+  useEffect(() => {
+    if (!legendOn || !legendHasRows) return;
+    const timer = window.setTimeout(() => {
+      const first = !legendMet.current;
+      legendMet.current = true;
+      if (!placeLegend(flow.getViewport()) && first) fitPicture(0);
+    }, 120);
+    return () => window.clearTimeout(timer);
+  }, [legendOn, legendHasRows, flow, placeLegend, fitPicture]);
 
   /** An edit to the plan's dates as a whole: one undo step, and a line saying what it did. */
   const editPlan = useCallback(
@@ -10773,6 +10895,7 @@ function StudioInner({
       tagFilter,
       showTeams,
       showAssignees: assigneesShown,
+      showThreats: threatsShown,
       fitNames,
       gated: taskGraph?.gated,
       openLinks: setLinksFor,
@@ -10825,7 +10948,7 @@ function StudioInner({
       ruleEdgeStyles: ruleMatches.edges,
       resizeIcons,
     }),
-    [resizeIcons, registry, readOnly, studioMode, tagFilter, showTeams, assigneesShown, fitNames, showLinks, commitLater, beginZoneResize, endZoneResize, onNavigateFile, focusContext, drillInto, navigateToNode, childCounts, captionSideOf, numbers, renamingId, addMoreLike, trees, focusId, showToast, openFieldMenu, pinnedFields, shownHighlights, dimmedIds, pickDims, analysis.tint, blockedIds, sharedTaskStates, nodeDecorations, taskLabelOf, assigneeColorOf, personPreview, personFocus, taskGraph, stretchDates, ruledByDate, taskFilterIds, today, notation, sharedEnds, ruleMatches, currentUser, fieldLabelOf],
+    [resizeIcons, registry, readOnly, studioMode, tagFilter, showTeams, assigneesShown, threatsShown, fitNames, showLinks, commitLater, beginZoneResize, endZoneResize, onNavigateFile, focusContext, drillInto, navigateToNode, childCounts, captionSideOf, numbers, renamingId, addMoreLike, trees, focusId, showToast, openFieldMenu, pinnedFields, shownHighlights, dimmedIds, pickDims, analysis.tint, blockedIds, sharedTaskStates, nodeDecorations, taskLabelOf, assigneeColorOf, personPreview, personFocus, taskGraph, stretchDates, ruledByDate, taskFilterIds, today, notation, sharedEnds, ruleMatches, currentUser, fieldLabelOf],
   );
   /** Right-clicked: a level's own frame alone, or nothing but elements from elsewhere. */
   const onlyFrame = selectedNodeIds.length === 1 && isBoundaryNodeId(selectedNodeIds[0]!);
@@ -10898,6 +11021,25 @@ function StudioInner({
     return data && isChartKind(data.kind) ? data.axes : undefined;
   };
   /** The node inspector for one box: every setting, or the hierarchy's small form. */
+  /** The author's own words for a kind of threat: offered again. */
+  const threatTypes = useMemo(() => (anyThreats ? [...new Set(listThreats(template).map((t) => t.type))] : []), [anyThreats, template]);
+  /** What threatens the one box or line picked: asked for in a threat model, and while its list is open. */
+  const threatSection = (node: Node | null | undefined, edge: Edge | null | undefined) => {
+    const data = (node?.data ?? edge?.data) as (DiagramNodeData & DiagramEdgeData) | undefined;
+    if (!data || (edge && !node && isBundleEdge(edge)) || (node && kindDef(registry, data.kind).annotation)) return null;
+    if (!data.threats && !anyThreats && analysis.state?.kind !== "threats" && !usedMethodSet.has("dfd") && !template.nodes.some((n) => n.trustBoundary)) return null;
+    const id = (node ?? edge)!.id;
+    return (
+      <ThreatsEditor
+        key={id}
+        el={data}
+        kind={node ? (data.kind as string) : "line"}
+        known={threatTypes}
+        onChange={(change) => (node ? patchNodes([id], change) : patchEdges([id], { threats: change.threats }))}
+      />
+    );
+  };
+
   const nodeInspectorFor = (node: Node, compact = false) => (
     <NodeInspector
       nodes={[node]}
@@ -11782,6 +11924,26 @@ function StudioInner({
                     Show assignees
                   </label>
                 ) : null}
+                {/* Likewise what threatens the boxes and lines (settings.threats). */}
+                {anyThreats || !threatsShown ? (
+                  <label
+                    className="as-menu__check"
+                    title="A mark on each box and line that says how many of its threats are open, and their list in an exported deck or page. Hidden, they stay in the document, and in the Threats panel"
+                  >
+                    <input type="checkbox" checked={threatsShown} onChange={() => setThreatDisplay(threatsShown ? "hide" : "show")} />
+                    Show threats
+                  </label>
+                ) : null}
+                {/* And which column is made from which (settings.lineage). */}
+                {template.lineage?.length ? (
+                  <label
+                    className="as-menu__check"
+                    title="A dashed line from each source column to the column made from it, on screen and in every export. Hidden, a column's own lineage still shows while it is traced"
+                  >
+                    <input type="checkbox" checked={lineageShown} onChange={() => setLineageDisplay(lineageShown ? "hide" : "show")} />
+                    Show lineage
+                  </label>
+                ) : null}
                 {/* A document setting (settings.nodeLabels), so an edit:
                     offered to whoever may make one. */}
                 {!readOnly ? (
@@ -11940,6 +12102,23 @@ function StudioInner({
                     ) : null}
                     <div className="as-menu__sep" role="separator" />
                   </>
+                ) : null}
+                {/* What can go wrong, listed. Offered wherever some could be
+                    named; with the panel open, the inspector takes them. */}
+                {anyThreats || (!readOnly && canBeThreatened) ? (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="as-menu__item"
+                    onClick={() => {
+                      if (analysis.state?.kind === "threats") closeAnalysis();
+                      else openAnalysis({ kind: "threats", openOnly: false });
+                      setOpenMenu(null);
+                    }}
+                  >
+                    <div className="as-menu__label">{analysis.state?.kind === "threats" ? "Hide threats" : "Threats"}</div>
+                    <div className="as-menu__hint">What can go wrong at each box and line, and what was done about it</div>
+                  </button>
                 ) : null}
                 {anyTables ? (
                   <>
@@ -13255,7 +13434,7 @@ function StudioInner({
                 <RoadmapRuler axis={roadmapAxis} today={today} unscheduledEdge={roadmapUnscheduled} />
               </>
             ) : null}
-            <LineageOverlay links={analysis.lineageLinks} reps={canvasReps} />
+            <LineageOverlay links={lineageOnScreen} reps={canvasReps} />
             {quickAddFrom ? (
               <QuickAddHandles
                 // Remounted per card, so a focused arrow does not carry over.
@@ -13398,7 +13577,7 @@ function StudioInner({
                 would sit on top of the first. Corner-anchored so it reads as
                 a map key. */}
             {legendOn && legendHasRows ? (
-              <Panel position="top-right" className={`as-legend${symbols ? " as-legend--keyed" : ""}`}>
+              <Panel position={symbols ? "top-right" : legendAt} className={`as-legend${symbols ? " as-legend--keyed" : ""}`}>
                 {/* The key to the notation leads: what each shape and colour
                     is, then what the lines mean. Its rows are this canvas's. */}
                 {symbols ? (
@@ -13707,9 +13886,9 @@ function StudioInner({
                         : undefined
                     }
                     role="group"
-                    aria-label="Styles"
+                    aria-label={stylesTitle}
                   >
-                    {legendTitle("styles", "Styles")}
+                    {legendTitle("styles", stylesTitle)}
                     {ruleLegend.filter((row) => !legendFolded.has("styles") || ruleFocus === row.id).map((row) => {
                       const on = ruleFocus === row.id;
                       return (
@@ -13930,6 +14109,7 @@ function StudioInner({
                   onClearRoutes={(ids) => clearEdgeRoutes(ids)}
                 />
               ) : null}
+              {multiSelected ? null : threatSection(selectedNode, selectedEdge)}
               {furtherIn ? (
                 <InspectorSection caption="Further in">
                   {furtherIn.parts.map(({ id, name, boxName }) => (

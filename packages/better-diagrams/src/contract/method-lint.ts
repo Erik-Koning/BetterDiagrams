@@ -15,6 +15,7 @@ import { asRelation, boxOf, circlesIn, framesOf, nameOf, nodesById, turnedRound 
 import { methodOfKind } from "./methods";
 import { cardKindOf } from "./open-frames";
 import type { DiagramEdge, DiagramNode, DiagramTemplate } from "./schema";
+import { threatName, threatsOf, type Threat } from "./threats";
 import { treesOf } from "./trees";
 
 const DFD_KINDS: ReadonlySet<string> = new Set([DFD_PROCESS_KIND, "dfd-store", "dfd-entity"]);
@@ -37,6 +38,23 @@ function linesAt(t: DiagramTemplate): { into: Map<string, DiagramEdge[]>; from: 
 
 /** Lines that say "is a kind of", or "does what it says": round in a circle they say nothing. */
 const KIND_OF: ReadonlySet<string> = new Set(["generalization", "uml-generalization", "uml-realization", "archimate-specialization"]);
+
+/** What is to be said of each box and line with threats to its name. */
+function threatened(t: DiagramTemplate, rule: string, say: (threats: Threat[]) => string | null): LintIssue[] {
+  const byId = new Map(t.nodes.map((n) => [n.id, n]));
+  const said = (threats: Threat[], name: () => string, at: Omit<LintIssue, "message">): LintIssue[] => {
+    const words = threats.length ? say(threats) : null;
+    return words ? [{ message: `${name()} ${words}`, ...at }] : [];
+  };
+  return [
+    ...t.nodes.flatMap((n) => (lintIgnored(n, rule) ? [] : said(threatsOf(n), () => nameOf(n), { nodeIds: [n.id] }))),
+    ...t.edges.flatMap((e) => {
+      const [from, to] = [byId.get(e.source), byId.get(e.target)];
+      if (!e.threats || !from || !to || lintIgnored(from, rule) || lintIgnored(to, rule)) return [];
+      return said(e.threats, () => (e.label ? `"${e.label}" (${nameOf(from)} → ${nameOf(to)})` : `${nameOf(from)} → ${nameOf(to)}`), { nodeIds: [from.id, to.id], edgeIds: [e.id] });
+    }),
+  ];
+}
 
 /** What is wrong with "how many", written at a line's end: "5..2", "*..1", "0..0". Null for anything that isn't one, or is right. */
 function countProblem(label: string | undefined): string | null {
@@ -289,6 +307,28 @@ export function methodLintRules(): Record<string, LintRuleDef> {
           return [{ message: `${nameOf(from)} → ${nameOf(to)} crosses ${crossed.map((id) => nameOf(byId.get(id)!)).join(" and ")}, and doesn't say how it is protected`, nodeIds: [from.id, to.id], edgeIds: [e.id] }];
         });
       },
+    },
+
+    "threat-open": {
+      label: "Open threat",
+      description: "Threat models: a threat nothing has been decided about yet. It is settled by saying what was done against it, or why it is accepted.",
+      severity: "info",
+      check: (t) =>
+        threatened(t, "threat-open", (threats) => {
+          const open = threats.filter((x) => !x.status);
+          return open.length ? `has ${open.length === 1 ? "a threat" : `${open.length} threats`} open: ${open.map((x) => `${threatName(x.type).toLowerCase()}${x.severity ? ` (${x.severity})` : ""}`).join(", ")}` : null;
+        }),
+    },
+
+    "threat-answer": {
+      label: "Settled threat with no answer",
+      description: "Threat models: a threat marked as mitigated or accepted that doesn't say what was done, or why it is lived with. Whoever reads the model next has to find out again.",
+      severity: "info",
+      check: (t) =>
+        threatened(t, "threat-answer", (threats) => {
+          const bare = threats.filter((x) => x.status && !x.answer);
+          return bare.length ? `has ${bare.map((x) => `${threatName(x.type).toLowerCase()} ${x.status}`).join(", ")}, and doesn't say ${bare.every((x) => x.status === "accepted") ? "why" : "how"}` : null;
+        }),
     },
 
     "gsn-unsupported": {

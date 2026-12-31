@@ -9,7 +9,8 @@
 import { arrangeBest } from "../contract/arrange";
 import { autoLayout } from "../contract/layout";
 import type { DiagramTemplate } from "../contract/schema";
-import { boundaryMapIds, drillableIds, scopedView } from "../contract/scope";
+import { leftOutWords, levelsOf } from "../contract/left-out";
+import { scopedView } from "../contract/scope";
 import type { SequenceTemplate } from "../contract/sequence";
 import { ownVocabulary } from "../contract/schema";
 import { isDiagram } from "../disk/store";
@@ -20,6 +21,8 @@ import { emitSequence } from "../react/sequence-draw";
 import { DARK_THEME, LIGHT_THEME, modeLayoutOptions, paletteFromTheme, type StudioMode } from "../react/theme";
 import { checkDiagram, placementOf } from "./check";
 import { containerKinds, count, listed, type AgentHost } from "./host";
+
+export { levelsOf };
 
 export const PICTURE_THEMES = ["light", "dark"] as const;
 export type PictureTheme = (typeof PICTURE_THEMES)[number];
@@ -86,13 +89,6 @@ export function openDiagram(host: AgentHost, name: string, text: string, look: S
   }
 }
 
-/** The boxes of a diagram that open on a level of their own. */
-export function levelsOf(whole: DiagramTemplate, kinds: readonly string[]): string[] {
-  const frames = new Set(kinds);
-  const kindOf = new Map(whole.nodes.map((n) => [n.id, n.kind as string]));
-  // A group's inside is drawn in place; a box's is a level of its own.
-  return [...new Set([...drillableIds(whole).filter((id) => !frames.has(kindOf.get(id)!)), ...boundaryMapIds(whole, { containerKinds: [...kinds] })])];
-}
 /** What to say of a level that isn't there. */
 export const noLevel = (name: string, level: string, open: readonly string[]) => `No box in ${name} has the id ${level}.${open.length ? ` The ones with an inside to draw: ${listed(open, 24)}.` : " None of its boxes has an inside to draw."}`;
 
@@ -117,6 +113,8 @@ export function drawDiagram(host: AgentHost, name: string, text: string, request
     if (level === undefined && open.length) {
       notes.push(`This is the top level. ${count(open.length, "box has an inside", "boxes have an inside")} of ${open.length === 1 ? "its" : "their"} own, drawn by giving its id as level: ${listed(open, 24)}.`);
     }
+    const inside = leftOutWords(whole, drawn, kinds);
+    if (inside) notes.push(`${inside} Draw the level inside to see ${inside.startsWith("1 ") ? "it" : "them"}.`);
     // Style rules and the key are judged on the whole document, as on screen.
     const picture = emitTemplate(drawn, registry, palette, emitOptions({ ...dress, ...(drawn === whole ? {} : { wholeDocument: whole }) }));
     return { svg: emittedToSvg(picture, ids), width: picture.width, height: picture.height, notes };

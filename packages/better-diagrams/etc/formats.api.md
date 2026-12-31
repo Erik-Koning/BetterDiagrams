@@ -200,6 +200,17 @@ export const TEXT_FORMATS: {
             readonly what: "people in an organisation chart";
         };
     };
+    readonly "threats-csv": {
+        readonly label: "Threats (.csv)";
+        readonly hint: "Every threat as a row: where it is, how bad, and what was done about it";
+        readonly ending: "-threats.csv";
+        readonly type: "text/csv";
+        readonly whole: true;
+        readonly needs: {
+            readonly has: (doc: ThreatDocument) => boolean;
+            readonly what: "a threat on a box or a line";
+        };
+    };
     readonly "dictionary-md": {
         readonly label: "Data dictionary (.md)";
         readonly hint: "Every table and field, documented — for a wiki or a review";

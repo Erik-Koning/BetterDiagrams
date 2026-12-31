@@ -5639,6 +5639,7 @@ input.as-lane__name {
 .as-inspector__section:has(.as-inspector__desc),
 .as-inspector__section:has(.as-inspector__tech),
 .as-inspector__section:has(.as-inspector__url),
+.as-inspector__section:has(.as-threatlist),
 .as-inspector__section:has(.as-inspector__team) {
   flex: 1 1 auto;
 }
@@ -9715,6 +9716,28 @@ input.as-brief__name {
   font-size: 0.7188rem;
 }
 
+/* The kind's caption isn't said here, and the rows keep the place it gave
+   them: lines meet a row where the contract says it is (`fieldRowT`). */
+.as-root--marketing .as-node__fields {
+  margin-top: 11px;
+}
+
+.as-root--marketing .as-node__desc + .as-node__fields {
+  margin-top: 9px;
+}
+
+/* What is left of the caption row stands beside the name instead of above it,
+   where it pushed every row down off its lines. */
+.as-root--marketing .as-node--record .as-node__kind {
+  position: absolute;
+  top: 9px;
+  right: 10px;
+}
+
+.as-root--marketing .as-node--record .as-node__kind:has(.as-node__status, .as-node__drill, .as-node__number) + .as-node__title {
+  padding-right: 40px;
+}
+
 .as-root--marketing .as-node__fieldname {
   font-family: var(--as-font);
 }
@@ -9825,6 +9848,12 @@ input.as-brief__name {
 .as-root--marketing .as-edge__label--selected,
 .as-root--marketing .as-edge__labelgroup:hover .as-edge__label {
   fill: var(--as-text);
+}
+
+/* What threatens a line is on the same row, in the mark's own colour. */
+.as-edge__date--threat {
+  fill: color-mix(in srgb, var(--as-threat-ink) 62%, var(--as-text));
+  font-weight: 600;
 }
 
 .as-root--marketing .as-edge__tech {
@@ -11290,6 +11319,96 @@ button.as-gatepanel__task:hover {
 .as-gaterow .as-check {
   flex: 1;
   min-width: 0;
+}
+
+/* What threatens the picked box or line: a row for each, its words under it,
+   side by side where there is room. */
+.as-threatlist {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 6px 12px;
+  min-width: 0;
+}
+
+.as-threat {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 1 1 340px;
+  min-width: min(340px, 100%);
+  padding: 2px 0 2px 8px;
+  border-left: 2px solid #e11d48;
+}
+
+.as-threat--settled {
+  border-left-color: #16a34a;
+}
+
+.as-threat__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+/* Wide enough to say what could happen, on a row of its own if need be. */
+.as-threat__row--new {
+  flex: 1 1 340px;
+  flex-wrap: nowrap;
+  min-width: min(340px, 100%);
+}
+
+/* The list of them all: what became of each, what it is, and where. */
+.as-threats__item {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 2px 8px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid transparent;
+  border-radius: var(--as-radius-md);
+  background: none;
+  color: var(--as-text);
+  font: inherit;
+  font-size: 0.6875rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.as-threats__item:hover {
+  background: color-mix(in srgb, var(--as-accent) 10%, transparent);
+}
+
+.as-threats__state {
+  color: color-mix(in srgb, #16a34a 62%, var(--as-text));
+  font-size: 0.625rem;
+  font-weight: 600;
+}
+
+.as-threats__state--open {
+  color: color-mix(in srgb, #e11d48 62%, var(--as-text));
+}
+
+.as-threats__name {
+  font-weight: 600;
+}
+
+.as-threats__severity {
+  font-weight: 400;
+}
+
+.as-threats__where,
+.as-threats__text,
+.as-threats__answer {
+  grid-column: 2;
+  line-height: 1.4;
+}
+
+.as-threats__where,
+.as-threats__answer {
+  color: var(--as-text-dim);
 }
 
 .as-history {

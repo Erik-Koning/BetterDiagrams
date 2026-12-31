@@ -18,6 +18,7 @@
 
 /** The node kind a work item is. */
 import { gatedWork, type NodeGate } from "./gates";
+import { threatMark, type Threat } from "./threats";
 
 export const TASK_KIND = "task";
 
@@ -208,6 +209,14 @@ export function dependencyText(edge: { dependency?: string; lag?: number }): str
 /** What a line says of when, on the row under its name: the date it lands, and how one task waits on the other. */
 export function lineWhen(edge: { date?: string; dependency?: string; lag?: number }, format: (date: string) => string = (d) => d): string | undefined {
   return [edge.date ? format(edge.date) : "", dependencyText(edge)].filter(Boolean).join(" · ") || undefined;
+}
+
+/**
+ * The row under a line's name: when it is, and what threatens it. The two share
+ * one row, since a line has room for one and seldom has both.
+ */
+export function lineNote(edge: { date?: string; dependency?: string; lag?: number; threats?: readonly Threat[] }, format?: (date: string) => string): string | undefined {
+  return [lineWhen(edge, format), edge.threats?.length ? threatMark(edge)?.text : ""].filter(Boolean).join(" · ") || undefined;
 }
 
 /** Days past or before what was agreed, short enough for a card: "+5 d", "−2 d". */

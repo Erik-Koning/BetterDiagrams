@@ -97,6 +97,17 @@ All notable changes to `@mosphere/better-diagrams`. The public API is pinned in
 - **Import from Mermaid, PlantUML, BPMN 2.0, DBML and Prisma**, beside SQL, dbt and task lists: open the file, drop it,
   or paste its text on the canvas or into a new file. Twelve of Mermaid's types are read, and a Markdown page with
   several diagrams asks which to take. What couldn't be brought is listed with its line.
+- **Threats.** `threats` on a box or a line: what could happen, how bad, what was decided and why. Each has a mark
+  that says how many are open, on the canvas and in every picture, and the deck, the page and the Markdown export
+  list them. Added and settled in the inspector; **View → Threats** lists them all. `threats-csv` exports them,
+  `settings.threats: "hide"` keeps them out of pictures, and two checks name what is still open. STRIDE types in
+  `tags` still read, as open threats.
+- **Column lineage in pictures.** `settings.lineage: "show"`, or **View → Show lineage**, draws a dashed line from
+  each source column to the one made from it, in the editor, pictures, decks and pages. An export made while a
+  column is traced draws that trace. Agents are told how to write it.
+- **A picture says what a level leaves out.** Where one line stands for others between the same two boxes, the
+  count under the title has "2 more inside", and the check and the render tool name them. `linesLeftOut` and
+  `leftOutByLevel` for scripts.
 - **Export to BPMN 2.0, SQL and DBML**, and to more of Mermaid's types: `stateDiagram-v2` for a state machine, an
   `erDiagram` that keeps its keys, notes and groups. What an export writes reads back as the same diagram: what a format
   has no words for goes in its comments.
@@ -154,6 +165,15 @@ All notable changes to `@mosphere/better-diagrams`. The public API is pinned in
 - ⌘S while a box is being named on the canvas saves the name with the rest. The key was swallowed.
 - A double-click on a box near the foot of the canvas no longer lands its second click in the inspector that opens there.
 - A line's words are kept off the name beside an event or a gateway, and the layout check finds them there.
+- **The legend no longer opens over a box.** It takes a corner with none under it, and where there isn't one the
+  diagram is fitted beside it.
+- **A line that stands for others says what threatens them too.** A model's open threat could be on a line the
+  picture didn't draw.
+- **A short dashed line looks dashed.** One between two boxes nearly touching came out solid.
+- **In the marketing look, a table's rows were half a row above the lines that meet them**, and a whole row where
+  the table opens on a level of its own.
+- **Tracing a column in an exported page** drew its lines beside the tables instead of on them.
+- **A folder export keeps a document's column lineage and saved analyses.** It dropped both without a word.
 - **PowerPoint opens every deck.** One with a line PowerPoint has no connector for, such as a line around a
   corner more than it can bend, was reported as damaged and lost the slide. That line is now a plain shape.
 

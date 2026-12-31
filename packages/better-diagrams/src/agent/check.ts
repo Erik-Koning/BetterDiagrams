@@ -9,6 +9,7 @@
 import { placedNowhere } from "../contract/trees";
 import { parseLlmJsonReport } from "../contract/json-repair";
 import { LAYOUT_RULES, type LayoutReport, type LayoutRuleId } from "../contract/layout-lint";
+import { leftOutByLevel } from "../contract/left-out";
 import { lintTemplate } from "../contract/lint";
 import { lintSequence } from "../contract/sequence-lint";
 import type { DiagramTemplate } from "../contract/schema";
@@ -22,7 +23,7 @@ import { plainJson } from "../disk/format";
 import { isDiagram } from "../disk/store";
 import { resolveRegistry } from "../react/registry";
 import { day, standingOf, type DiagramHistory, type DiagramStanding } from "./history";
-import { count, errorsIn, listed, measure, type AgentHost } from "./host";
+import { containerKinds, count, errorsIn, listed, measure, type AgentHost } from "./host";
 
 /**
  * Below this layout score a picture wants arranging, as it does with any
@@ -195,6 +196,8 @@ export function checkDiagram(host: AgentHost, name: string, text: string, histor
     lines.push("", "Checks: none.");
   }
   if (kind === "architecture") {
+    const inside = leftOutByLevel(doc as DiagramTemplate, containerKinds(host, own));
+    if (inside.length) lines.push("", ...inside);
     const plan = planWords(doc as DiagramTemplate);
     if (plan) lines.push("", plan);
     lines.push(...layoutLines(host, doc as DiagramTemplate, raw, history, own));

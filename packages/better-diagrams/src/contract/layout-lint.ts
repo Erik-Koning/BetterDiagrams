@@ -59,7 +59,7 @@ import { alignedWords, endRoom, endTextPlace, lineEndMarks, placeEndBadge, sideO
 import { approxTextWidth, wrapText, wrappedLineCount } from "./text";
 import { laneBandRect, laneRuns, shapeInsets } from "./shapes";
 import type { DiagramZone } from "./zones";
-import { DEPENDENCY_RELATION, lineWhen } from "./tasks";
+import { DEPENDENCY_RELATION, lineNote } from "./tasks";
 import { captionRect, captionSides } from "./captions";
 import { frameKeyword } from "./open-frames";
 import { aimedOnChart, isChartKind } from "./charts";
@@ -144,11 +144,11 @@ export function edgeWordsRect(
   edge: Partial<DiagramEdge>,
   notation?: Notation,
 ): Rect | undefined {
-  const when = lineWhen(edge);
+  const when = lineNote(edge);
   if (!edge.label && !edge.tech && !edge.seq && !when) return undefined;
   if (edge.labelAlign && !geo.loop) {
     const marks = lineEndMarks(edge, notation)[edge.labelAlign];
-    return alignedWords(geo, edge.labelAlign, marks, edge, WORDS_FONT, "mono").rect;
+    return alignedWords(geo, edge.labelAlign, marks, { ...edge, date: when }, WORDS_FONT, "mono").rect;
   }
   if (geo.loop) {
     // A loop back to its own box: the words sit outside it, never wrapped to its width.

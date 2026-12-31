@@ -72,6 +72,9 @@ function paraXml(p: Para): string {
   return `<a:p>${pPr}${p.runs.map(runXml).join("")}<a:endParaRPr lang="en-US" sz="${sz(size)}" dirty="0"/></a:p>`;
 }
 
+/** The words of a table's cell: its insets and anchor are the cell's own. */
+export const cellBody = (paras: readonly Para[]): string => `<a:txBody><a:bodyPr/><a:lstStyle/>${paras.map(paraXml).join("")}</a:txBody>`;
+
 /** A whole `p:txBody`. An empty paragraph list still writes one paragraph: a shape with no text can be typed into. */
 export function txBody(paras: readonly Para[], opts: BodyOptions): string {
   const bodyPr =

@@ -174,7 +174,7 @@ const DECKS_AND_PAGES = {
 } as const;
 
 /** What a diagram can be written as, as `--as` and the export tool say it. */
-export const EXPORT_FORMATS = ["mermaid", "markdown", "plantuml", "bpmn", "sql", "dbml", "tasks-csv", "tasks-md", "people-csv", "dictionary-md", "dictionary-csv", "pptx", "html"] as const;
+export const EXPORT_FORMATS = ["mermaid", "markdown", "plantuml", "bpmn", "sql", "dbml", "tasks-csv", "tasks-md", "people-csv", "threats-csv", "dictionary-md", "dictionary-csv", "pptx", "html"] as const;
 export type ExportFormat = (typeof EXPORT_FORMATS)[number];
 
 /** The format a file's name asks for, or undefined: ".md" is the diagram, and not one of the reports. */
@@ -247,9 +247,9 @@ export async function exportDiagram(host: AgentHost, name: string, text: string,
     const { blob } = exportHtmlPage({ template: whole, registry, filename, palette: palette as Record<string, string>, ...dress });
     return { ...DECKS_AND_PAGES.html, data: await bytes(blob), notes };
   }
-  // A .csv is of tasks, or of people where those are what there is.
-  const people = as === "tasks-csv" && !TEXT_FORMATS["tasks-csv"].needs.has(whole) && TEXT_FORMATS["people-csv"].needs.has(whole);
-  const id: TextFormatId = people ? "people-csv" : as === "plantuml" ? "c4puml" : as;
+  // A .csv is of tasks, or of people or threats where those are what there is.
+  const list = as === "tasks-csv" ? (["tasks-csv", "people-csv", "threats-csv"] as const).find((f) => TEXT_FORMATS[f].needs.has(whole)) : undefined;
+  const id: TextFormatId = list ?? (as === "plantuml" ? "c4puml" : as);
   const format: TextFormat = TEXT_FORMATS[id];
   if (format.needs && !format.needs.has(whole)) return { report: `${name} has nothing to write as ${format.label}: that takes ${format.needs.what}.` };
   const open = levelsOf(whole, kinds);

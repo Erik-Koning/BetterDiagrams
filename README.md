@@ -147,7 +147,7 @@ each. **Not covered** says where a notation goes further than this package does.
 | Method | What it shows | How it is drawn here | Not covered |
 |---|---|---|---|
 | **Entity–relationship diagram (crow's foot, UML)** | Entities, keys and cardinality | `table`, `enum` and `fields`; `settings.notation`; import from a SQL script or a dbt project · [example](templates/examples/bakery-data-model.json) |  |
-| **Data lineage** | Which column a column comes from | The document's `lineage`, traced field to field | It is traced on the screen, and isn't drawn in an exported picture |
+| **Data lineage** | Which column a column comes from | The document's `lineage`, a line from row to row; `settings.lineage: "show"` draws all of it, and one column's is traced from its menu · [example](templates/examples/methods/data-lineage.json) |  |
 
 #### Domain-driven design
 
@@ -171,7 +171,7 @@ each. **Not covered** says where a notation goes further than this package does.
 |---|---|---|---|
 | **SysML requirement diagram** | Hardware and software as one system, traced to its requirements | `sysml-*` kinds; satisfy, verify, derive, refine, trace · [example](templates/examples/methods/sysml-requirements.json) | The diagrams, not the SysML 2 language: no textual notation |
 | **SysML block diagrams** | What a system is made of, and what passes between its parts | `sysml-block`, its parts inside a `sysml-block-frame`, `sysml-port` on its edge, `sysml-connector` between ports · [example](templates/examples/methods/sysml-internal-block.json) | No parametric diagrams |
-| **Threat model (STRIDE)** | Where a system can be attacked | A data flow diagram with trust boundaries (a `group` with **Trust boundary** on) and threats as tags; the checks point at flows that cross one · [example](templates/examples/methods/dfd-threat-model.json) | A picture doesn't show the threats, or which are dealt with |
+| **Threat model (STRIDE)** | Where a system can be attacked | A data flow diagram with trust boundaries (a `group` with **Trust boundary** on), and `threats` on the boxes and lines they were found at; every picture marks what is still open, and the checks name it · [example](templates/examples/methods/dfd-threat-model.json) | |
 | **Fault tree, attack tree** | What combination of causes leads to a failure, or to a breach | `ft-*` kinds with AND and OR gates · [example](templates/examples/methods/attack-tree.json) | Probabilities are written, not computed |
 | **Assurance case (GSN)** | Why a system, or an AI model, is safe enough: claims down to evidence | `gsn-*` kinds; the checks find a claim with no evidence · [example](templates/examples/methods/gsn-assurance-case.json) | No modules or patterns |
 | **Fishbone (Ishikawa, cause and effect)** | What may be behind a problem, by category | `fish-cause`, on a spine and ribs that lay themselves out · [example](templates/examples/methods/fishbone.json) |  |
@@ -240,6 +240,8 @@ Petri nets.
 | `dfd-flow` | data moving between stores or external entities with no process |
 | `dfd-process-balance` | a process with flows only in, or only out |
 | `dfd-boundary` | a flow that crosses a trust boundary without saying how it is protected (`tech`) |
+| `threat-open` | a box or a line with a threat nothing has been decided about yet |
+| `threat-answer` | a threat marked as mitigated or accepted that doesn't say how, or why |
 | `gsn-unsupported` | a goal or strategy with nothing under it, unless tagged `undeveloped` |
 | `ft-gate-causes` | a gate with fewer than two causes |
 | `flow-decision` | a question with one way out, or an answer that doesn't say which it is |
@@ -935,8 +937,8 @@ are done. Edits that arrive as whole documents — import, paste, an AI reply �
 The setting is opt-in for the model too: the system prompt teaches it, but only for a request
 that asks for folded groups or a summary view.
 
-Two more settings are about names, and both sit in the **View** menu of every host (the web
-app, the npm component, the VS Code extension), each a document edit like the fold:
+Four more settings sit in the **View** menu of every host (the web app, the npm component, the
+VS Code extension), each a document edit like the fold:
 
 - **`nodeLabels`** — `"fit"`, the default and never stored, grows every box to show its whole
   name and opens the layout out round it (see [Names that fit](#names-that-fit)). `"truncate"`
@@ -945,17 +947,56 @@ app, the npm component, the VS Code extension), each a document edit like the fo
 - **`assignees`** — `"show"`, the default and never stored, hangs a task's people under its
   card. `"hide"` (**View → Show assignees**, off) leaves them off the canvas and every picture
   export. A read-only reader's tick is their own view, never written, like the fold's.
+- **`threats`** — `"show"`, the default and never stored, marks each box and line that has
+  [threats](#threats) with how many are open. `"hide"` (**View → Show threats**, off) leaves the marks
+  and the list out of pictures, decks, pages and Markdown; the document, its Checks and the Threats
+  panel keep them.
+- **`lineage`** — `"hide"`, the default and never stored. `"show"` (**View → Show lineage**) draws the
+  document's [column lineage](#data-model-analysis), a dashed line from row to row, on the canvas and in
+  every export.
 
-A third there, **`boundaryView`**, is how the inside of a box shows what is round it: as a map, as
+Another there, **`boundaryView`**, is how the inside of a box shows what is round it: as a map, as
 icons and names close in (`"focus"`), or as a card a side (`"summary"`). **`inferBoundary`** (`true`,
 off when absent) puts there everything the box is joined to on the level above. See
 [Drill-down](#drill-down-c1c4-levels-in-one-document).
+
+### Threats
+
+What can go wrong with a box, or on the way along a line, is a list on it:
+
+```json
+{
+  "id": "vault",
+  "label": "Card vault",
+  "kind": "dfd-store",
+  "threats": [
+    { "type": "information-disclosure", "text": "A copied backup gives away the cards", "severity": "critical",
+      "status": "mitigated", "answer": "Only tokens are stored; the key is in the bank's module" },
+    { "type": "tampering", "text": "A token is pointed at another card" }
+  ]
+}
+```
+
+`type` is one of STRIDE's six (`spoofing`, `tampering`, `repudiation`, `information-disclosure`,
+`denial-of-service`, `elevation-of-privilege`) or a word of your own. `severity` is `low`, `medium`, `high`
+or `critical`. A threat with no `status` is **open**; `mitigated` and `accepted` settle it, and `answer` says
+how, or why. STRIDE types in a box's `tags`, as older documents have them, read as open threats.
+
+Every picture says how many are open: a red mark on each box and under each line's name, green once all of
+them are settled, and a row for each in the legend. A closed box speaks for everything inside it, and a line
+that stands for others for theirs too. In the editor, pick a box or a line to add, settle and answer them in
+the inspector, and **View → Threats** lists them all, worst first, each a click from where it is. A deck gets
+a table of them, an interactive page a panel, a Markdown page a table, and `threats-csv` a spreadsheet. The
+checks `threat-open` and `threat-answer` name what is still to be decided.
+
+`threatsOf(element)`, `threatMark(element)`, `listThreats(doc)` and `threatsCsv(doc)` in the contract.
 
 ### The key to the notation
 
 The legend explains what a document adds to the picture — its providers, its relationship kinds,
 its lit paths, its people. **View → Legend** puts it away and brings it back (on screen only: a
-picture exported keeps it; `legendShown` for a host). `settings.legend` adds the part that
+picture exported keeps it; `legendShown` for a host). It opens in a corner with no box under it; where every
+corner has one, the diagram is fitted beside it. `settings.legend` adds the part that
 explains the picture itself, for a reader who was never told what a cylinder or a dashed line is:
 
 ```json
@@ -2219,9 +2260,12 @@ also works in the interactive HTML export — see **Interactive HTML**.
   one event, `{ events }`, or NDJSON), matching datasets to tables by entity name, label or id
   (`public.orders` → `orders`) and columns by name; *Remove lineage* takes it out again. A column
   a link names gets *Trace lineage* on its menu: upstream to what it is computed from, downstream
-  to what it feeds, 1–3 links or all, with each transform and job; the rows are marked, other
-  tables dim, and the links are drawn row to row over the canvas — to the card standing for a
-  table folded into a chip or a level down — and pointing at a column brightens its chain. A
+  to what it feeds, 1–3 links or all, with each transform and job. **View → Show lineage**
+  (`settings.lineage: "show"`) draws all of it instead, and so do pictures, decks and pages; an
+  export made during a trace draws that one, and a page opens on it. While one is traced the rows
+  are marked, other tables dim, and the links are drawn row to row over the canvas — to the card
+  standing for a table folded into a chip or a level down — and pointing at a column brightens its
+  chain. A
   column a link names but its table no longer lists is marked *not in the model* (the link is
   kept: a table an import cut short may simply not list it). `traceLineage(lineage, ref, { direction, maxDepth })`, `lineageChain`,
   `sensitiveLineage(doc)`, `importOpenLineage(doc, events, { resolveDataset })`, `mergeLineage`.
@@ -2870,6 +2914,7 @@ derived from the active `theme`, so a light-mode app exports light images automa
 | `dictionary-md`, `dictionary-csv` | `.md`, `.csv` | every table and field |
 | `tasks-csv`, `tasks-md` | `.csv`, `.md` | a plan's tasks, or a report on it |
 | `people-csv` | `.csv` | everybody in an organisation chart, with their job, team and manager |
+| `threats-csv` | `.csv` | every [threat](#threats): what it is on, how bad, what was decided and why |
 | `pptx`, `html` | `.pptx`, `.html` | the deck and the page below |
 
 Mermaid draws one level; the boxes inside others are named in the message that follows, and `markdown` has every level.
@@ -2885,7 +2930,7 @@ as the PNG and SVG. The slide is 16:9 and grows rather than set text under 8pt. 
 hand-written OOXML with no dependency, loaded only when a deck is exported. The deck opens on a
 title slide — the title, `meta.description`, and a contents list linking to every level (past
 42 of them, to those with something inside) — and each slide carries speaker notes: the level's own description, and every box on it that has
-one. **PowerPoint, as a hierarchy (.pptx)** exports the levels as the hierarchy view reads them:
+one. A document with [threats](#threats) ends with a table of them, editable as one. **PowerPoint, as a hierarchy (.pptx)** exports the levels as the hierarchy view reads them:
 cells as rounded rectangles holding their names, elbow connectors glued between them, and a
 slide for each level and fold the view drills into, linked as the view drills. Sequence diagrams
 export to PowerPoint too: participants, dashed lifelines, messages styled sync, async or reply,

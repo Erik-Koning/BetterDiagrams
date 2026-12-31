@@ -40,6 +40,7 @@ import { hasTasks, htmlTaskData } from "./html-tasks";
 import { lintTemplate } from "../contract/lint";
 import { storesFields } from "../contract/coverage";
 import { governanceReport } from "../contract/dictionary";
+import { hasThreats, listThreats } from "../contract/threats";
 import { modelStructure, summarizeStructure } from "../contract/structure";
 import { transientPathColors } from "./path-view";
 import { DARK_THEME, LIGHT_THEME } from "./theme";
@@ -108,7 +109,9 @@ export function htmlExplorerData(
   }
   const light = isLightHex(palette.bg ?? DARK_EXPORT_PALETTE.bg);
   // Checks run here, not in the page: a host's rules are functions.
-  const findings = lintTemplate(template, registry.lintRules);
+  // Threats a document keeps to itself aren't named by its checks here either.
+  const threatsTold = template.settings?.threats !== "hide";
+  const findings = lintTemplate(template, registry.lintRules).filter((f) => threatsTold || !f.rule.startsWith("threat-"));
   const rules: NonNullable<HtmlExplorerData["rules"]> = {};
   for (const f of findings) {
     const def = registry.lintRules[f.rule];
@@ -125,6 +128,7 @@ export function htmlExplorerData(
     routeColor: palette.routeColor ?? ((light ? LIGHT_THEME.routeColor : DARK_THEME.routeColor) as string),
     ...(template.nodes.some(storesFields) ? { governance: governanceReport(template) } : {}),
     ...(template.nodes.filter(storesFields).length >= 2 ? { structure: summarizeStructure(template, modelStructure(template)) } : {}),
+    ...(threatsTold && hasThreats(template) ? { threats: listThreats(template) } : {}),
     ...(template.analyses?.length ? { analyses: template.analyses } : {}),
     ...(findings.length
       ? {
@@ -292,12 +296,12 @@ function buildDrillViews(
 }
 
 /** The interactive HTML page for a document — what the "Interactive HTML" exporter downloads. */
-export function exportHtmlPage({ template, registry, filename, palette, mode, gradients, styleRules, view, hierarchy, legendFolded }: ExportContext): ExportResult {
+export function exportHtmlPage({ template, registry, filename, palette, mode, gradients, styleRules, view, hierarchy, legendFolded, trace }: ExportContext): ExportResult {
   const title = String(template.meta?.title ?? filename);
   const stops = templateTimeline(template).stops;
   const paths = htmlPathEntries(template, palette);
   const maps = mapOnlyIds(template, registry);
-  const explorer = htmlExplorerData(template, registry, palette, maps);
+  const explorer = { ...htmlExplorerData(template, registry, palette, maps), ...(trace ? { trace } : {}) };
   // A task graph comes alive in the page: checks toggle, the People legend
   // previews and focuses, and checks can be saved back into the file.
   const tasks = hasTasks(template)

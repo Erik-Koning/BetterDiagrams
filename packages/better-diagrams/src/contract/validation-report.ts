@@ -18,6 +18,7 @@
 import { ATTACHED_SIDES } from "./attached";
 import { CHART_AT_KEYS, CHART_AXES_KEYS, CHART_AXIS_KEYS, CHART_BAND_KEYS, CHART_USES, isBanded, isChartKind, type ChartAxes } from "./charts";
 import { NODE_MARKERS } from "./markers";
+import { MAX_THREATS, THREAT_KEYS, THREAT_SEVERITIES, THREAT_STATUSES, validateThreats } from "./threats";
 import { TREE_STYLES, isBranch, isTopicKind } from "./trees";
 import {
   ANNOTATION_KINDS,
@@ -209,6 +210,20 @@ export function validateTemplateReport(raw: unknown, opts: ValidateOptions = {})
       add("invalid-date", `${at}/${key}`, `${show(value[key])} isn't a date this reads (YYYY-MM-DD), so it was dropped.`);
     }
   };
+  const threats = (raw: unknown, on: string) => {
+    if (!given(raw)) return;
+    const at = `${on}/threats`;
+    if (!Array.isArray(raw)) return add("dropped", at, `"threats" is a list, so ${show(raw)} was dropped.`);
+    raw.forEach((item, i) => {
+      const read = validateThreats([item])?.[0];
+      if (!read) return add("dropped", `${at}/${i}`, `A threat needs a "type", so ${show(item)} was dropped.`);
+      if (!isObj(item)) return;
+      unknownKeys(item, THREAT_KEYS, `${at}/${i}`, "threat");
+      if (!read.severity) vocab(item, "severity", THREAT_SEVERITIES, `${at}/${i}`, `the threat doesn't say how bad it is`);
+      if (!read.status && String(item.status ?? "").trim().toLowerCase() !== "open") vocab(item, "status", THREAT_STATUSES, `${at}/${i}`, `the threat stays open`);
+    });
+    if (raw.length > MAX_THREATS) add("dropped", at, `One element keeps ${MAX_THREATS} threats, so the last ${raw.length - MAX_THREATS} were dropped.`);
+  };
 
   unknownKeys(doc, TEMPLATE_KEYS, "", "document");
   const containers = new Set(opts.containerKinds ?? CONTAINER_KINDS);
@@ -352,6 +367,8 @@ export function validateTemplateReport(raw: unknown, opts: ValidateOptions = {})
       else add("unknown-value", `${at}/baseline`, `The baseline has no date that reads as YYYY-MM-DD, so it was dropped.`);
     }
 
+    threats(node.threats, at);
+
     const isContainer = containers.has(out.kind);
     if (isContainer) vocab(node, "outline", NODE_OUTLINES, at, `the frame is dashed`);
     const frameOnly: Array<[string, boolean]> = [
@@ -470,6 +487,7 @@ export function validateTemplateReport(raw: unknown, opts: ValidateOptions = {})
         if (given(edge.lag) && Number(edge.lag) !== 0 && out.lag === undefined) add("unknown-value", `${at}/lag`, `${show(edge.lag)} isn't a whole number of days, so the line has no lag.`);
       }
     }
+    threats(edge.threats, at);
     vocab(edge, "labelAlign", LABEL_ALIGNS, at, `the label rides the line`);
     vocab(edge, "routing", EDGE_ROUTINGS, at, `it follows the document's routing`);
     for (const [key, endKey] of [

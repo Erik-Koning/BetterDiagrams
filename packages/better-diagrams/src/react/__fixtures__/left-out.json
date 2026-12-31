@@ -1,0 +1,94 @@
+{
+  "version": 1,
+  "meta": {
+    "title": "Left out lines"
+  },
+  "nodes": [
+    {
+      "id": "buyer",
+      "label": "Buyer",
+      "kind": "actor",
+      "x": 0,
+      "y": 60,
+      "w": 170,
+      "h": 80
+    },
+    {
+      "id": "shop",
+      "label": "Shop",
+      "kind": "system",
+      "x": 380,
+      "y": 60,
+      "w": 170,
+      "h": 80
+    },
+    {
+      "id": "mail",
+      "label": "Mail service",
+      "kind": "external",
+      "x": 780,
+      "y": 60,
+      "w": 170,
+      "h": 80
+    },
+    {
+      "id": "web",
+      "label": "Web page",
+      "kind": "service",
+      "x": 0,
+      "y": 0,
+      "w": 170,
+      "h": 80,
+      "parentId": "shop"
+    },
+    {
+      "id": "api",
+      "label": "Orders API",
+      "kind": "service",
+      "x": 320,
+      "y": 0,
+      "w": 170,
+      "h": 80,
+      "parentId": "shop"
+    }
+  ],
+  "edges": [
+    {
+      "id": "a",
+      "source": "buyer",
+      "target": "shop",
+      "label": "buys from"
+    },
+    {
+      "id": "b",
+      "source": "buyer",
+      "target": "web",
+      "label": "opens",
+      "threats": [
+        {
+          "type": "spoofing",
+          "text": "Someone else signs in",
+          "severity": "high"
+        }
+      ]
+    },
+    {
+      "id": "c",
+      "source": "api",
+      "target": "mail",
+      "label": "sends with"
+    },
+    {
+      "id": "d",
+      "source": "shop",
+      "target": "mail",
+      "label": "mails through"
+    },
+    {
+      "id": "e",
+      "source": "web",
+      "target": "api",
+      "label": "calls"
+    }
+  ]
+}

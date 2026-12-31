@@ -1,7 +1,7 @@
 /**
  * html-explorer-panels.ts — the data-model analysis panels of the
  * interactive HTML export: neighbourhood, impact, checks, model structure,
- * governance and lineage.
+ * governance, lineage and the threat list.
  *
  * Each is a small object the page's runtime (html-explorer-runtime.ts)
  * shows in its left sidebar: it draws itself, says what stays bright on the
@@ -16,7 +16,8 @@ import { edgeFieldIds, fieldKey, fieldRecords, type FieldRef, type Pin } from ".
 import type { LintFinding } from "../contract/lint";
 import { impactChain, impactHeadline, impactOf } from "../contract/impact";
 import type { ExplorerDocument, HtmlExplorerData } from "./html-explorer";
-import { checksSummary, domainColor, filterFindings, findingsCsv, governanceLines, groupFindings, impactCsv, neighbourhoodHeadline, plural, structureHeadline } from "./analysis-text";
+import { checksSummary, domainColor, filterFindings, findingsCsv, governanceLines, groupFindings, impactCsv, neighbourhoodHeadline, plural, structureHeadline, threatHeadline } from "./analysis-text";
+import { threatName, threatState, type ThreatEntry } from "../contract/threats";
 import type { GovernanceReport } from "../contract/dictionary";
 import type { StructureSummary } from "../contract/structure";
 import type { SavedAnalysis, SavedAnalysisBody } from "../contract/analyses";
@@ -319,6 +320,48 @@ export function impactPanel(
         }
         panel.append(kit.section(`${plural(i + 1, "hop")} away`, ids.length, list));
       });
+    },
+  };
+}
+
+// ── Threats ────────────────────────────────────────────────────────────────
+
+/** Every threat the model names, the open ones first; one picked keeps where it is bright. */
+export function threatsPanel(kit: PanelKit, threats: readonly ThreatEntry[]): PagePanel {
+  let openOnly = false;
+  let picked: ThreatEntry | null = null;
+  const ends = (t: ThreatEntry) => {
+    const line = t.on === "edge" ? kit.model.edges.find((e) => e.id === t.id) : undefined;
+    return line ? [line.source, line.target] : [t.id];
+  };
+  return {
+    label: "Threats",
+    mask: () => (picked ? { keep: new Set(ends(picked)), keepEdges: new Set(picked.on === "edge" ? [picked.id] : []) } : null),
+    render() {
+      const { h, panel } = kit;
+      panel.append(kit.panelHead("Threats", kit.close, "Close threats panel"), h("p", { class: "bd-note", text: threatHeadline(threats) }));
+      panel.append(checkbox(kit, "Only the open ones", openOnly, (on) => {
+        openOnly = on;
+        kit.refresh();
+      }));
+      const list = h("ul", { class: "bd-list bd-threat" });
+      const shown = openOnly ? threats.filter((t) => !t.status) : threats;
+      for (const t of shown.slice(0, 500)) {
+        const b = kit.button(`bd-item${picked === t ? " bd-item--on" : ""}`, "", () => {
+          picked = picked === t ? null : t;
+          if (picked) kit.navigate(ends(t)[0]!);
+          kit.refresh();
+        }, { title: `Go to ${t.where}` });
+        b.append(
+          h("span", { class: `bd-threat__state${t.status ? "" : " bd-threat__state--open"}`, text: threatState(t) }),
+          h("span", { class: "bd-item__label", text: threatName(t.type) }),
+          ...(t.severity ? [h("span", { class: "bd-item__detail", text: t.severity })] : []),
+          h("span", { class: "bd-threat__more", text: t.where }),
+          ...[t.text, t.answer].flatMap((words) => (words ? [h("span", { class: "bd-threat__more bd-threat__more--said", text: words })] : [])),
+        );
+        list.append(h("li", {}, b));
+      }
+      panel.append(shown.length ? list : h("p", { class: "bd-empty", text: "Nothing is open." }));
     },
   };
 }

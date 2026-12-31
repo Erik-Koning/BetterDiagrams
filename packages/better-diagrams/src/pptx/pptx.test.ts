@@ -21,6 +21,7 @@ import { describe, expect, it } from "vitest";
 import { scopedView } from "../contract/scope";
 import { validateTemplate, type DiagramTemplate } from "../contract/schema";
 import { validateSequence } from "../contract/sequence";
+import { hasThreats } from "../contract/threats";
 import { createRegistry } from "../react/create-registry";
 import { drawnGeometry, LIGHT_EXPORT_PALETTE } from "../react/draw";
 import { BUILTIN_EXPORTERS } from "../react/exporters";
@@ -252,10 +253,12 @@ describe("the .pptx package", () => {
 function checkContent(doc: DiagramTemplate, palette = {}, options = {}) {
   const deck = buildDeck(doc, registry, palette, options);
   const checked = checkPackage(deck.bytes);
-  // The title slide first, then a slide a level.
-  expect(checked.slides.length).toBe(deck.slides.length + 1);
+  // The title slide first, then a slide a level, then what threatens it as a table.
+  const tables = checked.slides.slice(deck.slides.length + 1);
+  expect(tables.length > 0).toBe(hasThreats(doc));
+  for (const slide of tables) expect(slide.getElementsByTagNameNS(NS_A, "tbl").length).toBe(1);
   expect(deck.slides.map((s) => s.number)).toEqual(deck.slides.map((_, i) => i + 2));
-  const slides = checked.slides.slice(1);
+  const slides = checked.slides.slice(1, deck.slides.length + 1);
   deck.slides.forEach((slide, i) => {
     const view = slide.focus === null ? doc : scopedView(doc, slide.focus, { containerKinds: registry.containerKinds });
     const drawn = drawnGeometry(view, registry);

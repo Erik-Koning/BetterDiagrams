@@ -275,7 +275,8 @@ describe("the catalogue", () => {
       }
       const t = validateTemplate(raw);
       expect(JSON.parse(JSON.stringify(t)), file).toEqual(raw);
-      expect(lintTemplate(t).map((f) => `${f.rule}: ${f.message}`), file).toEqual([]);
+      // A threat model with nothing left to decide would show nobody what one is for.
+      expect(lintTemplate(t).filter((f) => f.rule !== "threat-open").map((f) => `${f.rule}: ${f.message}`), file).toEqual([]);
     }
   });
 });

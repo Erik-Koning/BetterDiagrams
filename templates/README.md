@@ -127,8 +127,10 @@ nested: a card with ⊞ opens onto the level inside it.
   reads, and a note on it.
 - `idef0-order-fulfilment` (nested): the context diagram (A-0), opening onto
   four functions on the diagonal with feedback over and under them.
-- `dfd-threat-model`: a data flow diagram with two trust boundaries and STRIDE
-  tags.
+- `dfd-threat-model`: a data flow diagram with two trust boundaries, and the
+  threats on its boxes and lines, some settled and some still open.
+- `data-lineage`: three source tables, two staging tables and the report they
+  feed, with a line from each column to the one made from it.
 - `uml-class`, `uml-use-cases`, `sysml-requirements`, `archimate-layers`
 - `uml-deployment`, `archimate-nested`, `sysml-internal-block`: elements drawn
   open, with their parts inside. Servers with the files that run on them, a

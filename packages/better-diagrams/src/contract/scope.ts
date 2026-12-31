@@ -533,14 +533,18 @@ export function scopedView(
   const drawn: DiagramEdge[] = lines.map((line) => {
     // Group-focus interiors drop `points`: group children are inline at root,
     // so stored waypoints are root-space (lift restores them).
-    if (line.verbatim) return focusIsContainer && line.verbatim.points ? stripPoints(line.verbatim) : line.verbatim;
+    const under = [...line.of.slice(1), ...line.under];
+    if (line.verbatim) {
+      const own = focusIsContainer && line.verbatim.points ? stripPoints(line.verbatim) : line.verbatim;
+      return under.length ? ({ ...own, under } as ViewEdge) : own;
+    }
     const first = line.of[0]!;
     // A line standing for ONE that crosses the frame keeps its payload — labels
     // to externals are the point of a container diagram. Converging bundles and
     // interior remaps follow the collapse precedent: a stand-in shows no one
     // original's text.
     const keepPayload = speaksForOne(line);
-    const { start, end, points: _points, tech, seq, date, dependency, lag, startBadge, endBadge, labelAlign, sourcePart: _sourcePart, targetPart: _targetPart, ...rest } = first;
+    const { start, end, points: _points, tech, seq, date, dependency, lag, threats, startBadge, endBadge, labelAlign, sourcePart: _sourcePart, targetPart: _targetPart, ...rest } = first;
     return {
       ...rest,
       id: line.id,
@@ -552,6 +556,8 @@ export function scopedView(
       ...(keepPayload && date !== undefined ? { date } : {}),
       ...(keepPayload && dependency ? { dependency } : {}),
       ...(keepPayload && lag ? { lag } : {}),
+      ...(threats ? { threats } : {}),
+      ...(under.length ? { under } : {}),
       ...(keepPayload && startBadge ? { startBadge } : {}),
       ...(keepPayload && endBadge ? { endBadge } : {}),
       ...(keepPayload && labelAlign ? { labelAlign } : {}),
@@ -1123,7 +1129,7 @@ function letGo(line: DiagramEdge, ends: ReadonlyArray<"start" | "end"> = ["start
 
 /** What a line's own data says of the line itself, wherever it is drawn. */
 const LINE_WORDS = [
-  "label", "tech", "style", "color", "direction", "relation", "dependency", "lag", "secondary", "providers", "date", "seq", "routing", "labelAlign",
+  "label", "tech", "style", "color", "direction", "relation", "dependency", "lag", "threats", "secondary", "providers", "date", "seq", "routing", "labelAlign",
   "startHead", "endHead", "startBadge", "endBadge", "startLabel", "endLabel", "startField", "endField", "data",
 ] as const;
 /** What it says of the line as it is drawn here, which the level keeps for itself. */

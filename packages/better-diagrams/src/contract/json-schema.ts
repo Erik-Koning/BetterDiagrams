@@ -67,6 +67,8 @@ import {
 } from "./schema";
 import { ZONE_OUTLINES, ZONE_SHAPES } from "./zones";
 import { MAX_GATES, MAX_GATE_LABEL } from "./gates";
+import { LINEAGE_DISPLAYS } from "./lineage-lines";
+import { MAX_THREATS, MAX_THREAT_TEXT, STRIDE_THREATS, THREAT_DISPLAYS, THREAT_SEVERITIES, THREAT_STATUSES } from "./threats";
 import { MAX_TASK_LAG, TASK_DEPENDENCIES } from "./tasks";
 import { MAX_EVENTS } from "./events";
 import { MAX_LEGEND_MEANING } from "./legend";
@@ -238,6 +240,12 @@ export function diagramJsonSchema(options: JsonSchemaOptions = {}): JsonSchema {
         items: ref("gate"),
         description: "What a task or milestone waits on that isn't another task. While any is open the task is blocked.",
       },
+      threats: {
+        type: "array",
+        maxItems: MAX_THREATS,
+        items: ref("threat"),
+        description: "What can go wrong here, for a threat model. One is open until its status says otherwise, and every picture marks the box with how many are.",
+      },
       team: str("The owning team, shown as a tag on the card."),
       assignees: strings("People working on it — drawn on tasks."),
       storyPoints: num("A task's estimate.", { minimum: 0 }),
@@ -295,6 +303,7 @@ export function diagramJsonSchema(options: JsonSchemaOptions = {}): JsonSchema {
       relation: str("What kind of relationship: composition, reference, hierarchy, polymorphic, or a registry's own."),
       dependency: oneOf(TASK_DEPENDENCIES, "Between two tasks: which end of the second waits on which end of the first. Default finish-start, the second starting once the first is done."),
       lag: { type: "integer", minimum: -MAX_TASK_LAG, maximum: MAX_TASK_LAG, description: "Between two tasks: days that pass between those two ends. Negative overlaps them." },
+      threats: { type: "array", maxItems: MAX_THREATS, items: ref("threat"), description: "What can go wrong on the way, as a node's threats say of the node." },
       secondary: { type: "boolean", description: "Real, but shouldn't shape the layout: a return path, a monitoring tap." },
       direction: oneOf(EDGE_DIRECTIONS, "Arrowheads. Default forward."),
       startHead: oneOf(EDGE_HEADS, "The glyph at the source end."),
@@ -508,6 +517,8 @@ export function diagramJsonSchema(options: JsonSchemaOptions = {}): JsonSchema {
           ),
           nodeLabels: oneOf(NODE_LABEL_MODES, "fit grows each box until its whole name shows, moving what is beside and below it along; truncate keeps the sizes given, and a long name ends in an ellipsis. Default fit."),
           assignees: oneOf(ASSIGNEE_DISPLAYS, "Whether task cards show the names of the people assigned to them. Default show."),
+          threats: oneOf(THREAT_DISPLAYS, "Whether pictures, decks and pages say what threatens the boxes and lines: a mark on each, and the list. Default show."),
+          lineage: oneOf(LINEAGE_DISPLAYS, "Whether pictures draw the document's lineage: a dashed line from each source column's row to the row made from it. Default hide."),
           boundaryView: oneOf(BOUNDARY_VIEWS, "How the inside of a box shows what is round it. map draws each source, API and technology as a box, with words on the lines; focus draws them as an icon and a name close to the frame, giving the room to what is inside; summary lists them on one card a side, joined by one arrow. Default map."),
           inferBoundary: { type: "boolean", description: "Whether the inside of a box starts from the level above: everything joined to the box there stands round it. Default false: a box's level shows what was put on it, and whatever has a line to something inside." },
           capacity: { type: "object", additionalProperties: { type: "number", minimum: 0 }, description: "Story points per person, by name." },
@@ -679,6 +690,17 @@ export function diagramJsonSchema(options: JsonSchemaOptions = {}): JsonSchema {
         },
         ["label"],
         "Something a task waits on that isn't another task: an approval, access, a decision.",
+      ),
+      threat: object(
+        {
+          type: str(`Its kind: ${Object.keys(STRIDE_THREATS).join(", ")}, or a word of your own.`),
+          text: str("What could happen, in a sentence.", { maxLength: MAX_THREAT_TEXT }),
+          severity: oneOf(THREAT_SEVERITIES, "How bad it would be."),
+          status: oneOf(THREAT_STATUSES, "What was decided about it: something was done against it, or it is lived with. Absent means it is open."),
+          answer: str("What was done against it, or why it is accepted.", { maxLength: MAX_THREAT_TEXT }),
+        },
+        ["type"],
+        "One threat, on the box or line it was found at.",
       ),
       stateEvent: object(
         {

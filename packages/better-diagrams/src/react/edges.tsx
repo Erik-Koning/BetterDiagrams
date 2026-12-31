@@ -41,6 +41,7 @@ import {
 import {
   anchorFromPoint,
   crowsFootPath,
+  dashedStroke,
   edgeGeometryFor,
   edgeHeadPath,
   nearestTOnCurve,
@@ -70,7 +71,8 @@ import { END_BADGE_FONT, endInset, endTextPlace, glyphPlace, lineEndMarks, place
 import { topDropTarget } from "./dangling";
 import { isBundleEdge } from "./studio-utils";
 import { formatDiagramDate } from "../contract/timeline";
-import { lineWhen } from "../contract/tasks";
+import { lineNote } from "../contract/tasks";
+import { lineThreats, threatMark } from "../contract/threats";
 import { edgeRuleStroke } from "./rule-style";
 import { useStudio } from "./context";
 import { edgeLabelLayout } from "./shapes";
@@ -209,7 +211,7 @@ function endSlotsOf(
               label: data?.label,
               labelAlign: data?.labelAlign,
               tech: data?.tech,
-              date: data && lineWhen(data),
+              date: data && lineNote(data),
               seq: data?.seq,
               hush: data?.hush,
             },
@@ -287,7 +289,7 @@ export const LabeledEdge = memo(function LabeledEdge({
   data,
   selected,
 }: EdgeProps<LabeledEdgeType>) {
-  const { readOnly, requestCommit, registry, showToast, notation, sharedEnds, mode, ruleEdgeStyles } = useStudio();
+  const { readOnly, requestCommit, registry, showToast, notation, sharedEnds, mode, ruleEdgeStyles, showThreats = true } = useStudio();
   const { screenToFlowPosition, setEdges, setNodes, getEdges, getNodes, getInternalNode } =
     useReactFlow();
   const sourceNode = useInternalNode(source);
@@ -671,7 +673,7 @@ export const LabeledEdge = memo(function LabeledEdge({
   const ownDash = EDGE_DASH[data?.style ?? "solid"]?.join(" ") || undefined;
   const ruledDash = ruled.dash === "none" ? undefined : (ruled.dash ?? ownDash);
   // A line whose dashes flow needs dashes to flow.
-  const dash = ruled.animated && !ruledDash ? EDGE_DASH.dashed.join(" ") : ruledDash;
+  const fullDash = ruled.animated && !ruledDash ? EDGE_DASH.dashed.join(" ") : ruledDash;
   // What each end draws (`lineEndMarks`, shared with the exporters). `direction`
   // sets the default glyphs; an explicit head renders regardless of it — a
   // diamond-at-source aggregation keeps its plain forward arrow at the target.
@@ -681,9 +683,11 @@ export const LabeledEdge = memo(function LabeledEdge({
   // before any of them.
   const marks = lineEndMarks(data ?? {}, notation);
   // What its neighbour says for it, it says itself only while it is picked.
-  const said: Partial<DiagramEdgeData> | undefined = data?.hush === "words" && !selected ? { seq: data.seq } : data;
-  // When it lands, and how one task waits on the other: one row, under its name.
-  const when = said && lineWhen(said, formatDiagramDate);
+  const said: Partial<DiagramEdgeData> | undefined = data?.hush === "words" && !selected ? { seq: data.seq, threats: data.threats, threatsInside: data.threatsInside } : data;
+  // When it lands, how one task waits on the other and what threatens it: one row, under its name.
+  const threats = showThreats && said ? lineThreats(said) : undefined;
+  const when = said && lineNote({ ...said, threats }, formatDiagramDate);
+  const menace = threats?.length ? threatMark({ threats }) : undefined;
   const hasLabel = !!said?.label || !!said?.tech || !!said?.seq || !!when;
   // Lit paths this edge is on (the view pass sets it; see DiagramEdgeData).
   // The halo and the dash flow are extra strokes of the SAME `d`, drawn under
@@ -726,7 +730,8 @@ export const LabeledEdge = memo(function LabeledEdge({
   // an arrow it buries the point and shows past the head. The grab area keeps
   // the whole line, box to box.
   const insets = { start: endInset(geo, "start", marks.start), end: endInset(geo, "end", marks.end) };
-  const stroked = strokePath(geo, insets.start, insets.end);
+  const { path: stroked, dash: dashes } = dashedStroke(geo, insets.start, insets.end, fullDash?.split(" ").map(Number) ?? []);
+  const dash = dashes.join(" ") || undefined;
   // Picked, a line is lifted over the boxes; where it runs behind them on its
   // way out of a group it stays faint, or it would strike their names out.
   const { out } = geo;
@@ -1276,7 +1281,14 @@ export const LabeledEdge = memo(function LabeledEdge({
                 </text>
               ) : null}
               {when ? (
-                <text className="as-edge__date" x={words.subX} y={words.dateY} textAnchor={words.anchor}>
+                <text
+                  className={`as-edge__date${menace ? " as-edge__date--threat" : ""}`}
+                  style={menace ? ({ "--as-threat-ink": menace.color } as CSSProperties) : undefined}
+                  x={words.subX}
+                  // Marketing sets it larger, which is clear of the line it is under a little further down.
+                  y={words.dateY + (marketing && !words.beside ? 3 : 0)}
+                  textAnchor={words.anchor}
+                >
                   {when}
                 </text>
               ) : null}

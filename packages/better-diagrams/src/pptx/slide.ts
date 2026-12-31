@@ -621,6 +621,8 @@ export function buildSlide(input: SlideInput): BuiltSlide {
     ...zones,
     ...level(null),
     ...labelLayer,
+    // Column lineage runs over the tables: a line and its head a link, and one group of them all to move or delete.
+    group("Column lineage", [...byTag].flatMap(([id, cmds]) => (id.startsWith("lineage:") ? [group("Lineage", cmds.map((c, i) => decor(c, i ? "Head" : "Line")))] : []))),
     group("Legend", chromeAfter.map((c) => decor(c, c.op === "text" ? `Legend: ${c.text}` : "Legend"))),
     titleEl(kit, input.title, input.size, palette),
   ];
