@@ -8,6 +8,7 @@
 import { DIAGRAM_FORMATS, diagramFormatOf, noteText, readDiagrams, titleFrom } from "../contract/import/read";
 import { UnreadableDiagram } from "../contract/import/imported";
 import { placeImported } from "../contract/import/place";
+import { isNumberTable } from "../contract/import/numbers-csv";
 import { OUTLINE_STYLES, readList, type OutlineStyle } from "../contract/import/list";
 import { type DiagramTemplate } from "../contract/schema";
 import { levelView } from "../contract/scope";
@@ -81,6 +82,7 @@ export function importDiagrams(host: AgentHost, name: string, text: string, requ
       }
       return { report: isDiagram(raw) ? `${called} is a diagram already: it needs no importing.` : `${called} is JSON, and neither a diagram nor a dbt manifest.` };
     }
+    if (isNumberTable(text)) return { report: `${called} is a table of numbers, not a diagram. ${host.says.into ?? "Say which diagram they are for, as into"}.` };
     if (/^\s*</.test(text)) return { report: `${called} isn't in a format this reads: ${IMPORT_FORMATS}.` };
     return list();
   }
@@ -124,6 +126,9 @@ export interface ImportArgs {
   pick?: unknown;
   as?: unknown;
   label?: unknown;
+  /** For a table of numbers: the diagram they go into, and whether to go ahead without what matches nothing. */
+  into?: unknown;
+  partial?: unknown;
 }
 
 export interface PlannedImport extends ImportedFile {
@@ -132,10 +137,12 @@ export interface PlannedImport extends ImportedFile {
 }
 
 /** The source an import tool was given: a file, or the text itself with the place to write it. Throws what to tell the agent. */
-export function importSource({ file, text, to }: ImportArgs): { file: string } | { text: string } {
+export function importSource({ file, text, to, pick, as, label, into }: ImportArgs): { file: string } | { text: string } {
   const given = typeof text === "string" && text.trim() ? text : undefined;
   if ((file === undefined) === (given === undefined)) throw new Error("Give either file, a path in the folder, or text, the source itself.");
+  if (into !== undefined && [to, pick, as, label].some((one) => one !== undefined)) throw new Error("into puts numbers on the boxes of a diagram that is there: leave out to, pick, as and label.");
   if (given === undefined) return { file: String(file) };
+  if (into !== undefined) return { text: given };
   if (to === undefined) throw new Error("Say where to write it, as to: docs/flow.json.");
   return { text: given };
 }
@@ -174,7 +181,7 @@ const DECKS_AND_PAGES = {
 } as const;
 
 /** What a diagram can be written as, as `--as` and the export tool say it. */
-export const EXPORT_FORMATS = ["mermaid", "markdown", "plantuml", "bpmn", "sql", "dbml", "tasks-csv", "tasks-md", "people-csv", "threats-csv", "dictionary-md", "dictionary-csv", "pptx", "html"] as const;
+export const EXPORT_FORMATS = ["mermaid", "markdown", "plantuml", "bpmn", "sql", "dbml", "tasks-csv", "tasks-md", "people-csv", "threats-csv", "hotspots-csv", "dictionary-md", "dictionary-csv", "pptx", "html"] as const;
 export type ExportFormat = (typeof EXPORT_FORMATS)[number];
 
 /** The format a file's name asks for, or undefined: ".md" is the diagram, and not one of the reports. */
@@ -247,21 +254,21 @@ export async function exportDiagram(host: AgentHost, name: string, text: string,
     const { blob } = exportHtmlPage({ template: whole, registry, filename, palette: palette as Record<string, string>, ...dress });
     return { ...DECKS_AND_PAGES.html, data: await bytes(blob), notes };
   }
-  // A .csv is of tasks, or of people or threats where those are what there is.
-  const list = as === "tasks-csv" ? (["tasks-csv", "people-csv", "threats-csv"] as const).find((f) => TEXT_FORMATS[f].needs.has(whole)) : undefined;
+  // A .csv is of tasks, or of people, threats or numbers where those are what there is.
+  const list = as === "tasks-csv" ? (["tasks-csv", "people-csv", "threats-csv", "hotspots-csv"] as const).find((f) => TEXT_FORMATS[f].needs.has(whole)) : undefined;
   const id: TextFormatId = list ?? (as === "plantuml" ? "c4puml" : as);
   const format: TextFormat = TEXT_FORMATS[id];
   if (format.needs && !format.needs.has(whole)) return { report: `${name} has nothing to write as ${format.label}: that takes ${format.needs.what}.` };
   const open = levelsOf(whole, kinds);
   if (level !== undefined) {
     if (!whole.nodes.some((n) => n.id === level)) return { report: noLevel(name, level, open) };
-    if (format.whole) return { report: `${format.label} is written of the whole diagram: leave the level out.` };
+    if (format.whole && id !== "hotspots-csv") return { report: `${format.label} is written of the whole diagram: leave the level out.` };
   }
   const { writeText } = await import("../react/text-exports");
-  const data = writeText(id, level === undefined ? whole : levelView(whole, level, kinds), filename, kinds);
+  const data = writeText(id, level === undefined || format.whole ? whole : levelView(whole, level, kinds), filename, kinds, level);
   // A format that shows one level names what is inside a box, and that is all it can do.
   const deep = open.filter((n) => whole.nodes.some((c) => c.parentId === n));
-  const left = level === undefined && !format.whole && deep.length;
+  const left = level === undefined && (!format.whole || id === "hotspots-csv") && deep.length;
   return {
     label: format.label,
     ending: format.ending,
@@ -269,7 +276,7 @@ export async function exportDiagram(host: AgentHost, name: string, text: string,
     notes: [
       // Where things stand is only in a format that draws them.
       ...(as === "bpmn" ? notes : []),
-      ...(left ? [`This is the top level. ${count(deep.length, "box has an inside", "boxes have an inside")} of ${deep.length === 1 ? "its" : "their"} own (${listed(deep, 24)}): give one's id as level, or write markdown, which has them all.`] : []),
+      ...(left ? [`This is the top level. ${count(deep.length, "box has an inside", "boxes have an inside")} of ${deep.length === 1 ? "its" : "their"} own (${listed(deep, 24)}): give one's id as level${id === "hotspots-csv" ? "" : ", or write markdown, which has them all"}.`] : []),
     ],
   };
 }

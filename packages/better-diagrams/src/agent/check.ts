@@ -6,6 +6,7 @@
  *
  * Pure: a host's tools wrap it, and do the reading and writing.
  */
+import { hotspotHeadline, hotspotView } from "../contract/hotspots";
 import { placedNowhere } from "../contract/trees";
 import { parseLlmJsonReport } from "../contract/json-repair";
 import { LAYOUT_RULES, type LayoutReport, type LayoutRuleId } from "../contract/layout-lint";
@@ -112,6 +113,13 @@ export function planWords(doc: DiagramTemplate): string | undefined {
   return line && `Plan: ${line}${moveLaterWork(doc).moved.length ? " build_better_diagram's move_along gives them the first that work." : ""}`;
 }
 
+/** Where a diagram whose elements have been given numbers says to start; undefined for one with none, and for a plan's points, which say how much there is to do and not what is wrong. */
+export function startWords(host: AgentHost, doc: DiagramTemplate, number?: string): string | undefined {
+  const view = hotspotView(doc, { ...resolveRegistry(host.registry), number });
+  const said = view.number.counted || view.number.id === "storyPoints" ? null : hotspotHeadline(view);
+  return said === null ? undefined : `Hotspots: ${said}`;
+}
+
 /** The layout part of a check: how the picture measures, what has no position, how new it is, and what to arrange. */
 function layoutLines(host: AgentHost, doc: DiagramTemplate, raw: unknown, history: DiagramHistory | undefined, own?: OwnVocabulary): string[] {
   const { unplaced, none } = placementOf(doc, raw);
@@ -200,6 +208,8 @@ export function checkDiagram(host: AgentHost, name: string, text: string, histor
     if (inside.length) lines.push("", ...inside);
     const plan = planWords(doc as DiagramTemplate);
     if (plan) lines.push("", plan);
+    const start = startWords(host, doc as DiagramTemplate);
+    if (start) lines.push("", start);
     lines.push(...layoutLines(host, doc as DiagramTemplate, raw, history, own));
   }
   return lines.join("\n");

@@ -32,6 +32,7 @@ export {
   type OutlineStyle,
   type PlannedImport,
 } from "./exchange";
+export { isNumberTable } from "../contract/import/numbers-csv";
 export { DIAGRAM_FORMATS, diagramFormatOf, type DiagramFormat } from "../contract/import/read";
 export { committedAt, standingOf, type DiagramHistory, type DiagramStanding } from "./history";
 export { formatDiagram } from "../disk/format";
@@ -40,4 +41,5 @@ export { createMcpServer, serveStdio, type McpContent, type McpServer, type McpS
 export { CLOUDS, DIAGRAM_KINDS, methodsOf, promptKindOf, schemaAnswer, schemaPrompt, type DiagramKind, type SchemaRequest } from "./prompt";
 export { NoRaster, fittedScale, svgToPng } from "./raster";
 export { PICTURE_LOOKS, PICTURE_THEMES, drawDiagram, type Picture, type PictureRequest } from "./render";
+export { fileNumbers, type NumbersRequest, type NumbersResult } from "./numbers-in";
 export { MCP_INSTRUCTIONS, folderTools, servable, type FolderToolsOptions } from "./tools";

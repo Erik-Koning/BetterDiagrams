@@ -33,11 +33,16 @@ export interface TaskCsvImport {
   stats: { tasks: number; links: number; groups: number; skipped: number };
 }
 
-/** RFC 4180 reading — quoted fields, doubled quotes, line breaks in quotes — comma or tab separated. */
+/**
+ * RFC 4180 reading — quoted fields, doubled quotes, line breaks in quotes —
+ * separated by commas, tabs, or the semicolons a spreadsheet writes where the
+ * comma is the decimal point.
+ */
 export function parseCsv(text: string): string[][] {
   const body = text.replace(/^\uFEFF/, "");
-  const firstLine = body.slice(0, body.search(/\r?\n/) >= 0 ? body.search(/\r?\n/) : body.length);
-  const sep = (firstLine.match(/\t/g)?.length ?? 0) > (firstLine.match(/,/g)?.length ?? 0) ? "\t" : ",";
+  const firstLine = body.slice(0, body.search(/\r?\n/) >= 0 ? body.search(/\r?\n/) : body.length).replace(/"[^"]*"/g, "");
+  const many = (sep: string) => firstLine.split(sep).length - 1;
+  const sep = [",", "\t", ";"].reduce((best, next) => (many(next) > many(best) ? next : best));
   const rows: string[][] = [];
   let row: string[] = [];
   let field = "";
@@ -113,6 +118,13 @@ export function looksLikeTaskCsv(text: string): boolean {
   if (rows.length < 2 || rows[0]!.length < 2) return false;
   const roles = mapHeader(rows[0]!);
   return roles.has("title") && ["id", "status", "assignees", "points", "blockedBy", "blocks", "priority"].some((r) => roles.has(r));
+}
+
+/** Whether a table's headings are of work at all: what only a task has, or a column of tasks by that name. */
+export function hasTaskColumns(text: string): boolean {
+  const header = parseCsv(text.trimStart().slice(0, 20_000))[0] ?? [];
+  const roles = mapHeader(header);
+  return header.some((h) => /^(task|task name|summary|issue title|title)$/.test(norm(h))) || ["status", "assignees", "points", "blockedBy", "blocks", "priority", "due", "progress", "duration", "start"].some((r) => roles.has(r));
 }
 
 const STAGE_OF = (status: string): { done?: true; stage?: TaskStage } => {

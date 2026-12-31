@@ -7,7 +7,8 @@
  */
 import { isDbtManifest } from "./dbt";
 import { looksLikePeopleCsv } from "./people-csv";
-import { looksLikeTaskCsv } from "./task-csv";
+import { isNumberTable } from "./numbers-csv";
+import { hasTaskColumns, looksLikeTaskCsv } from "./task-csv";
 
 /** Every format there is a reader for, with what its files are called. */
 export const DIAGRAM_FORMATS = [
@@ -154,6 +155,8 @@ export function diagramFormatOf(text: string, name = ""): DiagramFormat | null {
   const by = DIAGRAM_FORMATS.find((f) => (f.extensions as readonly string[]).includes(extensionOf(name)))?.id;
   // A table is of tasks, unless it is one of people: a name, and who they report to.
   if (by === "tasks" && looksLikePeopleCsv(text)) return "people";
+  // Or of numbers about something else, which are for a diagram that is there already.
+  if (by === "tasks" && !hasTaskColumns(text) && isNumberTable(text)) return null;
   if (by && by !== "markdown") return by;
   if (/^\s*\{/.test(text)) {
     // Only a manifest says this, and parsing a big one twice is a second lost.

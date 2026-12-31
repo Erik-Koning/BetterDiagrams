@@ -14,6 +14,7 @@ import type { DiagramTemplate } from "../contract/schema";
 import type { SequenceTemplate } from "../contract/sequence";
 import { isWorkItem } from "../contract/tasks";
 import { hasThreats } from "../contract/threats";
+import { hasNumbers } from "../contract/numbers";
 
 export interface TextFormat {
   label: string;
@@ -51,6 +52,7 @@ export const TEXT_FORMATS = {
   "tasks-csv": { label: "Tasks (.csv)", hint: "Every task as a row — status, points, people, due date, what blocks it", ending: "-tasks.csv", type: "text/csv", whole: true, needs: tasks },
   "people-csv": { label: "People (.csv)", hint: "Everybody as a row — job, team, and who they report to", ending: "-people.csv", type: "text/csv", whole: true, needs: { has: hasPeople, what: "people in an organisation chart" } },
   "threats-csv": { label: "Threats (.csv)", hint: "Every threat as a row: where it is, how bad, and what was done about it", ending: "-threats.csv", type: "text/csv", whole: true, needs: { has: hasThreats, what: "a threat on a box or a line" } },
+  "hotspots-csv": { label: "Hotspots (.csv)", hint: "Every element as a row, worst first: its number, how many rely on it, and what they are", ending: "-hotspots.csv", type: "text/csv", whole: true, needs: { has: hasNumbers, what: "a number on a box" } },
   "dictionary-md": { label: "Data dictionary (.md)", hint: "Every table and field, documented — for a wiki or a review", ending: "-dictionary.md", type: "text/markdown", whole: true, needs: stores },
   "dictionary-csv": { label: "Data dictionary (.csv)", hint: "A row per field — for a spreadsheet or a catalogue", ending: "-dictionary.csv", type: "text/csv", whole: true, needs: stores },
 } as const satisfies Readonly<Record<string, TextFormat>>;

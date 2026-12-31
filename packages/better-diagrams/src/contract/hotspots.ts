@@ -17,8 +17,9 @@
  *
  * Nothing is authored for it. The numbers are whatever the document already
  * carries (a number in `data`, `storyPoints`, a `metric` node inside the
- * element) or what can be counted (its lines, its parts), and who relies on
- * whom is read from the lines, from the parts inside each element too.
+ * element), those of its parts for an element that has none (`numbers.ts`),
+ * or what can be counted (its lines, its parts), and who relies on whom is
+ * read from the lines, from the parts inside each element too.
  *
  * Which way a line runs depends on what is drawn. "Orders → Database" says
  * Orders relies on the database; "Design → Build" in a plan says Build relies
@@ -30,8 +31,8 @@
 import { FORBIDDEN_SEGMENTS } from "./conditions";
 import { csvText } from "./csv";
 import { updateNode } from "./edit";
-import { metricText } from "./metric";
-import { ANNOTATION_KINDS, CONTAINER_KINDS, POINT_KINDS, PROCESS_KINDS, type DiagramEdge, type DiagramNode, type DiagramTemplate } from "./schema";
+import { documentNumbers, lowIsWorseFor, numberKey, numberLabel, numberText, togetherFor, unitInLabel } from "./numbers";
+import { ANNOTATION_KINDS, CONTAINER_KINDS, POINT_KINDS, PROCESS_KINDS, type DiagramEdge, type DiagramNode, type DiagramTemplate, type PartsTogether } from "./schema";
 import { MAX_DATA_FIELDS, dataFieldLabel } from "./style-rules";
 import { blockedTasks, isWorkItem, workDone } from "./tasks";
 
@@ -58,8 +59,10 @@ export interface HotspotRow {
   id: string;
   label: string;
   kind: string;
-  /** Its number. Absent when nobody has given it one, which is not zero. */
+  /** Its number, or its parts' together. Absent when nobody has given it one, which is not zero. */
   value?: number;
+  /** How many parts' numbers `value` is made of. Absent for its own. */
+  of?: number;
   /** What relies on it with nothing in between. */
   direct: string[];
   /** Everything that relies on it, nearest first; `direct` is the start of it. */
@@ -78,6 +81,8 @@ export interface HotspotView {
   /** The one the rows are compared by. */
   number: HotspotNumber;
   lowIsWorse: boolean;
+  /** How the numbers of an element's parts make one for an element that has none. */
+  together: PartsTogether;
   order: HotspotOrder;
   rows: HotspotRow[];
   /** Who relies on whom with nothing in between, between two rows. */
@@ -97,10 +102,12 @@ export interface HotspotView {
 export interface HotspotOptions {
   /** The level: the inside of this element. Absent, the top one. */
   focusId?: string | null;
-  /** A `HotspotNumber` id. Absent or not one of this level's, the one most elements have. */
+  /** A `HotspotNumber` id. Absent or not one of this level's, the one the document is shaded by, else the one most elements have. */
   number?: string | undefined;
   /** A small number is the bad one (coverage, confidence). Absent, told from its name. */
   lowIsWorse?: boolean | undefined;
+  /** How parts' numbers are put together. Absent, told from the number's name: shares and ages are averaged. */
+  together?: PartsTogether | undefined;
   /** How to read every line. Absent, each by its kind. */
   arrows?: HotspotArrows | undefined;
   order?: HotspotOrder | undefined;
@@ -112,9 +119,6 @@ export interface HotspotOptions {
   /** Kinds that are people: counted among what relies on an element, and not ranked, being nothing to work on. Defaults to `["actor"]`. */
   actorKinds?: readonly string[];
 }
-
-/** Numbers where more is better, told by name, so the default order isn't upside down. */
-const MORE_IS_BETTER = /confidence|coverage|health|uptime|availab|quality|maturity|readiness|satisfaction|\bslo\b/i;
 
 /** Kinds and relationships whose arrow goes from what comes first to what needs it. */
 const FEEDS_KIND = /^(idef0|dfd|es|cl)-/;
@@ -136,9 +140,6 @@ function readingOf(edge: DiagramEdge, kinds: readonly [string, string], said: Ho
   if (kinds.every((kind) => isWorkItem({ kind }))) return "feeds";
   return kinds.some((kind) => PROCESS_KINDS.includes(kind) || FEEDS_KIND.test(kind)) ? "feeds" : "uses";
 }
-
-const finite = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
-const metricName = (n: DiagramNode) => n.label.trim();
 
 export function hotspotView(template: DiagramTemplate, opts: HotspotOptions = {}): HotspotView {
   const containers = new Set(opts.containerKinds ?? CONTAINER_KINDS);
@@ -262,41 +263,35 @@ export function hotspotView(template: DiagramTemplate, opts: HotspotOptions = {}
   }
 
   // ── The numbers there are. ──
-  const labels = new Map((template.settings?.dataFields ?? []).map((f) => [f.key, f.label] as const));
   const levelIds = new Set(level.map((n) => n.id));
+  const written = documentNumbers(template, opts);
+  const declared = new Set((template.settings?.dataFields ?? []).map((f) => `data.${f.key}`));
+  const shade = template.settings?.shade;
   const numbers = new Map<string, HotspotNumber>();
-  const values = new Map<string, Map<string, number>>();
-  const add = (id: string, more: Omit<HotspotNumber, "id" | "count">, unitId?: string, value?: number) => {
-    if (!numbers.has(id)) {
-      numbers.set(id, { id, count: 0, ...more });
-      values.set(id, new Map());
-    }
-    const has = values.get(id)!;
-    if (unitId === undefined || value === undefined || has.has(unitId)) return;
-    has.set(unitId, value);
-    numbers.get(id)!.count++;
-  };
-  const dataNumber = (key: string) => ({ label: opts.labelOf?.(key) ?? labels.get(key) ?? dataFieldLabel(key), key });
-  // One declared and not filled in yet is there to be filled in.
-  for (const f of template.settings?.dataFields ?? []) if (f.type === "number") add(`data.${f.key}`, dataNumber(f.key));
-  for (const n of level) for (const [key, v] of Object.entries(n.data ?? {})) if (finite(v)) add(`data.${key}`, dataNumber(key), n.id, v);
-  for (const n of level) if (finite(n.storyPoints)) add("storyPoints", { label: "Story points" }, n.id, n.storyPoints);
-  for (const n of template.nodes) {
-    if (n.kind !== "metric" || !finite(n.data?.value) || !metricName(n)) continue;
-    const holder = chainOf(n.id).slice(0, -1).reverse().find((at) => !containers.has(at.kind));
-    const unit = typeof n.data.unit === "string" ? n.data.unit.trim() : "";
-    if (holder && levelIds.has(holder.id)) add(`metric:${metricName(n)}`, { label: metricName(n), ...(unit ? { unit } : {}) }, holder.id, n.data.value);
+  for (const id of written.ids) {
+    const count = level.filter((n) => written.of(id, n.id, "total")).length;
+    if (!count && !declared.has(id)) continue;
+    const label = numberLabel(template, id, opts.labelOf);
+    const [key, unit] = [numberKey(id), written.unitOf(id) ?? unitInLabel(label).unit];
+    numbers.set(id, { id, label, ...(unit ? { unit } : {}), count, ...(key !== undefined ? { key } : {}) });
   }
-  let number = opts.number ? numbers.get(opts.number) : undefined;
+  const asked = opts.number ?? shade?.by;
+  let number = asked ? numbers.get(asked) : undefined;
   if (!number) for (const n of numbers.values()) if (n.count > (number?.count ?? 0)) number = n;
-  for (const n of level) add("lines", { label: "Lines", counted: true }, n.id, lineCount.get(n.id) ?? 0);
-  if (level.some((n) => partsIn.get(n.id))) for (const n of level) add("parts", { label: "Parts inside", counted: true }, n.id, partsIn.get(n.id) ?? 0);
-  number = (opts.number ? numbers.get(opts.number) : undefined) ?? number ?? numbers.get("lines") ?? { id: "lines", label: "Lines", counted: true, count: 0 };
+  numbers.set("lines", { id: "lines", label: "Lines", counted: true, count: level.length });
+  if (level.some((n) => partsIn.get(n.id))) numbers.set("parts", { id: "parts", label: "Parts inside", counted: true, count: level.length });
+  number = (opts.number ? numbers.get(opts.number) : undefined) ?? number ?? numbers.get("lines")!;
 
   // ── The rows, in order. ──
-  const lowIsWorse = opts.lowIsWorse ?? MORE_IS_BETTER.test(`${number.key ?? ""} ${number.label}`);
-  const mine = values.get(number.id) ?? new Map<string, number>();
-  const maxValue = Math.max(0, ...mine.values());
+  const said = shade?.by === number.id ? shade : undefined;
+  const lowIsWorse = opts.lowIsWorse ?? (said?.worse ? said.worse === "low" : lowIsWorseFor(number.id, number.label));
+  const together = opts.together ?? said?.parts ?? togetherFor(number.id, number.label, number.unit);
+  const mine = new Map<string, { value: number; parts?: number }>();
+  for (const n of level) {
+    const has = number.counted ? { value: (number.id === "parts" ? partsIn : lineCount).get(n.id) ?? 0 } : written.of(number.id, n.id, together);
+    if (has) mine.set(n.id, has);
+  }
+  const maxValue = Math.max(0, ...[...mine.values()].map((has) => has.value));
   const amount = (value: number) => Math.max(0, lowIsWorse ? maxValue - value : value);
   const rows = level.map((n): HotspotRow & { score: number } => {
     const at = index.get(n.id)!;
@@ -304,12 +299,13 @@ export function hotspotView(template: DiagramTemplate, opts: HotspotOptions = {}
     stamp.fill(-1);
     const near = new Set(direct);
     const reach = [...direct, ...walk(at, false).filter((id) => !near.has(id))];
-    const value = mine.get(n.id);
+    const { value, parts } = mine.get(n.id) ?? {};
     return {
       id: n.id,
       label: n.label || n.id,
       kind: n.kind,
       ...(value !== undefined ? { value } : {}),
+      ...(parts !== undefined ? { of: parts } : {}),
       direct,
       reach,
       parts: partsIn.get(n.id) ?? 0,
@@ -339,6 +335,7 @@ export function hotspotView(template: DiagramTemplate, opts: HotspotOptions = {}
     numbers: [...numbers.values()],
     number,
     lowIsWorse,
+    together,
     order,
     rows: sorted(order).map(({ score: _score, ...row }) => row),
     links: rows.flatMap((r) => r.direct.filter((id) => levelIds.has(id)).map((from) => ({ from, to: r.id }))),
@@ -353,7 +350,7 @@ export function hotspotView(template: DiagramTemplate, opts: HotspotOptions = {}
 
 /** A value as the view writes it: "9", "$12.4", "18.2k". */
 export function hotspotValue(number: HotspotNumber, value: number): string {
-  return metricText({ value, ...(number.unit ? { unit: number.unit } : {}) })?.value ?? String(value);
+  return numberText(value, number.unit);
 }
 
 /** A label inside a sentence: "Incidents" → "incidents", and "SLO misses" as it is. */
@@ -375,7 +372,8 @@ export function hotspotHeadline(view: HotspotView): string | null {
   if (!first || first.waitsOn || ranked.length < 2 || bad(first) <= 0) return null;
   const top = ranked.reduce((a, b) => (bad(b) > bad(a) ? b : a));
   const start = view.number.counted ? "Most rides on" : ranked.length * 2 < view.rows.length ? `Of the ${ranked.length} with a number, start with` : "Start with";
-  const said = `${start} ${first.label}: ${midSentence(view.number.label)} ${hotspotValue(view.number, first.value!)}, and ${relyOnIt(first.reach.length, view.others)}.`;
+  const across = first.of === undefined ? "" : view.together === "average" ? " on average across its parts" : " across its parts";
+  const said = `${start} ${first.label}: ${midSentence(unitInLabel(view.number.label).name)} ${hotspotValue(view.number, first.value!)}${across}, and ${relyOnIt(first.reach.length, view.others)}.`;
   if (bad(top) <= bad(first)) return said;
   const most = `${said} ${top.label} has the ${view.lowIsWorse ? "lowest" : "most"} (${hotspotValue(view.number, top.value!)}), but`;
   if (top.waitsOn) return `${most} is waiting${top.waitsOn.length ? ` on ${view.names[top.waitsOn[0]!]}${top.waitsOn.length > 1 ? ` and ${top.waitsOn.length - 1} more` : ""}` : ""}.`;
@@ -383,10 +381,13 @@ export function hotspotHeadline(view: HotspotView): string | null {
   return `${most} ${less}.`;
 }
 
+/** The column that says a number is not the element's own, which reading the table back in goes by. */
+export const NUMBER_FROM = "Number from";
+
 /** The rows as a spreadsheet, in the order shown. */
 export function hotspotCsv(view: HotspotView): string {
   return csvText(
-    ["Rank", "Element", view.number.label, "Rely on it", "Directly", "What relies on it", "Waits on"],
+    ["Rank", "Element", view.number.label, "Rely on it", "Directly", "What relies on it", "Waits on", NUMBER_FROM, "Id"],
     view.rows.map((r) => [
       r.rank === undefined ? "" : String(r.rank),
       r.label,
@@ -395,6 +396,8 @@ export function hotspotCsv(view: HotspotView): string {
       String(r.direct.length),
       r.reach.map((id) => view.names[id] ?? id).join("; "),
       (r.waitsOn ?? []).map((id) => view.names[id] ?? id).join("; "),
+      r.of === undefined ? "" : `${view.together} of ${r.of} ${r.of === 1 ? "part" : "parts"}`,
+      r.id,
     ]),
   );
 }
@@ -405,11 +408,19 @@ export const isHotspotNumberEditable = (number: HotspotNumber): boolean => numbe
 /** Give an element its number, or take it away. The same document for a number that isn't typed, or an element that isn't there. */
 export function setHotspotValue(template: DiagramTemplate, nodeId: string, number: HotspotNumber, value: number | undefined): DiagramTemplate {
   if (!isHotspotNumberEditable(number) || !template.nodes.some((n) => n.id === nodeId)) return template;
-  return updateNode(template, nodeId, (n) => {
-    if (number.key === undefined) return { ...n, storyPoints: value };
-    const { [number.key]: _old, ...data } = n.data ?? {};
-    return { ...n, data: value === undefined ? data : { ...data, [number.key]: value } };
-  });
+  return updateNode(template, nodeId, (n) => withValue(n, number, value));
+}
+
+function withValue(n: DiagramNode, number: Pick<HotspotNumber, "key">, value: number | undefined): DiagramNode {
+  if (number.key === undefined) return { ...n, storyPoints: value };
+  const { [number.key]: _old, ...data } = n.data ?? {};
+  return { ...n, data: value === undefined ? data : { ...data, [number.key]: value } };
+}
+
+/** Give many elements their numbers at once. */
+export function setHotspotValues(template: DiagramTemplate, number: Pick<HotspotNumber, "id" | "key">, values: ReadonlyMap<string, number>): DiagramTemplate {
+  if (number.key === undefined && number.id !== "storyPoints") return template;
+  return { ...template, nodes: template.nodes.map((n) => (values.has(n.id) ? withValue(n, number, values.get(n.id)) : n)) };
 }
 
 /**

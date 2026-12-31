@@ -55,6 +55,7 @@ import {
   LEGEND_SYMBOLS,
   C4_LEVELS,
   BOUNDARY_VIEWS,
+  PARTS_TOGETHER,
   NODE_LABEL_MODES,
   ASSIGNEE_DISPLAYS,
   LINK_KINDS,
@@ -519,6 +520,15 @@ export function diagramJsonSchema(options: JsonSchemaOptions = {}): JsonSchema {
           assignees: oneOf(ASSIGNEE_DISPLAYS, "Whether task cards show the names of the people assigned to them. Default show."),
           threats: oneOf(THREAT_DISPLAYS, "Whether pictures, decks and pages say what threatens the boxes and lines: a mark on each, and the list. Default show."),
           lineage: oneOf(LINEAGE_DISPLAYS, "Whether pictures draw the document's lineage: a dashed line from each source column's row to the row made from it. Default hide."),
+          shade: object(
+            {
+              by: { type: "string", minLength: 1, maxLength: 120, description: "Which number: data.incidents for one in the boxes' data, metric:Errors for a metric, or storyPoints." },
+              worse: oneOf(["high", "low"], "Which end is the bad one, and so the darkest. Default: told from the number's name; coverage and confidence are worse when low."),
+              parts: oneOf(PARTS_TOGETHER, "What a box with no number of its own shows of its parts'. Default: told from the name; shares, ages and scores are averaged, the rest added up."),
+            },
+            ["by"],
+            "Shades the boxes by a number they have, the worse the darker, with a key and the number on each: on the canvas and in every picture.",
+          ),
           boundaryView: oneOf(BOUNDARY_VIEWS, "How the inside of a box shows what is round it. map draws each source, API and technology as a box, with words on the lines; focus draws them as an icon and a name close to the frame, giving the room to what is inside; summary lists them on one card a side, joined by one arrow. Default map."),
           inferBoundary: { type: "boolean", description: "Whether the inside of a box starts from the level above: everything joined to the box there stands round it. Default false: a box's level shows what was put on it, and whatever has a line to something inside." },
           capacity: { type: "object", additionalProperties: { type: "number", minimum: 0 }, description: "Story points per person, by name." },

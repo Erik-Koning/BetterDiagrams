@@ -304,6 +304,8 @@ export interface StyleLegendEntry {
   /** Resolved colours for the swatch. */
   swatch: {
     fill?: string;
+    /** How strong the fill is, for a row whose shade is what it says. */
+    fillOpacity?: number;
     border?: string;
     borderStyle?: StyleBorderStyle | StyleLineStyle;
     ring?: string;
@@ -485,6 +487,12 @@ export function validateStyleRules(raw: unknown): StyleRule[] | undefined {
 }
 
 /** A data key, in words: "agentValidated" → "Is validated", "risk_score" → "Risk score". */
+/** The title of the legend's section for looks: that of the one thing in it, else "Styles". */
+export const looksTitle = (parts: ReadonlyArray<readonly [there: boolean, title: string]>): string => {
+  const there = parts.filter(([has]) => has);
+  return there.length === 1 ? there[0]![1] : "Styles";
+};
+
 export function dataFieldLabel(key: string): string {
   const words = key
     .replace(/([a-z0-9])([A-Z])/g, "$1 $2")

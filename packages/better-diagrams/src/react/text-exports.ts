@@ -5,6 +5,7 @@ import { dataDictionary, dictionaryCsv, dictionaryMarkdown } from "../contract/d
 import { renderTemplateToBpmn } from "../contract/export/bpmn-xml";
 import { renderTemplateToDbml } from "../contract/export/dbml";
 import { renderTemplateToSql } from "../contract/export/sql-ddl";
+import { hotspotCsv, hotspotView } from "../contract/hotspots";
 import type { DiagramTemplate } from "../contract/schema";
 import { levelView } from "../contract/scope";
 import type { SequenceTemplate } from "../contract/sequence";
@@ -55,8 +56,8 @@ export function renderTemplateToMarkdown(template: DiagramTemplate, name = "Diag
 export const renderSequenceToMarkdown = (template: SequenceTemplate, name = "Diagram"): string =>
   `${[heading(1, titleOf(template, name)), ...prose(template.meta?.description), "", ...fenced(renderSequenceToMermaid(template))].join("\n")}\n`;
 
-/** `template` as text. `name` is what to call one that has no title. */
-export function writeText(format: TextFormatId, template: DiagramTemplate, name: string, containerKinds?: readonly string[]): string {
+/** `template` as text. `name` is what to call one that has no title; `level`, for a ranking, the box to rank the inside of. */
+export function writeText(format: TextFormatId, template: DiagramTemplate, name: string, containerKinds?: readonly string[], level?: string): string {
   switch (format) {
     case "mermaid":
       return renderTemplateToMermaid(template);
@@ -78,6 +79,8 @@ export function writeText(format: TextFormatId, template: DiagramTemplate, name:
       return peopleCsv(template);
     case "threats-csv":
       return threatsCsv(template);
+    case "hotspots-csv":
+      return hotspotCsv(hotspotView(template, { ...(containerKinds ? { containerKinds } : {}), ...(level ? { focusId: level } : {}) }));
     case "dictionary-md":
       return dictionaryMarkdown(dataDictionary(template), `${titleOf(template, name)} — data dictionary`);
     case "dictionary-csv":

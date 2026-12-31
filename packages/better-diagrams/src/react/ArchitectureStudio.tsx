@@ -106,6 +106,8 @@ import {
   BOUNDARY_VIEWS,
   type BoundaryView,
   type DiagramSettings,
+  type PartsTogether,
+  type ShadeSettings,
   type AssigneeDisplay,
   type NodeLabelMode,
   type NodeField,
@@ -140,6 +142,7 @@ import { hasThreats, listThreats, threatLegend, threatMarks, threatRowMembers, w
 import { guardPersonFields, MAX_EVENTS, stateAt, stateEvents, type StateEvent } from "../contract/events";
 import {
   dataFieldLabel,
+  looksTitle,
   styleLegend,
   styleRuleMatches,
   validateStyleRules,
@@ -173,7 +176,10 @@ import { C4_LEVEL_NAMES, ICON_KIND, ACTOR_KIND, drillDepth, levelLabelAt, setTop
 import { endBadgeSwatch } from "../contract/line-ends";
 import { setLegendMeaning, setLegendSymbols, symbolKey, symbolKeySize, symbolsShown } from "../contract/legend";
 import { DiffCanvas } from "./DiffCanvas";
+import { isNumberTable } from "../contract/import/numbers-csv";
 import { addHotspotNumber, hotspotCsv, hotspotView, setHotspotValue, type HotspotOptions } from "../contract/hotspots";
+import { documentNumbers, lowIsWorseFor, numberLabel, togetherFor } from "../contract/numbers";
+import { shadeLegend, shadeMarks, shadeRowMembers, withShade } from "../contract/shade";
 import { HotspotsView } from "./HotspotsView";
 import { HierarchyCanvas, actorKindsOf, hierarchyRowSiblings, type HierarchyAddPlace, type HierarchyPane, type StudioView } from "./HierarchyCanvas";
 import { hierarchyView } from "../contract/hierarchy";
@@ -316,6 +322,7 @@ import {
 } from "../contract/presentation";
 import { buildSequencePrompt, parseLlmSequence } from "../contract/sequence";
 import { OPENS, OPENS_SAID, otherFormat } from "./read-in";
+import { NUMBER_FILES, useNumbersIn } from "./use-numbers-in";
 import { useReadIn } from "./use-read-in";
 import { layoutIfUnpositioned, parseArchitectureText } from "./welcome-parse";
 import {
@@ -1830,6 +1837,8 @@ function StudioInner({
   const [assigneesOverride, setAssigneesOverride] = useState<AssigneeDisplay | null>(null);
   const [threatsOverride, setThreatsOverride] = useState<ThreatDisplay | null>(null);
   const [lineageOverride, setLineageOverride] = useState<LineageDisplay | null>(null);
+  /** A read-only viewer's own say on `settings.shade`: another number, or none. */
+  const [shadeOverride, setShadeOverride] = useState<ShadeSettings | "off" | null>(null);
   /** A read-only viewer's own way of seeing the inside of a box, over `settings.boundaryView`. */
   const [boundaryOverride, setBoundaryOverride] = useState<BoundaryView | null>(null);
   /** Their own say on whether a level starts from the one above, over `settings.inferBoundary`. */
@@ -4030,31 +4039,6 @@ function StudioInner({
   const canBeThreatened = useMemo(() => template.nodes.some((n) => !isWorkItem(n) && !kindDef(registry, n.kind).annotation && !kindDef(registry, n.kind).container), [template, registry]);
   /** Whether boxes and lines wear their marks: the viewer's say, else the document's (`settings.threats`). */
   const threatsShown = ((readOnly ? threatsOverride : null) ?? template.settings?.threats ?? "show") !== "hide";
-  const drawnBoxes = anyThreats && threatsShown ? nodes.flatMap((n) => (n.hidden ? [] : [documentNodeId(n.id) ?? n.id])).join("\n") : "";
-  const threatened = useMemo(() => threatMarks(template, new Set(drawnBoxes.split("\n")), threatsShown), [template, drawnBoxes, threatsShown]);
-  const ruleMatchesNow = useMemo(
-    () =>
-      withThreatBadges(
-        styleRuleMatches(historyDoc ?? template, {
-          extraRules: hostRules,
-          today,
-          now: historyAt ?? (readsTime ? clockNow : Date.now()),
-        }),
-        threatened,
-      ),
-    [template, historyDoc, historyAt, hostRules, today, readsTime, clockNow, threatened],
-  );
-  const ruleMatchesKey = useMemo(() => styleMatchesKey(ruleMatchesNow), [ruleMatchesNow]);
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- held by content: see above
-  const ruleMatches = useMemo<StyleRuleMatches>(() => ruleMatchesNow, [ruleMatchesKey]);
-  const ruleRows = useMemo(() => styleLegend(ruleMatches), [ruleMatches]);
-  /** Whether the canvas draws the document's column lineage: the viewer's say, else the document's (`settings.lineage`). */
-  const lineageShown = ((readOnly ? lineageOverride : null) ?? template.settings?.lineage ?? "hide") === "show";
-  /** The lineage on screen: the column being traced, else all of it when it is shown. */
-  const allLineage = useMemo<readonly OverlayLink[]>(() => (lineageShown ? (template.lineage ?? []).slice(0, MAX_LINEAGE_DRAWN) : []), [lineageShown, template.lineage]);
-  const lineageOnScreen = analysis.lineageLinks.length ? analysis.lineageLinks : allLineage;
-  const ruleLegend = useMemo(() => [...ruleRows, ...threatLegend(threatened), ...lineageLegend(lineageOnScreen.length)], [ruleRows, threatened, lineageOnScreen]);
-  const stylesTitle = ruleRows.length || (threatened.nodes.size + threatened.edges.size && lineageOnScreen.length) ? "Styles" : lineageOnScreen.length ? "Lineage" : "Threats";
   // The inspector's custom fields: the host's, then the document's own
   // (`settings.dataFields`) under any key the host doesn't define. Held by
   // content — the settings object is rebuilt with every derive.
@@ -4072,6 +4056,44 @@ function StudioInner({
     for (const [key, label] of JSON.parse(hostFieldLabelsKey) as Array<[string, string | null]>) if (label) labels.set(key, label);
     return (key: string) => labels.get(key) ?? dataFieldLabel(key);
   }, [hostFieldLabelsKey, docDataFieldsKey]);
+  /** What shades the boxes: the viewer's say, else the document's (`settings.shade`). */
+  const shade = readOnly && shadeOverride ? (shadeOverride === "off" ? undefined : shadeOverride) : template.settings?.shade;
+  const drawnBoxes = shade || (anyThreats && threatsShown) ? nodes.flatMap((n) => (n.hidden ? [] : [documentNodeId(n.id) ?? n.id])).join("\n") : "";
+  const threatened = useMemo(() => threatMarks(template, new Set(drawnBoxes.split("\n")), threatsShown), [template, drawnBoxes, threatsShown]);
+  const shadeKey = shade ? JSON.stringify(shade) : "";
+  const shaded = useMemo(
+    () => shadeMarks(historyDoc ?? template, new Set(drawnBoxes.split("\n")), { shade: shadeKey ? (JSON.parse(shadeKey) as ShadeSettings) : null, containerKinds: registry.containerKinds, annotationKinds: registry.annotationKinds, labelOf: fieldLabelOf }),
+    [template, historyDoc, drawnBoxes, shadeKey, registry, fieldLabelOf],
+  );
+  const ruleMatchesNow = useMemo(
+    () =>
+      withShade(
+        withThreatBadges(
+          styleRuleMatches(historyDoc ?? template, {
+            extraRules: hostRules,
+            today,
+            now: historyAt ?? (readsTime ? clockNow : Date.now()),
+          }),
+          threatened,
+        ),
+        shaded,
+      ),
+    [template, historyDoc, historyAt, hostRules, today, readsTime, clockNow, threatened, shaded],
+  );
+  const ruleMatchesKey = useMemo(() => styleMatchesKey(ruleMatchesNow), [ruleMatchesNow]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- held by content: see above
+  const ruleMatches = useMemo<StyleRuleMatches>(() => ruleMatchesNow, [ruleMatchesKey]);
+  const ruleRows = useMemo(() => styleLegend(ruleMatches), [ruleMatches]);
+  /** Whether the canvas draws the document's column lineage: the viewer's say, else the document's (`settings.lineage`). */
+  const lineageShown = ((readOnly ? lineageOverride : null) ?? template.settings?.lineage ?? "hide") === "show";
+  /** The lineage on screen: the column being traced, else all of it when it is shown. */
+  const allLineage = useMemo<readonly OverlayLink[]>(() => (lineageShown ? (template.lineage ?? []).slice(0, MAX_LINEAGE_DRAWN) : []), [lineageShown, template.lineage]);
+  const lineageOnScreen = analysis.lineageLinks.length ? analysis.lineageLinks : allLineage;
+  const ruleLegend = useMemo(() => {
+    const [threats, lineage] = [threatLegend(threatened), lineageLegend(lineageOnScreen.length)];
+    return [...ruleRows, ...shadeLegend(shaded, !ruleRows.length && !threats.length && !lineage.length), ...threats, ...lineage];
+  }, [ruleRows, shaded, threatened, lineageOnScreen]);
+  const stylesTitle = looksTitle([[ruleRows.length > 0, "Styles"], [shaded.nodes.size > 0, `Shaded by ${shaded.label}`], [threatened.nodes.size + threatened.edges.size > 0, "Threats"], [lineageOnScreen.length > 0, "Lineage"]]);
   const inspectorDataFields = useMemo<readonly StudioDataField[] | undefined>(() => {
     const own = (JSON.parse(docDataFieldsKey) as DocumentDataField[]).map(
       (f): StudioDataField => ({ ...f, label: f.label ?? dataFieldLabel(f.key) }),
@@ -4208,6 +4230,8 @@ function StudioInner({
   const ruleFocusSig = useMemo(() => {
     if (!ruleFocus || comparing) return "";
     if (ruleFocus === LINEAGE_ROW) return JSON.stringify([[...lineageTables(lineageOnScreen)], []]);
+    const shades = shadeRowMembers(shaded, ruleFocus);
+    if (shades) return JSON.stringify([[...shades], []]);
     const threats = threatRowMembers(threatened, ruleFocus);
     if (threats) {
       const lines = template.edges.filter((e) => threats.edges.has(e.id));
@@ -4405,7 +4429,7 @@ function StudioInner({
     [hierarchyOn, contentTemplate, focusId, hierarchyBelow, hierarchyAll, hierarchyKinds],
   );
   /** How the ranking is read. View state, like the view itself. */
-  const [hotspotChoice, setHotspotChoice] = useState<Pick<HotspotOptions, "number" | "lowIsWorse" | "arrows" | "order">>({});
+  const [hotspotChoice, setHotspotChoice] = useState<Pick<HotspotOptions, "number" | "lowIsWorse" | "together" | "arrows" | "order">>({});
   const hotspots = useMemo(
     () =>
       hotspotsOn
@@ -4421,6 +4445,22 @@ function StudioInner({
         : null,
     [hotspotsOn, contentTemplate, hotspotChoice, focusId, fieldLabelOf, registry],
   );
+  /** The number a switch would shade by: the one Hotspots has in use, else the one most boxes have. */
+  const numberToShadeBy = (): string | undefined => {
+    const numbers = documentNumbers(template, registry);
+    if (hotspotChoice.number && numbers.ids.includes(hotspotChoice.number)) return hotspotChoice.number;
+    const many = (id: string) => template.nodes.filter((n) => numbers.of(id, n.id, "total")).length;
+    return numbers.ids.map((id) => ({ id, count: many(id) })).filter(({ count }) => count > 0).sort((a, b) => b.count - a.count)[0]?.id;
+  };
+  /** The shading brought up to how the ranking reads its number; only a number it is shaded by already, unless it is being switched on. */
+  const reshade = (change: { lowIsWorse?: boolean; together?: PartsTogether }, on = shade?.by === hotspots?.number.id) => {
+    if (!on || !hotspots) return;
+    const { id, label, unit } = hotspots.number;
+    const low = change.lowIsWorse ?? hotspots.lowIsWorse;
+    const parts = change.together ?? hotspots.together;
+    // What its name says already isn't written down.
+    setShade({ by: id, ...(low === lowIsWorseFor(id, label) ? {} : { worse: low ? "low" : "high" }), ...(parts === togetherFor(id, label, unit) ? {} : { parts }) });
+  };
   const hierarchyBelowRef = useRef<readonly string[]>([]);
   hierarchyBelowRef.current = hierarchy?.below ?? [];
   const hierarchyViewRef = useRef(hierarchy);
@@ -4974,7 +5014,7 @@ function StudioInner({
 
   /** Write a document-wide setting, or take it back to its default, as one undoable edit. */
   const setDocumentSetting = useCallback(
-    <K extends "assignees" | "threats" | "lineage" | "nodeLabels" | "boundaryView" | "inferBoundary">(key: K, value: NonNullable<DiagramSettings[K]> | undefined) => {
+    <K extends "assignees" | "threats" | "lineage" | "shade" | "nodeLabels" | "boundaryView" | "inferBoundary">(key: K, value: NonNullable<DiagramSettings[K]> | undefined) => {
       const { [key]: _old, ...rest } = templateRef.current.settings ?? {};
       applyTemplate(
         { ...templateRef.current, settings: { ...rest, ...(value === undefined ? {} : { [key]: value }) } },
@@ -5046,6 +5086,14 @@ function StudioInner({
       showToast(next === "hide" ? "Threat marks hidden" : "Threat marks shown");
     },
     [readOnly, setDocumentSetting, showToast],
+  );
+
+  const setShade = useCallback(
+    (next: ShadeSettings | undefined) => {
+      if (readOnly) setShadeOverride(next ?? "off");
+      else setDocumentSetting("shade", next);
+    },
+    [readOnly, setDocumentSetting],
   );
 
   const setLineageDisplay = useCallback(
@@ -7705,7 +7753,7 @@ function StudioInner({
       const row = ruleLegend.find((r) => r.id === ruleFocus);
       items.push({
         id: "style",
-        label: /^(threats|lineage):/.test(ruleFocus) ? (row?.label ?? "Threats") : `Style: ${row?.label ?? ruleFocus}`,
+        label: /^shade:/.test(ruleFocus) ? `${shaded.label}: ${row?.label.replace(`${shaded.label} `, "") ?? ""}` : /^(threats|lineage):/.test(ruleFocus) ? (row?.label ?? "Threats") : `Style: ${row?.label ?? ruleFocus}`,
         hint: "What this marks stays as it is; everything else steps back",
         ...(row?.swatch.ring ?? row?.swatch.border ?? row?.swatch.fill
           ? { color: row?.swatch.ring ?? row?.swatch.border ?? row?.swatch.fill }
@@ -8240,6 +8288,7 @@ function StudioInner({
             ...(assigneesOverride ? { assignees: assigneesOverride } : {}),
             ...(threatsOverride ? { threats: threatsOverride } : {}),
             ...(lineageOverride ? { lineage: lineageOverride } : {}),
+            ...(shadeOverride ? { shade: shadeOverride === "off" ? undefined : shadeOverride } : {}),
             ...viewLevel,
           }
         : {};
@@ -8253,7 +8302,7 @@ function StudioInner({
       const on = legend === "symbols" || ((readOnly ? symbolsOverride : null) ?? symbolsShown(viewed.settings));
       return legend && on !== symbolsShown(viewed.settings) ? setLegendSymbols(viewed, on) : viewed;
     },
-    [readOnly, assigneesOverride, threatsOverride, lineageOverride, viewLevel, legend, symbolsOverride, analysis.lineageLinks],
+    [readOnly, assigneesOverride, threatsOverride, lineageOverride, shadeOverride, viewLevel, legend, symbolsOverride, analysis.lineageLinks],
   );
 
   /** The level on screen of a document, as a picture's address: what Ask the AI shows to choose from. */
@@ -8687,11 +8736,27 @@ function StudioInner({
   readingRef.current = reading;
   const { bringIn } = reading;
 
+  /** A spreadsheet's numbers, onto the boxes here. */
+  const numbersInputRef = useRef<HTMLInputElement>(null);
+  const numbersIn = useNumbersIn({
+    template: () => templateRef.current,
+    kinds: registry,
+    apply: (next) => void applyTemplate(next, { fit: false }),
+    done: (ids, count, left) => {
+      setHotspotChoice(({ lowIsWorse: _low, together: _together, ...choice }) => (ids[0] ? { ...choice, number: ids[0] } : choice));
+      setImportNotes(left.map((name) => `"${name}" can't be added: the diagram has something else of that name, or no room for another number`));
+      if (ids.length) showToast(`${count} ${count === 1 ? "box has" : "boxes have"} new numbers${hotspotsOnRef.current ? "" : " — Hotspots ranks them"}`);
+    },
+  });
+  const { offer: offerNumbers } = numbersIn;
+
   /** A file picked or dropped, whatever it is in. */
   const openText = useCallback(
     async (file: File) => {
       try {
         const text = await file.text();
+        // A table of numbers is for the boxes that are here, not another diagram.
+        if (templateRef.current.nodes.length && !otherFormat(text, file.name) && isNumberTable(text) && offerNumbers(text, file.name)) return;
         // A .json is one of ours, broken or not; anything else is read as what it looks like.
         const other = otherFormat(text, file.name) !== null || (!/\.json$/i.test(file.name) && !/^\s*[[{]/.test(text));
         if (other) await bringIn(text, { source: file.name, file: file.name });
@@ -8701,7 +8766,7 @@ function StudioInner({
         setPanelOpen(true);
       }
     },
-    [bringIn, runImport, loadFile],
+    [bringIn, runImport, loadFile, offerNumbers],
   );
 
   /** Where Import puts what it reads, as its menu rows say it. */
@@ -10261,7 +10326,7 @@ function StudioInner({
   // they could not, and why, are commented at the point of divergence.
 
   /** Any dialog is up, so the canvas is not what the keyboard is aimed at. */
-  const modalOpen = welcomeOpen || reading.asking || !!pendingReplace || !!pendingExport || !!pendingNest || !!fieldGrid || capacityOpen || htmlSettingsOpen;
+  const modalOpen = welcomeOpen || reading.asking || numbersIn.asking || !!pendingReplace || !!pendingExport || !!pendingNest || !!fieldGrid || capacityOpen || htmlSettingsOpen;
 
   /** Whether a keystroke on `window` was meant for THIS editor — see keys.ts. */
   const ownsKeyboard = useCallback((): boolean => ownsKeyboardOf(rootRef.current, studioId), [studioId]);
@@ -11944,6 +12009,19 @@ function StudioInner({
                     Show lineage
                   </label>
                 ) : null}
+                {/* The boxes shaded by a number they have (settings.shade): the one in use in Hotspots. */}
+                {(() => {
+                  const by = shade?.by ?? numberToShadeBy();
+                  return by ? (
+                    <label
+                      className="as-menu__check"
+                      title="Each box shaded by this number, the worse the darker, with a key — on screen and in every export. Hotspots, on the toolbar, chooses the number"
+                    >
+                      <input type="checkbox" checked={!!shade} onChange={() => setShade(shade ? undefined : { by })} />
+                      Shade by {numberLabel(template, by, fieldLabelOf).toLowerCase()}
+                    </label>
+                  ) : null;
+                })()}
                 {/* A document setting (settings.nodeLabels), so an edit:
                     offered to whoever may make one. */}
                 {!readOnly ? (
@@ -12755,6 +12833,21 @@ function StudioInner({
                     event.target.value = "";
                   }}
                 />
+                <input
+                  ref={numbersInputRef}
+                  type="file"
+                  accept={NUMBER_FILES}
+                  className="as-sr-only"
+                  aria-label="Spreadsheet of numbers"
+                  onChange={(event) => {
+                    const file = event.target.files?.[0];
+                    event.target.value = "";
+                    if (!file) return;
+                    void file.text().then((text) => {
+                      if (!numbersIn.offer(text, file.name)) showToast(`${file.name} has no column of numbers beside one of names`);
+                    });
+                  }}
+                />
               </>
             ) : null}
 
@@ -13239,8 +13332,16 @@ function StudioInner({
               view={hotspots}
               arrows={hotspotChoice.arrows}
               // Which end is the bad one belongs to the number, so another number is read afresh.
-              onNumber={(number) => setHotspotChoice(({ lowIsWorse: _low, ...choice }) => ({ ...choice, number }))}
-              onLowIsWorse={(lowIsWorse) => setHotspotChoice((choice) => ({ ...choice, lowIsWorse }))}
+              onNumber={(number) => setHotspotChoice(({ lowIsWorse: _low, together: _together, ...choice }) => ({ ...choice, number }))}
+              onLowIsWorse={(lowIsWorse) => {
+                setHotspotChoice((choice) => ({ ...choice, lowIsWorse }));
+                reshade({ lowIsWorse });
+              }}
+              onTogether={(together) => {
+                setHotspotChoice((choice) => ({ ...choice, together }));
+                reshade({ together });
+              }}
+              {...(hotspots.number.counted ? {} : { shaded: { on: shade?.by === hotspots.number.id, onChange: (on: boolean) => (on ? reshade({}, true) : setShade(undefined)) } })}
               onArrows={(arrows) => setHotspotChoice((choice) => ({ ...choice, arrows }))}
               onOrder={(order) => setHotspotChoice((choice) => ({ ...choice, order }))}
               onShow={navigateToNode}
@@ -13255,9 +13356,12 @@ function StudioInner({
                         return false;
                       }
                       if (added.template !== templateRef.current) applyTemplate(added.template, { fit: false });
-                      setHotspotChoice(({ lowIsWorse: _low, ...choice }) => ({ ...choice, number: added.id }));
+                      setHotspotChoice(({ lowIsWorse: _low, together: _together, ...choice }) => ({ ...choice, number: added.id }));
                       return true;
                     },
+                    ...(ui.import
+                      ? { onBringNumbers: { pick: () => numbersInputRef.current?.click(), paste: (text: string) => numbersIn.offer(text, "what you pasted") } }
+                      : {}),
                   }
                 : {})}
               {...(ui.export ? { onDownload: () => download(new Blob([hotspotCsv(hotspots)], { type: "text/csv;charset=utf-8" }), `${filename}-hotspots.csv`) } : {})}
@@ -14854,6 +14958,7 @@ function StudioInner({
           />
         ) : null}
         {reading.dialog}
+        {numbersIn.dialog}
         {pendingReplace ? (
           <Modal
             title={`Replace this diagram with “${pendingReplace.name}”?`}

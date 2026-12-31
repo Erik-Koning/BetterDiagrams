@@ -202,6 +202,13 @@ export const applyLintFixes: (doc: DiagramTemplate, check: (doc: DiagramTemplate
 };
 
 // @public
+export function applyNumbers(doc: DiagramTemplate, read: NumbersRead, pick?: (column: NumbersColumn) => boolean): {
+    template: DiagramTemplate;
+    ids: string[];
+    left: string[];
+};
+
+// @public
 export function applySequenceFix(t: SequenceTemplate, fix: SequenceFix): SequenceTemplate;
 
 // @public
@@ -1059,7 +1066,7 @@ export interface DataField {
     visible?: boolean;
 }
 
-// @public
+// @public (undocumented)
 export function dataFieldLabel(key: string): string;
 
 // @public
@@ -1511,6 +1518,7 @@ export interface DiagramSettings {
     nodeLabels?: NodeLabelMode;
     notation?: Notation;
     roadmap?: RoadmapAxis;
+    shade?: ShadeSettings;
     styleRules?: StyleRule[];
     taskStates?: string[];
     threats?: ThreatDisplay;
@@ -1724,6 +1732,16 @@ export interface DocumentDataField {
 
 // @public
 export function documentFieldRecords(doc: FieldDocument): Map<string, FieldRecord[]>;
+
+// @public
+export interface DocumentNumbers {
+    ids: string[];
+    of(id: string, nodeId: string, together: PartsTogether): ElementNumber | undefined;
+    unitOf(id: string): string | undefined;
+}
+
+// @public (undocumented)
+export function documentNumbers(template: NumberDocument, kinds?: NumberKinds): DocumentNumbers;
 
 // @public (undocumented)
 export interface Domain {
@@ -2917,6 +2935,9 @@ export function hasHierarchy(template: DiagramTemplate, opts?: HierarchyOptions)
 export function hasLanes(template: DiagramTemplate): boolean;
 
 // @public
+export const hasNumbers: (template: NumberDocument) => boolean;
+
+// @public
 export function hasOpenGate(node: {
     gates?: ReadonlyArray<{
         met?: true;
@@ -3191,6 +3212,7 @@ export interface HotspotOptions {
     order?: HotspotOrder | undefined;
     // (undocumented)
     pointKinds?: readonly string[];
+    together?: PartsTogether | undefined;
 }
 
 // @public
@@ -3205,6 +3227,7 @@ export interface HotspotRow {
     kind: string;
     // (undocumented)
     label: string;
+    of?: number;
     parts: number;
     rank?: number;
     reach: string[];
@@ -3237,6 +3260,7 @@ export interface HotspotView {
     others: number;
     // (undocumented)
     rows: HotspotRow[];
+    together: PartsTogether;
 }
 
 // @public (undocumented)
@@ -3460,6 +3484,9 @@ export const isHotspotNumberEditable: (number: HotspotNumber) => boolean;
 
 // @public
 export function isIconShape(shape: NodeShape | undefined): boolean;
+
+// @public
+export const isNumberTable: (text: string) => boolean;
 
 // @public
 export function isOverdue(date: DiagramDate | undefined | null, status: string | undefined, today?: DiagramDate): boolean;
@@ -3983,6 +4010,7 @@ export interface LintEdit {
     label: string;
     // (undocumented)
     nodes?: Readonly<Record<string, Readonly<Record<string, unknown>>>>;
+    settings?: Readonly<Record<string, unknown>>;
 }
 
 // @public (undocumented)
@@ -4751,6 +4779,43 @@ export type NoteSide = (typeof NOTE_SIDES)[number];
 // @public
 export const NOW_TOKEN = "$now";
 
+// @public
+export type NumberDocument = Pick<DiagramTemplate, "nodes" | "edges" | "settings">;
+
+// @public (undocumented)
+export interface NumberKinds {
+    // (undocumented)
+    annotationKinds?: readonly string[];
+    // (undocumented)
+    containerKinds?: readonly string[];
+}
+
+// @public
+export const numbersAllRead: (read: NumbersRead) => boolean;
+
+// @public (undocumented)
+export interface NumbersColumn {
+    changes: number;
+    id?: string;
+    label: string;
+    unread: string[];
+    values: Map<string, number>;
+}
+
+// @public
+export function numbersNotes(read: NumbersRead): string[];
+
+// @public (undocumented)
+export interface NumbersRead {
+    // (undocumented)
+    columns: NumbersColumn[];
+    matched: number;
+    repeated: string[];
+    rows: number;
+    shared: string[];
+    unknown: string[];
+}
+
 // @public (undocumented)
 export interface OpenedOrClosed {
     moved: string[];
@@ -4887,6 +4952,9 @@ export const PARTICIPANT_KINDS: readonly ["actor", "service", "database", "queue
 
 // @public (undocumented)
 export type ParticipantKind = (typeof PARTICIPANT_KINDS)[number];
+
+// @public
+export const PARTS_TOGETHER: readonly ["total", "average"];
 
 // @public
 export function pasteFragment(template: DiagramTemplate, fragment: DiagramTemplate, options?: {
@@ -5123,6 +5191,9 @@ export interface ReachableResult {
 export function readArrangement(reply: string, template: DiagramTemplate, scope?: ArrangementScope, options?: ArrangeOptions & {
     keepOrder?: boolean;
 }): ArrangementAnswer;
+
+// @public
+export function readNumbers(text: string, doc: DiagramTemplate, kinds?: NumbersKinds): NumbersRead | null;
 
 // @public
 export function readsAsPlan(doc: {
@@ -6180,6 +6251,9 @@ export function setBaseline<T extends TaskDocument>(doc: T, opts?: ScheduleOptio
 export function setHotspotValue(template: DiagramTemplate, nodeId: string, number: HotspotNumber, value: number | undefined): DiagramTemplate;
 
 // @public
+export function setHotspotValues(template: DiagramTemplate, number: Pick<HotspotNumber, "id" | "key">, values: ReadonlyMap<string, number>): DiagramTemplate;
+
+// @public
 export function setLegendMeaning(template: DiagramTemplate, what: "style" | "color" | "badge", key: string, meaning: string): DiagramTemplate;
 
 // @public
@@ -6219,6 +6293,45 @@ export function setTopLevel(template: DiagramTemplate, level: C4Level | null): D
 
 // @public
 export function setZoneProvider(template: DiagramTemplate, zoneId: string, provider: string): DiagramTemplate;
+
+// @public (undocumented)
+export const SHADE_COLOR = "#ea580c";
+
+// @public
+export function shadeLegend(input: ShadeMarks, alone?: boolean): StyleLegendEntry[];
+
+// @public (undocumented)
+export interface ShadeMark {
+    // (undocumented)
+    opacity: number;
+    parts?: number;
+    text: string;
+    // (undocumented)
+    value: number;
+}
+
+// @public (undocumented)
+export interface ShadeMarks {
+    label: string;
+    // (undocumented)
+    nodes: Map<string, ShadeMark>;
+    steps: ShadeStep[];
+}
+
+// @public
+export function shadeMarks(doc: NumberDocument, drawn: ReadonlySet<string>, kinds?: NumberKinds & {
+    shade?: ShadeSettings | null;
+    labelOf?: (key: string) => string | undefined;
+}): ShadeMarks;
+
+// @public (undocumented)
+export interface ShadeStep {
+    id: string;
+    label: string;
+    // (undocumented)
+    nodes: string[];
+    opacity: number;
+}
 
 // @public
 export function shortestPath(doc: GraphDocument, from: string, to: string, opts?: GraphOptions): GraphWalk | null;
@@ -6708,6 +6821,7 @@ export interface StyleLegendEntry {
     label: string;
     swatch: {
         fill?: string;
+        fillOpacity?: number;
         border?: string;
         borderStyle?: StyleBorderStyle | StyleLineStyle;
         ring?: string;
@@ -7908,6 +8022,9 @@ export function withEndSlots(anchors: {
     start?: EdgeAnchor;
     end?: EdgeAnchor;
 } & Pick<EdgePathSpec, "startThrough" | "endThrough" | "bend">;
+
+// @public
+export function withShade(ruled: StyleRuleMatches, marks: ShadeMarks): StyleRuleMatches;
 
 // @public
 export interface WorkBaseline {

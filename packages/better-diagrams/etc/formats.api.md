@@ -211,6 +211,17 @@ export const TEXT_FORMATS: {
             readonly what: "a threat on a box or a line";
         };
     };
+    readonly "hotspots-csv": {
+        readonly label: "Hotspots (.csv)";
+        readonly hint: "Every element as a row, worst first: its number, how many rely on it, and what they are";
+        readonly ending: "-hotspots.csv";
+        readonly type: "text/csv";
+        readonly whole: true;
+        readonly needs: {
+            readonly has: (template: NumberDocument) => boolean;
+            readonly what: "a number on a box";
+        };
+    };
     readonly "dictionary-md": {
         readonly label: "Data dictionary (.md)";
         readonly hint: "Every table and field, documented — for a wiki or a review";

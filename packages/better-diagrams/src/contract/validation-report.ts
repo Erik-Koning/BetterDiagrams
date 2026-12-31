@@ -50,6 +50,7 @@ import {
   NODE_TEXT_VALIGNS,
   NOTATIONS,
   BOUNDARY_VIEWS,
+  PARTS_TOGETHER,
   HTML_LINES,
   HTML_TIMELINES,
   HTML_TIMELINE_DATES,
@@ -553,6 +554,14 @@ export function validateTemplateReport(raw: unknown, opts: ValidateOptions = {})
     if (isObj(doc.settings.directed)) {
       vocab(doc.settings.directed, "priority", DIRECTED_PRIORITIES, "/settings/directed", `a crossing counts three times a backward line`);
       vocab(doc.settings.directed, "method", DIRECTED_METHODS, "/settings/directed", `every method is tried`);
+    }
+    if (isObj(doc.settings.shade)) {
+      unknownKeys(doc.settings.shade, ["by", "worse", "parts"], "/settings/shade", "shade");
+      vocab(doc.settings.shade, "worse", ["high", "low"], "/settings/shade", `it is told from the number's name`);
+      vocab(doc.settings.shade, "parts", PARTS_TOGETHER, "/settings/shade", `it is told from the number's name`);
+    }
+    if (given(doc.settings.shade) && !template.settings?.shade) {
+      add("dropped", "/settings/shade", `shade names a number ({"by":"data.incidents"}), so ${show(doc.settings.shade)} was dropped and nothing is shaded.`);
     }
     if (given(doc.settings.contextMap)) {
       const map = doc.settings.contextMap;

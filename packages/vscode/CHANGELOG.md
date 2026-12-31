@@ -45,6 +45,9 @@
   and you pick between that and Best fit, both drawn. `#betterDiagramsArrange` takes `untangle` with an agent's `rows`.
 - **Threats on boxes and lines**: pick one to add what could go wrong, how bad it is and what was decided. Each wears a
   mark with how many are open, here and in every export; **View → Threats** lists them all.
+- **Hotspots**: a box with no number of its own shows its parts' total. **From a CSV…** puts a table's numbers on the
+  boxes, and so does **Import Diagram…** on a `.csv` of numbers, which asks for which diagram; both say what matched
+  nothing first. **Shade the diagram** colours every box by the number. `#betterDiagramsImport` takes `into`.
 - **Column lineage in pictures**: **View → Show lineage** draws a line from each column to the one made from it, on
   the canvas and in every export.
 - **Best fit sets out a system of groups in rows**, from what comes in down to what is kept, with far fewer lines

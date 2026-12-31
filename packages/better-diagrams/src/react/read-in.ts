@@ -6,6 +6,7 @@
  * placed and ready to show, with what to say of them. The readers themselves
  * are fetched the first time there is something for them.
  */
+import { isNumberTable } from "../contract/import/numbers-csv";
 import type { ArrangeOptions } from "../contract/arrange";
 import { DIAGRAM_FORMATS, diagramFormatOf, kindOfText, type DiagramFormat } from "../contract/import/format-of";
 import { validateTemplate, type DiagramTemplate, type ValidateOptions } from "../contract/schema";
@@ -39,7 +40,7 @@ export interface OtherFormat {
 /** What a file dialog lets through, beside this package's own .json. */
 export const OPENS = [".json", "application/json", ...DIAGRAM_FORMATS.flatMap((f) => f.extensions.map((e) => `.${e}`)), "text/csv", "application/sql", "text/markdown", ".txt", "text/plain"].join(",");
 /** The same in words, for a menu's hint. */
-export const OPENS_SAID = "a diagram .json, Mermaid, PlantUML, BPMN, DBML, Prisma, SQL, dbt, a CSV of tasks or of people, or a Markdown page";
+export const OPENS_SAID = "a diagram .json, Mermaid, PlantUML, BPMN, DBML, Prisma, SQL, dbt, a CSV of tasks, of people or of numbers for the boxes here, or a Markdown page";
 
 /** The other format a text is in, or null: it is a document of this editor's own, or something else altogether. */
 export function otherFormat(text: string, file = ""): OtherFormat | null {
@@ -52,6 +53,7 @@ export function otherFormat(text: string, file = ""): OtherFormat | null {
 /** Read everything a text has to draw. Rejects, with why, when nothing could be. */
 export async function readIn(text: string, file: string, { arrange, validate }: { arrange?: ArrangeOptions; validate?: ValidateOptions } = {}): Promise<TextRead> {
   const [{ readDiagrams, noteText, titleFrom }, { placeImported }, { readList }] = await Promise.all([import("../contract/import/read"), import("../contract/import/place"), import("../contract/import/list")]);
+  if (!otherFormat(text, file) && isNumberTable(text)) throw new Error("it is a table of numbers, not a diagram. Open the diagram they are about, then choose Hotspots → From a CSV…");
   // A file in none of the formats may still be a list, or a page of headings: a mind map, as `better-diagrams import` has it.
   const title = titleFrom(file);
   const list = file && !otherFormat(text, file) ? readList(text, { ...(title ? { title } : {}), ...(validate?.containerKinds ? { containerKinds: validate.containerKinds } : {}) }) : null;

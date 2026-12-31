@@ -188,6 +188,7 @@ export const BUILTIN_EXPORTERS: Record<string, ExporterDef> = {
   "tasks-csv": textExporter("tasks-csv"),
   "people-csv": textExporter("people-csv"),
   "threats-csv": textExporter("threats-csv"),
+  "hotspots-csv": textExporter("hotspots-csv"),
   "dictionary-md": textExporter("dictionary-md"),
   "dictionary-csv": textExporter("dictionary-csv"),
   "schema-report": {

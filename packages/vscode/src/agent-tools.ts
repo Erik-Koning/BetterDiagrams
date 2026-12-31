@@ -122,7 +122,7 @@ interface StateInput {
  * Replace a file's text as one edit — one step of VS Code's undo — and save
  * it if it had no unsaved changes of its own, so other tools read what was written.
  */
-async function writeText(uri: vscode.Uri, text: string): Promise<void> {
+export async function writeText(uri: vscode.Uri, text: string): Promise<void> {
   const document = await vscode.workspace.openTextDocument(uri);
   const wasDirty = document.isDirty;
   const edit = new vscode.WorkspaceEdit();

@@ -26,6 +26,7 @@ import { isTopicKind } from "./trees";
 import { cardKindOf } from "./open-frames";
 import { CONTAINER_KINDS, ICON_NAMES, PROCESS_KINDS, builtInKinds, ownVocabulary, type DiagramNode, type DiagramTemplate, type ValidateOptions } from "./schema";
 import { nearestWord } from "./nearest";
+import { documentNumbers } from "./numbers";
 import { edgeFieldIds, type FieldRef } from "./fields";
 import { dataModelLintRules } from "./data-model-lint";
 import { taskLintRules } from "./task-lint";
@@ -61,6 +62,8 @@ export interface LintEdit {
   label: string;
   nodes?: Readonly<Record<string, Readonly<Record<string, unknown>>>>;
   edges?: Readonly<Record<string, Readonly<Record<string, unknown>>>>;
+  /** Fields of the document's settings, put or (null) taken away. */
+  settings?: Readonly<Record<string, unknown>>;
 }
 
 /** One problem a rule found. The rule id and default severity are stamped on by `lintTemplate`. */
@@ -382,6 +385,27 @@ const ARCHITECTURE_RULES: Record<string, LintRuleDef> = {
   },
 
   "unknown-word": unknownWordRule(),
+
+  "shade-number": {
+    label: "Shaded by a number nothing has",
+    description: "settings.shade names the number the boxes are shaded by: a number in their data, a metric, or storyPoints. When no box has it, the picture is drawn without shades and without saying why.",
+    severity: "warning",
+    check(t) {
+      const by = t.settings?.shade?.by;
+      if (!by) return [];
+      const { ids } = documentNumbers(t);
+      if (ids.includes(by)) return [];
+      const near = ids.length === 1 ? ids[0]! : nearestWord(by, ids);
+      return [
+        {
+          message: `The boxes are to be shaded by "${by.replace(/^data\./, "")}", and none has that number${near ? `. Did you mean "${near.replace(/^data\./, "")}"?` : ""}`,
+          fix: near
+            ? { kind: "edit", label: `Shade by "${near.replace(/^data\./, "")}"`, settings: { shade: { ...t.settings!.shade, by: near } } }
+            : { kind: "edit", label: "Turn the shading off", settings: { shade: null } },
+        },
+      ];
+    },
+  },
 
   "c4-level": c4LevelRule(),
 };

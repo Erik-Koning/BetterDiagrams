@@ -919,6 +919,7 @@ describe("settings.groupContents — the document-wide fold", () => {
       "assignees",
       "threats",
       "lineage",
+      "shade",
       "boundaryView",
       "inferBoundary",
       "capacity",

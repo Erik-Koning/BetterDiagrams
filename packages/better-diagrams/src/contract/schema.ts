@@ -1933,6 +1933,11 @@ export interface DiagramSettings {
    * draw one column's when it is traced.
    */
   lineage?: LineageDisplay;
+  /**
+   * The number the boxes are shaded by, on the canvas and in every picture:
+   * the worse, the darker (`shade.ts`). Absent, nothing is shaded.
+   */
+  shade?: ShadeSettings;
   /** How the inside of a box shows what is round it — see `BOUNDARY_VIEWS`. Absent means "map". */
   boundaryView?: BoundaryView;
   /**
@@ -2100,6 +2105,7 @@ const SETTINGS_KEY_MAP: Record<keyof DiagramSettings, true> = {
   assignees: true,
   threats: true,
   lineage: true,
+  shade: true,
   boundaryView: true,
   inferBoundary: true,
   capacity: true,
@@ -2424,7 +2430,7 @@ Rules:
  */
 const FACTORY_RULE = `AGENT WORK, ITS GATES, LINKS AND METRICS — only when the diagram tracks work agents do: a task's "gates" are what it waits on that isn't another task (an approval, access, a decision): [{"id":"signoff","label":"Security sign-off"}], met by a tick ("met":true) or by itself when "until" (a CONDITION on the node's data) holds; anything that is real work is a task with a line, never a gate. "links" holds a node's artifacts beyond its url: [{"url":"https://…","label":"PR #412","kind":"pr|ci|log|doc|other"}]. Metrics — cost, tokens, duration, coverage — are "metric" nodes INSIDE the step they measure (parentId = the step, label = the metric's name, "data":{"value":12.4,"unit":"$","target":20}), never badges or text on the step's card, so the level above stays quiet. A counter such as retries is data.attempts, shown by a badge template. A running step's reports stamp data.updatedAt (an ISO date-time); settings.heartbeat {"after":"15m"} says when silence means stalled, which $stale and $sinceUpdate style. data.agentValidated (true once an agent's own checks pass) is the default check mark. Add a person's sign-off — settings.dataFields [{"key":"humanValidated","label":"Approved","type":"approval"}] — ONLY when the user asks for human review or approval, with a rule that badges "Awaiting review" each task whose agent checked it (data.agentValidated) that no person has approved yet, and never write its value: only a person in the editor sets it. Never write "events" (the run history): agents' updates and the editor append it.`;
 
-const STYLE_RULES_RULE = `CUSTOM FIELDS AND STYLE RULES — for STATE THAT CHANGES, and only then: use them when the diagram tracks live or in-between states that people or agents update as work moves (an agent's run: queued, running, passed, failed; whether its output is validated; awaiting review; a confidence or risk score that moves; what a proposed change adds or removes) and that state should SHOW on the diagram. Never to decorate a diagram whose look doesn't change: a fixed look is a node's own color, status, tags and kind, and a task's progress already has built-in fields (done, stage, priority, assignees, settings.taskStates) — use those first, and add a custom field only for state they can't hold. Set the fields and rules up ONCE; to report progress afterwards an agent changes only the values in "data" (or the built-in fields) and leaves the rules alone, so the look follows the state. Keep it small: a field or two, and one rule per state worth seeing. To set them up: put the values in each element's "data" object ("data":{"agentValidated":false,"agent":"coder"}); declare each field once in settings.dataFields so people can edit it — [{"key":"agentValidated","label":"Checked by agent","type":"${DATA_FIELD_TYPES.join("|")}","options":["…"] (select only),"kinds":["task"]}]; and say how values look in settings.styleRules, an ordered list of {"id":"slug","label":"legend name","target":"node|edge","kinds":["task"],"when":CONDITION,"style":STYLE}. A CONDITION is {"field":"data.agentValidated","equals":true} with one or more of equals|notEquals|in|notIn|exists|gt|gte|lt|lte|contains|startsWith, or {"all":[…]}, {"any":[…]}, {"not":CONDITION}; "field" is data.<key>, a built-in field (kind, status, tags, priority, done, team, assignees, date…), a computed one (${COMPUTED_NODE_FIELDS.join(" ")}), parent.<field> on a node, source.<field> or target.<field> on an edge; "$today" is today's date for gt/lt. A node STYLE takes accent, fill, fillOpacity (0.05-1), border, borderStyle (${STYLE_BORDER_STYLES.join("|")}), borderWidth (1-6), ring, text, opacity (0.15-1), strike, icon, badge (a word or two; "{data.attempts}" or "{$sinceUpdate}" fills in a value, as in "Attempt {data.attempts}"), badgeColor, pulse (for work in flight); an edge STYLE takes color, style (${STYLE_LINE_STYLES.join("|")}), width (1-6), opacity, animated. Colours are hex or one of ${Object.keys(STYLE_COLOR_NAMES).join(" ")}. Later rules win; give each rule worth a key a "label" and it shows in the legend. These are the only style properties: never write CSS. A flag nobody has confirmed is left out of "data" (absent counts as false). One more use, with no rule needed: a NUMBER the user gives the elements to compare them by (incidents, complexity, cost) goes in each one's "data" as a number, its field declared with "type":"number"; leave it out where you were not told it, never guess one. Omit data, dataFields and styleRules entirely when the user asks for none of this.`;
+const STYLE_RULES_RULE = `CUSTOM FIELDS AND STYLE RULES — for STATE THAT CHANGES, and only then: use them when the diagram tracks live or in-between states that people or agents update as work moves (an agent's run: queued, running, passed, failed; whether its output is validated; awaiting review; a confidence or risk score that moves; what a proposed change adds or removes) and that state should SHOW on the diagram. Never to decorate a diagram whose look doesn't change: a fixed look is a node's own color, status, tags and kind, and a task's progress already has built-in fields (done, stage, priority, assignees, settings.taskStates) — use those first, and add a custom field only for state they can't hold. Set the fields and rules up ONCE; to report progress afterwards an agent changes only the values in "data" (or the built-in fields) and leaves the rules alone, so the look follows the state. Keep it small: a field or two, and one rule per state worth seeing. To set them up: put the values in each element's "data" object ("data":{"agentValidated":false,"agent":"coder"}); declare each field once in settings.dataFields so people can edit it — [{"key":"agentValidated","label":"Checked by agent","type":"${DATA_FIELD_TYPES.join("|")}","options":["…"] (select only),"kinds":["task"]}]; and say how values look in settings.styleRules, an ordered list of {"id":"slug","label":"legend name","target":"node|edge","kinds":["task"],"when":CONDITION,"style":STYLE}. A CONDITION is {"field":"data.agentValidated","equals":true} with one or more of equals|notEquals|in|notIn|exists|gt|gte|lt|lte|contains|startsWith, or {"all":[…]}, {"any":[…]}, {"not":CONDITION}; "field" is data.<key>, a built-in field (kind, status, tags, priority, done, team, assignees, date…), a computed one (${COMPUTED_NODE_FIELDS.join(" ")}), parent.<field> on a node, source.<field> or target.<field> on an edge; "$today" is today's date for gt/lt. A node STYLE takes accent, fill, fillOpacity (0.05-1), border, borderStyle (${STYLE_BORDER_STYLES.join("|")}), borderWidth (1-6), ring, text, opacity (0.15-1), strike, icon, badge (a word or two; "{data.attempts}" or "{$sinceUpdate}" fills in a value, as in "Attempt {data.attempts}"), badgeColor, pulse (for work in flight); an edge STYLE takes color, style (${STYLE_LINE_STYLES.join("|")}), width (1-6), opacity, animated. Colours are hex or one of ${Object.keys(STYLE_COLOR_NAMES).join(" ")}. Later rules win; give each rule worth a key a "label" and it shows in the legend. These are the only style properties: never write CSS. A flag nobody has confirmed is left out of "data" (absent counts as false). One more use, with no rule needed: a NUMBER the user gives the elements to compare them by (incidents, complexity, cost) goes in each one's "data" as a number, its field declared with "type":"number"; leave it out where you were not told it, never guess one. Give it to the innermost boxes that have it: a box round them shows their total by itself. When the user wants to SEE it on the diagram, settings {"shade":{"by":"data.incidents"}} shades every box by it, the worse the darker, with a key; write no style rules for that. Omit data, dataFields and styleRules entirely when the user asks for none of this.`;
 
 /** What `focus: "tasks"` appends: the brief for a task graph. */
 const TASK_FOCUS_RULES = `TASK FLOW: this diagram is a work plan, not an architecture. Make every work item a "task" node (no zones, no services) and connect prerequisites with ordinary edges pointing at the task they unblock, so chains read left to right. Use "relation":"dependency" only for a link to a task far away in the plan that would clutter the picture as a line. Group tasks with a "group" node for a phase, sprint or epic when the user describes one (give a sprint a "capacity"), and mark checkpoints — a release, a sign-off — with a "milestone" node fed by the tasks it needs. When the user gives dates, a task's "date" is its due date and "startDate" when work begins (both YYYY-MM-DD); for a roadmap or timeline, set settings {"arrange":"roadmap"} and the plan is laid out by date. "lag" on an edge is the days between the two tasks (negative overlaps them), and "dependency" says when they don't simply follow: ${TASK_DEPENDENCIES.map((d) => `"${d}"`).join(", ")}. "baseline" is the editor's to set, when the user asks to keep the dates as agreed. Example node: {"id":"login","label":"Build login page","kind":"task","description":"OAuth + magic link","storyPoints":3,"assignees":["Ana"]}.`;
@@ -3200,6 +3206,8 @@ function validateSettings(raw: unknown, nodeIds: { has(id: string): boolean }): 
   if (r.assignees === "hide") out.assignees = "hide";
   if (r.threats === "hide") out.threats = "hide";
   if (r.lineage === "show") out.lineage = "show";
+  const shade = validateShade(r.shade);
+  if (shade) out.shade = shade;
   if (r.boundaryView === "focus" || r.boundaryView === "summary") out.boundaryView = r.boundaryView;
   if (r.inferBoundary === true) out.inferBoundary = true;
   if (r.capacity && typeof r.capacity === "object" && !Array.isArray(r.capacity)) {
@@ -4813,6 +4821,34 @@ export interface HeartbeatSettings {
 
 /** The default window before a running step counts as stalled. */
 export const DEFAULT_HEARTBEAT_AFTER = "15m";
+
+/** How the numbers of a box's parts make one for a box that has none: added up, or their average. */
+export const PARTS_TOGETHER = ["total", "average"] as const;
+export type PartsTogether = (typeof PARTS_TOGETHER)[number];
+
+/** Which number the boxes are shaded by (`settings.shade`), and how it reads. */
+export interface ShadeSettings {
+  /** The number, as Hotspots names it: `data.<key>`, `storyPoints` or `metric:<name>`. */
+  by: string;
+  /** Which end is the bad one, and the darkest. Absent, told from its name: a low coverage, a high count. */
+  worse?: "low" | "high";
+  /** How a box without one takes its parts'. Absent, told from its name: shares and ages are averaged. */
+  parts?: PartsTogether;
+}
+
+/** Coerce `settings.shade`. A bare name is one of the `data` numbers. */
+function validateShade(raw: unknown): ShadeSettings | undefined {
+  const r = typeof raw === "string" ? { by: raw } : raw;
+  if (!r || typeof r !== "object" || Array.isArray(r)) return undefined;
+  const { by, worse, parts } = r as Record<string, unknown>;
+  const name = typeof by === "string" ? by.trim().slice(0, 120) : "";
+  if (!name) return undefined;
+  return {
+    by: name === "storyPoints" || /^(data\.|metric:)./.test(name) ? name : `data.${name}`,
+    ...(worse === "low" || worse === "high" ? { worse } : {}),
+    ...(parts === "total" || parts === "average" ? { parts } : {}),
+  };
+}
 
 function validateHeartbeat(raw: unknown): HeartbeatSettings | undefined {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;

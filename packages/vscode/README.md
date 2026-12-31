@@ -83,7 +83,8 @@ import into a diagram that already has things in it, a sequence started from the
 screen, **Derive sequence**. **Import › Open file…** is VS Code's open dialog: a diagram opens in
 its own tab, anything else (Mermaid, BPMN, SQL, CSV, draw.io…) is read in. **Better Diagrams: Import Diagram…** does the
 same from the palette, and on a Mermaid, PlantUML, BPMN, DBML, Prisma, SQL, CSV or Markdown file in the Explorer. A page
-with several diagrams asks which; each becomes a file beside it. What couldn't be brought is a click away. **Better Diagrams: Show JSON**
+with several diagrams asks which; each becomes a file beside it. What couldn't be brought is a click away. A CSV of numbers (incidents, cost, coverage)
+isn't a diagram: it asks which one it is about, and puts them on its boxes for Hotspots. **Better Diagrams: Show JSON**
 (**⌘L**) opens the text beside the diagram, and what's selected on the canvas is lit in it.
 
 The canvas's shortcuts that VS Code also binds stay the canvas's while it has focus: **⌘K**

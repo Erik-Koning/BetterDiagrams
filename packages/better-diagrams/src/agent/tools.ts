@@ -28,6 +28,7 @@ import type { McpContent, McpTool } from "./mcp";
 import { CLOUDS, DIAGRAM_KINDS, methodsOf, schemaAnswer } from "./prompt";
 import { NoRaster, fittedScale, svgToPng } from "./raster";
 import { EXPORT_FORMATS, IMPORT_FORMATS, OUTLINE_STYLES, exportDiagram, formatFor, importReport, importSource, planImport } from "./exchange";
+import { fileNumbers } from "./numbers-in";
 import { PICTURE_LOOKS, PICTURE_THEMES, drawDiagram } from "./render";
 
 export interface FolderToolsOptions {
@@ -64,9 +65,9 @@ To change one that is there: read_better_diagram first, since the person may hav
 The person sees and edits it with: npx @mosphere/better-diagrams <file>. That page updates by itself as the file changes, so they can keep it open while you work.`;
 
 /** What the two are for, said the same to every agent. */
-export const IMPORT_DESCRIPTION = `Makes a new diagram from a file or a text in another format: ${IMPORT_FORMATS}. Use it rather than redrawing one by hand: it keeps names, links, groups, colours and the kind of each box, places everything, and lists by line what couldn't be brought. A Markdown file may hold several diagrams: each becomes a file. Never writes over a file.`;
+export const IMPORT_DESCRIPTION = `Makes a new diagram from a file or a text in another format: ${IMPORT_FORMATS}. Use it rather than redrawing one by hand: it keeps names, links, groups, colours and the kind of each box, places everything, and lists by line what couldn't be brought. A Markdown file may hold several diagrams: each becomes a file. Never writes over a file. With into it does something else: a table of numbers (CSV: a row for each box, by its id or name, and columns such as incidents, cost or coverage) goes onto the boxes of the diagram you name, to rank and shade them by; when a row matches nothing it says which and changes nothing, unless partial is true.`;
 export const EXPORT_DESCRIPTION =
-  "Writes a diagram in another format: mermaid (the type that suits the diagram: flow chart, ER, class, state, Gantt, mind map, quadrant, journey or sequence), markdown (a page with a Mermaid diagram for each level), plantuml (likewise the type that suits it: classes, entities, states, use cases, components, a mind map, a WBS for an organisation chart, a sequence, and C4 for a system), bpmn (a process, with its drawing), sql or dbml (a data model's tables and keys), tasks-csv, tasks-md, people-csv (who reports to whom), threats-csv (what threatens each box and line, and what was decided), dictionary-md, dictionary-csv, pptx (a deck with a slide per level) or html (an interactive page). Without to, answers with the text, to paste into a README or a pull request. Mermaid, PlantUML and BPMN carry, in comments and attributes, what the format has no words for, so import_better_diagram gives the same diagram back: leave those lines in.";
+  "Writes a diagram in another format: mermaid (the type that suits the diagram: flow chart, ER, class, state, Gantt, mind map, quadrant, journey or sequence), markdown (a page with a Mermaid diagram for each level), plantuml (likewise the type that suits it: classes, entities, states, use cases, components, a mind map, a WBS for an organisation chart, a sequence, and C4 for a system), bpmn (a process, with its drawing), sql or dbml (a data model's tables and keys), tasks-csv, tasks-md, people-csv (who reports to whom), threats-csv (what threatens each box and line, and what was decided), hotspots-csv (every box by the number it has, the worst first, with what relies on it), dictionary-md, dictionary-csv, pptx (a deck with a slide per level) or html (an interactive page). Without to, answers with the text, to paste into a README or a pull request. Mermaid, PlantUML and BPMN carry, in comments and attributes, what the format has no words for, so import_better_diagram gives the same diagram back: leave those lines in.";
 
 export function folderTools({ root: folder, home, documents }: FolderToolsOptions): McpTool[] {
   const root = realOrResolved(folder);
@@ -550,17 +551,27 @@ export function folderTools({ root: folder, home, documents }: FolderToolsOption
         type: "object",
         properties: {
           file: { type: "string", description: "The file to read, by its path in the folder: docs/flow.mmd, README.md, db/schema.sql. Or give text." },
-          text: { type: "string", description: "The source itself, instead of file: a Mermaid diagram, SQL, an indented list." },
+          text: { type: "string", description: "The source itself, instead of file: a Mermaid diagram, SQL, an indented list, a table." },
           to: { type: "string", description: "The .json to write. Default: beside file, under its name. Needed with text. Several diagrams of one file each add their own name to it." },
           pick: { type: "integer", description: "Only the nth of a Markdown file's diagrams. Default: all of them, a file each." },
           as: { type: "string", enum: OUTLINE_STYLES, description: "Read it as an indented list, or Markdown's headings and bullets, and draw it as this. Without it, a list is a mind-map." },
           label: { type: "string", description: "For a list: what is in the middle, or the problem." },
+          into: { type: "string", description: "For a table of numbers: the diagram .json whose boxes they are about. It is changed; nothing else is written." },
+          partial: { type: "boolean", description: "With into: true to bring in what matches, though some rows or cells of the table do not. Default false." },
         },
       },
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
       async run(args) {
         const given = importSource(args);
         const from = "file" in given ? within(given.file) : undefined;
+        if (args.into !== undefined) {
+          const { path, name } = locate(args.into, "into");
+          const said = read(path, name);
+          const table = from ? read(from.path, from.name, MAX_SOURCE_BYTES) : (given as { text: string }).text;
+          const result = await fileNumbers(host, name, said, table, { ...(from ? { source: from.name } : {}), partial: args.partial === true }, (doc) => formatDiagram(path, doc));
+          if (result.text !== undefined) save(path, name, said, result.text);
+          return text(result.report);
+        }
         const plan = planImport(host, args, from ? read(from.path, from.name, MAX_SOURCE_BYTES) : (given as { text: string }).text, {
           ...(from ? { from: from.name } : {}),
           ...(args.to === undefined ? {} : { to: locate(args.to, "to").name }),
@@ -591,7 +602,7 @@ export function folderTools({ root: folder, home, documents }: FolderToolsOption
           as: { type: "string", enum: EXPORT_FORMATS, description: "The format. Default: what the ending of to asks for." },
           to: { type: "string", description: "The file to write, by its path in the folder. Without it the answer is the text itself; pptx and html need it." },
           replace: { type: "boolean", description: "true to write over a file that is there already." },
-          level: { type: "string", description: "For mermaid and plantuml: the id of a box to write the inside of. Default: the top level." },
+          level: { type: "string", description: "For mermaid, plantuml and hotspots-csv: the id of a box to write the inside of. Default: the top level." },
           theme: { type: "string", enum: PICTURE_THEMES, description: "For pptx and html. Default light." },
           look: { type: "string", enum: PICTURE_LOOKS, description: "For pptx and html. Default marketing." },
         },

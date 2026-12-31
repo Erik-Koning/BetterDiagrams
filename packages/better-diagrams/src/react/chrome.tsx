@@ -1470,6 +1470,7 @@ export function RuleSwatch({ entry }: { entry: StyleLegendEntry }) {
   }
   const vars: Record<string, string | number> = {};
   if (s.fill) vars["--as-legend-fill"] = s.fill;
+  if (s.fillOpacity !== undefined) vars["--as-legend-fill-share"] = `${s.fillOpacity * 100}%`;
   if (s.border) vars["--as-legend-border"] = s.border;
   if (s.borderStyle && s.borderStyle !== "none") vars["--as-legend-border-style"] = s.borderStyle;
   if (s.borderStyle === "none") vars["--as-legend-border-width"] = "0";

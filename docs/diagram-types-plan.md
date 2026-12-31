@@ -330,6 +330,13 @@ page drew a traced column's lines beside its tables; a read-only viewer's pictur
 
 **Done when:** an example with numbers only on its innermost boxes says at the top where to start.
 
+**How it came out.** As planned: `numbers-inside.json` says "Start with Catalogue: incidents 12 across its parts". A box's own number
+wins at every depth, and an average is of all the parts and not of averages. The table is read by looking for the diagram's own ids and
+names in it, so its columns may be called anything; a row that matches nothing stops an agent's or the terminal's import until it is told
+to go ahead, and a person sees the same in a dialog. The ranking's own CSV can be edited in a spreadsheet and brought back. A box drawn
+open isn't shaded, since its parts are. Also new: `hotspots-csv`, where to start in `check`, and a check for a number nothing has. Found on
+the way: on a full card in the marketing look a badge covered the mark that says how many parts are inside.
+
 ## 15. ArchiMate's exchange file
 
 The Open Group's exchange format, version 3.1 of the file for ArchiMate 3.x, in and out: elements, relationships, properties, folders

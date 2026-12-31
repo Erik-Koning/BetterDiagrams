@@ -1,0 +1,598 @@
+{
+  "version": 1,
+  "nodes": [
+    {
+      "id": "reader",
+      "label": "Reader",
+      "kind": "actor",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": 0,
+      "y": 190,
+      "w": 48,
+      "h": 48,
+      "fontSize": 13
+    },
+    {
+      "id": "site",
+      "label": "Website",
+      "kind": "client",
+      "icon": "none",
+      "description": "What readers see and buy from",
+      "parentId": null,
+      "zoneId": null,
+      "x": 150,
+      "y": 176,
+      "w": 190,
+      "h": 76,
+      "fontSize": 13
+    },
+    {
+      "id": "catalogue",
+      "label": "Catalogue",
+      "kind": "service",
+      "icon": "none",
+      "description": "Books, authors and prices",
+      "parentId": null,
+      "zoneId": null,
+      "x": 470,
+      "y": 20,
+      "w": 190,
+      "h": 76,
+      "fontSize": 13
+    },
+    {
+      "id": "orders",
+      "label": "Orders",
+      "kind": "service",
+      "icon": "none",
+      "description": "From basket to parcel",
+      "parentId": null,
+      "zoneId": null,
+      "x": 470,
+      "y": 176,
+      "w": 190,
+      "h": 76,
+      "fontSize": 13
+    },
+    {
+      "id": "accounts",
+      "label": "Accounts",
+      "kind": "service",
+      "icon": "none",
+      "description": "Who a reader is",
+      "parentId": null,
+      "zoneId": null,
+      "x": 470,
+      "y": 332,
+      "w": 190,
+      "h": 76,
+      "fontSize": 13
+    },
+    {
+      "id": "payments",
+      "label": "Payments",
+      "kind": "service",
+      "icon": "none",
+      "description": "Cards, refunds and receipts",
+      "parentId": null,
+      "zoneId": null,
+      "x": 800,
+      "y": 176,
+      "w": 190,
+      "h": 76,
+      "fontSize": 13
+    },
+    {
+      "id": "post",
+      "label": "Post and email",
+      "kind": "service",
+      "icon": "none",
+      "description": "Everything that is sent",
+      "parentId": null,
+      "zoneId": null,
+      "x": 800,
+      "y": 332,
+      "w": 190,
+      "h": 76,
+      "fontSize": 13
+    },
+    {
+      "id": "bank",
+      "label": "Bank",
+      "kind": "external",
+      "icon": "none",
+      "description": "Charges the card",
+      "parentId": null,
+      "zoneId": null,
+      "x": 1110,
+      "y": 176,
+      "w": 190,
+      "h": 76,
+      "fontSize": 13
+    },
+    {
+      "id": "pages",
+      "label": "Pages",
+      "kind": "service",
+      "icon": "none",
+      "description": "",
+      "parentId": "site",
+      "zoneId": null,
+      "data": {
+        "incidents": 6,
+        "testCoverage": 71
+      },
+      "x": 0,
+      "y": 0,
+      "w": 190,
+      "h": 76,
+      "fontSize": 13
+    },
+    {
+      "id": "basket",
+      "label": "Basket",
+      "kind": "service",
+      "icon": "none",
+      "description": "",
+      "parentId": "site",
+      "zoneId": null,
+      "data": {
+        "incidents": 3,
+        "testCoverage": 64
+      },
+      "x": 270,
+      "y": 0,
+      "w": 190,
+      "h": 76,
+      "fontSize": 13
+    },
+    {
+      "id": "search",
+      "label": "Search",
+      "kind": "service",
+      "icon": "none",
+      "description": "",
+      "parentId": "catalogue",
+      "zoneId": null,
+      "data": {
+        "incidents": 11,
+        "testCoverage": 58
+      },
+      "x": 0,
+      "y": 0,
+      "w": 190,
+      "h": 76,
+      "fontSize": 13
+    },
+    {
+      "id": "stock",
+      "label": "Stock levels",
+      "kind": "service",
+      "icon": "none",
+      "description": "",
+      "parentId": "catalogue",
+      "zoneId": null,
+      "data": {
+        "incidents": 1,
+        "testCoverage": 88
+      },
+      "x": 270,
+      "y": 0,
+      "w": 190,
+      "h": 76,
+      "fontSize": 13
+    },
+    {
+      "id": "prices",
+      "label": "Price list",
+      "kind": "service",
+      "icon": "none",
+      "description": "",
+      "parentId": "catalogue",
+      "zoneId": null,
+      "data": {
+        "incidents": 0,
+        "testCoverage": 93
+      },
+      "x": 270,
+      "y": 130,
+      "w": 190,
+      "h": 76,
+      "fontSize": 13
+    },
+    {
+      "id": "checkout",
+      "label": "Checkout",
+      "kind": "service",
+      "icon": "none",
+      "description": "",
+      "parentId": "orders",
+      "zoneId": null,
+      "data": {
+        "incidents": 4,
+        "testCoverage": 76
+      },
+      "x": 0,
+      "y": 0,
+      "w": 190,
+      "h": 76,
+      "fontSize": 13
+    },
+    {
+      "id": "parcels",
+      "label": "Parcels",
+      "kind": "service",
+      "icon": "none",
+      "description": "",
+      "parentId": "orders",
+      "zoneId": null,
+      "data": {
+        "incidents": 2,
+        "testCoverage": 81
+      },
+      "x": 270,
+      "y": 0,
+      "w": 190,
+      "h": 76,
+      "fontSize": 13
+    },
+    {
+      "id": "returns",
+      "label": "Returns",
+      "kind": "service",
+      "icon": "none",
+      "description": "",
+      "parentId": "orders",
+      "zoneId": null,
+      "data": {
+        "incidents": 1,
+        "testCoverage": 69
+      },
+      "x": 270,
+      "y": 130,
+      "w": 190,
+      "h": 76,
+      "fontSize": 13
+    },
+    {
+      "id": "signin",
+      "label": "Sign-in",
+      "kind": "service",
+      "icon": "none",
+      "description": "",
+      "parentId": "accounts",
+      "zoneId": null,
+      "data": {
+        "incidents": 2,
+        "testCoverage": 90
+      },
+      "x": 0,
+      "y": 0,
+      "w": 190,
+      "h": 76,
+      "fontSize": 13
+    },
+    {
+      "id": "profile",
+      "label": "Profile",
+      "kind": "service",
+      "icon": "none",
+      "description": "",
+      "parentId": "accounts",
+      "zoneId": null,
+      "data": {
+        "incidents": 0,
+        "testCoverage": 85
+      },
+      "x": 270,
+      "y": 0,
+      "w": 190,
+      "h": 76,
+      "fontSize": 13
+    },
+    {
+      "id": "charge",
+      "label": "Charge a card",
+      "kind": "service",
+      "icon": "none",
+      "description": "",
+      "parentId": "payments",
+      "zoneId": null,
+      "data": {
+        "incidents": 5,
+        "testCoverage": 62
+      },
+      "x": 0,
+      "y": 0,
+      "w": 190,
+      "h": 76,
+      "fontSize": 13
+    },
+    {
+      "id": "refund",
+      "label": "Refunds",
+      "kind": "service",
+      "icon": "none",
+      "description": "",
+      "parentId": "payments",
+      "zoneId": null,
+      "data": {
+        "incidents": 4,
+        "testCoverage": 47
+      },
+      "x": 0,
+      "y": 130,
+      "w": 190,
+      "h": 76,
+      "fontSize": 13
+    },
+    {
+      "id": "ledger",
+      "label": "Ledger",
+      "kind": "service",
+      "icon": "none",
+      "description": "",
+      "parentId": "payments",
+      "zoneId": null,
+      "data": {
+        "incidents": 3,
+        "testCoverage": 55
+      },
+      "x": 270,
+      "y": 0,
+      "w": 190,
+      "h": 76,
+      "fontSize": 13
+    },
+    {
+      "id": "outbox",
+      "label": "Outbox",
+      "kind": "queue",
+      "icon": "none",
+      "description": "",
+      "parentId": "post",
+      "zoneId": null,
+      "data": {
+        "incidents": 1,
+        "testCoverage": 84
+      },
+      "x": 0,
+      "y": 0,
+      "w": 190,
+      "h": 76,
+      "fontSize": 13
+    },
+    {
+      "id": "mailer",
+      "label": "Email",
+      "kind": "service",
+      "icon": "none",
+      "description": "",
+      "parentId": "post",
+      "zoneId": null,
+      "data": {
+        "incidents": 2,
+        "testCoverage": 79
+      },
+      "x": 270,
+      "y": 0,
+      "w": 190,
+      "h": 76,
+      "fontSize": 13
+    },
+    {
+      "id": "labels",
+      "label": "Postage labels",
+      "kind": "service",
+      "icon": "none",
+      "description": "",
+      "parentId": "post",
+      "zoneId": null,
+      "data": {
+        "incidents": 0,
+        "testCoverage": 72
+      },
+      "x": 270,
+      "y": 130,
+      "w": 190,
+      "h": 76,
+      "fontSize": 13
+    }
+  ],
+  "edges": [
+    {
+      "id": "reader-site",
+      "source": "reader",
+      "target": "site",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate"
+    },
+    {
+      "id": "site-catalogue",
+      "source": "site",
+      "target": "catalogue",
+      "label": "searches",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate"
+    },
+    {
+      "id": "site-orders",
+      "source": "site",
+      "target": "orders",
+      "label": "places",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate"
+    },
+    {
+      "id": "site-accounts",
+      "source": "site",
+      "target": "accounts",
+      "label": "signs in with",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate"
+    },
+    {
+      "id": "orders-catalogue",
+      "source": "orders",
+      "target": "catalogue",
+      "label": "prices with",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate"
+    },
+    {
+      "id": "orders-payments",
+      "source": "orders",
+      "target": "payments",
+      "label": "charges with",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate"
+    },
+    {
+      "id": "orders-post",
+      "source": "orders",
+      "target": "post",
+      "label": "tells readers with",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate"
+    },
+    {
+      "id": "payments-bank",
+      "source": "payments",
+      "target": "bank",
+      "label": "charges",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate"
+    },
+    {
+      "id": "accounts-post",
+      "source": "accounts",
+      "target": "post",
+      "label": "confirms with",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate"
+    },
+    {
+      "id": "pages-basket",
+      "source": "pages",
+      "target": "basket",
+      "label": "adds to",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate"
+    },
+    {
+      "id": "search-stock",
+      "source": "search",
+      "target": "stock",
+      "label": "filters by",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate"
+    },
+    {
+      "id": "search-prices",
+      "source": "search",
+      "target": "prices",
+      "label": "sorts by",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate"
+    },
+    {
+      "id": "checkout-parcels",
+      "source": "checkout",
+      "target": "parcels",
+      "label": "starts",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate"
+    },
+    {
+      "id": "returns-parcels",
+      "source": "returns",
+      "target": "parcels",
+      "label": "looks up",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate"
+    },
+    {
+      "id": "signin-profile",
+      "source": "signin",
+      "target": "profile",
+      "label": "loads",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate"
+    },
+    {
+      "id": "charge-ledger",
+      "source": "charge",
+      "target": "ledger",
+      "label": "writes to",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate"
+    },
+    {
+      "id": "refund-ledger",
+      "source": "refund",
+      "target": "ledger",
+      "label": "writes to",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate"
+    },
+    {
+      "id": "outbox-mailer",
+      "source": "outbox",
+      "target": "mailer",
+      "label": "sends",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate"
+    },
+    {
+      "id": "outbox-labels",
+      "source": "outbox",
+      "target": "labels",
+      "label": "prints",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate"
+    }
+  ],
+  "meta": {
+    "title": "Bookshop: where the trouble is"
+  },
+  "settings": {
+    "shade": {
+      "by": "data.incidents"
+    },
+    "dataFields": [
+      {
+        "key": "incidents",
+        "label": "Incidents",
+        "type": "number"
+      },
+      {
+        "key": "testCoverage",
+        "label": "Test coverage %",
+        "type": "number"
+      }
+    ]
+  }
+}

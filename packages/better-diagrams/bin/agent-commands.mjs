@@ -57,13 +57,20 @@
  *                                      the list's one top line, or the file's name
  *         --out <file.json>            somewhere else
  *
+ *   better-diagrams import <numbers.csv> --into <file.json>
+ *       A table's numbers onto the boxes of a diagram that is there: a row for each
+ *       box, by its id or name, and a column for each number (incidents, cost,
+ *       coverage). When a row matches nothing it says which, and changes nothing.
+ *         --partial                    bring in the rows that match
+ *
  *   better-diagrams export <file.json> --as <format>
  *       The diagram in another format, beside the file: mermaid, markdown (a page
  *       with a Mermaid diagram for each level), plantuml, bpmn, sql, dbml, tasks-csv,
- *       people-csv, threats-csv, tasks-md, dictionary-md, dictionary-csv, pptx or html.
+ *       people-csv, threats-csv, hotspots-csv, tasks-md, dictionary-md,
+ *       dictionary-csv, pptx or html.
  *         --out <file>                 somewhere else; its ending says the format too.
  *                                      - is stdout
- *         --level <id>                 the inside of that box (mermaid, plantuml)
+ *         --level <id>                 the inside of that box (mermaid, plantuml, hotspots-csv)
  *         --theme light|dark, --look marketing|technical   for pptx and html
  *         --force                      write over a file that is there
  *
@@ -84,6 +91,7 @@ export const COMMAND_USAGE = [
   "better-diagrams render <file.json> [--out <picture.png | picture.svg>] [--level <id>] [--theme light|dark] [--look marketing|technical] [--scale <n>]",
   "better-diagrams compare <file.json> [--rows <rows.txt>] [--pick <letter>] [--out <picture.png | picture.svg>] [--theme light|dark]",
   "better-diagrams import <file> [--pick <n>] [--as mind-map|fishbone|org-chart|boxes] [--label <words>] [--out <file.json>]",
+  "better-diagrams import <numbers.csv> --into <file.json> [--partial]",
   "better-diagrams export <file.json> --as <format> [--out <file>] [--level <id>] [--theme light|dark] [--look marketing|technical] [--force]",
   "better-diagrams mcp [folder]",
 ];
@@ -96,7 +104,7 @@ const FLAGS = {
   check: { lists: ["kinds", "icons"], values: [], switches: ["fix", "json", "help"] },
   render: { lists: [], values: ["out", "level", "theme", "look", "scale"], switches: ["help"] },
   compare: { lists: [], values: ["rows", "pick", "out", "theme"], switches: ["help"] },
-  import: { lists: [], values: ["as", "label", "out", "pick"], switches: ["help"] },
+  import: { lists: [], values: ["as", "label", "out", "pick", "into"], switches: ["partial", "help"] },
   export: { lists: [], values: ["as", "out", "level", "theme", "look"], switches: ["force", "help"] },
   mcp: { lists: [], values: [], switches: ["help"] },
 };
@@ -201,10 +209,11 @@ async function look(contract, file, known, fix) {
     const { kinds, icons, notes, options } = contract.ownVocabulary(raw, known);
     const { template: read, issues } = contract.validateTemplateReport(raw, options);
     const rules = saidAlready(contract);
+    const frames = [...contract.CONTAINER_KINDS, ...(options.containerKinds ?? [])];
     const { doc, made } = fix && !issues.length ? contract.applyLintFixes(read, (now) => contract.lintTemplate(now, rules)) : { doc: read, made: [] };
     const template = made.length ? contract.settleRoadmap(doc) : read;
     if (made.length) save(file, `${JSON.stringify(contract.keepUnplaced(template, raw), null, 2)}\n`);
-    return { file, type: "architecture", issues, unknown: { kinds, icons, notes }, checks: contract.lintTemplate(template, rules), plan: contract.planLine(template), leftOut: contract.leftOutByLevel(template, [...contract.CONTAINER_KINDS, ...(options.containerKinds ?? [])]), ...(fix ? { fixed: made } : {}) };
+    return { file, type: "architecture", issues, unknown: { kinds, icons, notes }, checks: contract.lintTemplate(template, rules), plan: contract.planLine(template), start: startOf(contract, template, frames), leftOut: contract.leftOutByLevel(template, frames), ...(fix ? { fixed: made } : {}) };
   } catch (error) {
     return { file, error: `can't be read as a diagram: ${error.message}` };
   }
@@ -220,6 +229,14 @@ function fixLines({ fixed, issues }) {
   return [`  Fixed ${fixed.length === 1 ? "one thing" : `${fixed.length} things`}:`, ...fixed.slice(0, MOST).map(({ rule, message, fix }) => `  ${rule}: ${message}: ${low(fix.label)}`), ...(fixed.length > MOST ? [`  …and ${fixed.length - MOST} more`] : [])];
 }
 
+/** Where a diagram whose boxes have been given numbers says to start. */
+function startOf(contract, template, containerKinds) {
+  const view = contract.hotspotView(template, { containerKinds });
+  // A plan's points say how much there is to do, not what is wrong.
+  return view.number.counted || view.number.id === "storyPoints" ? undefined : (contract.hotspotHeadline(view) ?? undefined);
+}
+
+const startLines = (start) => (start ? [`  Hotspots: ${start}`] : []);
 /** When a plan with dates ends, and what makes it late. */
 const planLines = (plan) => (plan ? [`  Plan: ${plan}`] : []);
 
@@ -240,10 +257,10 @@ function checkLines(checks = [], fixed) {
   ];
 }
 
-function lines({ file, error, issues, unknown, checks, plan, leftOut, fixed }) {
+function lines({ file, error, issues, unknown, checks, plan, start, leftOut, fixed }) {
   if (error) return [`${file} ${error.replace(/\.$/, "")}.`];
   const words = unknown.notes ?? [];
-  if (!issues.length && !words.length) return [`${file}: ${checks?.length ? "the" : "fine. The"} editor keeps all of it.`, ...fixLines({ fixed, issues }), ...planLines(plan), ...leftOutLines(leftOut), ...checkLines(checks, fixed)];
+  if (!issues.length && !words.length) return [`${file}: ${checks?.length ? "the" : "fine. The"} editor keeps all of it.`, ...fixLines({ fixed, issues }), ...planLines(plan), ...startLines(start), ...leftOutLines(leftOut), ...checkLines(checks, fixed)];
   const some = (found) => [...found.slice(0, MOST).map((line) => `  ${line}`), ...(found.length > MOST ? [`  …and ${found.length - MOST} more (--json lists them all)`] : [])];
   return [
     ...(issues.length
@@ -252,6 +269,7 @@ function lines({ file, error, issues, unknown, checks, plan, leftOut, fixed }) {
     ...(words.length ? [`${file}: it uses ${words.length === 1 ? "a word" : `${words.length} words`} Better Diagrams doesn't have:`, ...some(words)] : []),
     ...fixLines({ fixed, issues }),
     ...planLines(plan),
+    ...startLines(start),
     ...leftOutLines(leftOut),
     ...checkLines(checks, fixed),
   ];
@@ -383,7 +401,16 @@ async function bringIn(words, flags) {
   if (as === "boxes" && flags.label !== undefined) throw new Misuse("--label names the middle of a map: boxes have none");
   if (flags.out !== undefined && extname(flags.out).toLowerCase() !== ".json") throw new Misuse(`--out is a .json, not ${flags.out}`);
   const text = await textOf(file);
-  const host = { ...documents, says: { confirm: "", undo: false } };
+  const host = { ...documents, says: { confirm: "", undo: false, into: `Say which diagram they are for: better-diagrams import ${file} --into <file.json>` } };
+  if (flags.into !== undefined) {
+    if ([flags.out, flags.pick, flags.as, flags.label].some((given) => given !== undefined)) throw new Misuse("--into puts numbers on the boxes of a diagram that is there: it takes no --out, --pick, --as or --label");
+    const { into } = flags;
+    const said = await textOf(into);
+    const result = await tools.fileNumbers(host, into, said, text, { source: file, partial: !!flags.partial, howPartial: "--partial" }, (doc) => tools.formatDiagram(resolve(into), doc));
+    if (result.text !== undefined) save(into, result.text);
+    return { code: result.done ? 0 : result.some ? 1 : 2, out: result.done ? `${resolve(into)}\n` : "", note: result.report };
+  }
+  if (flags.partial) throw new Misuse("--partial goes with --into");
   const read = tools.importDiagrams(host, file, text, { as, label: flags.label });
   if (read.report) return { code: 2, out: "", note: read.report };
   let { diagrams } = read;

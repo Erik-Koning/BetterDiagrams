@@ -16,17 +16,19 @@ import {
   diagramFormatOf,
   exportDiagram,
   fileNameFor,
+  fileNumbers,
   formatFor,
   formatsOf,
   importDiagrams,
   importReport,
   importSource,
+  isNumberTable,
   planImport,
   type ExportFormat,
   type ImportArgs,
   type ImportedFile,
 } from "./agent";
-import { allowed, answer, askToReadOutside, exists, fixedUri, resolveFile, textOf } from "./agent-tools";
+import { allowed, answer, askToReadOutside, exists, fixedUri, resolveFile, textOf, writeText } from "./agent-tools";
 import { VIEW_TYPE, readView } from "./editor";
 import { createDiagramFile, diagramText, fileName, folderNear } from "./files";
 
@@ -58,7 +60,7 @@ function sayNotes(log: vscode.LogOutputChannel, message: string, notes: readonly
 async function sourceFor(uri: unknown): Promise<vscode.Uri | undefined> {
   if (uri instanceof vscode.Uri) return uri;
   const document = vscode.window.activeTextEditor?.document;
-  if (document && document.uri.scheme !== "output" && diagramFormatOf(document.getText(), fileName(document.uri))) return document.uri;
+  if (document && document.uri.scheme !== "output" && (diagramFormatOf(document.getText(), fileName(document.uri)) || isNumberTable(document.getText()))) return document.uri;
   const [picked] =
     (await vscode.window.showOpenDialog({
       defaultUri: folderNear(document?.uri),
@@ -70,12 +72,47 @@ async function sourceFor(uri: unknown): Promise<vscode.Uri | undefined> {
   return picked;
 }
 
+/** A table of numbers goes onto the boxes of a diagram that is there: one that is open, or one picked. */
+async function numbersCommand(log: vscode.LogOutputChannel, source: vscode.Uri, table: string): Promise<vscode.Uri[]> {
+  const name = fileName(source);
+  const open = vscode.window.tabGroups.all.flatMap((group) => group.tabs.flatMap(({ input }) => (input instanceof vscode.TabInputCustom && input.viewType === VIEW_TYPE ? [input.uri] : [])));
+  const other = "Another diagram…";
+  const choices = [...new Map(open.map((uri) => [uri.toString(), { label: fileName(uri), description: nameOf(uri), uri }])).values()];
+  const picked: { label: string; uri?: vscode.Uri } | undefined = choices.length
+    ? await vscode.window.showQuickPick([...choices, { label: other }], { title: `${name} is a table of numbers`, placeHolder: "Which diagram's boxes are they about?" })
+    : { label: other };
+  if (!picked) return [];
+  const into =
+    picked.uri ??
+    (await vscode.window.showOpenDialog({ defaultUri: folderNear(source), canSelectMany: false, filters: { Diagrams: ["json"] }, openLabel: "Put Numbers On", title: `${name}: the diagram its numbers are about` }))?.[0];
+  if (!into) return [];
+  const put = async (partial: boolean) => fileNumbers(nameOf(into), await textOf(into), table, { source: name, partial, howPartial: "" }, (doc) => diagramText(into, doc));
+  let result = await put(false);
+  if (!result.done) {
+    const rest = "Bring In the Rest";
+    const [headline, ...detail] = result.report.split("\n");
+    if ((await vscode.window.showWarningMessage(headline!, { modal: true, detail: detail.join("\n") }, ...(result.some ? [rest] : []))) !== rest) return [];
+    result = await put(true);
+  }
+  if (result.text !== undefined) await writeText(into, result.text);
+  await vscode.commands.executeCommand("vscode.openWith", into, VIEW_TYPE);
+  const [said, ...lines] = result.report.split("\n");
+  // What went where, in a line, with the rest of it in the extension's output.
+  log.info([said, ...lines.map((line) => `  ${line}`)].join("\n"));
+  void vscode.window.showInformationMessage(`${said!.replace(/:$/, "")}: ${plural(result.columns ?? 0, "column")}. Hotspots ranks the boxes by them.`, "Show Details").then((picked) => {
+    if (picked) log.show(true);
+  });
+  return [into];
+}
+
 /** Better Diagrams: Import Diagram… — a file in another format as a diagram, or several from a page that has several. */
 async function importCommand(log: vscode.LogOutputChannel, given?: unknown): Promise<vscode.Uri[]> {
   const source = await sourceFor(given);
   if (!source) return [];
   const name = fileName(source);
-  const read = importDiagrams(name, await textOf(source));
+  const text = await textOf(source);
+  if (isNumberTable(text) && !diagramFormatOf(text, name)) return numbersCommand(log, source, text);
+  const read = importDiagrams(name, text);
   if ("report" in read) {
     void vscode.window.showErrorMessage(read.report);
     return [];
@@ -205,12 +242,19 @@ function askOutside(read: unknown, written: unknown) {
 class ImportTool implements vscode.LanguageModelTool<ImportArgs> {
   prepareInvocation({ input }: vscode.LanguageModelToolInvocationPrepareOptions<ImportArgs>) {
     const from = typeof input.file === "string" ? vscode.workspace.asRelativePath(input.file) : "a diagram";
-    return { invocationMessage: `Importing ${from}`, ...askOutside(input.file, input.to) };
+    return { invocationMessage: `Importing ${from}`, ...askOutside(input.file, input.into ?? input.to) };
   }
 
   async invoke({ input }: vscode.LanguageModelToolInvocationOptions<ImportArgs>) {
     const given = importSource(input);
     const from = "file" in given ? await resolveFile(given.file) : undefined;
+    if (input.into !== undefined) {
+      const into = await resolveFile(String(input.into));
+      const table = from ? await textOf(from) : (given as { text: string }).text;
+      const result = await fileNumbers(nameOf(into), await textOf(into), table, { ...(from ? { source: vscode.workspace.asRelativePath(from) } : {}), partial: input.partial === true }, (doc) => diagramText(into, doc));
+      if (result.text !== undefined) await writeText(into, result.text);
+      return answer(result.report);
+    }
     if (input.to !== undefined && !/\.json$/i.test(String(input.to))) throw new Error(`${String(input.to)} isn't a .json file: a diagram is one.`);
     const plan = planImport(input, from ? await textOf(from) : (given as { text: string }).text, {
       ...(from ? { from: vscode.workspace.asRelativePath(from, false) } : {}),

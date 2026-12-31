@@ -101,7 +101,7 @@ function kindsOf(host: AgentHost) {
 }
 
 /** The diagram in `text`, read as the editor reads it; a report instead when it can't be built on. */
-function readForBuilding(host: AgentHost, name: string, text: string): { doc: DiagramTemplate; own: OwnVocabulary } | { report: string } {
+export function readForBuilding(host: AgentHost, name: string, text: string): { doc: DiagramTemplate; own: OwnVocabulary } | { report: string } {
   let raw: unknown;
   try {
     raw = JSON.parse(text);

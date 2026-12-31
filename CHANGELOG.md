@@ -102,6 +102,12 @@ All notable changes to `@mosphere/better-diagrams`. The public API is pinned in
   list them. Added and settled in the inspector; **View → Threats** lists them all. `threats-csv` exports them,
   `settings.threats: "hide"` keeps them out of pictures, and two checks name what is still open. STRIDE types in
   `tags` still read, as open threats.
+- **Hotspots reads the parts, a spreadsheet, and shades the diagram.** A box with no number of its own shows its parts'
+  total, marked as one, or their average for a share or an age. **From a CSV…** (or `better-diagrams import numbers.csv
+  --into file.json`, or an agent's `into`) puts a table's numbers on the boxes by id or name, and says what matched
+  nothing before anything changes. `settings.shade`, **View → Shade by …**, colours the boxes by the number with a key,
+  on the canvas and in every export. `hotspots-csv` exports the ranking, `check` says where to start, and the new check
+  `shade-number` finds a number nothing has. In code: `documentNumbers`, `readNumbers`, `applyNumbers`, `shadeMarks`.
 - **Column lineage in pictures.** `settings.lineage: "show"`, or **View → Show lineage**, draws a dashed line from
   each source column to the one made from it, in the editor, pictures, decks and pages. An export made while a
   column is traced draws that trace. Agents are told how to write it.

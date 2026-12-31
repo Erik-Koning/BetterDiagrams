@@ -24,10 +24,12 @@ A folder per use is welcome (`software-factory/`, `delivery/`, `architecture/`,
 `operations/`, `methods/`): the menu lists the examples at any depth, under a caption for
 each folder, and VS Code's **Settings → Examples** offers the ones in folders.
 
-Thirteen sit at the top:
+Fourteen sit at the top:
 
 - `multi-cloud-deployment`: zones and provider toggles.
 - `where-to-start`: incidents per service, for the Hotspots view: what to fix first.
+- `numbers-inside`: numbers on the innermost boxes only. Each box round them shows their total, and the whole is
+  shaded by it.
 - `order-flow`: a sequence. `methods/uml-sequence` has a participant made and ended on the way, and a reference.
 - `bakery-data-model`: entities, fields, and key paths.
 - `context-map`: one domain and what is round it. Six sources stand on its

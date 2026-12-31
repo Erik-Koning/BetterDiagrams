@@ -140,6 +140,7 @@ import type { LegendSection } from "./legend-sections";
 import { TASK_DONE_INK, taskStateInk, taskStateLabel, taskStatePill, taskStatesOf } from "../contract/task-states";
 import {
   DEFAULT_RULE_FILL_OPACITY,
+  looksTitle,
   styleLegend,
   styleRuleMatches,
   type ResolvedNodeStyle,
@@ -151,6 +152,7 @@ import { linesLeftOut } from "../contract/left-out";
 import { documentNodeId, representatives } from "./path-view";
 import { drawnLineage, LINEAGE_COLOR, LINEAGE_DASH, LINEAGE_WIDTH, lineageCurve, lineageLegend, MAX_LINEAGE_DRAWN, type LineageCurve, type LineagePoint } from "../contract/lineage-lines";
 import type { FieldRef } from "../contract/fields";
+import { shadeLegend, shadeMarks, withShade } from "../contract/shade";
 import { lineThreats, threatLegend, threatMark, threatMarks, withThreatBadges } from "../contract/threats";
 
 export const PAD = 48;
@@ -1246,7 +1248,7 @@ export interface Emitted {
  * no way to say which March it meant. (Mermaid already did this.)
  */
 /** The whole document a drawn part belongs to: what a picture reads of it. */
-type WholeDocument = StyleRuleDocument & { settings?: { assignees?: string; threats?: string; lineage?: string }; lineage?: DiagramTemplate["lineage"] };
+type WholeDocument = StyleRuleDocument & { settings?: { assignees?: string; threats?: string; lineage?: string; shade?: DiagramSettings["shade"]; dataFields?: DiagramSettings["dataFields"] }; lineage?: DiagramTemplate["lineage"] };
 
 /** Drawn height of a date chip — the pill, not its text. */
 const DATE_CHIP_H = 15;
@@ -1396,8 +1398,10 @@ export function emitTemplate(
   // matches them — against the whole document when this is a part of it —
   // so the picture wears the look the screen did.
   const ruleSource = opts.wholeDocument && opts.wholeDocument !== template ? opts.wholeDocument : null;
-  const threatened = threatMarks(ruleSource ?? template, new Set(placed.map(({ node }) => documentNodeId(node.id) ?? node.id)));
-  const ruled = withThreatBadges(styleRuleMatches(ruleSource ?? template, opts.styleRules?.length ? { extraRules: opts.styleRules } : {}), threatened);
+  const drawnBoxes = new Set(placed.map(({ node }) => documentNodeId(node.id) ?? node.id));
+  const threatened = threatMarks(ruleSource ?? template, drawnBoxes);
+  const shaded = shadeMarks((ruleSource ?? template) as DiagramTemplate, drawnBoxes, registry);
+  const ruled = withShade(withThreatBadges(styleRuleMatches(ruleSource ?? template, opts.styleRules?.length ? { extraRules: opts.styleRules } : {}), threatened), shaded);
   // The key counts what THIS picture draws, not the whole document.
   const drawnIds = ruleSource
     ? { node: new Set(template.nodes.map((n) => (isGhostNodeId(n.id) ? ghostSourceId(n.id) : n.id))), edge: new Set(template.edges.map((e) => e.id)) }
@@ -1409,11 +1413,11 @@ export function emitTemplate(
     return { ...row, count };
   });
   const threatsShown = (opts.wholeDocument ?? template).settings?.threats !== "hide";
-  // Where only the threats, or only the lineage, have a look of their own, the section is theirs.
+  // Where only one of the shades, the threats and the lineage has a look of its own, the section is its.
   const lineage = lineageInPicture(opts.wholeDocument ?? template, byId);
   const threatRows = threatLegend(threatened);
-  const stylesTitle = ruleRows.length || (threatRows.length && lineage.length) ? "STYLES" : lineage.length ? "LINEAGE" : "THREATS";
-  ruleRows.push(...threatRows, ...lineageLegend(lineage.length));
+  const stylesTitle = looksTitle([[ruleRows.length > 0, "Styles"], [shaded.nodes.size > 0, `Shaded by ${shaded.label}`], [threatRows.length > 0, "Threats"], [lineage.length > 0, "Lineage"]]).toUpperCase();
+  ruleRows.push(...shadeLegend(shaded, !ruleRows.length && !threatRows.length && !lineage.length), ...threatRows, ...lineageLegend(lineage.length));
   /** A node's rule look; on a drilled level, a stand-in's is that of the node it is of, as on the canvas. */
   const ruleOf = (id: string) => ruled.nodes.get(isGhostNodeId(id) ? ghostSourceId(id) : id);
   // The key to the notation, when the document asks for it (read from the
@@ -3144,7 +3148,9 @@ export function emitTemplate(
       pillX += pillW(p.label) + 4;
     }
     if (drillCount) {
-      const x = pillWidths.length ? pillX + 1 : rowLeft + (pillRun ? pillRunW + 5 : 0);
+      // Alone on a marketing card's top row, under a badge on that corner, it takes the row's other end, as on the canvas.
+      const clear = skin.marketing && !!rule?.badges.length && !pillRun && !pillWidths.length;
+      const x = clear ? textX + textW - drillW : pillWidths.length ? pillX + 1 : rowLeft + (pillRun ? pillRunW + 5 : 0);
       pushDrillBadge(drillCount, x, pillY, eyebrowFont, dim);
     }
     titleLines.forEach((line, i) =>
@@ -3749,7 +3755,7 @@ export function emitTemplate(
           cmds.push({
             op: "path",
             d,
-            ...(sw.fill ? { fill: sw.fill, fillAlpha: 0.35 * alpha } : {}),
+            ...(sw.fill ? { fill: sw.fill, fillAlpha: sw.fillOpacity ?? 0.35 * alpha } : {}),
             ...(sw.borderStyle === "none"
               ? {}
               : {

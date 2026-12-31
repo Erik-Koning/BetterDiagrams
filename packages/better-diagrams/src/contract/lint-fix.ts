@@ -36,9 +36,10 @@ export function applyLintFix(doc: DiagramTemplate, fix: LintFix, options: LintFi
     case "edit": {
       const [nodes, edges] = [fix.nodes ?? {}, fix.edges ?? {}];
       const [hasNode, hasEdge] = [doc.nodes.some((n) => Object.hasOwn(nodes, n.id)), doc.edges.some((e) => Object.hasOwn(edges, e.id))];
-      if (!hasNode && !hasEdge) return doc;
+      if (!hasNode && !hasEdge && !fix.settings) return doc;
       return {
         ...doc,
+        ...(fix.settings ? { settings: changed(doc.settings ?? {}, fix.settings) } : {}),
         ...(hasNode ? { nodes: doc.nodes.map((n) => changed<DiagramNode>(n, Object.hasOwn(nodes, n.id) ? nodes[n.id] : undefined)) } : {}),
         ...(hasEdge ? { edges: doc.edges.map((e) => changed<DiagramEdge>(e, Object.hasOwn(edges, e.id) ? edges[e.id] : undefined)) } : {}),
       };

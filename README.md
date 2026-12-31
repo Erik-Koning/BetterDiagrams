@@ -954,6 +954,9 @@ VS Code extension), each a document edit like the fold:
 - **`lineage`** — `"hide"`, the default and never stored. `"show"` (**View → Show lineage**) draws the
   document's [column lineage](#data-model-analysis), a dashed line from row to row, on the canvas and in
   every export.
+- **`shade`** — off when absent. `{ "by": "data.incidents" }` (**View → Shade by …**) shades the boxes by a
+  number they have, with a key, on the canvas and in every export. See
+  [Hotspots](#hotspots-what-to-work-on-first).
 
 Another there, **`boundaryView`**, is how the inside of a box shows what is round it: as a map, as
 icons and names close in (`"focus"`), or as a card a side (`"summary"`). **`inferBoundary`** (`true`,
@@ -1915,7 +1918,8 @@ The one to start with is long both ways, and a sentence above the table says so:
 service: incidents 9, and 6 of the 11 others rely on it. Search has the most (12), but only 3 rely on
 it.”* Point at a row and what relies on it lights up, named, with what does so only through something
 else. **Show** goes to it in the diagram; **⊞** ranks what is inside it. Open
-`templates/examples/where-to-start.json` to try it.
+`templates/examples/where-to-start.json` to try it, or `numbers-inside.json`, where only the innermost boxes
+have numbers and the diagram is shaded by them.
 
 It is the same question for anything with parts that lean on each other, so nothing in it is about
 incidents:
@@ -1932,6 +1936,21 @@ incidents:
   each value is typed into its row, an ordinary edit with undo; the rows stand still while you type.
   With none, the level is compared by its lines, and the sentence claims no more than that. An element
   nobody has given a number has a dash, which isn't a zero, and no rank.
+- **A box with no number of its own** shows its parts', however deep they are, marked *total of 3*: give the
+  numbers to the innermost boxes and every level above has them. Shares, ages, scores and coverage are averaged
+  over all the parts instead of added up; **Its parts are** says which when the name misleads. Type one over it
+  and it is the box's own; clear it and the parts' is back.
+- **From a CSV…** brings a table of numbers in: a row for each element, by its id or its name, under headings
+  such as *Service, Incidents, Coverage*. It shows what each column would change and which rows match nothing
+  before a word of the document does, and it is one Undo. A copied table can be pasted into the view, and a
+  `.csv` dropped on the canvas or opened from Import. `$1,250`, `82%`, `1.200,50` and `;`-separated files are read
+  as what they say. From a terminal: `better-diagrams import numbers.csv --into docs/Context.json`, which changes
+  nothing while a row matches nothing, unless `--partial` says to.
+- **Shade the diagram** colours each box by the number, the worse the darker, with the number on it and a key:
+  on the canvas and in every picture, deck and page. It is **View → Shade by …** too, and off until asked for.
+  `settings.shade` is what it sets: `{ "by": "data.incidents" }`, with `"worse": "low" | "high"` and
+  `"parts": "total" | "average"` where the number's name would be read the wrong way. A box drawn open round its
+  parts isn't shaded: they are.
 - **What relies on it** is everything that would feel it, near or far, once each: through a group's
   own lines, through parts inside each box, and outside the level when you have opened a box. People
   count here and aren't ranked.
@@ -1943,7 +1962,8 @@ incidents:
   place to start looking, not a measurement: it knows how much relies on something, not how badly.
 
 It is a view like the hierarchy: choosing it edits nothing, and picture exports are still of the
-diagram (**Download CSV** takes the table). `controls={{ hotspots: false }}` takes the button away. In
+diagram (**Download CSV** takes the table, and so does `better-diagrams export --as hotspots-csv`, of any
+level). `better-diagrams check` says where to start for a diagram that has numbers. `controls={{ hotspots: false }}` takes the button away. In
 code, from `@mosphere/better-diagrams/contract`, for a report or an agent:
 
 ```ts
@@ -1953,6 +1973,10 @@ const view = hotspotView(doc, { number: "data.incidents" });
 hotspotHeadline(view);            // "Start with Token service: …"
 view.rows[0].reach;               // ids of everything that relies on it, nearest first
 ```
+
+`documentNumbers(doc)` gives any box's number, its own or its parts'; `readNumbers(csv, doc)`,
+`numbersNotes(read)` and `applyNumbers(doc, read)` are the import; `shadeMarks(doc, drawnIds)` says how a
+picture of those boxes is shaded.
 
 ## Data models: rows, keys, and cardinality
 
@@ -2915,6 +2939,7 @@ derived from the active `theme`, so a light-mode app exports light images automa
 | `tasks-csv`, `tasks-md` | `.csv`, `.md` | a plan's tasks, or a report on it |
 | `people-csv` | `.csv` | everybody in an organisation chart, with their job, team and manager |
 | `threats-csv` | `.csv` | every [threat](#threats): what it is on, how bad, what was decided and why |
+| `hotspots-csv` | `.csv` | the [ranking](#hotspots-what-to-work-on-first): each box's number, how many rely on it, and what they are |
 | `pptx`, `html` | `.pptx`, `.html` | the deck and the page below |
 
 Mermaid draws one level; the boxes inside others are named in the message that follows, and `markdown` has every level.
@@ -3955,6 +3980,7 @@ npx @mosphere/better-diagrams check docs/*.json --fix              # and make ea
 npx @mosphere/better-diagrams render docs/Context.json             # a picture of it: docs/Context.png
 npx @mosphere/better-diagrams import docs/flow.mmd                 # Mermaid, BPMN, DBML, Prisma, SQL… as a diagram: docs/flow.json
 npx @mosphere/better-diagrams import notes.md --as mind-map        # an indented list as a diagram: notes.json
+npx @mosphere/better-diagrams import numbers.csv --into docs/Context.json  # a table's numbers onto its boxes
 npx @mosphere/better-diagrams export docs/Context.json --as mermaid  # and out again: docs/Context.mmd
 npx @mosphere/better-diagrams compare docs/Context.json            # it arranged up to four ways, side by side
 npx @mosphere/better-diagrams docs/Context.json --vscode           # open it in VS Code, not the browser
@@ -4023,7 +4049,7 @@ line's ends, a line having no position of its own; one naming nothing at all (a 
 whole document, like the example below) leaves the view where it is. Built-in rules: unconnected components,
 synchronous cycles, external systems reaching datastores directly (error), partially-missing
 team ownership, unlabeled cross-team edges, and active components depending on
-deprecated/retired ones. Hosts add or remove rules through the registry:
+deprecated/retired ones, and shading by a number nothing has (`shade-number`, with a fix). Hosts add or remove rules through the registry:
 
 ```js
 registry={{ lintRules: {

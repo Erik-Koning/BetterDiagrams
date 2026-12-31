@@ -51,6 +51,7 @@ export {
   BOUNDARY_VIEWS,
   NODE_LABEL_MODES,
   ASSIGNEE_DISPLAYS,
+  PARTS_TOGETHER,
   EDGE_COLOR_HEX,
   EDGE_DASH,
   KIND_DEFAULT_SIZE,
@@ -787,7 +788,12 @@ export {
   hotspotView,
   isHotspotNumberEditable,
   setHotspotValue,
+  setHotspotValues,
 } from "./hotspots";
+// The numbers themselves, a box's own or its parts' together; a spreadsheet of them read in; and the boxes shaded by one.
+export { documentNumbers, hasNumbers, type DocumentNumbers, type NumberDocument, type NumberKinds } from "./numbers";
+export { applyNumbers, isNumberTable, numbersAllRead, numbersNotes, readNumbers, type NumbersColumn, type NumbersRead } from "./import/numbers-csv";
+export { SHADE_COLOR, shadeLegend, shadeMarks, withShade, type ShadeMark, type ShadeMarks, type ShadeStep } from "./shade";
 export type { HotspotArrows, HotspotNumber, HotspotOptions, HotspotOrder, HotspotRow, HotspotView } from "./hotspots";
 // Building a level as a hierarchy, the view's own edits as pure functions: a
 // box out from another along the flow, a box beside one fed by what feeds

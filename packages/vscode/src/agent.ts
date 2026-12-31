@@ -29,6 +29,7 @@ export {
   formatFor,
   importReport,
   importSource,
+  isNumberTable,
   optionLines,
   standingOf,
   svgToPng,
@@ -79,6 +80,7 @@ export const drawDiagram = here(tools.drawDiagram);
 export const compareLayouts = here(tools.compareLayouts);
 export const importDiagrams = here(tools.importDiagrams);
 export const planImport = here(tools.planImport);
+export const fileNumbers = here(tools.fileNumbers);
 export const formatsOf = here(tools.formatsOf);
 export const exportDiagram = here(tools.exportDiagram);
 

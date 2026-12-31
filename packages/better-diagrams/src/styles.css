@@ -3355,7 +3355,7 @@ input.as-node__captiontext {
   border: var(--as-legend-border-width, 1px) var(--as-legend-border-style, solid)
     var(--as-legend-border, color-mix(in srgb, var(--as-text-dim) 60%, transparent));
   border-radius: 3px;
-  background: color-mix(in srgb, var(--as-legend-fill, transparent) 35%, var(--as-surface));
+  background: color-mix(in srgb, var(--as-legend-fill, transparent) var(--as-legend-fill-share, 35%), var(--as-surface));
   box-shadow: 0 0 0 var(--as-legend-ring-width, 0) var(--as-legend-ring, transparent);
   opacity: var(--as-legend-opacity, 1);
 }
@@ -9767,6 +9767,15 @@ input.as-brief__name {
   font-family: var(--as-font);
 }
 
+/* With no kind's name before it the row is this mark alone, in the corner a
+   rule's badges hang over: on a full card one covered the other. */
+.as-root--marketing .as-node:has(> .as-node__rulebadges) .as-node__kind:has(.as-node__drill) {
+  display: flex;
+}
+.as-root--marketing .as-node:has(> .as-node__rulebadges) .as-node__drill {
+  margin-left: auto;
+}
+
 /* ── Groups ── */
 
 .as-root--marketing .as-group:not(.as-lane) {
@@ -12352,6 +12361,20 @@ button.as-gatepanel__task:hover {
   border: 1px solid var(--as-border);
   border-radius: var(--as-radius-sm);
   background: var(--as-surface-2);
+}
+/* What the parts make together isn't typed here, so it reads as shown and not as entered; it is as legible as one that is. */
+.as-hotspots__input::placeholder {
+  color: var(--as-text-dim);
+  font-style: italic;
+  opacity: 1;
+}
+.as-hotspots__table--made .as-hotspots__number .as-hotspots__track {
+  width: calc(100% - 182px);
+}
+.as-hotspots__of {
+  color: var(--as-text-dim);
+  font-size: 0.75rem;
+  white-space: nowrap;
 }
 .as-hotspots__input[aria-invalid] {
   border-color: var(--as-danger);

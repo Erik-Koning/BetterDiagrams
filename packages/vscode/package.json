@@ -663,8 +663,8 @@
           "better-diagrams",
           "diagrams"
         ],
-        "userDescription": "Make a diagram from Mermaid, PlantUML, BPMN, DBML, Prisma, SQL, dbt, a CSV of tasks or of people, a Markdown page or an indented list.",
-        "modelDescription": "Makes a new diagram from a file or a text in another format: Mermaid, PlantUML, BPMN 2.0, DBML, Prisma schema, SQL schema, dbt manifest, Task list (CSV), People list (CSV), Markdown with diagrams in it, and an indented list. Use it rather than redrawing one by hand: it keeps names, links, groups, colours and the kind of each box, places everything, and lists by line what couldn't be brought. A Markdown file may hold several diagrams: each becomes a file. Never writes over a file.",
+        "userDescription": "Make a diagram from Mermaid, PlantUML, BPMN, DBML, Prisma, SQL, dbt, a CSV of tasks or of people, a Markdown page or an indented list; or put a CSV of numbers on the boxes of one.",
+        "modelDescription": "Makes a new diagram from a file or a text in another format: Mermaid, PlantUML, BPMN 2.0, DBML, Prisma schema, SQL schema, dbt manifest, Task list (CSV), People list (CSV), Markdown with diagrams in it, and an indented list. Use it rather than redrawing one by hand: it keeps names, links, groups, colours and the kind of each box, places everything, and lists by line what couldn't be brought. A Markdown file may hold several diagrams: each becomes a file. Never writes over a file. With into it does something else: a table of numbers (CSV: a row for each box, by its id or name, and columns such as incidents, cost or coverage) goes onto the boxes of the diagram you name, to rank and shade them by; when a row matches nothing it says which and changes nothing, unless partial is true.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -674,7 +674,7 @@
             },
             "text": {
               "type": "string",
-              "description": "The source itself, instead of file: a Mermaid diagram, SQL, an indented list."
+              "description": "The source itself, instead of file: a Mermaid diagram, SQL, an indented list, a table."
             },
             "to": {
               "type": "string",
@@ -697,7 +697,15 @@
             "label": {
               "type": "string",
               "description": "For a list: what is in the middle, or the problem."
-            }
+            },
+              "into": {
+                "type": "string",
+                "description": "For a table of numbers: the diagram .json whose boxes they are about. It is changed; nothing else is written."
+              },
+              "partial": {
+                "type": "boolean",
+                "description": "With into: true to bring in what matches, though some rows or cells of the table do not. Default false."
+              }
           }
         }
       },
@@ -712,7 +720,7 @@
           "diagrams"
         ],
         "userDescription": "Write a diagram as Mermaid, Markdown, PlantUML, BPMN, SQL, DBML, a task or field list, PowerPoint or a web page.",
-        "modelDescription": "Writes a diagram in another format: mermaid (the type that suits the diagram: flow chart, ER, class, state, Gantt, mind map, quadrant, journey or sequence), markdown (a page with a Mermaid diagram for each level), plantuml (likewise the type that suits it: classes, entities, states, use cases, components, a mind map, a WBS for an organisation chart, a sequence, and C4 for a system), bpmn (a process, with its drawing), sql or dbml (a data model's tables and keys), tasks-csv, tasks-md, people-csv (who reports to whom), threats-csv (what threatens each box and line, and what was decided), dictionary-md, dictionary-csv, pptx (a deck with a slide per level) or html (an interactive page). Without to, answers with the text, to paste into a README or a pull request. Mermaid, PlantUML and BPMN carry, in comments and attributes, what the format has no words for, so import_better_diagram gives the same diagram back: leave those lines in.",
+        "modelDescription": "Writes a diagram in another format: mermaid (the type that suits the diagram: flow chart, ER, class, state, Gantt, mind map, quadrant, journey or sequence), markdown (a page with a Mermaid diagram for each level), plantuml (likewise the type that suits it: classes, entities, states, use cases, components, a mind map, a WBS for an organisation chart, a sequence, and C4 for a system), bpmn (a process, with its drawing), sql or dbml (a data model's tables and keys), tasks-csv, tasks-md, people-csv (who reports to whom), threats-csv (what threatens each box and line, and what was decided), hotspots-csv (every box by the number it has, the worst first, with what relies on it), dictionary-md, dictionary-csv, pptx (a deck with a slide per level) or html (an interactive page). Without to, answers with the text, to paste into a README or a pull request. Mermaid, PlantUML and BPMN carry, in comments and attributes, what the format has no words for, so import_better_diagram gives the same diagram back: leave those lines in.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -733,6 +741,7 @@
                 "tasks-md",
                 "people-csv",
                 "threats-csv",
+                "hotspots-csv",
                 "dictionary-md",
                 "dictionary-csv",
                 "pptx",
@@ -750,7 +759,7 @@
             },
             "level": {
               "type": "string",
-              "description": "For mermaid and plantuml: the id of a box to write the inside of. Default: the top level."
+              "description": "For mermaid, plantuml and hotspots-csv: the id of a box to write the inside of. Default: the top level."
             },
             "theme": {
               "type": "string",
