@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- **Export → Boundary maps (.xlsx)**, under **Data & specification**: an Excel sheet with a titled section for each
+  box or group that has a boundary map, and its sources, APIs and technology as rows.
+
 ## 0.10.0 — 2026-12-29
 
 - **Agents can look at a diagram.** `#betterDiagramsRender` gives the agent a picture of a file, and

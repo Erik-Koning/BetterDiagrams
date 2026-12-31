@@ -36,12 +36,13 @@ import { METHOD_NODE_KINDS } from "./method-kinds";
 // Imports `./registry-types`, not `./registry` — registry.ts imports
 // BUILTIN_EXPORTERS from here, so depending on it directly would be a cycle.
 import type { ExportContext, ExporterDef, ResolvedRegistry } from "./registry-types";
-import { registryValidateOptions } from "./registry-types";
+import { closedKindsOf, registryValidateOptions } from "./registry-types";
 import { emitOptions, emitTemplate, type ExportPalette, type PictureOptions } from "./draw";
 import { taskReportMarkdown, tasksCsv } from "../contract/task-report";
 import { storesFields } from "../contract/coverage";
 import { dataDictionary, dictionaryCsv, dictionaryMarkdown } from "../contract/dictionary";
 import { schemaDiff } from "../contract/schema-diff";
+import { boundaryTable, hasBoundaryTable } from "../contract/boundary-table";
 import { ACTOR_KIND, ICON_KIND, topLevel } from "../contract/c4";
 import { loadIconImages } from "./svg-icon";
 import { buildSchemaReportHtml } from "./schema-report-html";
@@ -643,6 +644,12 @@ function zipEntries(files: ReadonlyMap<string, string>): ZipEntry[] {
 
 
 const PPTX_TYPE = "application/vnd.openxmlformats-officedocument.presentationml.presentation";
+const XLSX_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+
+/** The Export menu's section for what a document specifies, as tables and reports rather than pictures. */
+const SPECIFICATION = "Data & specification";
+
+const boundaryOptions = (registry?: ResolvedRegistry) => (registry ? { containerKinds: registry.containerKinds, closedKinds: closedKindsOf(registry) } : {});
 
 export const BUILTIN_EXPORTERS: Record<string, ExporterDef> = {
   png: {
@@ -755,6 +762,7 @@ export const BUILTIN_EXPORTERS: Record<string, ExporterDef> = {
   "dictionary-md": {
     label: "Data dictionary (.md)",
     hint: "Every table and field, documented — for a wiki or a review",
+    section: SPECIFICATION,
     fullDocument: true,
     available: ({ template }) => template.nodes.some(storesFields),
     run({ template, filename }: ExportContext) {
@@ -765,6 +773,7 @@ export const BUILTIN_EXPORTERS: Record<string, ExporterDef> = {
   "dictionary-csv": {
     label: "Data dictionary (.csv)",
     hint: "A row per field — for a spreadsheet or a catalogue",
+    section: SPECIFICATION,
     fullDocument: true,
     available: ({ template }) => template.nodes.some(storesFields),
     run({ template, filename }: ExportContext) {
@@ -774,6 +783,7 @@ export const BUILTIN_EXPORTERS: Record<string, ExporterDef> = {
   "schema-report": {
     label: "Schema change report (HTML)",
     hint: "What changed against the baseline, column by column, and what breaks",
+    section: SPECIFICATION,
     fullDocument: true,
     available: ({ template, diffBase }) => !!diffBase && template.nodes.some(storesFields),
     run({ template, diffBase, filename, palette }: ExportContext) {
@@ -782,6 +792,25 @@ export const BUILTIN_EXPORTERS: Record<string, ExporterDef> = {
       const label = (id: string) => template.nodes.find((n) => n.id === id)?.label ?? diffBase.nodes.find((n) => n.id === id)?.label ?? id;
       const page = buildSchemaReportHtml({ diff, label, title: `${String(template.meta?.title ?? filename)} — schema changes`, palette });
       return { blob: new Blob([page], { type: "text/html" }), filename: `${filename}-schema-changes.html` };
+    },
+  },
+  "boundary-xlsx": {
+    label: "Boundary maps (.xlsx)",
+    hint: "An Excel sheet — a section per box or group, its sources, APIs and technology as rows",
+    section: SPECIFICATION,
+    // Every map in the document, not the one on screen — and those a reader
+    // sees: whether a map starts from the level above can be their own say.
+    fullDocument: true,
+    dressed: true,
+    available: ({ template, registry }) => hasBoundaryTable(template, boundaryOptions(registry)),
+    // The writer loads when a sheet is asked for, like the deck's.
+    async run({ template, registry, filename }: ExportContext) {
+      const { boundaryXlsx } = await import("./boundary-xlsx");
+      const title = `${String(template.meta?.title ?? filename)} — boundary maps`;
+      return {
+        blob: new Blob([boundaryXlsx(boundaryTable(template, boundaryOptions(registry)), registry, title)], { type: XLSX_TYPE }),
+        filename: `${filename}-boundary-maps.xlsx`,
+      };
     },
   },
   template: {

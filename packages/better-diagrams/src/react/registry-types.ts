@@ -205,15 +205,22 @@ export interface ExporterDef<TDoc = DiagramTemplate> {
    * Draw the document dressed as the screen shows it even with
    * `fullDocument`: the key to the notation a host (`legend="symbols"`) or a
    * viewer turned on, and a read-only viewer's own say on the assignees. A
-   * page of the whole document — the interactive HTML — is still a picture;
-   * a document format never takes the dress, and doesn't set this.
+   * page of the whole document — the interactive HTML — is still a picture,
+   * and the boundary maps sheet lists the maps that viewer sees; a document
+   * format never takes the dress, and doesn't set this.
    */
   dressed?: boolean;
   /**
+   * The titled section of the Export menu it is listed in. Sections come after
+   * everything without one; exporters that name the same section share it.
+   */
+  section?: string;
+  /**
    * Whether the Export menu offers it for this document; absent means always.
    * A data dictionary needs tables; a schema change report needs a baseline.
+   * Asked as the menu opens, with the document `run` would be given.
    */
-  available?(ctx: { template: TDoc; diffBase?: TDoc }): boolean;
+  available?(ctx: { template: TDoc; diffBase?: TDoc; registry?: ResolvedRegistry }): boolean;
   /**
    * Produce a file to download, or return void/undefined if the exporter
    * delivered the result itself (clipboard, postMessage, a network upload).

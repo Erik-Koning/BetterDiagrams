@@ -1848,12 +1848,14 @@ export interface ExporterDef<TDoc = DiagramTemplate> {
     available?(ctx: {
         template: TDoc;
         diffBase?: TDoc;
+        registry?: ResolvedRegistry;
     }): boolean;
     dressed?: boolean;
     fullDocument?: boolean;
     hint?: string;
     label: string;
     run(ctx: ExportContext<TDoc>): ExportResult | void | Promise<ExportResult | void>;
+    section?: string;
 }
 
 // @public (undocumented)

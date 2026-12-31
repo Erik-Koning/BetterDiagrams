@@ -2736,7 +2736,7 @@ Six examples use all of it, in `templates/examples/` by use: `software-factory/a
 
 ## Exports
 
-PNG, PDF, SVG, PowerPoint, template JSON, Content/Layout JSON (the split — see above), React
+PNG, PDF, SVG, PowerPoint, Excel, template JSON, Content/Layout JSON (the split — see above), React
 Flow JSON, Mermaid, and C4-PlantUML ship built in. The
 image formats render from one emitter: `emitTemplate(template, registry, palette, { mode })`
 produces a backend-neutral command list that `renderTemplateToCanvas` and `renderTemplateToSvg`
@@ -2771,6 +2771,16 @@ Each returns the file's bytes. With the title slide, a deck's first level is sli
 arrowheads become PowerPoint's filled ones, crow's feet stand beside their line rather than on
 it, and registered picture icons are left out. A host that hides the hierarchy view can leave
 its deck out of the menu with `exporters: { "pptx-hierarchy": null }`.
+
+**Boundary maps (.xlsx)** is a spreadsheet of what stands round each box, for a review or an
+interface specification: a titled section for every box and group with a boundary map, and in it a row
+for each source, API and technology (and control) with its kind, its description, what its lines say
+(the kind of relationship, for a line without words), their protocol, the part of the box they go to,
+and its status, team and links. It lists every map in the document, as opening
+each box would show it, so it follows **Infer from the level above**, the side something was put on
+and what a level hides. Round an IDEF0 function the rows are inputs, outputs, mechanisms and controls.
+Columns nothing fills are left out. It is in the menu's **Data & specification** section with the data
+dictionary and the schema change report, and is offered once the document has a map.
 
 `mode` is the other half of that: it is the same `"technical" | "marketing"` the editor takes, and
 it dresses the drawing rather than recolouring it — 12px corners, per-kind gradient cards under an
@@ -2846,6 +2856,9 @@ const summary = {
   },
 };
 ```
+
+An exporter that names a `section` is listed under that title, after everything without one;
+`section: "Data & specification"` puts it with the built-in ones there.
 
 ## AI generation
 

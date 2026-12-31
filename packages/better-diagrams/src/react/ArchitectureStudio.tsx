@@ -301,6 +301,7 @@ import {
 } from "../contract/clipboard";
 import { createRegistry } from "./create-registry";
 import { BUILTIN_EXPORTERS, renderTemplateToCanvas, renderTemplateToSvg } from "./exporters";
+import { exportMenuRows } from "./export-menu";
 import { ExportStatesModal, type ExportStatesChoice } from "./ExportStatesModal";
 import { runStateExport, type StateExportFormat } from "./state-export";
 import type { ExportResult, RegistryExtensions, ResolvedRegistry } from "./registry-types";
@@ -7884,6 +7885,21 @@ function StudioInner({
     return result;
   };
 
+  // Some formats only mean something for some documents (a dictionary needs
+  // tables, a change report a baseline). Asked once the menu is open: finding
+  // the boundary maps of a large document is work.
+  const exportMenuOpen = openMenu === "export";
+  const exportRows = useMemo(
+    () =>
+      exportMenuOpen
+        ? exportMenuRows(registry, (exporter) => {
+            const subject = exporter.dressed ? pictureSource(template) : template;
+            return exporter.available?.({ template: subject, registry, ...(activeDiffBase ? { diffBase: activeDiffBase } : {}) }) ?? true;
+          })
+        : [],
+    [exportMenuOpen, registry, template, activeDiffBase, pictureSource],
+  );
+
   const stateAxes = useMemo(() => templateStateAxes(template), [template]);
 
   const runExport = useCallback(
@@ -11817,13 +11833,10 @@ function StudioInner({
                   Selection only ({selectedDocNodeIds.length})
                 </label>
               ) : null}
-              {registry.exporterOrder.map((key) => {
-                const exporter = registry.exporters[key];
-                // Some formats only mean something for some documents (a
-                // dictionary needs tables, a change report a baseline).
-                if (exporter.available && !exporter.available({ template, ...(activeDiffBase ? { diffBase: activeDiffBase } : {}) })) return null;
+              {exportRows.map(({ key, exporter, heading }) => {
                 return (
                   <Fragment key={key}>
+                    {heading ? <div className="as-menu__caption">{heading}</div> : null}
                     <button
                       type="button"
                       role="menuitem"

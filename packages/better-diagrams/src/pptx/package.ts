@@ -26,6 +26,8 @@ export interface Relationship {
   id: string;
   type: string;
   target: string;
+  /** The target is an address rather than a part. */
+  external?: boolean;
 }
 
 export const REL_TYPE = {
@@ -47,7 +49,7 @@ export function relsXml(rels: readonly Relationship[]): string {
   return (
     XML_HEAD +
     `<Relationships xmlns="${REL_NS}">` +
-    rels.map((r) => `<Relationship Id="${esc(r.id)}" Type="${esc(r.type)}" Target="${esc(r.target)}"/>`).join("") +
+    rels.map((r) => `<Relationship Id="${esc(r.id)}" Type="${esc(r.type)}" Target="${esc(r.target)}"${r.external ? ' TargetMode="External"' : ""}/>`).join("") +
     "</Relationships>"
   );
 }

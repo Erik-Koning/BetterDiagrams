@@ -3,6 +3,17 @@
 All notable changes to `@mosphere/better-diagrams`. The public API is pinned in
 `packages/better-diagrams/etc/*.api.md`; a change there is listed here.
 
+## Unreleased
+
+### Added
+
+- **Export → Boundary maps (.xlsx)**: an Excel sheet with a titled section for each box or group that has a
+  boundary map, and its sources, APIs and technology as rows, each with its kind, description, relationship,
+  protocol and what it connects to.
+- **Sections in the Export menu.** The new export, the data dictionary and the schema change report are together
+  under **Data & specification**, at the end. An exporter of your own joins a section by naming it (`section`), and
+  its `available` is given the registry too.
+
 ## 0.10.0 — 2026-12-29
 
 ### Added

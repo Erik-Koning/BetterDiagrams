@@ -209,6 +209,14 @@ describe("ArchitectureStudio", () => {
     expect(within(menu).queryByText("PDF document")).not.toBeInTheDocument();
   });
 
+  it("lists what specifies the document in a section of its own, after a host's formats", async () => {
+    const user = userEvent.setup();
+    mount(<ArchitectureStudio defaultValue={EXAMPLE_TEMPLATE} registry={{ exporters: { terraform: { label: "Terraform", run: () => undefined } } }} />);
+    await user.click(screen.getByRole("button", { name: "Export" }));
+    const labels = [...screen.getByRole("menu").querySelectorAll(".as-menu__label, .as-menu__caption")].map((el) => el.textContent);
+    expect(labels.slice(labels.indexOf("Terraform"))).toEqual(["Terraform", "Data & specification", "Boundary maps (.xlsx)"]);
+  });
+
   it("runs a custom exporter with the live template", async () => {
     const user = userEvent.setup();
     const run = vi.fn().mockReturnValue(undefined);

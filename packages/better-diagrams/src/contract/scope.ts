@@ -367,6 +367,27 @@ export function levelSides(t: DiagramTemplate, focusId: string, opts: LevelOptio
   return sides;
 }
 
+/** Something beside a level's frame, by its id in the document. */
+export interface LevelNeighbour {
+  nodeId: string;
+  side: LevelSide;
+  /** The document's lines that join it to the level, and the element each goes to there: the box itself, a part of it, or another neighbour. */
+  lines: Array<{ edge: DiagramEdge; to: string }>;
+}
+
+/** Everything beside a level's frame, with what joins it to the level: `levelSides`, and the lines. */
+export function levelNeighbours(t: DiagramTemplate, focusId: string, opts: LevelOptions = {}): LevelNeighbour[] {
+  const lines = levelOf(t, focusId, opts)?.lines ?? [];
+  const real = (id: string) => (isBoundaryNodeId(id) ? focusId : isGhostNodeId(id) ? id.slice(GHOST_NODE_PREFIX.length) : id);
+  return [...levelSides(t, focusId, opts)].map(([id, side]) => ({
+    nodeId: real(id),
+    side,
+    lines: lines.flatMap((line) =>
+      line.source === id || line.target === id ? line.of.map((edge) => ({ edge, to: real(line.source === id ? line.target : line.source) })) : [],
+    ),
+  }));
+}
+
 /** Which side of a level's frame a ghost stands on when nobody has said; undefined when it isn't on the level. */
 export function usualLevelSide(t: DiagramTemplate, focusId: string, ghostId: string, opts: LevelOptions = {}): LevelSide | undefined {
   const level = levelOf(t, focusId, opts);
