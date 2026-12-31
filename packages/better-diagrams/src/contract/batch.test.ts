@@ -850,6 +850,31 @@ describe("collapse", () => {
     expect(back.edges).toHaveLength(3);
   });
 
+  it("keeps the frame's size when the chip is opened on the canvas", () => {
+    // What the chip's own button does: the flag flips on a node still drawn
+    // 180×44, and the document is read back before the canvas is rebuilt.
+    const t = doc();
+    const rf = toReactFlow(t);
+    const nodes = rf.nodes.map((n) => (n.id === "g" ? { ...n, data: { ...n.data, collapsed: false } } : n));
+    const back = fromReactFlow(nodes, rf.edges, { base: t });
+    const g = back.nodes.find((n) => n.id === "g")!;
+    expect(g).toMatchObject({ w: 400, h: 300 });
+    expect("collapsed" in g).toBe(false);
+    expect(back.nodes.find((n) => n.id === "inner")).toMatchObject({ parentId: "g", x: 20, y: 60 });
+  });
+
+  it("closes a frame at the size it was last resized to", () => {
+    // A resize doesn't rebuild the canvas, so `base` still has the size before it.
+    const open = doc();
+    const t = { ...open, nodes: open.nodes.map((n) => (n.id === "g" ? { ...n, collapsed: undefined } : n)) };
+    const rf = toReactFlow(t);
+    const nodes = rf.nodes.map((n) =>
+      n.id === "g" ? { ...n, width: 640, height: 480, data: { ...n.data, collapsed: true } } : n,
+    );
+    const back = fromReactFlow(nodes, rf.edges, { base: t });
+    expect(back.nodes.find((n) => n.id === "g")).toMatchObject({ w: 640, h: 480, collapsed: true });
+  });
+
   it("carries collapse-hidden nodes even in ghost mode", () => {
     // Ghost mode reveals provider-hidden nodes (allNodesPresent) but NOT
     // collapsed children — they must still be carried, or editing while a

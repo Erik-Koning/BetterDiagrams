@@ -114,3 +114,76 @@ test.describe("folding every group", () => {
     await expect(studio.nodeTitled("REST API")).toHaveCount(0);
   });
 });
+
+test.describe("collapsing one group", () => {
+  test("opens again at the size it was resized to, with its contents still inside", async ({ page, studio }, testInfo) => {
+    await studio.goto();
+    await studio.focusEditor();
+    const file = testInfo.outputPath("open.json");
+    await writeFile(file, JSON.stringify({ ...FOLDED, meta: { title: "One group" }, settings: undefined }));
+    await studio.importFile(file);
+    await expect(studio.nodeTitled("REST API")).toBeVisible();
+    const stored = async () => {
+      const { w, h, collapsed } = (await studio.liveDoc()).nodes.find((n) => n.id === "vpc")!;
+      return { w, h, collapsed: !!collapsed };
+    };
+
+    // Pull the frame's corner out first: the size to come back to is the one
+    // on the canvas, not the one the file was opened with.
+    await studio.node("vpc").locator(".as-group__label").click();
+    const corner = (await studio.node("vpc").locator(".react-flow__resize-control.handle.bottom.right").boundingBox())!;
+    const [cx, cy] = [corner.x + corner.width / 2, corner.y + corner.height / 2];
+    await page.mouse.move(cx, cy);
+    await page.mouse.down();
+    await page.mouse.move(cx + 40, cy + 30, { steps: 5 });
+    await page.mouse.move(cx + 80, cy + 60, { steps: 5 });
+    await page.mouse.up();
+    await expect.poll(async () => (await stored()).w).toBeGreaterThan(400);
+    const { w, h } = await stored();
+    expect(h).toBeGreaterThan(240);
+    const frame = (await studio.node("vpc").boundingBox())!;
+
+    await studio.node("vpc").getByRole("button", { name: "Collapse Application VPC" }).click();
+    await expect(studio.nodeTitled("REST API")).toHaveCount(0);
+    await expect.poll(stored).toEqual({ w, h, collapsed: true });
+
+    await studio.node("vpc").getByRole("button", { name: "Expand Application VPC" }).click();
+    await expect(studio.nodeTitled("REST API")).toBeVisible();
+    await expect.poll(stored).toEqual({ w, h, collapsed: false });
+    const again = (await studio.node("vpc").boundingBox())!;
+    expect(again.width).toBeCloseTo(frame.width, 0);
+    expect(again.height).toBeCloseTo(frame.height, 0);
+
+    // Still its box: a nudge inside the frame doesn't put it out on the canvas.
+    // Waits for the move itself, since it was in the group before it too.
+    const api = async () => (await studio.liveDoc()).nodes.find((n) => n.id === "api")!;
+    const before = await api();
+    await studio.dragNode("api", 60, 40);
+    await expect.poll(async () => (await api()).y).toBeGreaterThan(before.y);
+    expect((await api()).parentId).toBe("vpc");
+  });
+
+  test("opens at its own size when a box is dropped on it shut", async ({ studio }, testInfo) => {
+    await studio.goto();
+    await studio.focusEditor();
+    const file = testInfo.outputPath("shut.json");
+    const nodes = FOLDED.nodes.map((n) => (n.id === "vpc" ? { ...n, collapsed: true } : n));
+    await writeFile(file, JSON.stringify({ ...FOLDED, meta: { title: "Shut group" }, settings: undefined, nodes }));
+    await studio.importFile(file);
+    await expect(studio.nodeTitled("Postgres")).toBeVisible();
+    await expect(studio.nodeTitled("REST API")).toHaveCount(0);
+
+    const chip = (await studio.node("vpc").boundingBox())!;
+    const db = (await studio.node("db").boundingBox())!;
+    await studio.dragNode("db", chip.x + chip.width / 2 - (db.x + db.width / 2), chip.y + chip.height / 2 - (db.y + db.height / 2));
+    await expect(studio.toast).toContainText("Moved into Application VPC");
+    await expect(studio.nodeTitled("REST API")).toBeVisible();
+    await expect
+      .poll(async () => {
+        const doc = await studio.liveDoc();
+        const { w, h, collapsed } = doc.nodes.find((n) => n.id === "vpc")!;
+        return { w, h, collapsed: !!collapsed, db: doc.nodes.find((n) => n.id === "db")!.parentId };
+      })
+      .toEqual({ w: 400, h: 240, collapsed: false, db: "vpc" });
+  });
+});

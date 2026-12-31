@@ -1180,6 +1180,8 @@ describe("ArchitectureStudio", () => {
     const expanded = seen.at(-1)!;
     expect(expanded.nodes).toHaveLength(EXAMPLE_TEMPLATE.nodes.length);
     expect(expanded.edges).toHaveLength(EXAMPLE_TEMPLATE.edges.length);
+    // The frame comes back at its own size round its contents, not at the chip's.
+    expect(expanded.nodes.find((n) => n.id === "vpc")).toMatchObject({ w: vpcBox.w, h: vpcBox.h });
   });
 
   it("folds every group from settings.groupContents and offers the toolbar toggle", async () => {

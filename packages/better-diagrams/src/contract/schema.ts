@@ -5461,7 +5461,13 @@ export function fromReactFlow(
     // `folded` is the same chip for the document's reason, with the same
     // stakes: unfolding a whole diagram must not hand back a row of 180×44
     // frames.
-    const baseSize = collapsed || n.data?.folded === true ? baseNodeById.get(n.id) : undefined;
+    //
+    // What counts is how the box was DRAWN, which is what `base` says of it,
+    // not what its flag says by now: the chip's own button flips the flag on
+    // a node still 180×44, and closing a frame flips it on one whose size may
+    // be newer than the document's.
+    const from = baseNodeById.get(n.id);
+    const baseSize = from?.collapsed || n.data?.folded === true ? from : undefined;
     return {
       id: n.id,
       label: n.data?.label ?? n.id,
