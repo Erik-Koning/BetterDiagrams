@@ -9,7 +9,7 @@
  */
 import type { EdgeColor, EdgeHead, EdgeStyle, LayoutDirection } from "../schema";
 import { cssColor, nearestEdgeColor } from "./css-colors";
-import { counted, Ids, type ImportedDiagram } from "./imported";
+import { counted, DEEPEST, Ids, TOO_DEEP, UnreadableDiagram, type ImportedDiagram } from "./imported";
 import { BRACKETS, kindsOf, lookNamed, type MermaidLook } from "./mermaid-shapes";
 import { Looks, cssOf, iconOf, madeOf, mermaidWords, nameAndDescription, rulesOf, type MermaidText } from "./mermaid-text";
 import { lookup } from "../lookup";
@@ -330,6 +330,9 @@ export function readFlow(text: MermaidText): ImportedDiagram {
         const m = /^("[^"]*"|[^\s[]+)\s*\[\s*([\s\S]*?)\s*\]$/.exec(named);
         const name = m ? m[1]! : named;
         let id = mermaidWords(name) || `group-${frames.size + 1}`;
+        let deep = 0;
+        for (let up = open; up; up = up.parent) deep += 1;
+        if (deep >= DEEPEST) throw new UnreadableDiagram(TOO_DEEP, lineAt(at));
         // One inside another of its name is one of its own: a group can't be in itself.
         for (let n = 2, base = id; isOpen(id); n++) id = `${base}-${n}`;
         // Opened again, it still has what it held the first time.

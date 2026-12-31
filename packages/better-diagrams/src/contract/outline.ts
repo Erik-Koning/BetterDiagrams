@@ -102,6 +102,8 @@ function indentOf(line: string): { indent: number; text: string } {
  * Underscores inside a word (`snake_case`) are part of it.
  */
 function plainWords(text: string): string {
+  // Nobody's name for anything, and each mark in it would be looked for to its end.
+  if (text.length > 2000) return text.replace(/\s+/g, " ").trim();
   return text
     .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
     .replace(/`+([^`]*)`+/g, "$1")
@@ -116,8 +118,14 @@ function plainWords(text: string): string {
 
 /** A heading's level and words; null for a line that isn't one. */
 function headingOf(text: string): { level: number; label: string } | null {
-  const match = /^(#{1,6})(?:\s+(.*?))?\s*#*\s*$/.exec(text);
-  return match ? { level: match[1]!.length, label: match[2] ?? "" } : null;
+  const level = /^#{1,6}(?=\s|$)/.exec(text)?.[0].length;
+  if (!level) return null;
+  let label = text.slice(level).trim();
+  // Signs that close it stand apart from its words: the one in "C#" is part of them.
+  let end = label.length;
+  while (label[end - 1] === "#") end -= 1;
+  if (!end || /\s/.test(label[end - 1]!)) label = label.slice(0, end).trim();
+  return { level, label };
 }
 
 /** A list item's words with its bullet, number or checkbox taken off. */
@@ -144,7 +152,7 @@ export function parseOutline(text: string): OutlineItem[] {
   const childrenOf = (parent: OutlineItem | undefined) => (parent ? parent.children : roots);
 
   for (const raw of text.split(/\r\n|\r|\n/)) {
-    const { indent, text: body } = indentOf(raw.replace(/\s+$/, ""));
+    const { indent, text: body } = indentOf(raw.trimEnd());
     if (!body || isFurniture(body)) continue;
     const heading = headingOf(body);
     if (heading) {

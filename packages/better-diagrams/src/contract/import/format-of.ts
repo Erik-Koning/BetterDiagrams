@@ -158,12 +158,16 @@ function formatOf(text: string): DiagramFormat | null {
 
 export const extensionOf = (name: string) => /\.([^./\\]+)$/.exec(name)?.[1]?.toLowerCase() ?? "";
 
+/** A text with one way to end a line: a pattern that starts at each would run on over the ends it doesn't know. */
+export const oneLineEnd = (text: string) => text.replace(/\r\n?|[\u2028\u2029]/g, "\n");
+
 /**
  * Which format a text is in, or null for one that is none of them: a diagram
  * of this editor's own, a list, prose. The file's extension decides where it
  * says something; otherwise what the text looks like.
  */
-export function diagramFormatOf(text: string, name = ""): DiagramFormat | null {
+export function diagramFormatOf(source: string, name = ""): DiagramFormat | null {
+  const text = oneLineEnd(source);
   const by = DIAGRAM_FORMATS.find((f) => (f.extensions as readonly string[]).includes(extensionOf(name)))?.id;
   // Every other kind of XML is called .xml too.
   if (by === "archimate" && !looksLikeArchimateXml(text)) return formatOf(text);

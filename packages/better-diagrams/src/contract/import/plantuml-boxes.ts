@@ -349,7 +349,7 @@ export function readUmlStates(uml: UmlText): ImportedDiagram {
   for (const { text: raw, line } of unfolded(rows)) {
     const say = (text: string) => out.push({ text, line });
     // A history is a state called that: the machine goes back to where it was. In a line's words it is a word.
-    const text = raw.replace(/^[^:]*/, (ends) => ends.replace(/(?:(\w+))?\[H(\*?)\]/g, (_, of = "", deep: string) => {
+    const text = raw.replace(/^[^:]*/, (ends) => ends.replace(/(?<!\w)(\w*)\[H(\*?)\]/g, (_, of = "", deep: string) => {
       const id = `${of}${of ? "_" : ""}history${deep ? "_deep" : ""}`;
       if (!named.has(id)) say(`state "${deep ? "H*" : "H"}" as ${id}`);
       named.add(id);

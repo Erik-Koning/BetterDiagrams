@@ -219,7 +219,7 @@ function statements(tokens: Token[]): Token[][] {
  */
 function withoutDelimiterBlocks(sql: string): { text: string; skipped: Record<string, number> } {
   const skipped: Record<string, number> = {};
-  if (!/^\s*DELIMITER\s/im.test(sql)) return { text: sql, skipped };
+  if (!/^[ \t]*DELIMITER\s/im.test(sql)) return { text: sql, skipped };
   const out: string[] = [];
   let delimiter = ";";
   let block: string[] = [];

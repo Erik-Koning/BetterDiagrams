@@ -11,8 +11,8 @@ import { importArchimateXml } from "./archimate-xml";
 import { importBpmnXml } from "./bpmn-xml";
 import { importDbml } from "./dbml";
 import { importDbt } from "./dbt";
-import { DIAGRAM_FORMATS, blocksOf, diagramFormatOf, diagramIn, extensionOf, type DiagramFormat } from "./format-of";
-import { counted, UnreadableDiagram, type ImportedDiagram, type ImportNote } from "./imported";
+import { DIAGRAM_FORMATS, blocksOf, diagramFormatOf, diagramIn, extensionOf, oneLineEnd, type DiagramFormat } from "./format-of";
+import { counted, DEEPEST, TOO_DEEP, UnreadableDiagram, type ImportedDiagram, type ImportNote } from "./imported";
 import { importMermaid } from "./mermaid";
 import { importPeopleCsv } from "./people-csv";
 import { readPlantUml } from "./plantuml";
@@ -50,7 +50,7 @@ function readIt(format: DiagramFormat, text: string, title: string | undefined):
     case "mermaid":
       return importMermaid(text);
     case "plantuml":
-      return readPlantUml(/^\s*@start/m.test(text) ? text : `@startuml\n${text}\n@enduml`);
+      return readPlantUml(/^[ \t]*@start/m.test(text) ? text : `@startuml\n${text}\n@enduml`);
     case "bpmn":
       return importBpmnXml(text, named);
     case "archimate":
@@ -91,12 +91,10 @@ export function titleFrom(name: string): string | undefined {
  */
 export function readDiagrams(text: string, { name = "" }: { name?: string } = {}): DiagramsRead {
   const read = readAll(text, name);
-  for (const d of read.diagrams) if (d.kind !== "sequence" && deepest(d.doc.nodes) > DEEPEST) throw new UnreadableDiagram(`it has boxes more than ${DEEPEST} deep in one another`);
+  for (const d of read.diagrams) if (d.kind !== "sequence" && deepest(d.doc.nodes) > DEEPEST) throw new UnreadableDiagram(TOO_DEEP);
   return read;
 }
 
-/** Boxes in boxes past which arranging them runs out of room. Nobody draws a tenth of it. */
-const DEEPEST = 300;
 function deepest(nodes: readonly { id: string; parentId?: string | null }[]): number {
   const parent = new Map(nodes.map((n) => [n.id, n.parentId ?? undefined]));
   const depth = new Map<string, number>();
@@ -117,8 +115,10 @@ function deepest(nodes: readonly { id: string; parentId?: string | null }[]): nu
   return most;
 }
 
-function readAll(text: string, name: string): DiagramsRead {
-  const format = diagramFormatOf(text, name);
+function readAll(source: string, name: string): DiagramsRead {
+  const format = diagramFormatOf(source, name);
+  // In JSON a line of its own kind may stand in a name.
+  const text = format === "dbt" ? source : oneLineEnd(source);
   if (!format) {
     if (extensionOf(name).startsWith("m")) throw new UnreadableDiagram("there is no diagram in it: a block that starts with ```mermaid, for one");
     throw new UnreadableDiagram(`it isn't in a format this reads: ${DIAGRAM_FORMATS.map((f) => f.label).join(", ")}`);

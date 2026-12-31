@@ -11,7 +11,7 @@ import { readC4 } from "./c4-text";
 import { plantUmlTypeOf } from "./format-of";
 import { Notes, UnreadableDiagram, type ImportedDiagram } from "./imported";
 import { readSequence } from "./mermaid-sequence";
-import { mermaidWords, type MermaidText } from "./mermaid-text";
+import { mermaidWords, shortGaps, type MermaidText } from "./mermaid-text";
 import { readUmlBoxes, readUmlClasses, readUmlStates, readUmlTables, readUmlTree, type UmlText } from "./plantuml-boxes";
 import { lookup } from "../lookup";
 
@@ -32,7 +32,7 @@ export function readPlantUml(source: string): ImportedDiagram {
   const start = lines.findIndex((l) => /^\s*@start/.test(l));
   const end = lines.findIndex((l, i) => i > start && /^\s*@end/.test(l));
   const all = lines.slice(start + 1, end < 0 ? undefined : end).flatMap((l, i) => (l.trim() ? [{ text: l.trim(), line: start + 2 + i, indent: /^\s*/.exec(l)![0].length }] : []));
-  const rows = all.filter((r) => !r.text.startsWith("'"));
+  const rows = all.flatMap((r) => (r.text.startsWith("'") ? [] : [{ ...r, text: shortGaps(r.text) }]));
   const comments = all.filter((r) => r.text.startsWith("'")).map((r) => ({ text: r.text.slice(1).trim(), line: r.line }));
   const uml: UmlText = { rows, comments, notes };
   if (lines.filter((l) => /^\s*@start/.test(l)).length > 1) notes.add("There is more than one diagram in the file: this is the first");

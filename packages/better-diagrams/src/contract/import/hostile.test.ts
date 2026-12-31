@@ -11,6 +11,7 @@ import { renderTemplateToSvg } from "../../react/exporters";
 import { renderTemplateToMermaid } from "../../react/mermaid";
 import { renderSequenceToMermaid, renderSequenceToPlantUml } from "../../react/sequence-text";
 import { autoLayout } from "../layout";
+import { parseOutline } from "../outline";
 import { lintLayout } from "../layout-lint";
 import { validateTemplate } from "../schema";
 import { validateSequence } from "../sequence";
@@ -42,6 +43,32 @@ describe("a long file", () => {
     soon(() => diagramFormatOf(text, "a.md"));
     soon(() => readDiagrams(text, { name: "a.md" }));
     if (text.startsWith("@")) soon(() => readDiagrams(text.slice(0, 20_000)));
+  });
+
+  const GAP = " ".repeat(20_000);
+  it.each([
+    ...["class A", "A <|-- B", "A : f()"].map((row) => ["Mermaid class", `classDiagram\n${row}${GAP}x`]),
+    ...["state A", "A --> B"].map((row) => ["Mermaid state", `stateDiagram-v2\n${row}${GAP}x`]),
+    ...["A", "A ||--o{ B"].map((row) => ["Mermaid table", `erDiagram\nA ||--o{ B : x\n${row}${GAP}x`]),
+    ...["participant A", "A->>B", "Note over A"].map((row) => ["Mermaid sequence", `sequenceDiagram\nA->>B: hi\n${row}${GAP}x`]),
+    ...["class A", "participant A", "a -> b", "state A", "component A", "[A]", "entity E"].flatMap((row) => ["", "class X\n", "[*] --> A\n"].map((first) => ["PlantUML", `@startuml\n${first}${row}${GAP}x\n@enduml`])),
+  ])("in %s with a gap in a row is read in no time (%#)", (_, text) => {
+    soon(() => readDiagrams(text!));
+  });
+
+  it.each([
+    ["a.puml", `a -> b\n${"\n".repeat(LONG)}b -> a`],
+    ["a.sql", `CREATE TABLE a (id int);\n${"\n".repeat(LONG)}CREATE TABLE b (id int);`],
+    ["a.sql", `CREATE TABLE a (id int);\r${"\r".repeat(LONG)}CREATE TABLE b (id int);`],
+    ["", `@startuml\na -> b\n${"\u2028".repeat(LONG)}`],
+    ["", `@startuml\n[*] --> A\n${"a".repeat(LONG)}\n@enduml`],
+    ["", `flowchart LR\n${"subgraph a\n".repeat(LONG / 11)}`],
+  ])("%s of nothing but line ends, one word or groups without an end is read or refused (%#)", (name, text) => {
+    soon(() => readDiagrams(text, { name }));
+  });
+
+  it.each(["- ", "# ", "# a", "# a #"])("list with one endless row is read: %s", (start) => {
+    for (const of of ["[", " ", "#", " #", "*a ", "[](", "`"]) soon(() => parseOutline(`${start}${of.repeat(LONG / of.length)}b`));
   });
 
   it.each(["<", "<?", "<a ", "<!--", "<![CDATA[", "<!DOCTYPE [", '<a b="', " "])("of %s, none of them closed, is refused", (part) => {

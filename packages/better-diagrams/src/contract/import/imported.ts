@@ -38,6 +38,10 @@ export class UnreadableDiagram extends Error {
   }
 }
 
+/** Boxes in boxes past which arranging them runs out of room. Nobody draws a tenth of it. */
+export const DEEPEST = 300;
+export const TOO_DEEP = `it has boxes more than ${DEEPEST} deep in one another`;
+
 /** "7 boxes and 9 lines", from ["box", 7] and ["line", 9]. What there is none of isn't said. */
 export function counted(...things: ReadonlyArray<readonly [one: string, n: number, many?: string]>): string {
   const said = things.flatMap(([one, n, many]) => (n ? [`${n} ${n === 1 ? one : (many ?? (/(?:x|s|ch|sh)$/.test(one) ? `${one}es` : `${one}s`))}`] : []));

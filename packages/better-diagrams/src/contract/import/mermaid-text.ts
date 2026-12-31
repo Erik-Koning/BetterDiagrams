@@ -36,6 +36,13 @@ const blank = (text: string) => text.replace(/[^\n]/g, " ");
 /** How far in a line starts, a tab counted as four. */
 const indentOf = (line: string) => [.../^[ \t]*/.exec(line)![0]].reduce((n, c) => n + (c === "\t" ? 4 : 1), 0);
 
+/**
+ * A row with its long gaps made short. What a row is told by has parts that
+ * may be missing with any room between them, and tries every way of sharing a
+ * gap out among those: a hundred spaces took seconds. How far in it starts stays.
+ */
+export const shortGaps = (row: string) => row.replace(/(?<=\S)[^\S\n]{5,}/g, "    ");
+
 /** Open up one Mermaid diagram. */
 export function openMermaid(source: string): MermaidText {
   const notes = new Notes();
@@ -52,7 +59,7 @@ export function openMermaid(source: string): MermaidText {
   const comments: Array<{ text: string; line: number }> = [];
   let lines = text.split("\n").map((line, i) => {
     const said = /^\s*%%(.*)$/.exec(line);
-    if (!said) return line;
+    if (!said) return shortGaps(line);
     comments.push({ text: said[1]!.trim(), line: i + 1 });
     return "";
   });
