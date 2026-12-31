@@ -103,11 +103,10 @@ describe("a sequence, with everything one can say", () => {
     expect(told(back.doc as SequenceTemplate)).toEqual(told(FULL));
   });
 
-  it("and from PlantUML, but for the description of the whole, which has no line there", () => {
+  it("and from PlantUML, where a remark says what the whole is about", () => {
     const back = readDiagrams(renderSequenceToPlantUml(FULL)).diagrams[0]!;
     expect(back.notes).toEqual([]);
-    const { description: _d, ...meta } = FULL.meta!;
-    expect(told(back.doc as SequenceTemplate)).toEqual({ ...told(FULL), meta });
+    expect(told(back.doc as SequenceTemplate)).toEqual(told(FULL));
   });
 
   it("in the words each language has for who is made and who is ended", () => {
