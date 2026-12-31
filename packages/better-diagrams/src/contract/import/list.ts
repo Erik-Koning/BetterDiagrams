@@ -6,6 +6,7 @@
 import { newTree, treeStyleNamed, treeWords } from "../tree-edit";
 import { addOutline, parseOutline, type OutlineItem } from "../outline";
 import { EMPTY_TEMPLATE, type DiagramTemplate } from "../schema";
+import { beginsAsJson } from "./format-of";
 import { counted, type ImportedDiagram } from "./imported";
 
 /** What a list can be drawn as. */
@@ -25,6 +26,8 @@ const all = (items: readonly OutlineItem[]): number => items.reduce((sum, item) 
 
 /** The list as a diagram, or null when there is none in the text. */
 export function readList(text: string, { as = "mind-map", label, title, containerKinds }: ListOptions = {}): (ImportedDiagram & { kind: "architecture"; items: number }) | null {
+  // A document that was cut short is no list of its own lines.
+  if (beginsAsJson(text)) return null;
   const items = parseOutline(text);
   if (!items.length) return null;
   const kinds = containerKinds ? { containerKinds } : {};

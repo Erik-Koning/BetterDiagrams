@@ -6,6 +6,7 @@
  * Pure: a host's import and export commands wrap it, and write the files.
  */
 import { NO_BOUNDARY_MAPS } from "../contract/boundary-table";
+import { beginsAsJson } from "../contract/import/format-of";
 import { DIAGRAM_FORMATS, diagramFormatOf, noteText, readDiagrams, titleFrom } from "../contract/import/read";
 import { UnreadableDiagram } from "../contract/import/imported";
 import { placeImported } from "../contract/import/place";
@@ -80,7 +81,7 @@ export function importDiagrams(host: AgentHost, name: string, text: string, requ
         raw = JSON.parse(text);
       } catch {
         // Not JSON after all: a list of [links](…), perhaps.
-        return list();
+        return beginsAsJson(text) ? { report: `${called} is JSON that breaks off or has a slip in it, so nothing can be read from it.` } : list();
       }
       return { report: isDiagram(raw) ? `${called} is a diagram already: it needs no importing.` : `${called} is JSON, and neither a diagram nor a dbt manifest.` };
     }

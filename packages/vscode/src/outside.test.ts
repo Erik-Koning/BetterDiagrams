@@ -67,6 +67,15 @@ describe("a path outside the workspace", () => {
     expect(await asked("import_better_diagram", { file: "/tmp/a.mmd" })).toBe(write);
   });
 
+  it("is no more asked about than a hidden file inside it, which is a program's settings", async () => {
+    for (const to of [".mcp.json", ".vscode/settings.json", "docs/../.claude/settings.json", "/work/shop/.mcp.json"]) {
+      expect(await asked("import_better_diagram", { file: "a.mmd", to }), to).toBe("Write a hidden file?");
+      expect(await asked("export_better_diagram", { file: "a.json", to }), to).toBe("Write a hidden file?");
+    }
+    expect(await asked("import_better_diagram", { file: "/tmp/a.mmd", to: ".mcp.json" })).toBe("Write a hidden file?");
+    expect(await asked("import_better_diagram", { file: "a.mmd", to: "./docs/v1.2/a.json" })).toBeUndefined();
+  });
+
   it("is asked about before it is read, and one inside isn't", async () => {
     expect(await asked("export_better_diagram", { file: "../a.json", as: "mermaid" })).toBe("Read a file outside the workspace?");
     expect(await asked("import_better_diagram", { file: "/tmp/a.mmd", to: "a.json" })).toBe("Read a file outside the workspace?");

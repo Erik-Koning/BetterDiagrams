@@ -113,6 +113,7 @@ import { ChartFields, ChartValueFields } from "./chart-inspector";
 import { markerPath, validateMarkers, type NodeMarker } from "../contract/markers";
 import type { NodeGate } from "../contract/gates";
 import type { StateEvent } from "../contract/events";
+import { lookup } from "../contract/lookup";
 
 const EMPTY_NAMES: readonly string[] = [];
 
@@ -3140,11 +3141,11 @@ export function EdgeInspector({
                 .filter(offered)
                 .map((id) => ({
                   value: id,
-                  label: registry.relationKinds[id]?.label ?? id,
+                  label: lookup(registry.relationKinds, id)?.label ?? id,
                   title: registry.relationKinds[id]?.description,
                 })),
               // A kind the document names that nobody registered stays pickable rather than reading as "none".
-              ...(!relation.mixed && relation.value && !registry.relationKinds[relation.value]
+              ...(!relation.mixed && relation.value && !lookup(registry.relationKinds, relation.value)
                 ? [{ value: relation.value, label: relationDef(registry, relation.value).label }]
                 : []),
             ]}
@@ -3153,7 +3154,7 @@ export function EdgeInspector({
               // Line by line: what comes off is what that line wore of its last kind.
               for (const e of edges) {
                 const was = (e.data ?? {}) as DiagramEdgeData;
-                const prev = was.relation ? registry.relationKinds[was.relation] : undefined;
+                const prev = lookup(registry.relationKinds, was.relation);
                 const ends = kindOf ? { source: kindOf(e.source) ?? "", target: kindOf(e.target) ?? "" } : undefined;
                 onPatch([e.id], { relation: id, ...relationChange(was, relationDef(registry, id), prev, ends) });
               }

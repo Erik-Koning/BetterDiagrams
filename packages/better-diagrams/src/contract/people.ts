@@ -18,7 +18,20 @@ export interface PersonWords {
   status?: "planned";
 }
 
-const vacant = (name: string) => NOBODY.test(name.trim());
+/** Whether a name is of a post nobody is in: "Vacant", "TBH". */
+export const vacant = (name: string) => NOBODY.test(name.trim());
+
+/**
+ * A name as it is said: "Ruiz, Ana" is "Ana Ruiz", and "King, Jr., Martin" is
+ * "Martin King, Jr.". What comes after a name for good stays after it, so
+ * "Sam Lee, PhD" is what it was.
+ */
+export function spokenName(name: string): string {
+  const [first = "", ...rest] = name.replace(/\s+/g, " ").split(",").map((part) => part.trim()).filter(Boolean);
+  const own = rest.filter((part) => !OF_NAME.test(part));
+  if (own.length > 1) return name.trim();
+  return [own.length ? `${own[0]} ${first}` : first, ...rest.filter((part) => OF_NAME.test(part))].join(", ");
+}
 
 /** A name, a job, or both from one line. A line with nothing between the two is a name. */
 export function readPerson(line: string): PersonWords {

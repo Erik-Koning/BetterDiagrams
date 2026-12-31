@@ -14,6 +14,7 @@ import type { StyleRule } from "../contract/style-rules";
 import { DEFAULT_ZONE_OPACITY, ownVocabulary } from "../contract/schema";
 import type { DiagramZone } from "../contract/zones";
 import type { LintRuleDef } from "../contract/lint";
+import { lookup } from "../contract/lookup";
 import { FALLBACK_RELATION, type RelationKindDef } from "../contract/relations";
 // `shapes.ts` imports only TYPES from this module, so the pair is a
 // type-level cycle that erases at build time, not a runtime one.
@@ -417,7 +418,7 @@ export function everyRelation(registry: Pick<ResolvedRegistry, "relationKinds" |
  * legend rather than vanishing from it.
  */
 export function relationDef(registry: ResolvedRegistry, relation: string): RelationKindDef {
-  return registry.relationKinds[relation] ?? { ...FALLBACK_RELATION, label: titleCase(relation) };
+  return lookup(registry.relationKinds, relation) ?? { ...FALLBACK_RELATION, label: titleCase(relation) };
 }
 
 /** "render" → "Render", "my-cloud" → "My Cloud". Ids are slugs; names are not. */

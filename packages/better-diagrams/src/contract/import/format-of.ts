@@ -158,6 +158,9 @@ function formatOf(text: string): DiagramFormat | null {
 
 export const extensionOf = (name: string) => /\.([^./\\]+)$/.exec(name)?.[1]?.toLowerCase() ?? "";
 
+/** Whether a text is JSON, or begins as it: `{"…`, `[{`, `["…`. A list of [links](…) or of [x] boxes isn't. */
+export const beginsAsJson = (text: string) => /^\uFEFF?\s*(?:\{\s*(?:["}]|$)|\[\s*(?:\{|"))/.test(text);
+
 /** A text with one way to end a line: a pattern that starts at each would run on over the ends it doesn't know. */
 export const oneLineEnd = (text: string) => text.replace(/\r\n?|[\u2028\u2029]/g, "\n");
 

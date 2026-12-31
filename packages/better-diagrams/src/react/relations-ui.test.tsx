@@ -64,6 +64,8 @@ describe("registry", () => {
     expect(relationDef(crm, "composition")).toMatchObject({ label: "Master-detail", style: "solid", color: "rose", endHead: "diamond-filled" });
     expect(relationDef(crm, "reference").label).toBe("Lookup");
     expect(crm.relationOrder).toEqual(["composition", "aggregation", "reference", "hierarchy", "polymorphic", "generalization", "dependency", "ownership"]);
+    // A word every object answers to is a name like any other.
+    for (const word of ["constructor", "toString", "__proto__"]) expect(relationDef(plain, word), word).toMatchObject({ style: "dashed", color: "slate", label: expect.any(String) });
     // Unregistered: named after its id, drawn as the plain reference line.
     expect(relationDef(plain, "many-to-many")).toMatchObject({ label: "Many To Many", style: "dashed", color: "slate" });
   });

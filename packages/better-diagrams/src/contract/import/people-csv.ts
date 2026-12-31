@@ -9,7 +9,7 @@
  * list can be written out again.
  */
 import { csvText } from "../csv";
-import { readPerson } from "../people";
+import { readPerson, spokenName, vacant as nobody } from "../people";
 import { foldToLevel } from "../tree-edit";
 import { CONTAINER_KINDS, validateTemplate, type DiagramNode, type DiagramTemplate } from "../schema";
 import { PERSON_KIND, TREE_STYLES, topicsOf, treesOf } from "../trees";
@@ -59,12 +59,7 @@ export function looksLikePeopleCsv(text: string): boolean {
 }
 
 /** A name as two files may each write it: "Ruiz, Ana" is "ana ruiz". */
-const nameKey = (name: string) =>
-  name
-    .replace(/^([^,]+),\s*([^,]+)$/, "$2 $1")
-    .toLowerCase()
-    .replace(/\s+/g, " ")
-    .trim();
+const nameKey = (name: string) => spokenName(name).replace(/,/g, " ").toLowerCase().replace(/\s+/g, " ").trim();
 const NONE = /^(-+|–|—|n\/?a|none|null|no one|nobody|self|top|0)$/i;
 const VACANT = /^(vacant|vacancy|open|unfilled|planned|to hire|hiring|yes|true)$/i;
 /** Under "Filled", where "yes" says the opposite. */
@@ -107,8 +102,9 @@ export function importPeopleCsv(text: string, { title }: { title?: string } = {}
       if (row.some((c) => c.trim())) notes.add("a row with no name and no job was left out", line);
       return;
     }
-    // "Ruiz, Ana" is a name here, where the job has a column of its own.
-    const said = columns.has("job") ? { ...readPerson(written.replace(/^([^,]+),\s*([^,]+)$/, "$2 $1").replace(/[,:|()[\]–—]| - /g, " ").trim() || "Vacant") } : readPerson(written || "Vacant");
+    // Where the job has a column of its own, all of this one is the name: "Ruiz, Ana", "Ana (Annie) Ruiz".
+    const name = spokenName(written);
+    const said = !columns.has("job") ? readPerson(written || "Vacant") : !name || nobody(name) ? readPerson("Vacant") : { label: name, description: "", status: undefined };
     const vacant = said.status === "planned" || VACANT.test(cell(row, "status")) || UNFILLED.test(cell(row, "filled"));
     const number = cell(row, "id");
     const email = cell(row, "email").toLowerCase();

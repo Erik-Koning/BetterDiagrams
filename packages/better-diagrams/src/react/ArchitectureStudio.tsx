@@ -358,6 +358,7 @@ import { wayOut } from "../contract/through";
 import { BOUNDARY_VIEW_TEXT, LevelAbsent, LevelAddControls, LevelPickBar, LevelPlaceControl, levelSideText } from "./LevelControls";
 import { levelDrift, useLevelAdding, type LevelPick } from "./use-level-adding";
 import { useTreeEditing } from "./use-tree-editing";
+import { lookup } from "../contract/lookup";
 import { addOutside, clearLevelPlaces, dropOnLevel, leaveLevel, levelSidesOf, linesBetween, setLevelSide, showOnLevel, showOnLevelAbove, sideOfFrame, unjoinedBy } from "../contract/level-edit";
 import { StudioContext, type NodeDecoration } from "./context";
 import { useToday } from "./today";
@@ -5869,7 +5870,7 @@ function StudioInner({
       const there = kindsAt(connection.source, connection.target);
       const kinds = { ...there, target: there.target || targetKind || "" };
       const relation = methodRelationFor(kinds.source, kinds.target, pins.end?.side);
-      const known = relation ? registry.relationKinds[relation] : undefined;
+      const known = lookup(registry.relationKinds, relation);
       const dress = known ? { relation, ...relationDressing(known, kinds) } : {};
       const edge: Edge = {
         ...connection,

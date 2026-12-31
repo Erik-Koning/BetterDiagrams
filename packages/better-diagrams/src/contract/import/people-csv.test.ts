@@ -25,6 +25,15 @@ describe("a table of people", () => {
     expect(readDiagrams(CSV, { name: "staff-list.csv" }).diagrams[0]).toMatchObject({ what: "people list", said: "6 people and 3 managers", doc: { meta: { title: "Staff list" } } });
   });
 
+  it("keeps a name as it is written: what comes after it, and what is in brackets in it", () => {
+    const { doc, notes } = importPeopleCsv('Name,Title,Manager\n"Sam Lee, PhD",Head,\n"King, Jr., Martin",Analyst,"Sam Lee, PhD"\nAna (Annie) Ruiz,Engineer,Sam Lee PhD\n"Ruiz, Bo",Designer,Ana (Annie) Ruiz\nVacant,Night baker,"Ruiz, Bo"\n');
+    expect(doc.nodes.map((n) => [n.label, n.description, n.status ?? ""])).toEqual([["Sam Lee, PhD", "Head", ""], ["Martin King, Jr.", "Analyst", ""], ["Ana (Annie) Ruiz", "Engineer", ""], ["Bo Ruiz", "Designer", ""], ["Vacant", "Night baker", "planned"]]);
+    expect(doc.edges).toHaveLength(4);
+    expect(notes).toEqual([]);
+    // Out as a table and in again, everybody is who they were.
+    expect(importPeopleCsv(peopleCsv(doc)).doc.nodes.map((n) => n.label)).toEqual(doc.nodes.map((n) => n.label));
+  });
+
   it("finds a manager by name, whichever way round, by number and by email", () => {
     const { doc, notes } = importPeopleCsv(CSV);
     expect(doc.nodes.map((n) => [n.label, n.description, n.team ?? "", n.status ?? ""])).toEqual([

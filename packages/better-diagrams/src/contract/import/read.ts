@@ -11,7 +11,7 @@ import { importArchimateXml } from "./archimate-xml";
 import { importBpmnXml } from "./bpmn-xml";
 import { importDbml } from "./dbml";
 import { importDbt } from "./dbt";
-import { DIAGRAM_FORMATS, blocksOf, diagramFormatOf, diagramIn, extensionOf, oneLineEnd, type DiagramFormat } from "./format-of";
+import { DIAGRAM_FORMATS, beginsAsJson, blocksOf, diagramFormatOf, diagramIn, extensionOf, oneLineEnd, type DiagramFormat } from "./format-of";
 import { counted, DEEPEST, TOO_DEEP, UnreadableDiagram, type ImportedDiagram, type ImportNote } from "./imported";
 import { importMermaid } from "./mermaid";
 import { importPeopleCsv } from "./people-csv";
@@ -120,6 +120,7 @@ function readAll(source: string, name: string): DiagramsRead {
   // In JSON a line of its own kind may stand in a name.
   const text = format === "dbt" ? source : oneLineEnd(source);
   if (!format) {
+    if (beginsAsJson(text)) throw new UnreadableDiagram("it is JSON, and not a whole diagram: one that was cut short, or something else");
     if (extensionOf(name).startsWith("m")) throw new UnreadableDiagram("there is no diagram in it: a block that starts with ```mermaid, for one");
     throw new UnreadableDiagram(`it isn't in a format this reads: ${DIAGRAM_FORMATS.map((f) => f.label).join(", ")}`);
   }

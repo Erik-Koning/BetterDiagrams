@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import type { DiagramTemplate } from "../schema";
 import type { SequenceTemplate } from "../sequence";
 import { UnreadableDiagram } from "./imported";
+import { readList } from "./list";
 import { diagramFormatOf, noteText, readDiagrams } from "./read";
 
 const fixture = (name: string) => readFileSync(resolve(process.cwd(), "src/contract/import/fixtures", name), "utf8");
@@ -33,6 +34,11 @@ describe("which format a text is in", () => {
     expect(diagramFormatOf('{"nodes":[],"edges":[]}', "x.json")).toBeNull();
     expect(diagramFormatOf("- a\n  - b", "list.md")).toBeNull();
     expect(diagramFormatOf("The graph shows how it went.")).toBeNull();
+    // A document that was cut short is no mind map of its own lines, and a list that starts with a bracket is still one.
+    const cut = '{"nodes":[{"id":"a","label":"A"},{"id":"b","lab';
+    expect(readList(cut)).toBeNull();
+    expect(() => readDiagrams(cut, { name: "x.json" })).toThrow(/it is JSON, and not a whole diagram/);
+    for (const list of ["[a](b)\n[c](d)", "[ ] one\n[x] two", "[[Home]]\n[[Work]]"]) expect(readList(list)?.items, list).toBe(2);
     expect(() => readDiagrams("just words", { name: "a.txt" })).toThrow(/isn't in a format this reads: Mermaid, PlantUML/);
     expect(() => readDiagrams("sequenceDiagram\n")).toThrow("there is nothing in this Mermaid sequence diagram");
     expect(() => readDiagrams("classDiagram\n  ??? !!!\n")).toThrow(/line 2: Couldn't read/);

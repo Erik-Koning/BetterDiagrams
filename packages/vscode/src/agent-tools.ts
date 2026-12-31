@@ -149,6 +149,14 @@ const candidatesFor = (path: string): vscode.Uri[] => {
 /** Whether an agent's path leaves the workspace: an absolute one, or one that climbs out of a folder with `..`. */
 export const leavesWorkspace = (path: string | undefined): boolean => !!path && candidatesFor(path).some((uri) => !vscode.workspace.getWorkspaceFolder(uri));
 
+/** Whether an agent's path is of a hidden file in the workspace, or one in a hidden folder: `.vscode/settings.json`, `.mcp.json`. */
+export const isHidden = (path: string | undefined): boolean =>
+  !!path &&
+  candidatesFor(path).some((uri) => {
+    const folder = vscode.workspace.getWorkspaceFolder(uri);
+    return !!folder && uri.path.slice(folder.uri.path.length).split("/").some((part) => part.startsWith("."));
+  });
+
 /**
  * Before a tool reads a file outside the workspace's folders, the person is
  * asked: inside them it reads what the agent could read anyway.

@@ -53,6 +53,16 @@ describe("importTaskCsv", () => {
     expect(template.edges.filter((e) => e.target === "web-4").map((e) => e.source).sort()).toEqual(["web-2", "web-3"]);
   });
 
+  it("takes work nobody has begun for that, and says which statuses it doesn't know", () => {
+    const begun = (statuses: string[]) => importTaskCsv(`Title,Status\n${statuses.map((s, i) => `T${i},${s}`).join("\n")}`);
+    const todo = begun(["To Do", "Not started", "Selected for Development", "Ready for Development", "Backlog", "Open", "Not done", "Incomplete", ""]);
+    expect(todo.template.nodes.filter((n) => n.stage || n.done).map((n) => n.label)).toEqual([]);
+    expect(todo.warnings).toEqual([]);
+    const other = begun(["Blocked", "Parked", "Parked", "Won’t do", "Cancelled", "In Progress", "Done"]);
+    expect(other.template.nodes.map((n) => n.stage ?? (n.done ? "done" : ""))).toEqual(["", "", "", "done", "done", "in-progress", "done"]);
+    expect(other.warnings.map((w) => w.message)).toEqual(["2 statuses not known here, and read as not begun: Blocked, Parked", "2 tasks that were dropped count as done: T3, T4"]);
+  });
+
   it("reads a Linear export, including 'Blocked by' and a done status", () => {
     const { template } = importTaskCsv(LINEAR);
     expect(template.nodes.find((n) => n.id === "eng-10")).toMatchObject({ done: true, priority: "p0", storyPoints: 2 });

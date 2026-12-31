@@ -130,12 +130,20 @@ export function hasTaskColumns(text: string): boolean {
   return header.some((h) => /^(task|task name|summary|issue title|title)$/.test(norm(h))) || ["status", "assignees", "points", "blockedBy", "blocks", "priority", "due", "progress", "duration", "start"].some((r) => roles.has(r));
 }
 
-const STAGE_OF = (status: string): { done?: true; stage?: TaskStage } => {
-  const s = status.toLowerCase();
-  if (/\b(done|closed|complete|completed|resolved|finished|shipped|merged|released|cancel+ed|won'?t (do|fix)|duplicate)\b/.test(s)) return { done: true };
+/** Statuses of work nobody has begun, as trackers name them. */
+const NOT_BEGUN = /^(?:-|n\/?a|none|no status|(?:not|never|un)[ -]?(?:yet )?(?:started|begun|done|complete|completed)|to[ -]?do|open(?:ed)?|re-?opened|new|created|submitted|backlog|icebox|inbox|triage|needs triage|pending|planned|planning|scheduled|upcoming|queued|next(?: up)?|later|future|draft|idea|proposed|accepted|ready|(?:selected|ready|approved) for (?:development|dev|work)|ready to start|incomplete|unassigned)$/;
+/** Work that was dropped: finished with, though nobody did it. */
+const DROPPED = /\b(?:cancel+ed|won'?t (?:do|fix)|duplicate|abandoned|rejected|obsolete)\b/;
+
+/** What a status says of the work; `known: false` for one that is in nobody's list. */
+const STAGE_OF = (status: string): { done?: true; stage?: TaskStage; known?: false } => {
+  const s = status.trim().toLowerCase().replace(/’/g, "'").replace(/\s+/g, " ");
+  if (!s || NOT_BEGUN.test(s)) return {};
+  if (DROPPED.test(s)) return { done: true };
+  if (/\b(done|closed|complete|completed|resolved|finished|shipped|merged|released)\b/.test(s)) return { done: true };
   if (/\b(review|in qa|qa|testing|verify|verification|approval)\b/.test(s)) return { stage: "in-review" };
   if (/\b(progress|doing|started|active|development|developing|working|wip)\b/.test(s)) return { stage: "in-progress" };
-  return {};
+  return { known: false };
 };
 
 const PRIORITY_OF = (raw: string): TaskPriority | undefined => {
@@ -232,6 +240,9 @@ export interface TaskCsvOptions {
 /** Read a tracker's CSV export as a task graph, unplaced. */
 export function importTaskCsv(text: string, opts: TaskCsvOptions = {}): TaskCsvImport {
   const rows = parseCsv(text);
+  /** Statuses nobody could place, and work that was dropped: said once each. */
+  const unknown = new Set<string>();
+  const dropped: string[] = [];
   const warnings: TaskCsvWarning[] = [];
   const header = rows[0] ?? [];
   const roles = mapHeader(header);
@@ -306,7 +317,9 @@ export function importTaskCsv(text: string, opts: TaskCsvOptions = {}): TaskCsvI
     const progress = normalizeProgress(first(row, "progress").replace(/\s*%$/, "") || undefined);
     const milestone = (flagAt >= 0 && /^(yes|true)$/i.test((row[flagAt] ?? "").trim())) || /^0(\.0+)?\s*(d|days?|hrs?|h)?\??$/i.test(first(row, "duration"));
     // Finished by its status, or by there being nothing left of it.
-    const state = STAGE_OF(status);
+    const { known = true, ...state } = STAGE_OF(status);
+    if (!known) unknown.add(status.trim());
+    if (DROPPED.test(status.toLowerCase().replace(/’/g, "'"))) dropped.push(title);
     const done = !milestone && (state.done || progress === 100);
     nodes.push({
       id,
@@ -364,6 +377,9 @@ export function importTaskCsv(text: string, opts: TaskCsvOptions = {}): TaskCsvI
     edges,
     ...(agreed.length ? { settings: { baseline: { set: agreed[0], finish: agreed[agreed.length - 1] } } } : {}),
   });
+  const some = (words: readonly string[]) => `${words.slice(0, 8).join(", ")}${words.length > 8 ? ", …" : ""}`;
+  if (unknown.size) warnings.push({ message: `${unknown.size === 1 ? "A status" : `${unknown.size} statuses`} not known here, and read as not begun: ${some([...unknown])}` });
+  if (dropped.length) warnings.push({ message: `${dropped.length === 1 ? "A task that was dropped counts" : `${dropped.length} tasks that were dropped count`} as done: ${some(dropped)}` });
   return {
     template,
     warnings,
