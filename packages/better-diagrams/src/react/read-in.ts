@@ -54,11 +54,13 @@ export interface ReadInOptions {
   arrange?: ArrangeOptions;
   validate?: ValidateOptions;
   /** Puts everything in its place, as `placeImported` does; for a caller that doesn't do it on the page's own thread. */
-  place?: (doc: DiagramTemplate, options: ArrangeOptions) => Promise<DiagramTemplate>;
+  place?: (doc: DiagramTemplate, options: ArrangeOptions, own: boolean) => Promise<DiagramTemplate>;
+  /** What is read goes into a file of its own, as each of several does; said to `place`. */
+  own?: boolean;
 }
 
 /** Read everything a text has to draw. Rejects, with why, when nothing could be. */
-export async function readIn(text: string, file: string, { arrange, validate, place }: ReadInOptions = {}): Promise<TextRead> {
+export async function readIn(text: string, file: string, { arrange, validate, place, own: beside = false }: ReadInOptions = {}): Promise<TextRead> {
   const [{ readDiagrams, noteText, titleFrom }, { placeImported }, { readList }] = await Promise.all([import("../contract/import/read"), import("../contract/import/place"), import("../contract/import/list")]);
   if (!otherFormat(text, file) && isNumberTable(text)) throw new Error("it is a table of numbers, not a diagram. Open the diagram they are about, then choose Hotspots → From a CSV…");
   // A file in none of the formats may still be a list, or a page of headings: a mind map, as `better-diagrams import` has it.
@@ -84,7 +86,7 @@ export async function readIn(text: string, file: string, { arrange, validate, pl
     }
     const doc = validateTemplate(d.doc, validate);
     // One at a time: each may be a wait of its own.
-    diagrams.push({ ...about, kind: d.kind, doc: place ? await place(doc, arrange ?? {}) : placeImported(doc, arrange) });
+    diagrams.push({ ...about, kind: d.kind, doc: place ? await place(doc, arrange ?? {}, beside || several) : placeImported(doc, arrange) });
   }
   return { diagrams, unread: read.unread.map((n) => `Not read, ${noteText(n)}`) };
 }

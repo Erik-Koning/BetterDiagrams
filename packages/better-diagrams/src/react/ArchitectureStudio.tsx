@@ -1477,6 +1477,15 @@ export const ArchitectureStudio = forwardRef<StudioHandle, ArchitectureStudioPro
   },
 );
 
+/** What the host's model answers, or its being stopped, whichever comes first: a host need not heed the signal. */
+const untilStopped = <T,>(answer: T | Promise<T>, signal: AbortSignal): Promise<T> =>
+  new Promise((resolve, reject) => {
+    const stop = () => reject(new DOMException("Stopped", "AbortError"));
+    signal.addEventListener("abort", stop, { once: true });
+    if (signal.aborted) stop();
+    void Promise.resolve(answer).then(resolve, reject).finally(() => signal.removeEventListener("abort", stop));
+  });
+
 /** Said of a diagram that was still being placed when what it was for was gone. */
 const LEFT_OUT = "It wasn't brought in: the diagram it was for was closed, or can't be edited any more";
 
@@ -3724,8 +3733,14 @@ function StudioInner({
   });
   const layoutFocus = focusId ?? null;
   const { underWay: arranging, run: runArrange, stop: stopArranging, drop: dropArranging } = useArranger();
-  // What was being arranged isn't here any more, or isn't to be changed.
-  useEffect(() => dropArranging, [activeFileId, readOnly, dropArranging]);
+  // What was being arranged, or asked about, isn't here any more, or isn't to be changed.
+  useEffect(
+    () => () => {
+      abortRef.current?.abort();
+      dropArranging();
+    },
+    [activeFileId, readOnly, dropArranging],
+  );
   /** The document as the arrangement under way was asked of it, and the one on screen then: a choice made meanwhile adds to the one before. */
   const askedRef = useRef<{ template: DiagramTemplate; from: DiagramTemplate } | null>(null);
   const layoutPanelOptions = useMemo(
@@ -5268,7 +5283,11 @@ function StudioInner({
           then(result);
         },
         {
-          stopped: over,
+          stopped: (why) => {
+            // By a newer choice, it was handed on to that; by anything else, it is gone, and nothing else would say so.
+            if (why === "replaced" && askedRef.current === asked) showToast("That arrangement was given up for what was started after it. Arrange again to have it.", undefined, 6000);
+            over();
+          },
           failed: (message) => {
             over();
             showToast(`This diagram couldn't be arranged: ${message}`, undefined, 6000);
@@ -8908,9 +8927,9 @@ function StudioInner({
     [onFileCreate],
   );
   const runImport = useCallback(
-    (name: string, run: (into: ImportTarget) => void) => {
+    (name: string, run: (into: ImportTarget) => void, own = importsAsNewFile(templateRef.current)) => {
       const layout = /\.layout\.json$/i.test(name);
-      if (!layout && importsAsNewFile(templateRef.current)) run("new");
+      if (!layout && own) run("new");
       else if (!layout && templateRef.current.nodes.length > 0) setPendingReplace({ name, run: () => run("here") });
       else run("here");
     },
@@ -8924,13 +8943,13 @@ function StudioInner({
     setNotes: setImportNotes,
     arrange: () => modeLayoutOptions(studioModeRef.current),
     validate: documentOptions(registry),
-    place: (doc, options) =>
+    place: (doc, options, own) =>
       new Promise((resolve, reject) => {
         if (!placedNowhere(doc)) return resolve(doc);
         const quickly = () => resolve(placeQuickly(doc, options));
-        runArrange({ do: "import", template: doc, options }, resolve, { failed: quickly, stopped: (why) => (why === "gone" ? reject(new Error(LEFT_OUT)) : quickly()) });
+        runArrange({ do: "import", template: doc, options }, resolve, { failed: quickly, stopped: (why) => (why === "gone" && !own ? reject(new Error(LEFT_OUT)) : quickly()) });
       }),
-    land: (one, source, report) => runImport(source, (into) => landImport(one.doc as DiagramTemplate, into, one.name, report)),
+    land: (one, source, report, own) => runImport(source, (into) => landRef.current(one.doc as DiagramTemplate, into, one.name, report), own),
   });
   readingRef.current = reading;
   const { bringIn } = reading;
@@ -8959,7 +8978,8 @@ function StudioInner({
         // A .json is one of ours, broken or not; anything else is read as what it looks like.
         const other = otherFormat(text, file.name) !== null || (!/\.json$/i.test(file.name) && !/^\s*[[{]/.test(text));
         if (other) {
-          await bringIn(text, { source: file.name, file: file.name });
+          // Where it goes is settled now: another file may be open by the time it is arranged.
+          await bringIn(text, { source: file.name, file: file.name, own: importsAsNewFile(templateRef.current) });
           return;
         }
         // One that can't be read says so now, not after "Replace this diagram?".
@@ -8970,7 +8990,7 @@ function StudioInner({
         setPanelOpen(true);
       }
     },
-    [bringIn, runImport, loadFile, offerNumbers],
+    [bringIn, runImport, importsAsNewFile, loadFile, offerNumbers],
   );
 
   /** Where Import puts what it reads, as its menu rows say it. */
@@ -9262,6 +9282,7 @@ function StudioInner({
       const typed = name !== welcomeName || !/^Untitled/.test(name) ? name : undefined;
       return readingRef.current!.bringIn(text, {
         source: "",
+        own: !!zeroFiles && !!onFileCreate,
         ...(typed ? { name: typed } : {}),
         land: (one, _source, report) => {
           if (zeroFiles && onFileCreate) handOffImportReport(report);
@@ -9432,7 +9453,7 @@ function StudioInner({
         : mode === "refine"
           ? refineSystemPrompt
           : systemPrompt;
-      const result = await generate(
+      const answer = generate(
         {
           mode,
           input: split
@@ -9445,6 +9466,7 @@ function StudioInner({
         },
         signal,
       );
+      const result = await untilStopped(answer, signal);
       // A host may hand back a document it has parsed: read again, as the text it came from is.
       const reply = typeof result === "string" ? result : JSON.stringify(result);
       // A kind the document already has is its own; one the model makes up is a mistake, repaired and reported.

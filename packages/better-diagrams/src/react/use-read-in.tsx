@@ -15,7 +15,8 @@ import { handOffImportReport, type ImportReport, type StudioFileInit } from "./c
 import { PickDiagramsModal } from "./PickDiagramsModal";
 import { readIn, saidOf, type ReadIn, type ReadInOptions, type TextRead } from "./read-in";
 
-type Land = (one: ReadIn, source: string, report: ImportReport) => void;
+/** `own` is `How.own`. */
+type Land = (one: ReadIn, source: string, report: ImportReport, own?: boolean) => void;
 
 interface ReadInHost {
   draws: ReadIn["kind"];
@@ -36,6 +37,8 @@ interface How {
   file?: string;
   /** The name typed for it, which a title in the text doesn't replace. */
   name?: string;
+  /** It goes into a file of its own, whichever is open by the time it lands; otherwise it is for the one open now. */
+  own?: boolean;
   /** Another place for a diagram of this editor's kind than `host.land`. */
   land?: Land;
   /** Said once anything has landed. */
@@ -48,7 +51,7 @@ export function useReadIn(host: ReadInHost): {
   /** The same for one that is read already. */
   offer: (read: TextRead, how: How) => void;
   /** Read, not landed. */
-  read: (text: string, file?: string) => Promise<TextRead>;
+  read: (text: string, file?: string, own?: boolean) => Promise<TextRead>;
   asking: boolean;
   dialog: ReactNode;
 } {
@@ -61,7 +64,7 @@ export function useReadIn(host: ReadInHost): {
     const [first] = picked;
     if (!first) return;
     if (picked.length === 1 && first.kind === draws) {
-      (how.land ?? land)(first, how.source, { message: saidOf(first, how.source), notes: [...first.notes, ...unread] });
+      (how.land ?? land)(first, how.source, { message: saidOf(first, how.source), notes: [...first.notes, ...unread] }, how.own);
     } else {
       if (!onFileCreate) throw new Error(`it is ${first.kind === "sequence" ? "a sequence" : "an architecture"} diagram, which this editor doesn't draw`);
       const report =
@@ -84,11 +87,11 @@ export function useReadIn(host: ReadInHost): {
     },
     [put],
   );
-  const read = useCallback((text: string, file = "") => {
+  const read = useCallback((text: string, file = "", own = false) => {
     const { arrange, validate, place } = hostRef.current;
-    return readIn(text, file, { arrange: arrange(), ...(validate ? { validate } : {}), ...(place ? { place } : {}) });
+    return readIn(text, file, { arrange: arrange(), ...(validate ? { validate } : {}), ...(place ? { place, own } : {}) });
   }, []);
-  const bringIn = useCallback(async (text: string, how: How) => offer(await read(text, how.file), how), [offer, read]);
+  const bringIn = useCallback(async (text: string, how: How) => offer(await read(text, how.file, how.own), how), [offer, read]);
 
   return {
     bringIn,

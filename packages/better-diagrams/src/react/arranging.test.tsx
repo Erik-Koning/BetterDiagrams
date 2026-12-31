@@ -5,6 +5,7 @@
  * on screen meanwhile, what comes of it, and what doesn't. jsdom has no
  * workers, so one is played here that answers when a test tells it to.
  */
+import { useState } from "react";
 import { act, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -245,6 +246,113 @@ describe("arranging in the background", () => {
     PlayedWorker.all.at(-1)!.answer();
     await waitFor(() => expect(onFileCreate.mock.calls.map(([file]) => file.name)).toEqual(["first", "second"]));
     expect(spots(onFileCreate.mock.calls[0]![0].doc)).toBe(40);
+  });
+
+  describe("in an editor kept, or not, from one file to the next", () => {
+    interface Held { id: string; name: string; doc: DiagramTemplate }
+    const host = { files: [] as Held[], open: (_id: string) => {} };
+    const doc = (id: string) => host.files.find((f) => f.id === id)!.doc;
+    const Workspace = ({ keyed, ...props }: { keyed: boolean } & Partial<ArchitectureStudioProps>) => {
+      const [files, setFiles] = useState<Held[]>([
+        { id: "a", name: "A", doc: boxes(3) },
+        { id: "b", name: "B", doc: { ...boxes(5), nodes: boxes(5).nodes.map((n) => ({ ...n, label: `Other ${n.id}` })) } },
+      ]);
+      const [open, setOpen] = useState("a");
+      Object.assign(host, { files, open: setOpen });
+      return (
+        <ArchitectureStudio
+          key={keyed ? open : "one"}
+          value={files.find((f) => f.id === open)!.doc}
+          onChange={(next) => setFiles((all) => all.map((f) => (f.id === open ? { ...f, doc: next } : f)))}
+          files={files.map(({ id, name }) => ({ id, name }))}
+          activeFileId={open}
+          onFileSelect={setOpen}
+          onFileCreate={(init) => {
+            const id = init!.name!;
+            setFiles((all) => [...all, { id, name: id, doc: init!.doc as DiagramTemplate }]);
+            setOpen(id);
+          }}
+          welcome={false}
+          {...props}
+        />
+      );
+    };
+    const chart = (count: number) => ["flowchart TD", ...Array.from({ length: count - 1 }, (_, i) => `  n${Math.floor(i / 3)}[Part ${Math.floor(i / 3)}] --> n${i + 1}[Part ${i + 1}]`)].join("\n");
+    const upload = (user: ReturnType<typeof userEvent.setup>, text: string, name: string) =>
+      user.upload(document.querySelector<HTMLInputElement>('input[type="file"][accept*="json"]')!, new File([text], name));
+    const start = async (props: { keyed: boolean } & Partial<ArchitectureStudioProps>) => {
+      render(<Workspace {...props} />);
+      await screen.findByText("Part 1");
+      return userEvent.setup();
+    };
+
+    it.each([true, false])("makes a file of each of two in another format (a new editor for each: %s)", async (keyed) => {
+      const user = await start({ keyed });
+      await upload(user, chart(40), "first.mmd");
+      await worker();
+      await upload(user, chart(41), "second.mmd");
+      await waitFor(() => expect(host.files).toHaveLength(4));
+      expect(host.files.slice(2).map((f) => [f.id, f.doc.nodes.length, spots(f.doc)])).toEqual([["First", 40, 40], ["Second", 41, 41]]);
+      expect(screen.queryByText(/wasn't brought in/)).toBeNull();
+    });
+
+    it("leaves a paste out when the file it was pasted into is closed: it is nobody else's", async () => {
+      const user = await start({ keyed: false });
+      Object.defineProperty(navigator, "clipboard", { value: { readText: async () => chart(40) }, configurable: true });
+      await user.click(document.querySelector<HTMLElement>(".react-flow__pane")!);
+      await user.keyboard("{Control>}v{/Control}");
+      await worker();
+      act(() => host.open("b"));
+      await screen.findByText(/It wasn't brought in/);
+      expect(doc("a").nodes).toHaveLength(3);
+      expect(doc("b").nodes).toHaveLength(5);
+    });
+
+    const slow = () => {
+      const model = { answer: (_text: string) => {} };
+      return { model, generate: () => new Promise<string>((resolve) => (model.answer = resolve)) };
+    };
+    const askFor = async (user: ReturnType<typeof userEvent.setup>) => {
+      await user.click(screen.getByRole("button", { name: "AI" }));
+      await user.click(screen.getByPlaceholderText(/Paste requirements/));
+      await user.paste("some parts");
+      await user.click(screen.getByRole("button", { name: /^(Generate|Replace)/ }));
+    };
+    const settled = () => act(() => new Promise((resolve) => setTimeout(resolve, 60)));
+
+    it("never lands an AI's reply in the file opened while it was thinking", async () => {
+      const { model, generate } = slow();
+      const user = await start({ keyed: false, generate });
+      await askFor(user);
+      act(() => host.open("b"));
+      await screen.findByText("Other n1");
+      model.answer(JSON.stringify(boxes(4)));
+      await settled();
+      expect(doc("b").nodes.map((n) => n.label)).toEqual(["Other n0", "Other n1", "Other n2", "Other n3", "Other n4"]);
+      expect(doc("a").nodes).toHaveLength(3);
+      // Nor is the next one kept waiting.
+      expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
+    });
+
+    it("leaves the diagram as it was when it is stopped, though the host's model answers all the same", async () => {
+      const { model, generate } = slow();
+      const user = await start({ keyed: false, generate });
+      await user.click(screen.getByRole("button", { name: "AI" }));
+      await user.type(screen.getByRole("textbox", { name: "Message" }), "Rename them{Enter}");
+      await user.click(screen.getByRole("button", { name: "Stop" }));
+      expect(await screen.findByText("Stopped. The diagram is unchanged.")).toBeInTheDocument();
+      model.answer(JSON.stringify(boxes(4)));
+      await settled();
+      expect(doc("a").nodes).toHaveLength(3);
+    });
+  });
+
+  it("says so when an import takes the place of a choice still being arranged", async () => {
+    const { user } = await mount(boxes(40), { onFileCreate: vi.fn() });
+    await tidy(user);
+    await worker();
+    await importFile(user, boxes(41, false), "beside.json");
+    expect(await screen.findByText(/given up/)).toBeInTheDocument();
   });
 
   it("says why when the host can't take what was imported", async () => {
