@@ -5,12 +5,13 @@
  * on screen meanwhile, what comes of it, and what doesn't. jsdom has no
  * workers, so one is played here that answers when a test tells it to.
  */
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { validateTemplate, type DiagramTemplate } from "../contract/schema";
 import { ArchitectureStudio, type StudioHandle } from "./ArchitectureStudio";
 import { doArrange, type ArrangeJob } from "./arrange-jobs";
+import { useArranger } from "./use-arranger";
 
 class PlayedWorker {
   static all: PlayedWorker[] = [];
@@ -73,6 +74,34 @@ beforeEach(() => {
   vi.stubGlobal("Worker", PlayedWorker);
 });
 afterEach(() => vi.unstubAllGlobals());
+
+// Ahead of the tests of a page that lets no worker start: having found that once, it tries no more.
+describe("useArranger", () => {
+  const job = (template: DiagramTemplate): ArrangeJob & { do: "tidy" } => ({ do: "tidy", template, options: {} });
+
+  it("tells whoever asked when a small diagram can't be arranged, as it does for a large one", () => {
+    const { result } = renderHook(() => useArranger());
+    const failed = vi.fn();
+    const then = vi.fn();
+    act(() => result.current.run(job({ version: 1, nodes: [null], edges: [] } as unknown as DiagramTemplate), then, { failed }));
+    expect(failed).toHaveBeenCalledOnce();
+    expect(then).not.toHaveBeenCalled();
+  });
+
+  it("leaves the worker of the job that took its place alone when a replaced one fails late", async () => {
+    const { result } = renderHook(() => useArranger());
+    const then = vi.fn();
+    act(() => result.current.run(job(boxes(40)), vi.fn()));
+    const first = await worker();
+    act(() => result.current.run(job(boxes(41)), then));
+    await waitFor(() => expect(PlayedWorker.all).toHaveLength(2));
+    const second = await worker();
+    await act(async () => first.onerror?.({}));
+    expect(second.ended).toBe(false);
+    second.answer();
+    await waitFor(() => expect(then).toHaveBeenCalledOnce());
+  });
+});
 
 describe("arranging in the background", () => {
   it("is not for a small diagram, which is arranged in the click", async () => {
@@ -140,6 +169,25 @@ describe("arranging in the background", () => {
     });
     played.answer();
     await waitFor(() => expect(studio.getTemplate().settings?.layout).toMatchObject({ direction: "down", spacing: "airy" }));
+  });
+
+  it("starts a second choice from what the diagram has become, and not from what the first one was asked of", async () => {
+    const { studio, user } = await mount(boxes(40));
+    await user.click(screen.getByRole("button", { name: "Arrange" }));
+    await user.click(screen.getByRole("menuitem", { name: /Layout panel/ }));
+    const panel = await screen.findByRole("region", { name: "Layout" });
+    const choice = (group: string, name: string) => within(within(panel).getByRole("group", { name: group })).getByRole("button", { name });
+    await user.click(choice("Direction", "Top to bottom"));
+    act(() => void studio.update((now) => ({ ...now, nodes: now.nodes.map((n) => (n.id === "n5" ? { ...n, label: "Renamed meanwhile" } : n)) })));
+    await user.click(choice("Spacing", "Airy"));
+    const played = await waitFor(() => {
+      const last = PlayedWorker.all.filter((w) => w.job?.do === "tidy" && !w.ended).at(-1);
+      expect(last).toBeTruthy();
+      return last!;
+    });
+    played.answer();
+    await waitFor(() => expect(studio.getTemplate().settings?.layout).toMatchObject({ spacing: "airy" }));
+    expect(studio.getTemplate().nodes.find((n) => n.id === "n5")!.label).toBe("Renamed meanwhile");
   });
 
   it("works out the panel's other arrangements there too", async () => {

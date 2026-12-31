@@ -3718,8 +3718,8 @@ function StudioInner({
   const { underWay: arranging, run: runArrange, stop: stopArranging, drop: dropArranging } = useArranger();
   // What was being arranged isn't here any more.
   useEffect(() => dropArranging, [activeFileId, dropArranging]);
-  /** The document as the arrangement under way was asked of it: a choice made meanwhile adds to the one before. */
-  const askedRef = useRef<DiagramTemplate | null>(null);
+  /** The document as the arrangement under way was asked of it, and the one on screen then: a choice made meanwhile adds to the one before. */
+  const askedRef = useRef<{ template: DiagramTemplate; from: DiagramTemplate } | null>(null);
   const layoutPanelOptions = useMemo(
     () => ({
       containerKinds: registry.containerKinds,
@@ -3753,7 +3753,7 @@ function StudioInner({
     ...(readOnly ? {} : { onSave: () => saveAnalysisRef.current(analysisStateKindRef.current === "neighbourhood" ? "neighbourhood" : "impact") }),
     layout: {
       options: layoutPanelOptions,
-      ...(arranging && arranging.template === askedRef.current ? { asked: arranging.template.settings ?? {} } : {}),
+      ...(arranging && arranging.template === askedRef.current?.template ? { asked: arranging.template.settings ?? {} } : {}),
       canEdit: !readOnly,
       selected: selectedNodeIds.filter((id) => !isZoneNodeId(id)).length,
       selectedLines: selectedEdgeIds.length,
@@ -5237,21 +5237,23 @@ function StudioInner({
    */
   const unplaced = useCallback((doc: DiagramTemplate) => (rfFocusRef.current && (doc.settings?.boundaryView ?? "map") === "map" ? clearLevelPlaces(doc, rfFocusRef.current, { containerKinds: registry.containerKinds }) : doc), []);
 
-  const asArranged = useCallback(() => askedRef.current ?? templateRef.current, []);
+  /** Whether the document has changed since `from`: a linked file, or the host, can do that while it is being arranged. */
+  const changedSince = (from: DiagramTemplate) => templateRef.current !== from && JSON.stringify(templateRef.current) !== JSON.stringify(from);
+  const asArranged = useCallback(() => (askedRef.current && !changedSince(askedRef.current.from) ? askedRef.current.template : templateRef.current), []);
   /** Arrange this document and hand over the result: in the click that asked for a small one, later for a larger. */
   const arrange = useCallback(
     <J extends ArrangeJob>(job: J, then: (result: ArrangeResult<J>) => void) => {
       const from = templateRef.current;
-      askedRef.current = job.template;
+      const asked = { template: job.template, from };
+      askedRef.current = asked;
       const over = () => {
-        if (askedRef.current === job.template) askedRef.current = null;
+        if (askedRef.current === asked) askedRef.current = null;
       };
       runArrange(
         job,
         (result) => {
           over();
-          // A linked file, or the host, can change it meanwhile.
-          if (templateRef.current !== from && JSON.stringify(templateRef.current) !== JSON.stringify(from)) {
+          if (changedSince(from)) {
             showToast("The diagram changed while it was being arranged, so it was left as it is", undefined, 5000);
             return;
           }
@@ -14549,7 +14551,7 @@ function StudioInner({
           ) : null}
 
           {arranging ? (
-            <ArrangingVeil template={arranging.template} fresh={arranging.template !== askedRef.current} onStop={stopArranging} />
+            <ArrangingVeil template={arranging.template} fresh={arranging.template !== askedRef.current?.template} onStop={stopArranging} />
           ) : null}
 
           <div className="as-status">

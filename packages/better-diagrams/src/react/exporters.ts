@@ -17,7 +17,7 @@ import { buildZip, type ZipEntry } from "./zip";
 // Imports `./registry-types`, not `./registry` — registry.ts imports
 // BUILTIN_EXPORTERS from here, so depending on it directly would be a cycle.
 import type { ExportContext, ExporterDef, ResolvedRegistry } from "./registry-types";
-import { NothingToExport, closedKindsOf, registryValidateOptions } from "./registry-types";
+import { NothingToExport, closedKindsOf, registryFor, registryValidateOptions } from "./registry-types";
 import { emitOptions, emitTemplate, type ExportPalette, type PictureOptions } from "./draw";
 import { storesFields } from "../contract/coverage";
 import { schemaDiff } from "../contract/schema-diff";
@@ -89,10 +89,12 @@ const SPECIFICATION = "Data & specification";
 
 /** The boundary maps of a document as an Excel sheet, or null when it has none. The writer loads when a sheet is asked for, like the deck's. */
 export async function boundarySheet(template: DiagramTemplate, registry: ResolvedRegistry, filename: string): Promise<Uint8Array<ArrayBuffer> | null> {
-  const sections = boundaryTable(template, { containerKinds: registry.containerKinds, closedKinds: closedKindsOf(registry) });
+  // With the document's own frames among the kinds, which an open editor's registry has learned and an agent's hasn't.
+  const known = registryFor(registry, template);
+  const sections = boundaryTable(template, { containerKinds: known.containerKinds, closedKinds: closedKindsOf(known) });
   if (!sections.length) return null;
   const { boundaryXlsx } = await import("./boundary-xlsx");
-  return boundaryXlsx(sections, registry, `${String(template.meta?.title ?? filename)} — boundary maps`);
+  return boundaryXlsx(sections, known, `${String(template.meta?.title ?? filename)} — boundary maps`);
 }
 
 /** One of the text formats, whose writers load when one is asked for. */

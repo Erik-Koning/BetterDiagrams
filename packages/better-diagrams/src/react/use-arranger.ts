@@ -99,7 +99,16 @@ export function useArranger(): Arranger {
   const run = useCallback<Arranger["run"]>(
     (job, then, on = {}) => {
       drop();
-      if (isQuick(job)) return then(doArrange(job));
+      const failed = (error: unknown) => on.failed?.(error instanceof Error ? error.message : String(error));
+      if (isQuick(job)) {
+        let result: ArrangeResult<typeof job>;
+        try {
+          result = doArrange(job);
+        } catch (error) {
+          return failed(error);
+        }
+        return then(result);
+      }
       const mine = { stopped: on.stopped };
       current.current = mine;
       setUnderWay(job);
@@ -120,6 +129,8 @@ export function useArranger(): Arranger {
       };
       const here = async (error: unknown) => {
         if (!(error instanceof NoWorker)) throw error;
+        // The worker there is by now is another job's.
+        if (!still()) return undefined;
         worker.current?.terminate();
         worker.current = null;
         await drawn();
@@ -138,7 +149,7 @@ export function useArranger(): Arranger {
             if (!still()) return;
             current.current = null;
             setUnderWay(null);
-            on.failed?.(error instanceof Error ? error.message : String(error));
+            failed(error);
           },
         );
     },

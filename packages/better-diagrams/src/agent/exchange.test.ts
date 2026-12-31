@@ -38,6 +38,18 @@ describe("the boundary maps as an Excel sheet", () => {
     expect(notForExport("maps.csv", "boundary-xlsx")).toContain("end it in .xlsx");
     expect(notForExport("maps.xlsx", "mermaid")).toContain("isn't a name for mermaid");
   });
+
+  it("goes into a frame of a kind the diagram made up, as the editor does", async () => {
+    // Drawn without a fill, which only a frame can be: how a kind nobody registered is told for one.
+    const rack = box("rack", { kind: "server-rack", fill: false, w: 400, h: 300 });
+    const out = await exportDiagram(host, "shop.json", text([rack, { ...web, parentId: "rack" }, box("shop"), box("cart", { parentId: "shop" })], "cart"), { as: "boundary-xlsx" });
+    if ("report" in out) throw new Error(out.report);
+    // The parts of the file are stored as they are, so its rows can be read off the bytes.
+    const file = new TextDecoder().decode(out.data as Uint8Array);
+    const strings = [...file.matchAll(/<si><t[^>]*>([^<]*)/g)].map(([, words]) => words);
+    const rows = [...file.matchAll(/<row .*?<\/row>/g)].map(([row]) => [...row.matchAll(/<v>(\d+)<\/v>/g)].map(([, at]) => strings[Number(at)]));
+    expect(rows.filter(([type]) => type === "Source").map(([, name]) => name)).toEqual(["web"]);
+  });
 });
 
 describe("a list as a diagram", () => {
