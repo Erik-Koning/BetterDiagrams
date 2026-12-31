@@ -34,8 +34,8 @@ function useRowPoint(ref: FieldRef, canvasId: string | undefined) {
   const w = node.measured?.width ?? node.width ?? 0;
   const h = node.measured?.height ?? node.height ?? 0;
   const own = documentNodeId(canvasId) === ref.nodeId;
-  const data = node.data as { fields?: readonly NodeField[]; description?: string } | undefined;
-  const t = own ? (fieldRowT({ ...(data?.fields ? { fields: data.fields } : {}), ...(data?.description ? { description: data.description } : {}), h }, ref.fieldId) ?? 0.5) : 0.5;
+  const data = node.data as { kind?: string; fields?: readonly NodeField[]; description?: string } | undefined;
+  const t = own ? (fieldRowT({ ...(data?.kind ? { kind: data.kind } : {}), ...(data?.fields ? { fields: data.fields } : {}), ...(data?.description ? { description: data.description } : {}), h }, ref.fieldId) ?? 0.5) : 0.5;
   return { x, y: y + t * h, w };
 }
 

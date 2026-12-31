@@ -28,14 +28,14 @@ import {
   type ZonePoint,
   type ZoneShape,
 } from "./zones";
-import { ALL_CLOUD_KIND_IDS, CLOUD_KIND_SHAPES } from "./cloud";
+import { ALL_CLOUD_KIND_IDS, CLOUD_KIND_ICONS, CLOUD_KIND_SHAPES } from "./cloud";
 import { foldedTopics, hasTrees, isBranch, isTopicKind, readTrees, settleTrees, treeLooks, treesOf, type TopicLook } from "./trees";
 import { chartSize, isChartKind, readCharts, settleCharts, validateAt, validateAxes, type ChartAt, type ChartAxes } from "./charts";
 import { attachedSide, reattach, settleAttached, validateAttached, type AttachedTo } from "./attached";
 import { MARKER_ROOM, markersShown, validateMarkers, type NodeMarker } from "./markers";
 import { nearestWord } from "./nearest";
 import { OWN_FRAME_KINDS, cardKindOf, defaultFrameOutline } from "./open-frames";
-import { ALL_METHOD_KIND_IDS, METHOD_CENTRED_KINDS, METHOD_KIND_SHAPES, METHOD_KIND_SIZES, METHOD_PROCESS_KINDS, METHOD_QUIET_KINDS, METHOD_FRAME_ICONS, METHOD_SITS_ON, METHOD_STEP_KINDS, mainMethod, methodOfRelation } from "./methods";
+import { ALL_METHOD_KIND_IDS, METHOD_CENTRED_KINDS, METHOD_KIND_ICONS, METHOD_KIND_SHAPES, METHOD_KIND_SIZES, METHOD_PROCESS_KINDS, METHOD_QUIET_KINDS, METHOD_FRAME_ICONS, METHOD_SITS_ON, METHOD_STEP_KINDS, mainMethod, methodOfRelation } from "./methods";
 import { CAPTION_GAP, CAPTION_SIDE_GAP, captionSize, isGlyphShape, shapeInsets, type NodeShape, type ShapeInsets } from "./shapes";
 import { normalizeDate, type DiagramDate } from "./timeline";
 import { parseLlmJson } from "./json-repair";
@@ -721,6 +721,19 @@ const DATE_CHIP_H = 20;
  */
 export function wrappedDescWidth(w: number): number {
   return Math.max(24, w - 26);
+}
+
+/**
+ * What stands between a record's name and its rows: its description, on one
+ * line. A requirement's text is the requirement, so it isn't put there and cut:
+ * it stands whole under the rows, as SysML writes `id` and then `text`.
+ */
+export const descriptionOverRows = (node: { kind?: string | undefined; description?: string | undefined }): string | undefined =>
+  node.kind === "sysml-requirement" ? undefined : node.description || undefined;
+
+/** The height a requirement with rows needs: its rows, and all of its text under them. */
+export function requirementHeight(rows: number, description: string, w: number, hasIcon: boolean): number {
+  return fieldsBoxHeight(rows) + wrappedLineCount(description, DESC_FONT_SIZE, "sans", nodeTextWidth(w, hasIcon), true) * DESC_LINE_H + FIELD_LIST_PAD;
 }
 
 /** What a wrapped card's height is measured from. */
@@ -2662,7 +2675,7 @@ export function validateTemplate(raw: unknown, opts: ValidateOptions = {}): Diag
       givenBoxes.set(id, given);
       if (!givesNumber(n.x) || !givesNumber(n.y)) unplaced.add(id);
       const box = fields
-        ? { ...given, h: Math.max(given.h, fieldsBoxHeight(fields.length, !!description)) }
+        ? { ...given, h: Math.max(given.h, fieldsBoxHeight(fields.length, !!descriptionOverRows({ kind, description }))) }
         : !wrap || isGlyphKind(kind, kindShapes)
           ? given
           : isContainer || annotationSet.has(kind)
@@ -2681,7 +2694,7 @@ export function validateTemplate(raw: unknown, opts: ValidateOptions = {}): Diag
         id,
         label: String(n.label ?? id),
         kind,
-        icon: iconSet.has(n.icon as string) ? n.icon : (n.icon === undefined && METHOD_FRAME_ICONS[kind]) || "none",
+        icon: iconSet.has(n.icon as string) ? n.icon : (n.icon === undefined && (METHOD_KIND_ICONS[kind] ?? METHOD_FRAME_ICONS[kind] ?? CLOUD_KIND_ICONS[kind])) || "none",
         description,
         ...(fields ? { fields } : {}),
         parentId: idOf(n.parentId),
@@ -2964,6 +2977,13 @@ export function validateTemplate(raw: unknown, opts: ValidateOptions = {}): Diag
       return box.w - 2 * CARD_PAD_X - 2 * wrappedTextBox(text, box.w, box.h, hasIcon, "diamond").inline;
     },
     foldAll: settings?.groupContents === "hide",
+    textHeight: (n, w) => {
+      if (!n.description || descriptionOverRows(n)) return null;
+      const hasIcon = !!n.icon && n.icon !== "none";
+      if (n.fields?.length) return requirementHeight(n.fields.length, n.description, w, hasIcon);
+      // Two lines of it show on any card: only more than that needs one of its own.
+      return wrappedLineCount(n.description, DESC_FONT_SIZE, "sans", nodeTextWidth(w, hasIcon), true) > 2 ? wrappedNodeHeight(n, w, hasIcon) : null;
+    },
   };
   // A mind map and a fishbone place themselves, each topic in a box the size of its words (trees.ts).
   if (hasTrees(nodes)) {
@@ -3379,13 +3399,13 @@ function fieldIdOn(node: DiagramNode | undefined, fieldId: unknown): string | un
 
 /** Where a row's centre sits as a fraction of the node's height, or nothing. */
 export function fieldRowT(
-  node: { fields?: readonly NodeField[]; description?: string; h: number },
+  node: { kind?: string; fields?: readonly NodeField[]; description?: string; h: number },
   fieldId: string | undefined,
 ): number | undefined {
   if (!fieldId || !node.fields?.length || !(node.h > 0)) return undefined;
   const index = node.fields.findIndex((f) => f.id === fieldId);
   if (index < 0) return undefined;
-  const y = fieldListTop(!!node.description) + index * FIELD_ROW_H + FIELD_ROW_H / 2;
+  const y = fieldListTop(!!descriptionOverRows(node)) + index * FIELD_ROW_H + FIELD_ROW_H / 2;
   return clamp(y / node.h, 0, 1);
 }
 

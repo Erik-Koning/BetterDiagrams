@@ -22,6 +22,7 @@ import {
 } from "@xyflow/react";
 import type { CSSProperties, KeyboardEvent, MouseEvent as ReactMouseEvent, SyntheticEvent } from "react";
 import { fieldKey } from "../contract/fields";
+import { operationsFrom } from "../contract/operations";
 import { defaultFrameOutline, frameKeyword } from "../contract/open-frames";
 import { SvgIcon } from "./icons";
 import { chartPlan, isChartKind } from "../contract/charts";
@@ -81,6 +82,7 @@ import {
   type NodeField,
   captionShift,
   markerRoom,
+  descriptionOverRows,
 } from "../contract/schema";
 import { isNonInterrupting, markerPaths } from "../contract/markers";
 
@@ -166,10 +168,13 @@ export const meetsFilter = (tags: readonly string[] | undefined, filter: readonl
 function FieldList({
   nodeId,
   fields,
+  valued,
   rowsFiltered,
 }: {
   nodeId: string;
   fields: readonly NodeField[];
+  /** The rows say something by what they hold (a requirement's id, its risk), so both looks print it. */
+  valued: boolean;
   /** The tag filter is on and it was a ROW of this table that met it — so rows that don't are dimmed. */
   rowsFiltered: boolean;
 }) {
@@ -182,13 +187,15 @@ function FieldList({
   // to the 19px the anchors and the PNG export are computed from.
   const interactive = !!onFieldClick;
   const stop = (event: SyntheticEvent) => event.stopPropagation();
+  const firstOperation = operationsFrom(fields);
   return (
-    <ul className="as-node__fields">
-      {fields.map((field) => {
+    <ul className={valued ? "as-node__fields as-node__fields--valued" : "as-node__fields"}>
+      {fields.map((field, i) => {
         const key = fieldKey({ nodeId, fieldId: field.id });
         const hidden = !!field.tags?.includes(FIELD_TAG_HIDDEN);
         const className = [
           "as-node__field",
+          i === firstOperation ? "as-node__field--parted" : "",
           interactive ? "nodrag" : "",
           pinnedFields.has(key) ? "as-node__field--pinned" : "",
           highlightFields.has(key) ? "as-node__field--match" : "",
@@ -514,6 +521,8 @@ export const ShapeNode = memo(function ShapeNode({
   // A record keeps its one-line description above its rows, wrapped or not
   // (see `wrappedNodeHeight`).
   const textBelow = !!data.wrap && !data.fields?.length;
+  // A requirement's text stands under its rows, whole.
+  const textUnder = !!data.fields?.length && !!data.description && !descriptionOverRows(data);
   // Wrapped text inside a shape sits in the room it was measured in: the
   // outline's own insets, or for a diamond the centred column that fits it.
   const wrappedRoom = useMemo(
@@ -886,9 +895,10 @@ export const ShapeNode = memo(function ShapeNode({
             }}
           />
           {data.kind === "metric" ? <MetricValue data={data.data} /> : null}
-          {data.description && !textBelow ? <div className="as-node__desc">{data.description}</div> : null}
-          {data.fields?.length ? <FieldList nodeId={docId} fields={data.fields} rowsFiltered={rowsFiltered} /> : null}
+          {data.description && !textBelow && !textUnder ? <div className="as-node__desc">{data.description}</div> : null}
+          {data.fields?.length ? <FieldList nodeId={docId} fields={data.fields} valued={data.kind === "sysml-requirement"} rowsFiltered={rowsFiltered} /> : null}
           {textBelow ? null : dateChip}
+          {textUnder ? <div className="as-node__under">{data.description}</div> : null}
         </div>
         )}
         {/* A wrapped card reads like a document: the icon and title head it,

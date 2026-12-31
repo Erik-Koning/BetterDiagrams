@@ -2350,6 +2350,7 @@ export interface FieldRef {
 
 // @public
 export function fieldRowT(node: {
+    kind?: string;
     fields?: readonly NodeField[];
     description?: string;
     h: number;

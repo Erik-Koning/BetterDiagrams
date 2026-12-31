@@ -126,7 +126,7 @@ each. **Not covered** says where a notation goes further than this package does.
 | **C4 dynamic diagram** | Which parts work together, in what order, for one feature | Numbered lines (`seq`) and named `paths` |  |
 | **Deployment and cloud architecture** | What runs where | Zones, provider switching and the AWS, Azure and GCP packs · [example](templates/examples/multi-cloud-deployment.json) |  |
 | **UML sequence diagram** | Who calls whom, and when | The sequence editor: lifelines, activations, alt, opt, loop, par and break frames · [example](templates/examples/order-flow.json) | Not every UML fragment: no `critical`, `neg` or `ref` |
-| **UML class and object diagrams** | Types, what they hold and how they relate | `uml-class`, `uml-interface`; `settings.notation: "uml"` · [example](templates/examples/methods/uml-class.json) | Attributes and operations share one list, with no line between them |
+| **UML class and object diagrams** | Types, what they hold and how they relate | `uml-class`, `uml-interface`; an operation is a field whose name ends in brackets · [example](templates/examples/methods/uml-class.json) |  |
 | **UML use case diagram** | What a system does, and for whom | `uml-usecase` and `actor`; a `group` for the system's boundary · [example](templates/examples/methods/uml-use-cases.json) |  |
 | **UML component, package and deployment diagrams** | How a system is divided up, and where each part of it runs | `uml-component`, `uml-package`, `uml-node`, `uml-artifact`, each drawn open with `-frame` after its kind; `uml-port` on an edge · [example](templates/examples/methods/uml-deployment.json) |  |
 | **State machines (UML, Harel)** | The states a thing can be in, and what moves it | `state`, `start`, `end`; a state's own machine is one drill in · [example](templates/examples/state-machine-turnstile.json) | No orthogonal regions or history states |
@@ -560,7 +560,18 @@ each styled in its provider's brand palette with a silhouette by role (databases
 queues are pipes) and an icon chosen per service where the role is too coarse: a virtual machine
 is a `server`, a serverless container is a `box`, a function is a `bolt`, and a managed
 Kubernetes cluster is a `grid`, so Compute Engine, Cloud Run, Cloud Functions and GKE read
-apart at a glance, and EC2, Azure VM and Compute Engine read alike across clouds.
+apart at a glance, and EC2, Azure VM and Compute Engine read alike across clouds. A box takes its
+kind's icon when the file names none; `"icon": "none"` keeps it bare.
+
+Each pack has something for every part of a deployment: compute, containers, storage, databases,
+caches, queues, events and streams, workflows, gateways and load balancers, DNS and CDN, networks,
+sign-in, secrets, monitoring and models. **Networks and clusters are drawn round what runs in
+them**: `aws-vpc-frame`, `aws-subnet-frame`, `aws-ecs-frame`, `aws-eks-frame`, `azure-vnet-frame`,
+`azure-subnet-frame`, `azure-aks-frame`, `azure-container-apps-frame`, `gcp-vpc-frame`,
+`gcp-subnet-frame` and `gcp-gke-frame` are containers like `group`. Drop the plain kind, right-click
+it and pick **Open in place** to turn it into its frame.
+[`architecture/aws-network`](templates/examples/architecture/aws-network.json) has a network, two
+subnets and a cluster.
 
 - **Always valid data**: cloud kinds are registered built-ins, so pasting, validation, and the
   schema lint accept them in any document. Relevance only shapes the UI.

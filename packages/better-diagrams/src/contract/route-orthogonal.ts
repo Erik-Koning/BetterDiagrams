@@ -28,7 +28,7 @@
  */
 import { METHOD_RELATION_KINDS } from "./methods";
 import { buildScene, roomOfEnd, titleRect, zoneTitleRect, type Rect, type Scene, type SceneBox, type SceneLine } from "./layout-lint";
-import { fieldRowT, KIND_SHAPES, resolveRouting, runsThrough, type DiagramEdge, type DiagramTemplate, type EdgeAnchor, type EdgeAnchorSide } from "./schema";
+import { descriptionOverRows, fieldRowT, KIND_SHAPES, resolveRouting, runsThrough, type DiagramEdge, type DiagramTemplate, type EdgeAnchor, type EdgeAnchorSide } from "./schema";
 import { alignedReach, endOffsets, endReach } from "./line-ends";
 import { heldSideTo } from "./relations";
 import { isPointedShape } from "./shapes";
@@ -246,7 +246,7 @@ export function routeOrthogonal(
   /** The height a line leaves a table at: its row's, when it names one. */
   const rowY = (box: SceneBox, field: string | undefined, anchor: EdgeAnchor | undefined): number | undefined => {
     if (!field || anchor?.side === "top" || anchor?.side === "bottom") return undefined;
-    const t = fieldRowT({ fields: box.node.fields, description: box.node.description, h: box.h }, field);
+    const t = fieldRowT({ fields: box.node.fields, description: descriptionOverRows(box.node), h: box.h }, field);
     return t === undefined ? undefined : Math.round(box.y + t * box.h);
   };
 

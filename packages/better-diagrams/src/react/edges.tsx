@@ -43,10 +43,8 @@ import {
   crowsFootPath,
   edgeGeometryFor,
   edgeHeadPath,
-  endLabelInset,
   nearestTOnCurve,
   strokePath,
-  tAtDistance,
   type Box,
   type EdgeGeometry,
   type EdgePathSpec,
@@ -65,9 +63,10 @@ import {
   type EndSlots,
   type LayoutEnds,
   type Notation,
+  descriptionOverRows,
 } from "../contract/schema";
 import { sidesMeant } from "../contract/relations";
-import { END_BADGE_FONT, badgeDepth, endInset, glyphPlace, lineEndMarks, placeEndBadge, sideOfEnd, type PlacedBadge } from "../contract/line-ends";
+import { END_BADGE_FONT, endInset, endTextPlace, glyphPlace, lineEndMarks, placeEndBadge, type PlacedBadge } from "../contract/line-ends";
 import { topDropTarget } from "./dangling";
 import { isBundleEdge } from "./studio-utils";
 import { formatDiagramDate } from "../contract/timeline";
@@ -180,7 +179,7 @@ function endSlotsOf(
     const { x, y } = node.internals.positionAbsolute;
     return {
       fields: data?.fields,
-      description: data?.description,
+      description: data && descriptionOverRows(data),
       box: { x, y, width: node.measured?.width ?? 0, height: node.measured?.height ?? 0 },
     };
   };
@@ -355,7 +354,7 @@ export const LabeledEdge = memo(function LabeledEdge({
       const nodeData = node?.data as DiagramNodeData | undefined;
       return {
         fields: nodeData?.fields,
-        description: nodeData?.description,
+        description: nodeData && descriptionOverRows(nodeData),
         h: b.height,
         centerX: b.x + b.width / 2,
       };
@@ -723,7 +722,6 @@ export const LabeledEdge = memo(function LabeledEdge({
       : { x: geo.label.x, y: geo.label.y - 5, shift: "-50%" };
   const routeKeyTop = (data?.seq ? -36 : -24) - words.rise;
   const origin = geo.at(0);
-  const sides = { start: sideOfEnd(geo, "start"), end: sideOfEnd(geo, "end") };
   // What is stroked stops where an end glyph takes over: run to the point of
   // an arrow it buries the point and shows past the head. The grab area keeps
   // the whole line, box to box.
@@ -735,12 +733,8 @@ export const LabeledEdge = memo(function LabeledEdge({
   const inView = selected && out ? strokePath({ ...geo, path: out.path }, out.start ? 0 : insets.start, out.end ? 0 : insets.end) : undefined;
   // Cardinality sits a fixed distance in from each box — near the end it
   // describes, wherever the middle label happens to be.
-  const startLabelAt = marks.start.text
-    ? geo.at(tAtDistance(geo, endLabelInset(marks.start.marker) + badgeDepth(marks.start.badge, sides.start)))
-    : null;
-  const endLabelAt = marks.end.text
-    ? geo.at(tAtDistance(geo, endLabelInset(marks.end.marker) + badgeDepth(marks.end.badge, sides.end), true))
-    : null;
+  const startLabelAt = endTextPlace(geo, "start", marks.start);
+  const endLabelAt = endTextPlace(geo, "end", marks.end);
 
   // Double-click means WORDS: name the connection right where it is —
   // bending is the drag gesture, as in every mainstream diagrammer.
@@ -1212,7 +1206,7 @@ export const LabeledEdge = memo(function LabeledEdge({
               <text
                 className="as-edge__endlabel"
                 x={startLabelAt.x}
-                y={startLabelAt.y - 4}
+                y={startLabelAt.baseline}
                 textAnchor="middle"
                 style={{ pointerEvents: "none" }}
               >
@@ -1223,7 +1217,7 @@ export const LabeledEdge = memo(function LabeledEdge({
               <text
                 className="as-edge__endlabel"
                 x={endLabelAt.x}
-                y={endLabelAt.y - 4}
+                y={endLabelAt.baseline}
                 textAnchor="middle"
                 style={{ pointerEvents: "none" }}
               >

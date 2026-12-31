@@ -388,6 +388,7 @@ import {
   shownFrom,
   applyTimelineView,
   canvasBoxes,
+  drawsSizes,
   drawsTrees,
   topicsPicked,
   sameCharts,
@@ -1316,7 +1317,6 @@ function changeCount(summary: { added: number; removed: number; changed: number 
     .join(" · ");
 }
 
-/** The node fields a wrapped card's height is measured from (`wrappedNodeHeight`). */
 /** What a step's menu puts on its edge: what can come up while the step runs. */
 const EDGE_EVENTS = [
   { icon: "clock", label: "Timer", title: "It takes too long" },
@@ -1335,6 +1335,7 @@ const portOn = (kind: string | undefined): string | undefined => (kind ? PORT_ON
  */
 const CLOSED_DROP_MARGIN = 0.2;
 
+/** The node fields a wrapped card's height is measured from (`wrappedNodeHeight`). */
 const WRAP_MEASURED_KEYS = ["label", "description", "fontSize", "icon", "kind", "date"] as const;
 
 /**
@@ -2609,7 +2610,8 @@ function StudioInner({
       // go of: the canvas shows the document, not the hand. And the document
       // the next edit is read against is this one.
       // A mind map places itself, so an edit to one moves what nobody touched.
-      if (next !== edited || onCanvas !== edited || !sameCharts(baseRef.current, next) || !drawsTrees(n, baseRef.current, next)) ({ nodes: n, edges: e } = materializeTemplate(next));
+      // And a box that grew for a longer name or row moved what is beside it.
+      if (next !== edited || onCanvas !== edited || !sameCharts(baseRef.current, next) || !drawsTrees(n, baseRef.current, next) || !drawsSizes(n, next)) ({ nodes: n, edges: e } = materializeTemplate(next));
       // The snapshot carries the full document so undo can re-materialize it
       // instead of re-deriving against whatever frame is current by then —
       // undoing across a provider toggle must not re-judge (and lose) nodes.

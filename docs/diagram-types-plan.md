@@ -250,6 +250,11 @@ a requirement shows one line of its text, and a cloud box says what it is only i
 
 **Done when:** none of the five drawings above has a word cut or covered, on any surface.
 
+**How it came out.** As planned, with 32 more cloud kinds, and frames for the networks, subnets and clusters of all three clouds
+(`aws-vpc-frame` and so on), which **Open in place** makes from the box. Trying it by hand found an older fault: a longer name typed
+in the inspector widened its box in the file and not on the canvas. The canvas now follows. Requirements print what their
+rows hold (`id R1`) in both looks. PowerPoint itself is still to be looked at.
+
 ## 11. Organisation charts and use cases
 
 **Organisation chart.** A third kind of tree beside the mind map and the fishbone: `org-person`, joined by `org-line`, lays itself out.
@@ -277,6 +282,8 @@ one that includes it.
 4. **Several messages at once** in the inspector: style, status, team, date, as the menu already does.
 5. Mermaid (`create participant`, `destroy`) and PlantUML (`create`, `destroy`, `ref over`), out and back in. Checks: a message to
    something not made yet, or already ended.
+6. **PlantUML writes the diagram it is given**: classes as classes, use cases as use cases, a sequence as a sequence. Today every
+   one of them but a sequence goes out as C4 containers. C4 stays what a system diagram goes out as.
 
 **Done when:** a request handled by a short-lived worker is drawn from a sentence, edited by hand, and comes back from Mermaid the same.
 

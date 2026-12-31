@@ -15,8 +15,10 @@
 import {
   endGlyphInset,
   endGlyphSpan,
+  endLabelInset,
   endNotation,
   startAngle,
+  tAtDistance,
   type CardinalityMarker,
   type EdgeAnchorSpec,
   type EdgeGeometry,
@@ -223,6 +225,8 @@ export interface LineEndsSpec {
   endLabel?: string;
   startBadge?: EndBadge;
   endBadge?: EndBadge;
+  /** What kind of line it is: UML's and SysML's have no crow's feet. */
+  relation?: string;
 }
 
 /** Everything one end draws, with the rules between them settled. */
@@ -242,11 +246,16 @@ export interface EndMarks {
  * another glyph. A recognisable cardinality draws its crow's foot instead. An
  * end with a badge draws no arrow by default, since the badge is its mark; one
  * whose head is named draws both, the head pointing into the badge.
+ *
+ * A UML or SysML line prints its multiplicities unless the document asks for
+ * crow's feet alone: neither notation has them, and one drawn over a
+ * composition's diamond would hide what the line is.
  */
 export function lineEndMarks(edge: LineEndsSpec, notation: NotationSpec | undefined): { start: EndMarks; end: EndMarks } {
   const direction = edge.direction ?? "forward";
+  const inWords = notation !== "crowsfoot" && /^(uml|sysml)-/.test(edge.relation ?? "");
   const marks = (named: EdgeHeadSpec | undefined, arrow: boolean, label: string | undefined, badge: EndBadge | undefined): EndMarks => {
-    const { marker, text } = endNotation(label, notation);
+    const { marker, text } = endNotation(label, inWords ? "uml" : notation);
     const head = marker ? undefined : (named ?? (arrow && !badge ? "arrow" : undefined));
     return { ...(badge ? { badge } : {}), ...(head ? { head } : {}), ...(marker ? { marker } : {}), ...(text ? { text } : {}) };
   };
@@ -254,6 +263,17 @@ export function lineEndMarks(edge: LineEndsSpec, notation: NotationSpec | undefi
     start: marks(edge.startHead, direction === "both", edge.startLabel, edge.startBadge),
     end: marks(edge.endHead, direction !== "none", edge.endLabel, edge.endBadge),
   };
+}
+
+/** The size the cardinality or the role at an end is set at. */
+export const END_TEXT_FONT = 10;
+
+/** Where the cardinality or the role at an end stands: over the line, a fixed way in from its box. */
+export function endTextPlace(geo: EdgeGeometry, which: "start" | "end", marks: EndMarks): { x: number; baseline: number; rect: { x: number; y: number; w: number; h: number } } | null {
+  if (!marks.text) return null;
+  const { x, y } = geo.at(tAtDistance(geo, endLabelInset(marks.marker) + badgeDepth(marks.badge, sideOfEnd(geo, which)), which === "end"));
+  const w = approxTextWidth(marks.text, END_TEXT_FONT, "mono");
+  return { x, baseline: y - 4, rect: { x: x - w / 2, y: y - 4 - END_TEXT_FONT, w, h: END_TEXT_FONT + 2 } };
 }
 
 const sideways = (side: Side) => side === "left" || side === "right";
@@ -537,7 +557,13 @@ export function lineWordsRoom(edge: LineEndsSpec & LineWords & { labelAlign?: La
   const clear = worded ? WORDS_CLEAR : 12;
   const across = [startBadge, endBadge].reduce((sum, badge) => sum + (badge ? badgeDepth(badge, "left") + clear : 0), 0);
   const down = [startBadge, endBadge].reduce((sum, badge) => sum + (badge ? badgeDepth(badge, "top") + clear : 0), 0);
-  return { labelW: wide + across + (edge.labelAlign && worded ? WORDS_CLEAR * 2 : 0), labelH: (worded ? 44 : 12) + down };
+  // A name in the middle and a number at an end keep clear of each other: the
+  // room is shared about the middle, so the wider end's is wanted at both.
+  const marks = worded && !edge.labelAlign && (edge.startLabel || edge.endLabel) ? lineEndMarks(edge, undefined) : undefined;
+  const ends = marks
+    ? 2 * Math.max(...[marks.start, marks.end].map((m) => (m.text ? endLabelInset(m.marker) + approxTextWidth(m.text, END_TEXT_FONT, "mono") / 2 + WORDS_CLEAR : 0)))
+    : 0;
+  return { labelW: wide + across + ends + (edge.labelAlign && worded ? WORDS_CLEAR * 2 : 0), labelH: (worded ? 44 : 12) + down };
 }
 
 /** How far along its line the words at an end reach, the marks before them included; 0 for a line with none. */

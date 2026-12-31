@@ -56,6 +56,10 @@ export const OPENING_KINDS: readonly string[] = /* @__PURE__ */ (() => [
     ...["business", "application", "technology"].flatMap((layer) => LAYERED.map((what) => `${layer}-${what}`)),
     "business-role",
   ].map((id) => `archimate-${id}`),
+  // A network or a cluster, round what runs in it.
+  ...["aws-vpc", "aws-subnet", "aws-eks", "aws-ecs"],
+  ...["azure-vnet", "azure-subnet", "azure-aks", "azure-container-apps"],
+  ...["gcp-vpc", "gcp-subnet", "gcp-gke"],
 ])();
 
 const SUFFIX = "-frame";

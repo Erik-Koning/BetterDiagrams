@@ -1886,6 +1886,23 @@ export function approxLength(geo: EdgeGeometry, samples = 24): number {
 }
 
 /**
+ * The `t` at a distance along the drawn line from its start. A curve between
+ * two boxes hurries through its middle, so its `t` is no measure of length.
+ */
+function tAlong(geo: EdgeGeometry, distance: number, samples = 32): number {
+  let walked = 0;
+  let prev = geo.at(0);
+  for (let i = 1; i <= samples; i++) {
+    const next = geo.at(i / samples);
+    const step = Math.hypot(next.x - prev.x, next.y - prev.y);
+    if (walked + step >= distance) return (i - 1 + (step > 0 ? (distance - walked) / step : 0)) / samples;
+    walked += step;
+    prev = next;
+  }
+  return 1;
+}
+
+/**
  * The `t` a fixed distance in from one end — where an end label (cardinality)
  * sits, so it stays the same distance from its box whether the edge is 60px or
  * 600px long. Clamped to the middle third at worst, so the two ends of a very
@@ -1900,8 +1917,9 @@ export function tAtDistance(geo: EdgeGeometry, distance: number, fromEnd = false
     const fraction = Math.min(0.33, distance / Math.max(1, length - Math.hypot(out.x - geo.at(fromEnd ? 1 : 0).x, out.y - geo.at(fromEnd ? 1 : 0).y)));
     return fromEnd ? out.t - fraction * seen : out.t + fraction * seen;
   }
-  const fraction = length > 0 ? Math.min(0.33, distance / length) : 0.15;
-  return fromEnd ? 1 - fraction : fraction;
+  if (!(length > 0)) return fromEnd ? 0.85 : 0.15;
+  const inward = Math.min(0.33 * length, distance);
+  return tAlong(geo, fromEnd ? length - inward : inward);
 }
 
 /**

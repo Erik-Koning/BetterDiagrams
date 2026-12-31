@@ -87,6 +87,14 @@ All notable changes to `@mosphere/better-diagrams`. The public API is pinned in
   `export_better_diagram`. New entry `@mosphere/better-diagrams/formats`, with `readDiagrams`, `placeImported` and
   `diagramFormatOf`; `onInsertText` on `WelcomeModal`.
 
+- **Classes show their operations whole.** A UML or SysML box widens to its longest row, up to 460 pixels, and a thin
+  rule parts attributes from operations. The box beside it makes room.
+- **A SysML requirement shows all of its text**, under its id and risk.
+- **Thirty-two more cloud kinds**: load balancers, container services, networks and subnets, event routers, streams,
+  workflows, warehouses, sign-in, secrets, DNS and monitoring, for AWS, Azure and Google Cloud alike.
+- **Networks and clusters drawn round what runs in them**: `aws-vpc-frame`, `aws-subnet-frame`, `aws-ecs-frame`,
+  `aws-eks-frame` and their counterparts. **Open in place** turns the box into the frame and back. Example: `aws-network`.
+
 - **Arrange → Ask the AI…** The panel's model reads the names and says what should stand where; its arrangement is
   shown beside Best fit to pick from. Say what you want of it, or ask for a change. `askForArrangement`,
   `arrangementBrief`, `readArrangement` and `ARRANGE_PROMPT` in the contract. A request for it has the new
@@ -103,6 +111,13 @@ All notable changes to `@mosphere/better-diagrams`. The public API is pinned in
   in 30. A diagram without groups is arranged as before, and so is one with next to nothing wrong with it.
 - **Swimlanes stay even, and their steps in their lane, under every arranging command**, Arrange selection and Polish
   among them, and far fewer of their lines cross: 12 where there were 39, over 27 drawings.
+- UML and SysML lines print their multiplicities and keep their diamonds, with no crow's foot over them. Set
+  `settings.notation` to `crowsfoot` for crow's feet.
+- A box grown for a longer name or a longer row is as wide on the canvas as in the file, as it is typed. The canvas showed it at
+  its old size until the file was opened again.
+- A box of a cloud's or a method's kind takes its kind's icon when the file names none. `"icon": "none"` keeps it bare.
+- The numbers at a line's ends stand 24 pixels in from the box on a curved line too; they stood up to twice as far in. The
+  arranger leaves room for them beside the line's own words, and the layout check says when they touch.
 - Several lines meeting one wide side stand where each is heading, not bunched at its middle. `settings.layout.ends`
   set to `bundled` keeps them together.
 - A Markdown or text file opened or dropped on the editor is read as the diagrams in it, or as a mind map of its

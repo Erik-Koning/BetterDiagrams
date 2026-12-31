@@ -19,7 +19,9 @@ import type { Node, NodeChange } from "@xyflow/react";
 import {
   DEFAULT_FONT_SIZE,
   NODE_MIN_SIZE,
+  descriptionOverRows,
   fieldsBoxHeight,
+  requirementHeight,
   wrappedBoxSize,
   wrappedNodeHeight,
   wrappedTextBox,
@@ -47,7 +49,11 @@ export const GROUP_CONTENT_PAD = 12;
 export function shapeMinHeight(data: DiagramNodeData, width: number, shape: NodeShape = "card"): number {
   return Math.max(
     NODE_MIN_SIZE.shape.h,
-    data.fields?.length ? fieldsBoxHeight(data.fields.length, !!data.description) : 0,
+    data.fields?.length
+      ? data.description && !descriptionOverRows(data)
+        ? requirementHeight(data.fields.length, data.description, width, hasIcon(data))
+        : fieldsBoxHeight(data.fields.length, !!data.description)
+      : 0,
     // A glyph's name stands beside its mark, not in its box: wrapping it grows nothing.
     !data.wrap || isGlyphShape(shape)
       ? 0

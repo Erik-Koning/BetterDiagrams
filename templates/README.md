@@ -110,6 +110,9 @@ nested: a card with ⊞ opens onto the level inside it.
   onto their internals and their latency; calls into the monolith are red and
   dashed; the cutover waits on seven days of clean shadow traffic and a DBA.
 
+- `aws-network`: a booking service on AWS. The network, its public and private
+  subnets and the container cluster are frames round what runs in them.
+
 `operations/`
 
 - `nightly-data-pipeline`: jobs that run overnight, with a 30-minute

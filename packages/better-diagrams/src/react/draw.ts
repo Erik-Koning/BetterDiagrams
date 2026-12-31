@@ -40,7 +40,10 @@ import {
   FIELD_TAG_HIDDEN,
   fieldTagBadge,
   fieldAnchors,
+  descriptionOverRows,
   fieldListTop,
+  fieldsBoxHeight,
+  nodeTextWidth,
   resolveRouting,
   type DiagramEdge,
   rollUpLines,
@@ -65,6 +68,7 @@ import {
   captionShift,
   markerRoom,
 } from "../contract/schema";
+import { operationsFrom } from "../contract/operations";
 import { FOLD_CHIP, isBranch, topicStyle, treeLooks, wordsOnly } from "../contract/trees";
 import { isNonInterrupting, markerPaths } from "../contract/markers";
 import { zoneChipRadius, zoneCornerRadius, zoneOutline, type DiagramZone } from "../contract/zones";
@@ -74,21 +78,19 @@ import {
   edgeGeometryFor,
   edgeHeadPath,
   endGlyphInset,
-  endLabelInset,
   strokePath,
-  tAtDistance,
   type Box,
   type EdgeGeometry,
 } from "../contract/geometry";
 import {
-  badgeDepth,
+  endTextPlace,
+  END_TEXT_FONT,
   endBadgeSwatch,
   endInset,
   glyphPlace,
   lineEndMarks,
   placeEndBadge,
   pointIsMarked,
-  sideOfEnd,
   type EndBadge,
   type PlacedBadge,
 } from "../contract/line-ends";
@@ -1066,7 +1068,7 @@ function routeEdges(
   const defaultRouting = defaultRoutingOf(template);
   const anchorNode = ({ node, box }: Placed) => ({
     fields: node.fields,
-    description: node.description,
+    description: descriptionOverRows(node),
     h: box.height,
     centerX: box.x + box.width / 2,
   });
@@ -1074,7 +1076,7 @@ function routeEdges(
     laid.edges,
     (id) => {
       const p = laid.byId.get(id);
-      return p && { fields: p.node.fields, description: p.node.description, box: p.box };
+      return p && { fields: p.node.fields, description: descriptionOverRows(p.node), box: p.box };
     },
     template.settings?.notation,
     drawnFrames(template.nodes, (id) => laid.byId.get(id)?.box),
@@ -2279,7 +2281,6 @@ export function emitTemplate(
     // or the crow's foot of a stated cardinality instead, behind a badge.
     const marks = lineEndMarks(edge, template.settings?.notation);
     const at = { start: glyphPlace(geo, "start", marks.start), end: glyphPlace(geo, "end", marks.end) };
-    const depth = { start: badgeDepth(marks.start.badge, sideOfEnd(geo, "start")), end: badgeDepth(marks.end.badge, sideOfEnd(geo, "end")) };
     // The stroke stops where an end glyph takes over, as on the canvas.
     const stroked = strokePath(geo, endInset(geo, "start", marks.start), endInset(geo, "end", marks.end));
     cmds.push({ op: "path", d: stroked, stroke: color, strokeWidth: edgeW, dash: edgeDash, ...edgeAlpha, ...(skin.marketing ? { round: true } : {}) });
@@ -2359,15 +2360,15 @@ export function emitTemplate(
     // Cardinality, a fixed distance in from each box — near the end it
     // describes rather than wherever the middle label sits.
     for (const which of ["start", "end"] as const) {
-      const { text, marker } = marks[which];
-      if (!text) continue;
-      const at = geo.at(tAtDistance(geo, endLabelInset(marker) + depth[which], which === "end"));
+      const { text } = marks[which];
+      const at = endTextPlace(geo, which, marks[which]);
+      if (!text || !at) continue;
       cmds.push({
         op: "text",
         x: at.x,
-        y: at.y - 4,
+        y: at.baseline,
         text,
-        size: 10,
+        size: END_TEXT_FONT,
         font: skin.chipFont,
         weight: 600,
         color: palette.text,
@@ -2870,9 +2871,13 @@ export function emitTemplate(
       1,
       Math.floor((box.height - cTop - cBottom - 49 - titleOverflow) / descLineH) + 1,
     );
-    const descLines = node.description
-      ? wrapText(node.description, descSize, "sans", descW, rows.length ? 1 : node.wrap ? descRoom : 2, textBelow)
-      : [];
+    // A requirement's text stands under its rows, whole, across the card.
+    const textUnder = rows.length && node.description && !descriptionOverRows(node) ? box.y + fieldsBoxHeight(rows.length) : undefined;
+    const descLines = !node.description
+      ? []
+      : textUnder !== undefined
+        ? wrapText(node.description, DESC_FONT_SIZE, "sans", nodeTextWidth(box.width, !!icon), Math.max(1, Math.floor((box.y + box.height - textUnder) / DESC_LINE_H)), true)
+        : wrapText(node.description, descSize, "sans", descW, rows.length ? 1 : node.wrap ? descRoom : 2, textBelow);
 
     // Vertical placement moves the whole text block inside the box.
     //
@@ -3126,11 +3131,15 @@ export function emitTemplate(
       }
     }
     descLines.forEach((line, i) =>
-      cmds.push({ op: "text", x: descAnchorX, y: ty(DESC_DY + titleOverflow + i * descLineH), text: line, size: descSize, font: "sans", color: ownInk ? ownInk.textDim : skin.descColor, ...aligned, ...(dim < 1 ? { alpha: dim } : {}) }),
+      cmds.push({
+        op: "text",
+        ...(textUnder !== undefined ? { x: textX, y: textUnder + 8 + i * DESC_LINE_H } : { x: descAnchorX, y: ty(DESC_DY + titleOverflow + i * descLineH) }),
+        text: line,
+        size: textUnder !== undefined ? DESC_FONT_SIZE : descSize, font: "sans", color: ownInk ? ownInk.textDim : skin.descColor, ...aligned, ...(dim < 1 ? { alpha: dim } : {}) }),
     );
 
     // Field rows — the same list the canvas draws, from the same metrics.
-    const listTop = box.y + fieldListTop(!!node.description);
+    const listTop = box.y + fieldListTop(!!descriptionOverRows(node));
     if (rows.length) {
       const rightEdge = box.x + box.width - 10;
       cmds.push({
@@ -3140,6 +3149,12 @@ export function emitTemplate(
         strokeWidth: 1,
         strokeAlpha: dim,
       });
+      // What a class has, and under a rule what it does.
+      const firstOperation = operationsFrom(rows);
+      if (firstOperation !== null) {
+        const y = listTop + firstOperation * FIELD_ROW_H + 0.5;
+        cmds.push({ op: "path", d: `M ${textX} ${y} L ${rightEdge} ${y}`, stroke: palette.border, strokeWidth: 1, strokeAlpha: dim });
+      }
       rows.forEach((field, i) => {
         const rowTop = listTop + i * FIELD_ROW_H;
         // A hidden row prints quiet, as the canvas's `.as-node__field--hidden` does.
@@ -3174,7 +3189,8 @@ export function emitTemplate(
         // Marketing prints neither the type nor the required mark — both are
         // still in the document, the inspector and the JSON — so the name
         // takes the whole row (`.as-node__fieldtype`, `.as-node__fieldreq`).
-        const typeText = skin.fieldTypes ? (field.type ?? "") : "";
+        // A requirement's rows are its id and its risk: what they hold is what they say.
+        const typeText = skin.fieldTypes || node.kind === "sysml-requirement" ? (field.type ?? "") : "";
         const typeW = typeText ? approxTextWidth(typeText, 9.5, "mono") : 0;
         // A unique column wears a small UQ badge after its name (the canvas's
         // `.as-node__fieldflag`), then one badge per row tag (`hidden` dims

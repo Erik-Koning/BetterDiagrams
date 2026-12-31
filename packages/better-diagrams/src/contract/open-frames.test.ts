@@ -5,6 +5,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { arrangeBest } from "./arrange";
+import { ALL_CLOUD_KIND_IDS } from "./cloud";
 import { lintLayout } from "./layout-lint";
 import { lintTemplate } from "./lint";
 import { hasOverlaps } from "./layout";
@@ -44,9 +45,11 @@ describe("the kinds that open", () => {
       const frame = frameKindOf(kind)!;
       expect(cardKindOf(frame)).toBe(kind);
       expect(CONTAINER_KINDS).toContain(frame);
-      // A state is a built-in, and so is its frame; the rest are a method's.
-      expect(ALL_METHOD_KIND_IDS.includes(kind)).toBe(kind !== "state");
-      expect(ALL_METHOD_KIND_IDS.includes(frame)).toBe(kind !== "state");
+      // A state is a built-in, and so is its frame; a network or a cluster is a cloud's; the rest are a method's.
+      const cloud = ALL_CLOUD_KIND_IDS.includes(kind);
+      expect(ALL_CLOUD_KIND_IDS.includes(frame)).toBe(cloud);
+      expect(ALL_METHOD_KIND_IDS.includes(kind)).toBe(kind !== "state" && !cloud);
+      expect(ALL_METHOD_KIND_IDS.includes(frame)).toBe(kind !== "state" && !cloud);
       expect(methodOfKind(frame)?.id).toBe(methodOfKind(kind)?.id);
     }
     expect(METHOD_KIND_SHAPES["uml-node-frame"]).toBe("cube");

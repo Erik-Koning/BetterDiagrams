@@ -61,7 +61,8 @@ const CONTAINER_LEVEL_KINDS: ReadonlySet<string> = new Set([
   "lm-small",
   "lm-medium",
   "llm",
-  ...ALL_CLOUD_KIND_IDS,
+  // A network is where a container runs, not one.
+  ...ALL_CLOUD_KIND_IDS.filter((kind) => !/-(vpc|vnet|subnet)(-frame)?$/.test(kind)),
 ]);
 
 /** Kinds that belong to another kind of picture: a data model, a plan, a process. */

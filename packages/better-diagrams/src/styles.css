@@ -2489,6 +2489,14 @@ input.as-node__captiontext {
   -webkit-line-clamp: 1;
 }
 
+/* A requirement's text: whole, under its rows. */
+.as-node__under {
+  padding-top: 4px;
+  font-size: 0.6875rem;
+  line-height: 14px;
+  color: var(--as-text-dim);
+}
+
 .as-node__fields {
   display: flex;
   flex-direction: column;
@@ -2517,7 +2525,14 @@ input.as-node__captiontext {
   border-radius: 3px;
 }
 .as-node__field.nodrag:hover {
-  background: color-mix(in srgb, var(--as-node-accent) 12%, transparent);
+  background-color: color-mix(in srgb, var(--as-node-accent) 12%, transparent);
+}
+/* The first of a class's operations, under the rule that parts them from its
+   attributes: a background line, so that the row keeps its 19px. */
+.as-node__field--parted {
+  background-image: linear-gradient(var(--as-border), var(--as-border));
+  background-size: 100% 1px;
+  background-repeat: no-repeat;
 }
 .as-node__field--pinned {
   box-shadow: inset 2px 0 0 var(--as-accent);
@@ -2540,7 +2555,7 @@ input.as-node__captiontext {
     0 0 0 3px color-mix(in srgb, var(--as-accent) 20%, transparent);
 }
 .as-node__field--match {
-  background: color-mix(in srgb, var(--as-accent) 18%, transparent);
+  background-color: color-mix(in srgb, var(--as-accent) 18%, transparent);
   box-shadow: inset 2px 0 0 var(--as-accent);
 }
 /* A hidden row — not readable by the reading principal — is drawn quiet
@@ -9562,7 +9577,7 @@ input.as-brief__name {
   font-family: var(--as-font);
 }
 
-.as-root--marketing .as-node__fieldtype,
+.as-root--marketing .as-node__fields:not(.as-node__fields--valued) .as-node__fieldtype,
 .as-root--marketing .as-node__fieldreq,
 .as-root--marketing .as-node__fieldflag {
   display: none;

@@ -362,7 +362,7 @@ const packs: Record<MethodPackId, MethodPack> = /* @__PURE__ */ (() => ({
       { id: "uml-anchor", label: "Note anchor", description: "From a note to what it is about", style: "dotted", color: "slate", direction: "none" },
     ],
     guide: [
-      'CLASS DIAGRAM: "uml-class" and "uml-interface" nodes, attributes and operations as "fields" with their visibility in the name ("+ email", "- hash()") and the type in "type"; set settings.notation "uml" so multiplicities print as text.',
+      'CLASS DIAGRAM: "uml-class" and "uml-interface" nodes, attributes and operations as "fields" with their visibility in the name ("+ email", "- hash()") and the type in "type", attributes first and operations after them; multiplicities go in "startLabel" and "endLabel" of the line.',
       'USE CASES: an "actor" for each role, the use cases as "uml-usecase" inside a "group" named for the system, plain edges (direction "none") from an actor to what they do.',
       'COMPONENT and DEPLOYMENT: draw a node open ("uml-node-frame") with its artifacts and components inside, a component open with the parts it is made of; join them with "uml-dependency", or with a plain edge naming the protocol. A provided interface is an edge end with "endHead":"circle"; a "uml-port" sits on the edge of the box it belongs to ("attached":{"to":"<id>","side":"left"}).',
       'A UML STATE MACHINE or ACTIVITY uses the built-in kinds ("state", "start", "end", "process", "decision", "parallel"); a UML SEQUENCE diagram is the sequence document, not this one.',
@@ -772,6 +772,11 @@ export const METHOD_FRAME_ICONS: Readonly<Record<string, string>> = /* @__PURE__
   ),
 );
 
+/** The icon of every pack kind that has one: what a box of it wears when the document names none. */
+export const METHOD_KIND_ICONS: Readonly<Record<string, string>> = /* @__PURE__ */ Object.fromEntries(
+  /* @__PURE__ */ PACKS.flatMap((pack) => pack.kinds.flatMap((kind) => (kind.icon ? [[kind.id, kind.icon] as const] : []))),
+);
+
 /** The pack kinds whose text is centred unless the document says otherwise. */
 export const METHOD_CENTRED_KINDS: readonly string[] = /* @__PURE__ */ PACKS.flatMap((pack) =>
   pack.kinds.flatMap((kind) => (kind.shape === "ellipse" || (pack.centred && !kind.record && !kind.leftAligned) ? [kind.id] : [])),
@@ -908,7 +913,7 @@ export const METHODS: readonly MethodDef[] = [
   { id: "c4-dynamic", name: "C4 dynamic diagram", family: "software", use: "Which parts work together, in what order, for one feature", how: "Numbered lines (`seq`) and named `paths`" },
   { id: "deployment", name: "Deployment and cloud architecture", family: "software", use: "What runs where", how: "Zones, provider switching and the AWS, Azure and GCP packs", example: "multi-cloud-deployment" },
   { id: "uml-sequence", name: "UML sequence diagram", family: "software", use: "Who calls whom, and when", how: "The sequence editor: lifelines, activations, alt, opt, loop, par and break frames", example: "order-flow", gap: "Not every UML fragment: no `critical`, `neg` or `ref`" },
-  { id: "uml-class", name: "UML class and object diagrams", family: "software", pack: "uml", use: "Types, what they hold and how they relate", how: "`uml-class`, `uml-interface`; `settings.notation: \"uml\"`", example: "methods/uml-class", gap: "Attributes and operations share one list, with no line between them" },
+  { id: "uml-class", name: "UML class and object diagrams", family: "software", pack: "uml", use: "Types, what they hold and how they relate", how: "`uml-class`, `uml-interface`; an operation is a field whose name ends in brackets", example: "methods/uml-class" },
   { id: "uml-use-case", name: "UML use case diagram", family: "software", pack: "uml", use: "What a system does, and for whom", how: "`uml-usecase` and `actor`; a `group` for the system's boundary", example: "methods/uml-use-cases" },
   { id: "uml-structure", name: "UML component, package and deployment diagrams", family: "software", pack: "uml", use: "How a system is divided up, and where each part of it runs", how: "`uml-component`, `uml-package`, `uml-node`, `uml-artifact`, each drawn open with `-frame` after its kind; `uml-port` on an edge", example: "methods/uml-deployment" },
   { id: "uml-state", name: "State machines (UML, Harel)", family: "software", use: "The states a thing can be in, and what moves it", how: "`state`, `start`, `end`; a state's own machine is one drill in", example: "state-machine-turnstile", gap: "No orthogonal regions or history states" },

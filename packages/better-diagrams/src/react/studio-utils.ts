@@ -368,6 +368,19 @@ export function drawsTrees(nodes: readonly Node[], was: DiagramTemplate, doc: Di
   return true;
 }
 
+/**
+ * Whether the canvas draws every box as big as the document has it. A longer
+ * name, or a longer row, widens its box in the document and moves what is
+ * beside it along; the canvas has the size it had before the edit.
+ */
+export function drawsSizes(nodes: readonly Node[], doc: DiagramTemplate): boolean {
+  const now = new Map(doc.nodes.map((n) => [n.id, n]));
+  return !nodes.some((n) => {
+    const box = n.type === "shape" && !n.hidden ? now.get(n.id) : undefined;
+    return !!box && !isTopicKind(box.kind) && (box.w > Math.ceil(n.width ?? box.w) || box.h > Math.ceil(n.height ?? box.h));
+  });
+}
+
 /** Whether two documents' charts are the same, with what stands on them where it stands. */
 export function sameCharts(a: DiagramTemplate, b: DiagramTemplate): boolean {
   const said = (doc: DiagramTemplate) => {

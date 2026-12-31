@@ -33,6 +33,7 @@ import {
   fieldAnchors,
   GATE_BUBBLE_ROOM,
   hasOpenGate,
+  descriptionOverRows,
   KIND_SHAPES,
   LANE_KINDS,
   isGlyphKind,
@@ -54,7 +55,7 @@ import {
   type ViewEdge,
   type ViewNode,
 } from "./schema";
-import { alignedWords, endRoom, lineEndMarks, placeEndBadge, sideOfEnd, type EndMarks, type EndRoom } from "./line-ends";
+import { alignedWords, endRoom, endTextPlace, lineEndMarks, placeEndBadge, sideOfEnd, type EndMarks, type EndRoom } from "./line-ends";
 import { approxTextWidth, wrapText, wrappedLineCount } from "./text";
 import { laneBandRect, laneRuns, shapeInsets } from "./shapes";
 import type { DiagramZone } from "./zones";
@@ -104,6 +105,8 @@ export interface SceneLine {
   marks: { start: EndMarks; end: EndMarks };
   /** Where the badges at its ends are drawn, when it has any. */
   badges?: Rect[];
+  /** Where the cardinalities and roles at its ends are set, when it has any. */
+  numbers?: Rect[];
 }
 
 export interface Scene {
@@ -353,7 +356,7 @@ export function buildScene(
     drawn.map(({ edge, source, target }) => ({ ...edge, source: source.id, target: target.id })),
     (id) => {
       const b = boxById.get(id);
-      return b && { fields: b.node.fields, description: b.node.description, box: asBox(b) };
+      return b && { fields: b.node.fields, description: descriptionOverRows(b.node), box: asBox(b) };
     },
     notation,
     drawnFrames(boxes.map((b) => b.node), (id) => {
@@ -365,7 +368,7 @@ export function buildScene(
   const routing = resolveRouting(template.meta?.routing);
   const anchorNode = (b: SceneBox) => ({
     fields: b.node.fields,
-    description: b.node.description,
+    description: descriptionOverRows(b.node),
     h: b.h,
     centerX: b.x + b.w / 2,
   });
@@ -389,6 +392,7 @@ export function buildScene(
       sampleGeometry(geo, Number.isFinite(estimate) ? Math.min(64, Math.max(10, Math.ceil(estimate / 14))) : 10, ...seen),
       edge.points,
     );
+    const marks = lineEndMarks(edge, notation);
     return {
       edge,
       source,
@@ -399,7 +403,8 @@ export function buildScene(
       samples,
       length: polylineLength(samples),
       words: edgeWordsRect(geo, labelT, edge, notation),
-      marks: lineEndMarks(edge, notation),
+      marks,
+      ...(marks.start.text || marks.end.text ? { numbers: (["start", "end"] as const).flatMap((which) => endTextPlace(geo, which, marks[which])?.rect ?? []) } : {}),
       ...(edge.startBadge || edge.endBadge
         ? {
             badges: [
@@ -1207,6 +1212,14 @@ function lintScene(scene: Scene, emit: Emit): void {
       if (b.badges?.some((badge) => rectsOverlap(a.words!, badge))) {
         emit("words-collision", {
           message: `The words on ${describeLine(a)} sit on a badge${b === a ? "" : ` of ${describeLine(b)}`}`,
+          edgeIds: b === a ? [a.edge.id] : [a.edge.id, b.edge.id],
+        });
+      }
+    }
+    for (const b of lines) {
+      if (b.numbers?.some((number) => rectsOverlap(a.words!, number))) {
+        emit("words-collision", {
+          message: `The words on ${describeLine(a)} sit on what is said at an end of ${b === a ? "it" : describeLine(b)}`,
           edgeIds: b === a ? [a.edge.id] : [a.edge.id, b.edge.id],
         });
       }
