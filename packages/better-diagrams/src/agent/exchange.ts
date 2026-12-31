@@ -5,6 +5,7 @@
  *
  * Pure: a host's import and export commands wrap it, and write the files.
  */
+import { NO_BOUNDARY_MAPS } from "../contract/boundary-table";
 import { DIAGRAM_FORMATS, diagramFormatOf, noteText, readDiagrams, titleFrom } from "../contract/import/read";
 import { UnreadableDiagram } from "../contract/import/imported";
 import { placeImported } from "../contract/import/place";
@@ -13,6 +14,7 @@ import { OUTLINE_STYLES, readList, type OutlineStyle } from "../contract/import/
 import { type DiagramTemplate } from "../contract/schema";
 import { levelView } from "../contract/scope";
 import type { SequenceTemplate } from "../contract/sequence";
+import { boundarySheet } from "../react/exporters";
 import { resolveRegistry } from "../react/registry";
 import { SEQUENCE_TEXT_FORMATS, TEXT_FORMATS, type SequenceTextFormatId, type TextFormat, type TextFormatId } from "../react/text-formats";
 import { modeLayoutOptions } from "../react/theme";
@@ -193,13 +195,15 @@ export function importReport({ planned, notes, source }: ReturnType<typeof planI
   ];
 }
 
+/** The formats that aren't text a writer in text-formats.ts makes. */
 const DECKS_AND_PAGES = {
+  "boundary-xlsx": { label: "Boundary maps (.xlsx)", ending: "-boundary-maps.xlsx", hint: "An Excel sheet: a section per box or group, its sources, APIs and technology as rows" },
   pptx: { label: "PowerPoint (.pptx)", ending: ".pptx", hint: "A slide per level: native shapes, connectors and groups" },
   html: { label: "Interactive HTML (.html)", ending: ".html", hint: "One page: search, trace relationships, open the levels, scrub the timeline" },
 } as const;
 
 /** What a diagram can be written as, as `--as` and the export tool say it. */
-export const EXPORT_FORMATS = ["mermaid", "markdown", "plantuml", "bpmn", "archimate", "sql", "dbml", "tasks-csv", "tasks-md", "people-csv", "threats-csv", "hotspots-csv", "dictionary-md", "dictionary-csv", "pptx", "html"] as const;
+export const EXPORT_FORMATS = ["mermaid", "markdown", "plantuml", "bpmn", "archimate", "sql", "dbml", "tasks-csv", "tasks-md", "people-csv", "threats-csv", "hotspots-csv", "dictionary-md", "dictionary-csv", "boundary-xlsx", "pptx", "html"] as const;
 export type ExportFormat = (typeof EXPORT_FORMATS)[number];
 
 /** The format a file's name asks for, or undefined: ".md" is the diagram, and not one of the reports. */
@@ -208,20 +212,21 @@ export const formatFor = (file: string): ExportFormat | undefined => {
   return ending ? BY_ENDING[ending] : undefined;
 };
 
-const BY_ENDING: Readonly<Record<string, ExportFormat>> = { ".mmd": "mermaid", ".mermaid": "mermaid", ".md": "markdown", ".puml": "plantuml", ".plantuml": "plantuml", ".bpmn": "bpmn", ".xml": "archimate", ".sql": "sql", ".dbml": "dbml", ".csv": "tasks-csv", ".pptx": "pptx", ".html": "html", ".htm": "html" };
+const BY_ENDING: Readonly<Record<string, ExportFormat>> = { ".mmd": "mermaid", ".mermaid": "mermaid", ".md": "markdown", ".puml": "plantuml", ".plantuml": "plantuml", ".bpmn": "bpmn", ".xml": "archimate", ".sql": "sql", ".dbml": "dbml", ".csv": "tasks-csv", ".xlsx": "boundary-xlsx", ".pptx": "pptx", ".html": "html", ".htm": "html" };
 const endingOf = (file: string): string | undefined => /\.[^./\\]+$/.exec(file)?.[0].toLowerCase();
 
 /**
  * Why an agent's export isn't written to `file`, or undefined when it may be:
  * it goes to a file an export could be, so that no diagram, script or setting
- * is ever one of its names, and a deck is only ever a deck.
+ * is ever one of its names, and a deck or a sheet is only ever that.
  */
 export function notForExport(file: string, as: ExportFormat): string | undefined {
   const ending = endingOf(file);
   if (ending === ".json") return `${file} is a .json: no format here is one.`;
-  if (as === "pptx" ? ending === ".pptx" : ending !== ".pptx" && ending !== undefined && (ending === ".txt" || ending in BY_ENDING)) return undefined;
-  const endings = as === "pptx" ? ".pptx" : [...Object.keys(BY_ENDING).filter((e) => e !== ".pptx"), ".txt"].join(", ");
-  return `${file} isn't a name for ${as}: end it in ${as === "pptx" ? endings : `one of ${endings}`}.`;
+  const own = as === "pptx" ? ".pptx" : as === "boundary-xlsx" ? ".xlsx" : undefined;
+  if (own) return ending === own ? undefined : `${file} isn't a name for ${as}: end it in ${own}.`;
+  const endings = [...Object.keys(BY_ENDING).filter((e) => e !== ".pptx" && e !== ".xlsx"), ".txt"];
+  return ending !== undefined && endings.includes(ending) ? undefined : `${file} isn't a name for ${as}: end it in one of ${endings.join(", ")}.`;
 }
 
 export interface ExportRequest extends Pick<PictureRequest, "theme" | "look"> {
@@ -239,13 +244,17 @@ export interface Exported {
   notes: string[];
 }
 
-/** The formats this diagram has something to write in, for a person to choose from; none for a text that is no diagram. */
+/**
+ * The formats this diagram has something to write in, for a person to choose
+ * from; none for a text that is no diagram. The boundary maps are always one
+ * of them: having none is worth being told, and `exportDiagram` says it.
+ */
 export function formatsOf(host: AgentHost, name: string, text: string): Array<{ as: ExportFormat; label: string; hint: string; ending: string }> {
   const opened = openDiagram(host, name, text, "marketing");
   if ("report" in opened) return [];
   return EXPORT_FORMATS.flatMap((as) => {
     const said: TextFormat | { label: string; ending: string; hint: string } | undefined =
-      as === "pptx" || as === "html" ? DECKS_AND_PAGES[as] : opened.kind === "sequence" ? SEQUENCE_TEXT_FORMATS[as as SequenceTextFormatId] : TEXT_FORMATS[as === "plantuml" ? "c4puml" : (as as TextFormatId)];
+      as === "boundary-xlsx" ? (opened.kind === "sequence" ? undefined : DECKS_AND_PAGES[as]) : as === "pptx" || as === "html" ? DECKS_AND_PAGES[as] : opened.kind === "sequence" ? SEQUENCE_TEXT_FORMATS[as as SequenceTextFormatId] : TEXT_FORMATS[as === "plantuml" ? "c4puml" : (as as TextFormatId)];
     if (!said || ("needs" in said && said.needs && opened.kind !== "sequence" && !said.needs.has(opened.doc))) return [];
     return [{ as, label: said.label, hint: said.hint, ending: said.ending }];
   });
@@ -286,6 +295,11 @@ export async function exportDiagram(host: AgentHost, name: string, text: string,
     const { exportHtmlPage } = await import("../react/html-pipeline");
     const { blob } = exportHtmlPage({ template: whole, registry, filename, palette: palette as Record<string, string>, ...dress });
     return { ...DECKS_AND_PAGES.html, data: await bytes(blob), notes };
+  }
+  if (as === "boundary-xlsx") {
+    if (level !== undefined) return { report: `${DECKS_AND_PAGES[as].label} is written of the whole diagram: leave the level out.` };
+    const sheet = await boundarySheet(whole, registry, filename);
+    return sheet ? { ...DECKS_AND_PAGES[as], data: sheet, notes: [] } : { report: `${name}: ${NO_BOUNDARY_MAPS}` };
   }
   // A .csv is of tasks, or of people, threats or numbers where those are what there is.
   const list = as === "tasks-csv" ? (["tasks-csv", "people-csv", "threats-csv", "hotspots-csv"] as const).find((f) => TEXT_FORMATS[f].needs.has(whole)) : undefined;

@@ -189,7 +189,7 @@ async function exportCommand(given?: unknown, format?: ExportFormat): Promise<vs
   if (!picked) return undefined;
   const made = await exportDiagram(name, text, { as: picked.as, theme: themeNow(), look: readView().presentation });
   if ("report" in made) {
-    void vscode.window.showErrorMessage(made.report);
+    void vscode.window.showInformationMessage(made.report);
     return undefined;
   }
   const folder = folderNear(source);

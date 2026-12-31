@@ -9,7 +9,8 @@ All notable changes to `@mosphere/better-diagrams`. The public API is pinned in
 
 - **Export → Boundary maps (.xlsx)**: an Excel sheet with a titled section for each box or group that has a
   boundary map, and its sources, APIs and technology as rows, each with its kind, description, relationship,
-  protocol and what it connects to.
+  protocol and what it connects to. `better-diagrams export <file.json> --as boundary-xlsx` and the agents' export tools
+  write it too. A diagram with no boundary map gets a notice that says so, and no file.
 - **Sections in the Export menu.** The new export, the data dictionary and the schema change report are together
   under **Data & specification**, at the end. An exporter of your own joins a section by naming it (`section`), and
   its `available` is given the registry too.
@@ -201,6 +202,9 @@ All notable changes to `@mosphere/better-diagrams`. The public API is pinned in
 
 ### Fixed
 
+- **A name that begins with `=` is no formula in a spreadsheet.** Text that begins with `=`, `+`, `-` or `@` has an
+  apostrophe before it in every `.csv` (`csvText` included) and in what a table of fields copies, and importing the file
+  takes it off again. Plain numbers are as they were.
 - A plan's legend in a picture, a deck or a page is as wide as its line of what is ready, blocked and overdue, which
   used to run out of it.
 - In an interactive page, going to another level after a search found something shows that level whole again, not

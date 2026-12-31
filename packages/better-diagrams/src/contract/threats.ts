@@ -10,6 +10,7 @@
  *
  * Zero dependencies, like everything in the contract.
  */
+import { csvCell } from "./csv";
 import type { ResolvedNodeStyle, StyleLegendEntry, StyleRuleMatches } from "./style-rules";
 
 /** STRIDE's six kinds of threat, by the word each is stored as. */
@@ -302,11 +303,6 @@ export function listThreats(doc: ThreatDocument): ThreatEntry[] {
 export const threatState = (t: Pick<Threat, "status">): string => (t.status === "mitigated" ? "Mitigated" : t.status === "accepted" ? "Accepted" : "Open");
 
 const CSV_HEAD = ["Where", "Threat", "What could happen", "Severity", "Status", "Answer", "Id"];
-const cell = (value: string) => {
-  // A spreadsheet reads a cell that starts like this as a formula.
-  const safe = /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
-  return /[",\n\r]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
-};
 
 const SAID = (t: ThreatEntry) => [t.where, threatName(t.type), t.text ?? "", t.severity ?? "", threatState(t), t.answer ?? ""];
 /** One cell of a Markdown table, with nothing in it that ends the cell or reads as formatting. */
@@ -324,5 +320,5 @@ export function threatsMarkdown(doc: ThreatDocument): string {
 /** A document's threats as a table, one row each. */
 export function threatsCsv(doc: ThreatDocument): string {
   const rows = listThreats(doc).map((t) => [...SAID(t), t.id]);
-  return `${[CSV_HEAD, ...rows].map((row) => row.map(cell).join(",")).join("\n")}\n`;
+  return `${[CSV_HEAD, ...rows].map((row) => row.map(csvCell).join(",")).join("\n")}\n`;
 }

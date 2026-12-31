@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 import { createRegistry } from "./create-registry";
 import { BUILTIN_EXPORTERS } from "./exporters";
 import { exportMenuRows } from "./export-menu";
+import { NothingToExport } from "./registry-types";
 import { linkAddress, xlsxBytes } from "./xlsx";
 import { validateTemplate, type DiagramTemplate } from "../contract/schema";
 
@@ -68,10 +69,7 @@ const run = async (template: DiagramTemplate) => {
 };
 
 describe("the boundary maps sheet", () => {
-  it("is offered for a document with a boundary map, in the last section of the menu", () => {
-    expect(exporter.available!({ template: doc(), registry })).toBe(true);
-    expect(exporter.available!({ template: doc({ nodes: [node("a")], edges: [] }), registry })).toBe(false);
-
+  it("is offered in the last section of the menu", () => {
     const own = createRegistry({ exporters: { terraform: { label: "Terraform", run: () => undefined } } });
     const rows = exportMenuRows(own, (e) => e.available?.({ template: doc(), registry: own }) ?? true);
     expect(rows.slice(-2).map((r) => [r.key, r.heading])).toEqual([["terraform", undefined], ["boundary-xlsx", "Data & specification"]]);
@@ -143,7 +141,9 @@ describe("the boundary maps sheet", () => {
     expect(cellsOf(parts).find((row) => row[0] === "Source")).toContain("Dependency\ntracks");
   });
 
-  it("is a sheet of headings alone for a document with no map, asked for by hand", async () => {
-    expect(cellsOf((await run(doc({ nodes: [node("a")], edges: [] }))).parts)).toEqual([["Type", "Name", "Kind", "Connects to"]]);
+  it("is no file for a document with no map, and says why", async () => {
+    const none = run(doc({ nodes: [node("a")], edges: [] }));
+    await expect(none).rejects.toBeInstanceOf(NothingToExport);
+    await expect(none).rejects.toThrow("no boundary maps");
   });
 });

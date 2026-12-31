@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { treesOf } from "../contract/trees";
-import { importOutline } from "./exchange";
+import { exportDiagram, formatFor, formatsOf, importOutline, notForExport } from "./exchange";
 import { HOST as host } from "./host.fixture";
 
 const LIST = "# School trip\n\n- Travel\n  - Coach\n- Food\n";
@@ -9,6 +9,36 @@ const made = (...args: Parameters<typeof importOutline> extends [unknown, ...inf
   if ("report" in result) throw new Error(result.report);
   return result;
 };
+
+describe("the boundary maps as an Excel sheet", () => {
+  const box = (id: string, more: Record<string, unknown> = {}) => ({ id, label: id, kind: "service", x: 0, y: 0, w: 170, h: 76, ...more });
+  const web = box("web", { x: 300 });
+  const text = (nodes: unknown[], target: string) => JSON.stringify({ version: 1, nodes, edges: [{ id: "e", source: "web", target }] });
+  const mapped = text([web, box("shop"), box("cart", { parentId: "shop" })], "cart");
+  const flat = text([web, box("shop")], "shop");
+
+  it("is written for an agent as it is from the menu", async () => {
+    const out = await exportDiagram(host, "docs/shop.json", mapped, { as: "boundary-xlsx" });
+    if ("report" in out) throw new Error(out.report);
+    expect(out.ending).toBe("-boundary-maps.xlsx");
+    // A ZIP, which is what an .xlsx is.
+    expect([...(out.data as Uint8Array).slice(0, 4)]).toEqual([0x50, 0x4b, 3, 4]);
+  });
+
+  it("is no file for a diagram with no map: the answer says why", async () => {
+    expect(await exportDiagram(host, "flat.json", flat, { as: "boundary-xlsx" })).toEqual({ report: expect.stringMatching(/^flat\.json: This diagram has no boundary maps, so there is nothing to export\./) });
+    // It is still one to choose, so that somebody who does is told.
+    expect(formatsOf(host, "flat.json", flat).map((f) => f.as)).toContain("boundary-xlsx");
+  });
+
+  it("is of the whole diagram, and goes to an .xlsx and nothing else", async () => {
+    expect(await exportDiagram(host, "shop.json", mapped, { as: "boundary-xlsx", level: "shop" })).toEqual({ report: expect.stringContaining("leave the level out") });
+    expect(formatFor("out/maps.xlsx")).toBe("boundary-xlsx");
+    expect(notForExport("maps.xlsx", "boundary-xlsx")).toBeUndefined();
+    expect(notForExport("maps.csv", "boundary-xlsx")).toContain("end it in .xlsx");
+    expect(notForExport("maps.xlsx", "mermaid")).toContain("isn't a name for mermaid");
+  });
+});
 
 describe("a list as a diagram", () => {
   it("is a mind map, its one top line the middle", () => {

@@ -203,6 +203,15 @@ export interface ExportResult {
   filename: string;
 }
 
+/**
+ * What an exporter throws of a document it has nothing to write for, when the
+ * menu offers it all the same: the message is said as a notice, and no file is
+ * made. Any other error is a failure, and reported as one.
+ */
+export class NothingToExport extends Error {
+  override name = "NothingToExport";
+}
+
 export interface ExporterDef<TDoc = DiagramTemplate> {
   /** Menu entry text. */
   label: string;

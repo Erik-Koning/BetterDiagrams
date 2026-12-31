@@ -68,7 +68,8 @@
  *       The diagram in another format, beside the file: mermaid, markdown (a page
  *       with a Mermaid diagram for each level), plantuml, bpmn, archimate, sql, dbml,
  *       tasks-csv, people-csv, threats-csv, hotspots-csv, tasks-md, dictionary-md,
- *       dictionary-csv, pptx or html.
+ *       dictionary-csv, boundary-xlsx (an Excel sheet of what each box and group is
+ *       connected to outside it), pptx or html.
  *         --out <file>                 somewhere else; its ending says the format too.
  *                                      - is stdout
  *         --level <id>                 the inside of that box (mermaid, plantuml, hotspots-csv)
@@ -469,7 +470,7 @@ async function sendOut(words, flags) {
   if (/\.(png|svg)$/i.test(flags.out ?? "") || ["png", "svg"].includes(flags.as)) throw new Misuse(`a picture is render's to make: better-diagrams render ${file}${flags.out ? ` --out ${flags.out}` : ""}`);
   // Not a .json: that is a diagram, and this would be written over it.
   if (/\.json$/i.test(flags.out ?? "")) throw new Misuse(`${flags.out} is a .json: no format here is one`);
-  const asked = { mmd: "mermaid", md: "markdown", puml: "plantuml", c4puml: "plantuml", csv: "tasks-csv", powerpoint: "pptx" }[flags.as] ?? flags.as;
+  const asked = { mmd: "mermaid", md: "markdown", puml: "plantuml", c4puml: "plantuml", csv: "tasks-csv", xlsx: "boundary-xlsx", excel: "boundary-xlsx", powerpoint: "pptx" }[flags.as] ?? flags.as;
   if (asked !== undefined && !tools.EXPORT_FORMATS.includes(asked)) throw new Misuse(`--as is one of ${tools.EXPORT_FORMATS.join(", ")}, not ${flags.as}`);
   const as = asked ?? (flags.out && flags.out !== "-" ? tools.formatFor(flags.out) : undefined);
   if (!as) throw new Misuse(`say the format with --as: ${tools.EXPORT_FORMATS.join(", ")}`);

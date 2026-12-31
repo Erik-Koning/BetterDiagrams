@@ -21,6 +21,7 @@
 import { MILESTONE_KIND, TASK_DEPENDENCIES, TASK_DEPENDENCY_CODES, TASK_KIND, normalizeProgress, type TaskDependency } from "../tasks";
 import { normalizeDate } from "../timeline";
 import { validateTemplate, type DiagramTemplate, type TaskPriority, type TaskStage } from "../schema";
+import { unguarded } from "../csv";
 import { lookup } from "../lookup";
 
 export interface TaskCsvWarning {
@@ -37,7 +38,8 @@ export interface TaskCsvImport {
 /**
  * RFC 4180 reading — quoted fields, doubled quotes, line breaks in quotes —
  * separated by commas, tabs, or the semicolons a spreadsheet writes where the
- * comma is the decimal point.
+ * comma is the decimal point. A cell written with an apostrophe to keep it from
+ * being a formula (see csv.ts) comes back without it.
  */
 export function parseCsv(text: string): string[][] {
   const body = text.replace(/^\uFEFF/, "");
@@ -71,7 +73,7 @@ export function parseCsv(text: string): string[][] {
   }
   row.push(field);
   if (row.some((cell) => cell !== "")) rows.push(row);
-  return rows;
+  return rows.map((cells) => cells.map(unguarded));
 }
 
 const norm = (h: string) => h.trim().toLowerCase().replace(/\s+/g, " ");

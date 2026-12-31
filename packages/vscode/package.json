@@ -720,8 +720,8 @@
           "better-diagrams",
           "diagrams"
         ],
-        "userDescription": "Write a diagram as Mermaid, Markdown, PlantUML, BPMN, an ArchiMate model, SQL, DBML, a task or field list, PowerPoint or a web page.",
-        "modelDescription": "Writes a diagram in another format: mermaid (the type that suits the diagram: flow chart, ER, class, state, Gantt, mind map, quadrant, journey or sequence), markdown (a page with a Mermaid diagram for each level), plantuml (likewise the type that suits it: classes, entities, states, use cases, components, a mind map, a WBS for an organisation chart, a sequence, and C4 for a system), bpmn (a process, with its drawing), archimate (an ArchiMate model in The Open Group's exchange file, for Archi and other tools that keep models), sql or dbml (a data model's tables and keys), tasks-csv, tasks-md, people-csv (who reports to whom), threats-csv (what threatens each box and line, and what was decided), hotspots-csv (every box by the number it has, the worst first, with what relies on it), dictionary-md, dictionary-csv, pptx (a deck with a slide per level) or html (an interactive page). Without to, answers with the text, to paste into a README or a pull request. Mermaid, PlantUML, BPMN and the ArchiMate file carry, in comments, attributes or a property, what the format has no words for, so import_better_diagram gives the same diagram back: leave those lines in.",
+        "userDescription": "Write a diagram as Mermaid, Markdown, PlantUML, BPMN, an ArchiMate model, SQL, DBML, a task or field list, an Excel sheet of its boundary maps, PowerPoint or a web page.",
+        "modelDescription": "Writes a diagram in another format: mermaid (the type that suits the diagram: flow chart, ER, class, state, Gantt, mind map, quadrant, journey or sequence), markdown (a page with a Mermaid diagram for each level), plantuml (likewise the type that suits it: classes, entities, states, use cases, components, a mind map, a WBS for an organisation chart, a sequence, and C4 for a system), bpmn (a process, with its drawing), archimate (an ArchiMate model in The Open Group's exchange file, for Archi and other tools that keep models), sql or dbml (a data model's tables and keys), tasks-csv, tasks-md, people-csv (who reports to whom), threats-csv (what threatens each box and line, and what was decided), hotspots-csv (every box by the number it has, the worst first, with what relies on it), dictionary-md, dictionary-csv, boundary-xlsx (an Excel sheet of what each box and group is connected to outside it: sources, APIs, technology), pptx (a deck with a slide per level) or html (an interactive page). Without to, answers with the text, to paste into a README or a pull request. Mermaid, PlantUML, BPMN and the ArchiMate file carry, in comments, attributes or a property, what the format has no words for, so import_better_diagram gives the same diagram back: leave those lines in.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -746,6 +746,7 @@
                 "hotspots-csv",
                 "dictionary-md",
                 "dictionary-csv",
+                "boundary-xlsx",
                 "pptx",
                 "html"
               ],
@@ -753,7 +754,7 @@
             },
             "to": {
               "type": "string",
-              "description": "The file to write, by its path in the workspace, or absolute. Without it the answer is the text itself; pptx and html need it."
+              "description": "The file to write, by its path in the workspace, or absolute. Without it the answer is the text itself; pptx, html and boundary-xlsx need it."
             },
             "replace": {
               "type": "boolean",

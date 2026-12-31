@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { boundaryTable, hasBoundaryTable } from "./boundary-table";
+import { boundaryTable } from "./boundary-table";
 import { validateTemplate, type DiagramTemplate } from "./schema";
 
 const node = (id: string, more: Record<string, unknown> = {}) => ({ id, label: id, kind: "service", x: 0, y: 0, w: 170, h: 76, ...more });
@@ -96,7 +96,5 @@ describe("boundaryTable", () => {
   it("is empty for a document of boxes with nothing in them", () => {
     const flat = doc({ nodes: [node("a"), node("b")], edges: [line("a", "b")] });
     expect(boundaryTable(flat)).toEqual([]);
-    expect(hasBoundaryTable(flat)).toBe(false);
-    expect(hasBoundaryTable(doc())).toBe(true);
   });
 });

@@ -217,6 +217,19 @@ describe("ArchitectureStudio", () => {
     expect(labels.slice(labels.indexOf("Terraform"))).toEqual(["Terraform", "Data & specification", "Boundary maps (.xlsx)"]);
   });
 
+  it("says there is no boundary map to export, and makes no file", async () => {
+    const user = userEvent.setup();
+    const url = vi.spyOn(URL, "createObjectURL");
+    const flat: DiagramTemplate = { ...EXAMPLE_TEMPLATE, nodes: EXAMPLE_TEMPLATE.nodes.map((n) => ({ ...n, parentId: null })) };
+    mount(<ArchitectureStudio defaultValue={flat} />);
+    await user.click(screen.getByRole("button", { name: "Export" }));
+    await user.click(within(screen.getByRole("menu")).getByText("Boundary maps (.xlsx)"));
+    expect(await screen.findByText(/no boundary maps, so there is nothing to export/)).toBeInTheDocument();
+    expect(screen.queryByText(/Export failed/)).not.toBeInTheDocument();
+    expect(url).not.toHaveBeenCalled();
+    url.mockRestore();
+  });
+
   it("runs a custom exporter with the live template", async () => {
     const user = userEvent.setup();
     const run = vi.fn().mockReturnValue(undefined);

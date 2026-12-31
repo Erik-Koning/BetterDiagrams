@@ -340,7 +340,7 @@ import { exportMenuRows } from "./export-menu";
 import { ExportStatesModal, type ExportStatesChoice } from "./ExportStatesModal";
 import { runStateExport, type StateExportFormat } from "./state-export";
 import type { ExportResult, RegistryExtensions, ResolvedRegistry } from "./registry-types";
-import { everyRelation, iconArt, kindDef, knowsKind, providerDef, registryValidateOptions, relationDef, zoneInk } from "./registry-types";
+import { NothingToExport, everyRelation, iconArt, kindDef, knowsKind, providerDef, registryValidateOptions, relationDef, zoneInk } from "./registry-types";
 import { loadIconImages } from "./svg-icon";
 import { relationDressing, relationTurned, sidesMeant } from "../contract/relations";
 import { methodRelationFor, methodsNamedIn, referencedMethods } from "../contract/methods";
@@ -8503,6 +8503,7 @@ function StudioInner({
           showToast(`Exported ${result.filename}`);
         }
       } catch (err) {
+        if (err instanceof NothingToExport) return showToast(err.message, undefined, 7000);
         setError(`Export failed: ${(err as Error).message}`);
         setPanelOpen(true);
       }

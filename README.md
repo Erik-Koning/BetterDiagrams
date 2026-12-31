@@ -2975,10 +2975,14 @@ derived from the active `theme`, so a light-mode app exports light images automa
 | `people-csv` | `.csv` | everybody in an organisation chart, with their job, team and manager |
 | `threats-csv` | `.csv` | every [threat](#threats): what it is on, how bad, what was decided and why |
 | `hotspots-csv` | `.csv` | the [ranking](#hotspots-what-to-work-on-first): each box's number, how many rely on it, and what they are |
+| `boundary-xlsx` | `.xlsx` | an Excel sheet of the [boundary maps](#exports) below |
 | `pptx`, `html` | `.pptx`, `.html` | the deck and the page below |
 
 Mermaid draws one level; the boxes inside others are named in the message that follows, and `markdown` has every level.
 See [Importing](#importing-mermaid-bpmn-dbml-and-the-rest) for the way back.
+
+A spreadsheet works out a cell that begins with `=`, `+`, `-` or `@`, so a `.csv` has an apostrophe before any text that
+does: a box called `=1+1` is `'=1+1` there. Plain numbers have none, and importing the file takes it off again.
 
 **PowerPoint (.pptx)** is a deck of native, editable shapes rather than a picture: one slide per
 level — the top canvas, then the inside of every card that has one, and the boundary map of every box
@@ -3015,7 +3019,8 @@ and its status, team and links. It lists every map in the document, as opening
 each box would show it, so it follows **Infer from the level above**, the side something was put on
 and what a level hides. Round an IDEF0 function the rows are inputs, outputs, mechanisms and controls.
 Columns nothing fills are left out. It is in the menu's **Data & specification** section with the data
-dictionary and the schema change report, and is offered once the document has a map.
+dictionary and the schema change report. A document with no boundary map gets a notice that says so in place of a
+file. An exporter of your own does the same by throwing `NothingToExport` with what to say.
 
 `mode` is the other half of that: it is the same `"technical" | "marketing"` the editor takes, and
 it dresses the drawing rather than recolouring it — 12px corners, per-kind gradient cards under an

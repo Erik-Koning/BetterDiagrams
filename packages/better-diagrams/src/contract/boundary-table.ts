@@ -67,8 +67,8 @@ function* maps(t: DiagramTemplate, opts: BoundaryTableOptions): Generator<[Diagr
   }
 }
 
-/** Whether a document has any boundary map to list. */
-export const hasBoundaryTable = (t: DiagramTemplate, opts: BoundaryTableOptions = {}): boolean => !maps(t, opts).next().done;
+/** Said in place of a sheet of a document that has no map. */
+export const NO_BOUNDARY_MAPS = "This diagram has no boundary maps, so there is nothing to export. A box or group has one once something in it is connected to something outside it.";
 
 export function boundaryTable(t: DiagramTemplate, opts: BoundaryTableOptions = {}): BoundarySection[] {
   const byId = new Map(t.nodes.map((n) => [n.id, n]));
