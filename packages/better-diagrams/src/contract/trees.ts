@@ -355,6 +355,16 @@ const LEAST: ReadonlyArray<{ w: number; h: number }> = [{ w: 120, h: 50 }, { w: 
 /** The least a topic is with more said under its name. */
 const TELLING = 176;
 
+/**
+ * How much wider a semibold name can draw than its measure, which is of one
+ * system's font: DejaVu Sans Bold, what Linux sets it in, is 6 or 7% over it
+ * on most names and 13% on the widest. A card has that much to spare, being
+ * sized for the larger type of the marketing look too; a topic is set at one
+ * size in both, with little air, and would end in an ellipsis there.
+ */
+const OTHER_FONTS = 1.13;
+const semiboldWidth = (text: string, size: number) => Math.ceil(titleWidthBound(text, size) * OTHER_FONTS);
+
 /** How a topic's words are measured: a card, set at one size in every presentation. */
 const context: FitContext = {
   shapeOf: () => "card",
@@ -379,11 +389,15 @@ export function topicBox(node: DiagramNode, level: number): Pick<DiagramNode, "w
   const least = LEAST[Math.min(level, LEAST.length - 1)]!;
   const { wrap: _wrap, ...free } = node;
   const words: DiagramNode = { ...free, ...least, x: 0, y: 0, fontSize: topicFont(node, level) };
-  const named = fittedBox({ ...words, description: "" }, context) ?? { ...least, wrap: undefined };
+  const hasIcon = !!node.icon && node.icon !== "none";
+  const fitted = fittedBox({ ...words, description: "" }, context) ?? { ...least, wrap: undefined };
+  // In a box of its own a name is semibold and cut at the edge; one that is only words is neither.
+  const boxed = level < 2 || !!node.fillColor;
+  const roomy = boxed && !fitted.wrap ? 2 * Math.ceil((semiboldWidth(node.label, topicFont(node, level)) + 28 + (hasIcon ? 48 : 0) + (node.url ? 4 : 0)) / 2) : 0;
+  const named = { ...fitted, w: Math.max(fitted.w, roomy) };
   // An even height, so that the line to its middle is on a whole pixel and runs level.
   const even = (h: number) => 2 * Math.ceil(h / 2);
   if (!node.description) return { w: named.w, h: even(named.h), ...(named.wrap ? { wrap: true } : {}) };
-  const hasIcon = !!node.icon && node.icon !== "none";
   const told = context.wrapped({ ...words, wrap: true }, { x: 0, y: 0, w: Math.max(named.w, TELLING), h: least.h }, hasIcon, "card");
   return { w: told.w, h: even(told.h), wrap: true };
 }
@@ -401,7 +415,7 @@ const JOB_FONT = 11;
 export function personWidth(people: readonly DiagramNode[]): number {
   const need = people.map((n) => {
     const chip = n.icon && n.icon !== "none" ? 38 : 0;
-    return Math.max(titleWidthBound(n.label, topicFont(n, 1)), n.description ? titleWidthBound(n.description, JOB_FONT) : 0) + 28 + chip;
+    return Math.max(semiboldWidth(n.label, topicFont(n, 1)), n.description ? titleWidthBound(n.description, JOB_FONT) : 0) + 28 + chip;
   });
   return 2 * Math.ceil(Math.min(PERSON_WIDTH.most, Math.max(PERSON_WIDTH.least, ...need)) / 2);
 }

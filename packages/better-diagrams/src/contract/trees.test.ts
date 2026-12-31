@@ -6,9 +6,9 @@ import { directedLayout } from "./directed";
 import { connectBoxes, groupBoxes, moveUnder } from "./hierarchy-edit";
 import { insertOnLine } from "./insert-on-line";
 import { addOutline, parseOutline } from "./outline";
-import { validateTemplate, type DiagramTemplate } from "./schema";
+import { validateTemplate, type DiagramNode, type DiagramTemplate } from "./schema";
 import { addTopic, balanceTree, detachTopic, foldToLevel, liftTopic, moveTopics, newTree, outlineOf, removeTopics, reorderTopics, restyleTree, topicToward } from "./tree-edit";
-import { TREE_STYLES, foldedTopics, topicsOf, treeLooks, treesOf, type TreeStyle } from "./trees";
+import { TREE_STYLES, foldedTopics, personWidth, topicsOf, treeLooks, treesOf, type TreeStyle } from "./trees";
 
 type Item = string | [string, Item[]];
 
@@ -246,5 +246,44 @@ describe("a tree among other boxes", () => {
     expect(inside.every((n) => n.x >= 0 && n.y >= 0 && n.x + n.w <= frame.w && n.y + n.h <= frame.h)).toBe(true);
     const again = validateTemplate(template);
     expect(again.nodes.filter((n) => n.parentId === groupId).map((n) => [n.id, n.x, n.y])).toEqual(inside.map((n) => [n.id, n.x, n.y]));
+  });
+});
+
+describe("a name in a wider font than the one it was measured in", () => {
+  // As Chromium on Linux draws them, in DejaVu Sans Bold: 17px in the middle, 13px on a main branch.
+  const DRAWN = { "Bread comes out dense": 225, "Community garden": 183, Measurement: 101, Surroundings: 99 };
+  /** What a topic's padding and border take of its width. */
+  const EDGES = 26;
+
+  it.each([
+    ["mind-topic", "mind-branch"],
+    ["fish-cause", "fish-bone"],
+  ])("shows whole in the middle and on a main branch of a %s", (kind, relation) => {
+    for (const middle of ["Bread comes out dense", "Community garden"] as const) {
+      const t = validateTemplate({
+        version: 1,
+        nodes: [middle, "Measurement", "Surroundings", "Plots"].map((label) => ({ id: label, label, kind })),
+        edges: ["Measurement", "Surroundings", "Plots"].map((target) => ({ id: target, source: middle, target, relation })),
+      } as unknown as DiagramTemplate);
+      for (const n of t.nodes) if (n.label in DRAWN) expect(n.w - EDGES, n.label).toBeGreaterThanOrEqual(DRAWN[n.label as keyof typeof DRAWN]);
+      // A short name is still the least box there is.
+      expect(t.nodes.find((n) => n.id === "Plots")!.w).toBe(84);
+    }
+  });
+
+  it("shows whole further out, once it has a colour behind it", () => {
+    const w = (extra: object) =>
+      validateTemplate({
+        version: 1,
+        nodes: [{ id: "a", label: "Map", kind: "mind-topic" }, { id: "b", label: "Branch", kind: "mind-topic" }, { id: "c", label: "Measurement", kind: "mind-topic", ...extra }],
+        edges: [{ id: "ab", source: "a", target: "b", relation: "mind-branch" }, { id: "bc", source: "b", target: "c", relation: "mind-branch" }],
+      } as unknown as DiagramTemplate).nodes.find((n) => n.id === "c")!.w;
+    expect(w({ fillColor: "#fde68a" }) - EDGES).toBeGreaterThanOrEqual(DRAWN.Measurement);
+    expect(w({})).toBeLessThan(w({ fillColor: "#fde68a" }));
+  });
+
+  it("stays on one line of a person's card, which is as wide as the longest name needs", () => {
+    const label = "Bread comes out dense";
+    expect(personWidth([{ label, kind: "org-person" } as DiagramNode]) - EDGES).toBeGreaterThanOrEqual(Math.ceil((DRAWN[label] * 13) / 17));
   });
 });
