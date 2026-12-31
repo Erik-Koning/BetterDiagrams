@@ -9,6 +9,7 @@ import { noteText, readDiagrams } from "../contract/import/read";
 import { hiddenInline, validateTemplate, visibleElements, type DiagramTemplate } from "../contract/schema";
 import { validateSequence, type SequenceTemplate } from "../contract/sequence";
 import { renderTemplateToMermaid } from "./mermaid";
+import { renderTemplateToPlantUml } from "./plantuml";
 import { renderSequenceToMermaid } from "./sequence-text";
 import { renderTemplateToMarkdown } from "./text-exports";
 
@@ -79,6 +80,43 @@ describe("out as Mermaid and in again", () => {
       notes: (t.notes ?? []).map((n) => [n.text, n.participant]),
     });
     expect(said(back)).toEqual(said(doc));
+  });
+});
+
+describe("a data model as Mermaid and as PlantUML", () => {
+  /** Rows whose ids are nothing like their names, as one brought in from SQL has. */
+  const model = validateTemplate({
+    nodes: [
+      { id: "orders", label: "orders", kind: "table", fields: [{ id: "c1", name: "id", type: "int", key: "pk" }, { id: "c2", name: "customer_id", type: "int", key: "fk" }, { id: "c3", name: "total", type: "numeric(10,2)" }, { id: "c4", name: "code", type: "varchar(20)" }] },
+      { id: "customers", label: "customers", kind: "table", fields: [{ id: "k1", name: "id", type: "int", key: "pk" }] },
+    ],
+    edges: [{ id: "e", source: "orders", target: "customers", startField: "c2", endField: "k1", startLabel: "0..*", endLabel: "1" }],
+  });
+
+  it("a line goes by what its columns are called, and joins those columns when it is back", () => {
+    const text = renderTemplateToMermaid(model);
+    expect(text).toContain('"customer_id → id"');
+    expect(renderTemplateToPlantUml(model)).toContain("customer_id → id");
+    expect(text).not.toMatch(/%% (?:start|end)Field/);
+    const { nodes, edges } = readDiagrams(text, { name: "x.mmd" }).diagrams[0]!.doc as DiagramTemplate;
+    const called = (of: string, id: string | undefined) => nodes.find((n) => n.id === of)!.fields!.find((f) => f.id === id)?.name;
+    expect([called(edges[0]!.source, edges[0]!.startField), called(edges[0]!.target, edges[0]!.endField)]).toEqual(["customer_id", "id"]);
+  });
+
+  it("joins the right columns when the line has words of its own", () => {
+    const worded = { ...model, edges: model.edges.map((e) => ({ ...e, label: "placed by" })) };
+    const { nodes, edges } = readDiagrams(renderTemplateToMermaid(worded), { name: "x.mmd" }).diagrams[0]!.doc as DiagramTemplate;
+    expect(edges[0]!.label).toBe("placed by");
+    expect(nodes.find((n) => n.id === edges[0]!.source)!.fields!.find((f) => f.id === edges[0]!.startField)?.name).toBe("customer_id");
+  });
+
+  it("never makes one number of a size that has two", () => {
+    const text = renderTemplateToMermaid(model);
+    expect(text).not.toContain("102");
+    expect(text).toMatch(/^\s+numeric total/m);
+    expect(text).toContain("varchar(20) code");
+    const back = readDiagrams(text, { name: "x.mmd" }).diagrams[0]!.doc as DiagramTemplate;
+    expect(back.nodes[0]!.fields!.map((f) => f.type)).toEqual(["int", "int", "numeric(10,2)", "varchar(20)"]);
   });
 });
 

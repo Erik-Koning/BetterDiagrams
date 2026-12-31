@@ -139,7 +139,8 @@ export function buildTableModel(tables: readonly TableSpec[], opts: TableModelOp
     const parts = ref.split(".").map((p) => p.trim()).filter(Boolean);
     const name = parts.at(-1) ?? ref;
     const schema = parts.length > 1 ? parts.at(-2) : undefined;
-    if (schema) return bySchemaName.get(lower(`${schema}.${name}`)) ?? (byName.get(lower(name))?.length === 1 ? byName.get(lower(name))![0] : undefined);
+    // A name in quotes may have a dot of its own.
+    if (schema) return bySchemaName.get(lower(`${schema}.${name}`)) ?? byName.get(lower(ref))?.[0] ?? (byName.get(lower(name))?.length === 1 ? byName.get(lower(name))![0] : undefined);
     return (
       bySchemaName.get(lower(`${from.schema ?? ""}.${name}`)) ??
       fallbacks.map((s) => bySchemaName.get(`${s}.${lower(name)}`)).find(Boolean) ??

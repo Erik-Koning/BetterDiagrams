@@ -15,7 +15,7 @@ import { cardKindOf } from "../contract/open-frames";
 import { POINT_KINDS, processReads, visibleElements, type DiagramEdge, type DiagramNode, type DiagramTemplate } from "../contract/schema";
 import { isTopicKind, treesOf } from "../contract/trees";
 import { renderTemplateToC4Puml } from "./c4-plantuml";
-import { CLASS_KINDS, classLine, erCardinality, isClassDiagram, isDataModel, lineWords } from "./mermaid";
+import { CLASS_KINDS, classLine, erCardinality, isClassDiagram, isDataModel, joinedColumns, lineWords } from "./mermaid";
 import { isStateMachine, statesToMermaid } from "./mermaid-states";
 import { isFrameKind, oneLine, rootLevelProjection, slashed, uniqueAliases } from "./text-level";
 
@@ -111,7 +111,7 @@ function tables(template: DiagramTemplate, boxes: readonly DiagramNode[], edges:
     ...edges.flatMap((e) => {
       if (!ids.has(e.source) || !ids.has(e.target)) return [];
       const stroke = e.relation && e.relation !== "composition" ? ".." : "--";
-      const words = e.label || (e.startField && e.endField ? `${e.startField} → ${e.endField}` : "");
+      const words = e.label || joinedColumns(template, e);
       // An end that says nothing has no sign here; Mermaid must have one.
       const end = (text: string | undefined, side: "left" | "right") => (cardinalityMarker(text) ? erCardinality(text, side) : "");
       return [`${alias(e.source)} ${end(e.startLabel, "left")}${stroke}${end(e.endLabel, "right")} ${alias(e.target)}${words ? ` : ${said(words)}` : ""}`];

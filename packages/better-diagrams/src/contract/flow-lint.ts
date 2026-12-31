@@ -84,14 +84,14 @@ export function flowLintRules(): Record<string, LintRuleDef> {
   const isStart = (n: DiagramNode, all: Flow) => STARTS.has(n.kind as string) || (n.kind === "terminator" && !all.into.has(n.id) && all.out.has(n.id));
   const isEnd = (n: DiagramNode, all: Flow) => ENDS.has(n.kind as string) || (n.kind === "terminator" && !all.out.has(n.id) && all.into.has(n.id));
 
-  /** The pool a box is in: the group its lanes are in, or, in BPMN, the outermost group. */
+  /** The pool a box is in: the group its lanes are in, the outer one of a lane in a lane, or, in BPMN, the outermost group. */
   const poolsOf = (t: DiagramTemplate, byId: ReadonlyMap<string, DiagramNode>) => {
     const laned = new Set(t.nodes.filter((n) => LANE_KINDS.includes(n.kind as string)).map((n) => n.parentId ?? ""));
     const bpmn = isBpmn(t);
     return (id: string): string | undefined => {
       const own = byId.get(id);
       const frames = [...(own && CONTAINER_KINDS.includes(own.kind as string) ? [id] : []), ...framesOf(id, byId)];
-      const lane = frames.find((f) => LANE_KINDS.includes(byId.get(f)?.kind as string));
+      const lane = frames.filter((f) => LANE_KINDS.includes(byId.get(f)?.kind as string)).at(-1);
       if (lane) return byId.get(lane)!.parentId ?? "";
       return frames.find((f) => laned.has(f)) ?? (bpmn ? frames.at(-1) : undefined);
     };

@@ -139,6 +139,18 @@ describe("schemas", () => {
     expect(doc.nodes[0]!.fields!.map((f) => f.type)).toEqual(["int", "text[]", "numeric(12,2)", "enum('new', 'paid')"]);
   });
 
+  it("a table whose own name has a dot in it keeps its references, in DBML and in SQL", () => {
+    const dbml = from('Table "raw.orders" {\n  id int [pk]\n}\nTable lines {\n  id int [pk]\n  order_id int [ref: > "raw.orders".id]\n}\nRef: lines.id > "raw.orders".id');
+    const sql = from('CREATE TABLE "raw.orders" (id int PRIMARY KEY);\nCREATE TABLE lines (id int PRIMARY KEY, order_id int REFERENCES "raw.orders"(id));');
+    // In SQL a quoted name with a dot is a schema and a table, as BigQuery writes them.
+    for (const [{ doc, notes }, label, lines] of [[dbml, "raw.orders", 2], [sql, "orders", 1]] as const) {
+      const { nodes, edges } = doc as DiagramTemplate;
+      const orders = nodes.find((n) => n.label === label)!;
+      expect(notes.map(noteText)).toEqual([]);
+      expect(edges.map((e) => [e.source, e.target])).toEqual(Array(lines).fill(["lines", orders.id]));
+    }
+  });
+
   it("Prisma: what a relation is named for, and what it says to do on delete", () => {
     const doc = arch("shop.prisma");
     expect(doc.nodes.filter((n) => n.kind === "table").map((n) => n.label)).toEqual(expect.arrayContaining(["customers", "Order", "Product"]));

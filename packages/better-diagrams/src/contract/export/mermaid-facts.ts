@@ -151,6 +151,11 @@ export function withFacts(text: string, { meta, nodes, edges, settings }: Pick<D
     const edgeFacts: Parameters<typeof sayFacts>[0][number][] = [];
     const missing: string[] = [];
     const between = new Map<string, number>();
+    /** A row goes by the id it comes back with, which is made of its name. */
+    const rowOf = (box: string, id: unknown): unknown => {
+      const at = nodes.find((n) => n.id === box)?.fields?.findIndex((f) => f.id === id) ?? -1;
+      return theirs.get(names.get(box)!)?.fields?.[at]?.id ?? id;
+    };
     for (const e of edges) {
       const [source, target] = [names.get(e.source), names.get(e.target)];
       if (!source || !target) continue;
@@ -172,7 +177,8 @@ export function withFacts(text: string, { meta, nodes, edges, settings }: Pick<D
       for (const [fact, form] of Object.entries(EDGE_FACTS)) {
         // A relation brings its own look, in the same way.
         if ((e.relation ?? "") !== (like.relation ?? "") && /^(?:style|direction|startHead|endHead)$/.test(fact)) continue;
-        const [a, b] = [(e as unknown as Facts)[fact], (like as unknown as Facts)[fact]].map((v) => (fact === "data" && v ? plainValues(v as Facts) : v));
+        const mine = fact === "startField" ? rowOf(e.source, e.startField) : fact === "endField" ? rowOf(e.target, e.endField) : (e as unknown as Facts)[fact];
+        const [a, b] = [mine, (like as unknown as Facts)[fact]].map((v) => (fact === "data" && v ? plainValues(v as Facts) : v));
         if (plain(a) !== plain(b)) edgeFacts.push({ of: ends(like as unknown as { source: string; target: string }), fact, value: a, form });
       }
     }

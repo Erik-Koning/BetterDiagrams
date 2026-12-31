@@ -316,7 +316,11 @@ export function importDbml(source: string, opts: TableModelOptions = {}): Schema
   const { tables, enums, groups, refs, warnings, title, about, skipped } = parseDbml(source);
   const find = (name: string) => {
     const [table, schema] = name.split(".").reverse();
-    return tables.find((t) => t.name.toLowerCase() === table!.toLowerCase() && (schema === undefined || (t.schema ?? "public").toLowerCase() === schema.toLowerCase()));
+    return (
+      tables.find((t) => t.name.toLowerCase() === table!.toLowerCase() && (schema === undefined || (t.schema ?? "public").toLowerCase() === schema.toLowerCase())) ??
+      // "raw.orders" in quotes is one name.
+      tables.find((t) => t.name.toLowerCase() === name.toLowerCase())
+    );
   };
   const manyToMany: NonNullable<TableModelOptions["manyToMany"]>[number][] = [];
   for (const { from, op, to, name, onDelete, line } of refs) {

@@ -81,6 +81,13 @@ const ER_GLYPH: Record<CardinalityMarker, { left: string; right: string }> = {
 export const erCardinality = (raw: string | undefined, side: "left" | "right") =>
   ER_GLYPH[cardinalityMarker(raw) ?? "one"][side];
 
+/** "customer_id → id": the columns a line joins, as their tables call them. */
+export function joinedColumns({ nodes }: Pick<DiagramTemplate, "nodes">, { source, target, startField, endField }: DiagramTemplate["edges"][number]): string {
+  if (!startField || !endField) return "";
+  const called = (of: string, field: string) => nodes.find((n) => n.id === of)?.fields?.find((f) => f.id === field)?.name || field;
+  return `${called(source, startField)} → ${called(target, endField)}`;
+}
+
 /**
  * An ER diagram, when the document IS one — every visible box carries rows.
  * A mixed document stays a flowchart: half the entities having no columns
@@ -91,7 +98,8 @@ function renderTemplateToMermaidEr(template: DiagramTemplate, safe: (id: string)
   const lines = ["erDiagram", ...accessible(template).map((l) => `  ${l}`)];
   // Mermaid attribute types are single tokens; a name with spaces or a stray
   // quote would break the block rather than render oddly.
-  const token = (text: string) => text.trim().replace(/\s+/g, "_").replace(/[^A-Za-z0-9_()[\]]/g, "");
+  // A size of two numbers can't be said in one: "numeric(10,2)" is "numeric", and not "numeric(102)".
+  const token = (text: string) => text.trim().replace(/\([^()]*,[^()]*\)/g, "").trim().replace(/\s+/g, "_").replace(/[^A-Za-z0-9_()[\]]/g, "");
 
   for (const n of template.nodes) {
     if (!visible.nodes.has(n.id) || !n.fields?.length) continue;
@@ -131,8 +139,7 @@ function renderTemplateToMermaidEr(template: DiagramTemplate, safe: (id: string)
     const rel = `${erCardinality(e.startLabel, "left")}${line}${erCardinality(e.endLabel, "right")}`;
     // The relationship label is mandatory in Mermaid's ER grammar; the joined
     // columns are the truest thing to say when the edge carries no words.
-    const label =
-      e.label || (e.startField && e.endField ? `${e.startField} → ${e.endField}` : "relates");
+    const label = e.label || joinedColumns(template, e) || "relates";
     lines.push(`  ${safe(e.source)} ${rel} ${safe(e.target)} : "${oneLine(label).replace(/"/g, "'")}"`);
   }
   return lines.join("\n");

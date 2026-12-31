@@ -203,6 +203,26 @@ describe("checks that know the notation", () => {
     expect(lintTemplate(t).filter((f) => f.rule in flowLintRules())).toEqual([]);
   });
 
+  it("takes a lane in a lane for its pool's: work between two of them is the order of work", () => {
+    const laned = (lines: Line[]) =>
+      pools(
+        [
+          { id: "sales", kind: "lane", parentId: "shop" },
+          { id: "rep", kind: "lane", parentId: "sales" },
+          { id: "boss", kind: "lane", parentId: "sales" },
+          { id: "stock", kind: "lane", parentId: "shop" },
+          { id: "s", kind: "bpmn-start", parentId: "rep" },
+          { id: "a", kind: "process", parentId: "boss" },
+          { id: "b", kind: "process", parentId: "stock" },
+          { id: "x", kind: "bpmn-end", parentId: "stock" },
+        ],
+        lines,
+      );
+    const said = (t: DiagramTemplate) => lintTemplate(t).filter((f) => f.rule === "bpmn-pools");
+    expect(said(laned(["s -> a", "a -> b", "b -> x"]))).toEqual([]);
+    expect(said(laned(["s -> a", ["a -> b", { relation: "bpmn-message" }], "b -> x"]))[0]!.message).toMatch(/is a message, and both are in "shop"/);
+  });
+
   it("knows what the ArchiMate table allows either way, and what it doesn't", () => {
     const allows = (relation: string, from: string, to: string) => archimateAllows(`archimate-${relation}`, `archimate-${from}`, `archimate-${to}`);
     expect(allows("serving", "application-service", "business-process")).toBe(true);
