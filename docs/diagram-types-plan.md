@@ -344,6 +344,13 @@ as groups, and a view's places. What it has no word for (our layout choices, not
 
 **Done when:** our two examples go out, pass the schema, and come back the same but for position.
 
+**How it came out.** Better than planned in one way: the examples come back whole, places too, since what the file has no word for
+travels in one property (`better-diagrams`), which other tools show and keep. Each view of a model is a diagram, and the inside of a
+closed box is a view opened from it. Another tool's file is stretched until every name fits, and its colours stay only where they set a
+box apart. **Not done:** the files were checked against a transcription of the schema's rules (`archimate-check.fixture.ts`) and are
+well-formed XML, but they haven't been run through The Open Group's own schema files, nor opened in Archi. In VS Code a `.xml` file has no
+entry in the Explorer's menu, since most such files are something else: open it and use the palette, or pick it in Import.
+
 ## 16. The editor
 
 1. **Focus view**: past a dozen neighbours on a side they stand in two columns, and past two dozen the rest fold into "and 12 more".

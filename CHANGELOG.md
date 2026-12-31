@@ -33,8 +33,8 @@ All notable changes to `@mosphere/better-diagrams`. The public API is pinned in
 - Eleven icons for events and tasks, a `slash` line head, and the shapes `heavy`, `bracket`, `circle-heavy`,
   `diamond-event` and `diamond-star`.
 
-- **Elements drawn open.** A UML node, package or component, a SysML block, a BPMN subprocess and the ArchiMate
-  elements that hold others can be drawn round their parts, in their own outline, colour and icon:
+- **Elements drawn open.** A UML node, package or component, a SysML block, a BPMN subprocess and every ArchiMate
+  element but a junction can be drawn round their parts, in their own outline, colour and icon:
   `"kind": "uml-node-frame"`, the kind with `-frame` after it. In the editor, **Open in place** and **Close to one
   box** on the box's menu, or O; what is round it makes room and closes up again. Any other box with something in
   it opens as a group. Drop a box on a closed element to put it inside.
@@ -102,6 +102,10 @@ All notable changes to `@mosphere/better-diagrams`. The public API is pinned in
   list them. Added and settled in the inspector; **View → Threats** lists them all. `threats-csv` exports them,
   `settings.threats: "hide"` keeps them out of pictures, and two checks name what is still open. STRIDE types in
   `tags` still read, as open threats.
+- **ArchiMate models, in and out.** The Open Group's exchange file (3.1), which Archi and other modelling tools write:
+  each view opens as a diagram, with its elements, relationships, properties, notes and places, and a diagram goes out as
+  a model with a view for each level. `better-diagrams import model.xml`, `export --as archimate`, the editors' menus and
+  the agents' tools. What the file has no word for travels in one property, so a file written here comes back as it was.
 - **Hotspots reads the parts, a spreadsheet, and shades the diagram.** A box with no number of its own shows its parts'
   total, marked as one, or their average for a share or an age. **From a CSV…** (or `better-diagrams import numbers.csv
   --into file.json`, or an agent's `into`) puts a table's numbers on the boxes by id or name, and says what matched

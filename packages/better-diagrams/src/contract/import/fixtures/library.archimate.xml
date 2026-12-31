@@ -1,0 +1,113 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<model xmlns="http://www.opengroup.org/xsd/archimate/3.0/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.opengroup.org/xsd/archimate/3.0/ http://www.opengroup.org/xsd/archimate/3.1/archimate3_Diagram.xsd" identifier="id-library">
+  <name xml:lang="en">City library</name>
+  <documentation xml:lang="en">How books are lent and brought back.</documentation>
+  <elements>
+    <element identifier="id-reader" xsi:type="BusinessActor">
+      <name xml:lang="en">Reader</name>
+      <documentation xml:lang="en">Anybody with a card.
+Children need a parent's.</documentation>
+    </element>
+    <element identifier="id-lend" xsi:type="BusinessProcess"><name xml:lang="en">Lend a book</name></element>
+    <element identifier="id-find" xsi:type="BusinessProcess"><name xml:lang="en">Find it on the shelf</name></element>
+    <element identifier="id-stamp" xsi:type="BusinessProcess"><name xml:lang="en">Stamp the card</name></element>
+    <element identifier="id-loan" xsi:type="ApplicationService"><name xml:lang="en">Loan registration</name></element>
+    <element identifier="id-system" xsi:type="ApplicationComponent">
+      <name xml:lang="en">Library system</name>
+      <properties>
+        <property propertyDefinitionRef="propid-1"><value xml:lang="en">Core</value></property>
+        <property propertyDefinitionRef="propid-2"><value xml:lang="en">12500</value></property>
+        <property propertyDefinitionRef="propid-3"><value xml:lang="en">active</value></property>
+      </properties>
+    </element>
+    <element identifier="id-books" xsi:type="DataObject"><name xml:lang="en">Book catalogue</name></element>
+    <element identifier="id-server" xsi:type="Node"><name xml:lang="en">Town hall server</name></element>
+    <element identifier="id-database" xsi:type="SystemSoftware"><name xml:lang="en">Database</name></element>
+    <element identifier="id-quick" xsi:type="Goal"><name xml:lang="en">No queue at the desk</name></element>
+    <element identifier="id-either" xsi:type="OrJunction" />
+    <element identifier="id-branch" xsi:type="Location"><name xml:lang="en">Branch in the park</name></element>
+  </elements>
+  <relationships>
+    <relationship identifier="id-r1" source="id-reader" target="id-lend" xsi:type="Triggering"><name xml:lang="en">asks at the desk</name></relationship>
+    <relationship identifier="id-r2" source="id-lend" target="id-find" xsi:type="Composition" />
+    <relationship identifier="id-r3" source="id-lend" target="id-stamp" xsi:type="Aggregation" />
+    <relationship identifier="id-r4" source="id-find" target="id-stamp" xsi:type="Triggering" />
+    <relationship identifier="id-r5" source="id-loan" target="id-stamp" xsi:type="Serving" />
+    <relationship identifier="id-r6" source="id-system" target="id-loan" xsi:type="Realization" />
+    <relationship identifier="id-r7" source="id-system" target="id-books" xsi:type="Access" accessType="Read" />
+    <relationship identifier="id-r8" source="id-database" target="id-system" xsi:type="Serving" />
+    <relationship identifier="id-r9" source="id-server" target="id-database" xsi:type="Assignment" />
+    <relationship identifier="id-r10" source="id-loan" target="id-quick" xsi:type="Influence" modifier="+" />
+    <relationship identifier="id-r11" source="id-reader" target="id-quick" xsi:type="Association" isDirected="true" />
+    <relationship identifier="id-r12" source="id-reader" target="id-r1" xsi:type="Association" />
+  </relationships>
+  <organizations>
+    <item><label xml:lang="en">Business</label>
+      <item identifierRef="id-reader" /><item identifierRef="id-lend" /><item identifierRef="id-find" /><item identifierRef="id-stamp" />
+    </item>
+    <item><label xml:lang="en">Application</label>
+      <item identifierRef="id-loan" /><item identifierRef="id-system" />
+      <item><label xml:lang="en">What is kept</label><item identifierRef="id-books" /></item>
+    </item>
+    <item><label xml:lang="en">Technology</label><item identifierRef="id-server" /><item identifierRef="id-database" /></item>
+    <item><label xml:lang="en">Relations</label><item identifierRef="id-r1" /></item>
+  </organizations>
+  <propertyDefinitions>
+    <propertyDefinition identifier="propid-1" type="string"><name>Portfolio group</name></propertyDefinition>
+    <propertyDefinition identifier="propid-2" type="number"><name>Cost</name></propertyDefinition>
+    <propertyDefinition identifier="propid-3" type="string"><name>Status</name></propertyDefinition>
+  </propertyDefinitions>
+  <views>
+    <diagrams>
+      <view identifier="id-v1" xsi:type="Diagram" viewpoint="Layered">
+        <name xml:lang="en">Lending</name>
+        <documentation xml:lang="en">From the desk to the database.</documentation>
+        <node identifier="id-n1" xsi:type="Element" elementRef="id-reader" x="12" y="24" w="120" h="55">
+          <style><lineColor r="92" g="92" b="92" a="100" /><fillColor r="255" g="255" b="181" a="100" /><font name="Lucida Grande" size="12"><color r="0" g="0" b="0" /></font></style>
+        </node>
+        <node identifier="id-n2" xsi:type="Element" elementRef="id-lend" x="204" y="12" w="361" h="109">
+          <style><lineColor r="92" g="92" b="92" a="100" /><fillColor r="255" g="255" b="181" a="100" /></style>
+          <node identifier="id-n3" xsi:type="Element" elementRef="id-find" x="216" y="36" w="133" h="61">
+            <style><lineColor r="92" g="92" b="92" a="100" /><fillColor r="255" g="255" b="181" a="100" /></style>
+          </node>
+          <node identifier="id-n4" xsi:type="Element" elementRef="id-stamp" x="420" y="36" w="133" h="61">
+            <style><lineColor r="92" g="92" b="92" a="100" /><fillColor r="255" g="128" b="128" a="100" /></style>
+          </node>
+        </node>
+        <node identifier="id-n5" xsi:type="Element" elementRef="id-loan" x="420" y="168" w="133" h="55">
+          <style><lineColor r="92" g="92" b="92" a="100" /><fillColor r="181" g="255" b="255" a="100" /></style>
+        </node>
+        <node identifier="id-n6" xsi:type="Container" x="204" y="252" w="361" h="121">
+          <label xml:lang="en">In the cellar</label>
+          <style><lineColor r="92" g="92" b="92" a="100" /><fillColor r="210" g="215" b="215" a="100" /></style>
+          <node identifier="id-n7" xsi:type="Element" elementRef="id-system" x="420" y="288" w="133" h="55">
+            <style><lineColor r="92" g="92" b="92" a="100" /><fillColor r="181" g="255" b="255" a="100" /></style>
+          </node>
+          <node identifier="id-n8" xsi:type="Element" elementRef="id-books" x="216" y="288" w="120" h="55">
+            <style><lineColor r="92" g="92" b="92" a="100" /><fillColor r="181" g="255" b="255" a="100" /></style>
+          </node>
+        </node>
+        <node identifier="id-n9" xsi:type="Label" x="12" y="168" w="145" h="61">
+          <label xml:lang="en">The desk closes at five.
+Loans don't.</label>
+          <style><lineColor r="92" g="92" b="92" a="100" /></style>
+        </node>
+        <node identifier="id-n10" xsi:type="Label" x="12" y="288" w="120" h="55"><label xml:lang="en">What it runs on</label><viewRef ref="id-v2" /></node>
+        <connection identifier="id-c1" xsi:type="Relationship" relationshipRef="id-r1" source="id-n1" target="id-n2"><style><lineColor r="0" g="0" b="0" /></style></connection>
+        <connection identifier="id-c4" xsi:type="Relationship" relationshipRef="id-r4" source="id-n3" target="id-n4"><style /></connection>
+        <connection identifier="id-c5" xsi:type="Relationship" relationshipRef="id-r5" source="id-n5" target="id-n4"><style /></connection>
+        <connection identifier="id-c6" xsi:type="Relationship" relationshipRef="id-r6" source="id-n7" target="id-n5"><style /></connection>
+        <connection identifier="id-c7" xsi:type="Relationship" relationshipRef="id-r7" source="id-n7" target="id-n8"><style /><bendpoint x="378" y="315" /></connection>
+        <connection identifier="id-c8" xsi:type="Line" source="id-n9" target="id-n1"><style /></connection>
+      </view>
+      <view identifier="id-v2" xsi:type="Diagram">
+        <name xml:lang="en">What it runs on</name>
+        <node identifier="id-m1" xsi:type="Element" elementRef="id-server" x="24" y="24" w="300" h="120">
+          <node identifier="id-m2" xsi:type="Element" elementRef="id-database" x="60" y="60" w="120" h="55" />
+        </node>
+        <node identifier="id-m3" xsi:type="Element" elementRef="id-system" x="24" y="240" w="120" h="55" />
+        <connection identifier="id-d8" xsi:type="Relationship" relationshipRef="id-r8" source="id-m2" target="id-m3"><bendpoint x="120" y="200" /><bendpoint x="84" y="200" /></connection>
+      </view>
+    </diagrams>
+  </views>
+</model>

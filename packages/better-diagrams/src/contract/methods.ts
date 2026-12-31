@@ -884,7 +884,7 @@ export function buildMethodPromptSections(methods: readonly string[]): string {
           ? [`Edge "relation" values. Set the relation and leave out the edge's style, color, heads, badges and direction: each is drawn its own way.\n${relations}`]
           : []),
         ...(opening.length
-          ? [`- DRAWN OPEN, with its parts inside it on this canvas (each part's parentId is its id, as in a "group"), an element's kind takes "-frame" at the end: "${frameKindOf(opening[0]!)}". So can: ${opening.map((k) => k.slice(pack.prefix.length)).join(", ")}. Without it the parts are a level down, seen only when the box is opened.`]
+          ? [`- DRAWN OPEN, with its parts inside it on this canvas (each part's parentId is its id, as in a "group"), an element's kind takes "-frame" at the end: "${frameKindOf(opening[0]!)}". So can: ${opening.length > 24 ? "every element" : opening.map((k) => k.slice(pack.prefix.length)).join(", ")}. Without it the parts are a level down, seen only when the box is opened.`]
           : []),
         ...pack.guide.map((line) => `- ${line}`),
       ].join("\n");
@@ -950,7 +950,7 @@ export const METHODS: readonly MethodDef[] = [
   { id: "context-map", name: "Context map (strategic DDD)", family: "domain", pack: "ddd", use: "How bounded contexts, and the teams behind them, integrate", how: "The seven integration patterns as line kinds; `settings.arrange: \"context-map\"` for one context", example: "methods/ddd-context-map" },
   { id: "event-storming", name: "Event storming", family: "domain", pack: "event-storming", use: "What happens in a domain, found out together", how: "`es-*` sticky notes in time order; a `group` per phase or context", example: "methods/event-storming" },
   { id: "domain-storytelling", name: "Domain storytelling", family: "domain", use: "A domain, as its people tell it", how: "`actor` and `icon` nodes, and lines numbered with `seq`" },
-  { id: "archimate", name: "ArchiMate 3.2 and 4", family: "enterprise", pack: "archimate", use: "Motivation, strategy, business, applications and technology in one model", how: "`archimate-*` kinds, junctions and the eleven relationships; an element round its parts with `-frame` after its kind", example: "methods/archimate-layers", gap: "Which relationship may join which elements isn't checked, and there is no Open Exchange file" },
+  { id: "archimate", name: "ArchiMate 3.2 and 4", family: "enterprise", pack: "archimate", use: "Motivation, strategy, business, applications and technology in one model", how: "`archimate-*` kinds, junctions and the eleven relationships; an element round its parts with `-frame` after its kind", example: "methods/archimate-layers" },
   { id: "capability-map", name: "Capability map", family: "enterprise", use: "What an organisation can do", how: "Nested boxes in the hierarchy view, or the tree layout" },
   { id: "views", name: "4+1 views, arc42", family: "enterprise", use: "One architecture described for several readers", how: "A document for each view: a context diagram, a component diagram, a sequence, a deployment", gap: "The views are separate documents; arc42's text belongs in your docs" },
   { id: "sysml", name: "SysML requirement diagram", family: "systems", pack: "sysml", use: "Hardware and software as one system, traced to its requirements", how: "`sysml-*` kinds; satisfy, verify, derive, refine, trace", example: "methods/sysml-requirements", gap: "The diagrams, not the SysML 2 language: no textual notation" },

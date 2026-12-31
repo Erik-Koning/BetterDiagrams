@@ -2,6 +2,7 @@
  * text-exports.ts — a diagram in each of the formats of text-formats.ts.
  */
 import { dataDictionary, dictionaryCsv, dictionaryMarkdown } from "../contract/dictionary";
+import { renderTemplateToArchimate } from "../contract/export/archimate-xml";
 import { renderTemplateToBpmn } from "../contract/export/bpmn-xml";
 import { renderTemplateToDbml } from "../contract/export/dbml";
 import { renderTemplateToSql } from "../contract/export/sql-ddl";
@@ -67,6 +68,8 @@ export function writeText(format: TextFormatId, template: DiagramTemplate, name:
       return renderTemplateToPlantUml(template);
     case "bpmn":
       return renderTemplateToBpmn(template);
+    case "archimate":
+      return renderTemplateToArchimate(template, containerKinds);
     case "sql":
       return renderTemplateToSql(template);
     case "dbml":

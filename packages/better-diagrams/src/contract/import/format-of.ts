@@ -15,6 +15,7 @@ export const DIAGRAM_FORMATS = [
   { id: "mermaid", label: "Mermaid", extensions: ["mmd", "mermaid"] },
   { id: "plantuml", label: "PlantUML", extensions: ["puml", "plantuml", "iuml", "pu"] },
   { id: "bpmn", label: "BPMN 2.0", extensions: ["bpmn", "bpmn2"] },
+  { id: "archimate", label: "ArchiMate exchange file", extensions: ["xml", "archimate"] },
   { id: "dbml", label: "DBML", extensions: ["dbml"] },
   { id: "prisma", label: "Prisma schema", extensions: ["prisma"] },
   { id: "sql", label: "SQL schema", extensions: ["sql", "ddl"] },
@@ -70,6 +71,9 @@ export function plantUmlTypeOf(text: string): PlantUmlType {
 
 export const looksLikeBpmnXml = (text: string): boolean => /<(?:\w+:)?definitions\b[^>]*omg\.org\/spec\/BPMN/i.test(text.slice(0, 20_000));
 
+/** An ArchiMate model, in the exchange file or in Archi's own: that one is known to say what to do about it. */
+export const looksLikeArchimateXml = (text: string): boolean => /<(?:[\w-]+:)?model\b[^>]*(?:opengroup\.org\/xsd\/archimate|archimatetool\.com\/archimate)/i.test(text.slice(0, 20_000));
+
 /** Whether a text is DBML: a table or a reference as only it writes one. */
 export const looksLikeDbml = (text: string): boolean =>
   /^\s*Table\s+(?:"[^"\n]+"|[\p{L}\p{N}_]+)(?:\.(?:"[^"\n]+"|[\p{L}\p{N}_]+))?(?:\s+as\s+\S+)?\s*(?:\[[^\]]*\])?\s*\{/imu.test(text) && !/\bCREATE\s+TABLE\b/i.test(text);
@@ -97,7 +101,7 @@ export interface Block {
 }
 
 /** What a fenced block is, by the word after its fence. */
-const LANGUAGES: Readonly<Record<string, DiagramFormat>> = { mermaid: "mermaid", mmd: "mermaid", plantuml: "plantuml", puml: "plantuml", uml: "plantuml", dbml: "dbml", prisma: "prisma", sql: "sql", ddl: "sql", postgresql: "sql", mysql: "sql", bpmn: "bpmn" };
+const LANGUAGES: Readonly<Record<string, DiagramFormat>> = { mermaid: "mermaid", mmd: "mermaid", plantuml: "plantuml", puml: "plantuml", uml: "plantuml", dbml: "dbml", prisma: "prisma", sql: "sql", ddl: "sql", postgresql: "sql", mysql: "sql", bpmn: "bpmn", archimate: "archimate" };
 
 /** The fenced blocks of a Markdown text, ``` or ~~~, and Azure DevOps' own `::: mermaid`. */
 export function blocksOf(markdown: string): Block[] {
@@ -136,6 +140,7 @@ function formatOf(text: string): DiagramFormat | null {
   if (looksLikeMermaid(text)) return "mermaid";
   if (looksLikePlantUml(text)) return "plantuml";
   if (looksLikeBpmnXml(text)) return "bpmn";
+  if (looksLikeArchimateXml(text)) return "archimate";
   if (looksLikeDbml(text)) return "dbml";
   if (looksLikePrisma(text)) return "prisma";
   if (looksLikeSqlDdl(text)) return "sql";
@@ -153,6 +158,8 @@ export const extensionOf = (name: string) => /\.([^./\\]+)$/.exec(name)?.[1]?.to
  */
 export function diagramFormatOf(text: string, name = ""): DiagramFormat | null {
   const by = DIAGRAM_FORMATS.find((f) => (f.extensions as readonly string[]).includes(extensionOf(name)))?.id;
+  // Every other kind of XML is called .xml too.
+  if (by === "archimate" && !looksLikeArchimateXml(text)) return formatOf(text);
   // A table is of tasks, unless it is one of people: a name, and who they report to.
   if (by === "tasks" && looksLikePeopleCsv(text)) return "people";
   // Or of numbers about something else, which are for a diagram that is there already.

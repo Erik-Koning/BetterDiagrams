@@ -161,7 +161,7 @@ each. **Not covered** says where a notation goes further than this package does.
 
 | Method | What it shows | How it is drawn here | Not covered |
 |---|---|---|---|
-| **ArchiMate 3.2 and 4** | Motivation, strategy, business, applications and technology in one model | `archimate-*` kinds, junctions and the eleven relationships; an element round its parts with `-frame` after its kind · [example](templates/examples/methods/archimate-layers.json) | Which relationship may join which elements isn't checked, and there is no Open Exchange file |
+| **ArchiMate 3.2 and 4** | Motivation, strategy, business, applications and technology in one model | `archimate-*` kinds, junctions and the eleven relationships; an element round its parts with `-frame` after its kind · [example](templates/examples/methods/archimate-layers.json) |  |
 | **Capability map** | What an organisation can do | Nested boxes in the hierarchy view, or the tree layout |  |
 | **4+1 views, arc42** | One architecture described for several readers | A document for each view: a context diagram, a component diagram, a sequence, a deployment | The views are separate documents; arc42's text belongs in your docs |
 
@@ -1313,8 +1313,8 @@ inlineContents(template, "vpc");                               // card → frame
 
 **Elements drawn open.** Some notations draw an element round its parts in the element's own shape: a UML
 deployment node with the artifacts on it, a SysML block with its parts, an ArchiMate process with its steps.
-`uml-node`, `uml-package`, `uml-component`, `sysml-block`, `bpmn-subprocess` and the ArchiMate elements that
-hold others (`OPENING_KINDS`) have a second kind for that, with `-frame` after the name:
+`uml-node`, `uml-package`, `uml-component`, `sysml-block`, `bpmn-subprocess` and every ArchiMate element but a
+junction (`OPENING_KINDS`) have a second kind for that, with `-frame` after the name:
 
 ```json
 { "id": "web", "label": "Web server", "kind": "uml-node-frame" }
@@ -2890,6 +2890,7 @@ A diagram that is already in another format opens as one of ours, laid out and e
 | **Mermaid** | `.mmd`, `.mermaid` | flow chart, sequence, class, entity–relationship, state, Gantt, mind map, quadrant, user journey, architecture, C4 and Wardley |
 | **PlantUML** | `.puml`, `.plantuml`, `.iuml`, `.pu` | Sequence, class, entity, state, use case, component and deployment diagrams, mind maps, work breakdowns, and C4-PlantUML. Activity diagrams and Gantt charts aren't read |
 | **BPMN 2.0** | `.bpmn`, `.bpmn2` | pools, lanes, every element of the [method pack](#method-packs), and where they stand |
+| **ArchiMate** | `.xml` | a model in The Open Group's exchange file: a diagram for each of its views, as it stands there. See [below](#archimate-models) |
 | **DBML** | `.dbml` | tables, keys, enums, groups, notes and references |
 | **Prisma** | `.prisma` | models, enums and relations |
 | **SQL** | `.sql`, `.ddl` | see [Loading a schema](#loading-a-schema) |
@@ -2900,9 +2901,9 @@ A diagram that is already in another format opens as one of ours, laid out and e
 
 - **In the editors**: **Import → Open file…**, drop the file on the canvas, or paste its text on the canvas or in the box a
   new file starts with. Pasted into a diagram that has something in it, boxes land beside what is there; a file
-  opens as a new one where the app keeps several, and asks before it replaces anything. A page with several diagrams asks which to take.
+  opens as a new one where the app keeps several, and asks before it replaces anything. A page with several diagrams, or a model with several views, asks which to take.
 - **From a terminal**: `better-diagrams import docs/flow.mmd` writes `docs/flow.json`. Of a Markdown page it takes every
-  diagram, each into a file named after its heading, or one with `--pick 2`.
+  diagram, each into a file named after its heading, or one with `--pick 2`; of a model, every view.
 - **For an agent**: `import_better_diagram`, which `better-diagrams mcp` serves.
 - **In VS Code**: **Better Diagrams: Import Diagram…**, in the palette and on such a file in the Explorer.
 - **From code**: `readDiagrams(text, { name })` in `@mosphere/better-diagrams/formats` returns `{ format, diagrams, unread }`.
@@ -2914,10 +2915,28 @@ read, are listed with their line numbers: in a bar over the canvas, in the comma
 What these exports write comes back whole. Mermaid and PlantUML text carries what the format has no words for in
 comments (`%% data of orders: owner=Sales`), and BPMN in elements of its own; other tools pass over both.
 
+### ArchiMate models
+
+Archi, and most tools that keep an enterprise's models, write The Open Group's exchange file (*ArchiMate Model Exchange
+File Format*, version 3.1). In Archi: **Export → Model To Open Exchange File…**, and **Import → Model From Open
+Exchange File…** to read one. Archi's own `.archimate` file isn't read; opening one says this.
+
+- **In**, each view is a diagram: every element by its own kind, open round what is drawn inside it, with its
+  documentation and properties, each relationship with its arrows, notes, visual groups, and everything where it
+  stands. The drawing is stretched until each name fits. A colour comes along where it sets a box apart from others of its layer.
+  A picture of another view links to that diagram. A model without views is one diagram, its folders as groups.
+- **Out**, the diagram is a view, and the inside of each closed box another, opened from it. A box drawn inside another
+  becomes a relationship in the model as well: composition, aggregation or assignment, whichever suits the two. A process,
+  a service and the like get the layer of what does them, as ArchiMate 3 wants. A box that isn't ArchiMate's is written
+  as the nearest element, and the command says which.
+- What the file has no word for is kept in one property, `better-diagrams`, so a file written here comes back as it was.
+  Other tools show the property and keep it.
+- A relationship drawn to another relationship, a view's viewpoint, and elements in none of the views are named in the notes, and don't come in.
+
 ## Exports
 
 PNG, PDF, SVG, PowerPoint, template JSON, Content/Layout JSON (the split — see above), React
-Flow JSON, Mermaid, PlantUML, BPMN 2.0, SQL and DBML ship built in. The
+Flow JSON, Mermaid, PlantUML, BPMN 2.0, ArchiMate's exchange file, SQL and DBML ship built in. The
 image formats render from one emitter: `emitTemplate(template, registry, palette, { mode })`
 produces a backend-neutral command list that `renderTemplateToCanvas` and `renderTemplateToSvg`
 both replay — through the **same** edge geometry the screen uses — so PNG, PDF, and SVG can never
@@ -2934,6 +2953,7 @@ derived from the active `theme`, so a light-mode app exports light images automa
 | `markdown` | `.md` | a page with a diagram for each level, and what each box is |
 | `plantuml` | `.puml` | The diagram that suits it: classes, entities, states, use cases, components, `@startmindmap`, `@startwbs` for an organisation chart, a sequence. A system, and anything else, is C4-PlantUML |
 | `bpmn` | `.bpmn` | BPMN 2.0 with its layout, for a modeller or an engine's editor |
+| `archimate` | `.xml` | the model and its views, in [ArchiMate's exchange file](#archimate-models) |
 | `sql`, `dbml` | `.sql`, `.dbml` | a data model's tables and keys; SQL as PostgreSQL takes it |
 | `dictionary-md`, `dictionary-csv` | `.md`, `.csv` | every table and field |
 | `tasks-csv`, `tasks-md` | `.csv`, `.md` | a plan's tasks, or a report on it |

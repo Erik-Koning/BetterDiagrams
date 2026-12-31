@@ -261,6 +261,7 @@ export const BUILTIN_EXPORTERS: Record<string, ExporterDef> = {
   markdown: textExporter("markdown"),
   c4puml: textExporter("c4puml"),
   bpmn: textExporter("bpmn"),
+  archimate: textExporter("archimate"),
   sql: textExporter("sql"),
   dbml: textExporter("dbml"),
   "folder-full": {

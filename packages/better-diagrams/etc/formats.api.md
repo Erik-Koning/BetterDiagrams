@@ -18,6 +18,10 @@ export const DIAGRAM_FORMATS: readonly [{
     readonly label: "BPMN 2.0";
     readonly extensions: readonly ["bpmn", "bpmn2"];
 }, {
+    readonly id: "archimate";
+    readonly label: "ArchiMate exchange file";
+    readonly extensions: readonly ["xml", "archimate"];
+}, {
     readonly id: "dbml";
     readonly label: "DBML";
     readonly extensions: readonly ["dbml"];
@@ -143,6 +147,17 @@ export const TEXT_FORMATS: {
         readonly needs: {
             readonly has: (t: DiagramTemplate) => boolean;
             readonly what: "steps of a process: BPMN's, a decision or a lane";
+        };
+    };
+    readonly archimate: {
+        readonly label: "ArchiMate model (.xml)";
+        readonly hint: "The Open Group's exchange file, for Archi and the other tools that keep a model";
+        readonly ending: ".xml";
+        readonly type: "application/xml";
+        readonly whole: true;
+        readonly needs: {
+            readonly has: (t: DiagramTemplate) => boolean;
+            readonly what: "ArchiMate elements";
         };
     };
     readonly sql: {

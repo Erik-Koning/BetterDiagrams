@@ -40,7 +40,7 @@ export interface OtherFormat {
 /** What a file dialog lets through, beside this package's own .json. */
 export const OPENS = [".json", "application/json", ...DIAGRAM_FORMATS.flatMap((f) => f.extensions.map((e) => `.${e}`)), "text/csv", "application/sql", "text/markdown", ".txt", "text/plain"].join(",");
 /** The same in words, for a menu's hint. */
-export const OPENS_SAID = "a diagram .json, Mermaid, PlantUML, BPMN, DBML, Prisma, SQL, dbt, a CSV of tasks, of people or of numbers for the boxes here, or a Markdown page";
+export const OPENS_SAID = "a diagram .json, Mermaid, PlantUML, BPMN, an ArchiMate model, DBML, Prisma, SQL, dbt, a CSV of tasks, of people or of numbers for the boxes here, or a Markdown page";
 
 /** The other format a text is in, or null: it is a document of this editor's own, or something else altogether. */
 export function otherFormat(text: string, file = ""): OtherFormat | null {

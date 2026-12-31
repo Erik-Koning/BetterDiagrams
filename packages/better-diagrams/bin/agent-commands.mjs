@@ -44,11 +44,12 @@
  *
  *   better-diagrams import <file>
  *       A new diagram from a file in another format, beside it as a .json: Mermaid,
- *       PlantUML, BPMN, DBML, a Prisma schema, SQL, a dbt manifest, a task list
- *       or a staff list (CSV), or an indented list. Of a Markdown file, every diagram in it, a file
+ *       PlantUML, BPMN, an ArchiMate model (its exchange file, .xml), DBML, a Prisma
+ *       schema, SQL, a dbt manifest, a task list or a staff list (CSV), or an indented
+ *       list. Of a Markdown file every diagram in it, and of a model every view, a file
  *       each. A file that is there already is left alone. What couldn't be brought
  *       is said, by line.
- *         --pick <n>                   only the nth of a Markdown file's diagrams
+ *         --pick <n>                   only the nth diagram of the page, or view of the model
  *         --as mind-map|fishbone|org-chart|boxes
  *                                      read it as an indented list, or Markdown's headings
  *                                      and bullets, drawn so. What a list is without it:
@@ -65,8 +66,8 @@
  *
  *   better-diagrams export <file.json> --as <format>
  *       The diagram in another format, beside the file: mermaid, markdown (a page
- *       with a Mermaid diagram for each level), plantuml, bpmn, sql, dbml, tasks-csv,
- *       people-csv, threats-csv, hotspots-csv, tasks-md, dictionary-md,
+ *       with a Mermaid diagram for each level), plantuml, bpmn, archimate, sql, dbml,
+ *       tasks-csv, people-csv, threats-csv, hotspots-csv, tasks-md, dictionary-md,
  *       dictionary-csv, pptx or html.
  *         --out <file>                 somewhere else; its ending says the format too.
  *                                      - is stdout

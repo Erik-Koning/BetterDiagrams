@@ -81,9 +81,9 @@ A node linked with `file:Name` opens the diagram called that in the same folder 
 Where the web app opens a new workspace file, VS Code asks where to write one and opens it: an
 import into a diagram that already has things in it, a sequence started from the welcome
 screen, **Derive sequence**. **Import › Open file…** is VS Code's open dialog: a diagram opens in
-its own tab, anything else (Mermaid, BPMN, SQL, CSV, draw.io…) is read in. **Better Diagrams: Import Diagram…** does the
+its own tab, anything else (Mermaid, BPMN, an ArchiMate model's exchange file, SQL, CSV…) is read in. **Better Diagrams: Import Diagram…** does the
 same from the palette, and on a Mermaid, PlantUML, BPMN, DBML, Prisma, SQL, CSV or Markdown file in the Explorer. A page
-with several diagrams asks which; each becomes a file beside it. What couldn't be brought is a click away. A CSV of numbers (incidents, cost, coverage)
+with several diagrams, or a model with several views, asks which; each becomes a file beside it. What couldn't be brought is a click away. A CSV of numbers (incidents, cost, coverage)
 isn't a diagram: it asks which one it is about, and puts them on its boxes for Hotspots. **Better Diagrams: Show JSON**
 (**⌘L**) opens the text beside the diagram, and what's selected on the canvas is lit in it.
 
@@ -162,7 +162,7 @@ plus the diagram's **Checks**.
     or none, and a step that can't be done says why.
 
   - `#betterDiagramsImport`: makes a diagram of a `file` in another format, or of `text` in one, and says what couldn't
-    be brought. `#betterDiagramsExport`: a diagram `as` Mermaid, BPMN, SQL, DBML and the rest, for the agent to read or
+    be brought. `#betterDiagramsExport`: a diagram `as` Mermaid, BPMN, an ArchiMate model, SQL, DBML and the rest, for the agent to read or
     written `to` a file. Neither writes over a file unless told to.
 
   How much an agent arranges depends on how settled the diagram is. A diagram it has just made

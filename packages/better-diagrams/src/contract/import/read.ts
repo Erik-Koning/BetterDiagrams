@@ -7,6 +7,7 @@
  * named by the heading it is under.
  */
 import type { SchemaImport } from "./table-model";
+import { importArchimateXml } from "./archimate-xml";
 import { importBpmnXml } from "./bpmn-xml";
 import { importDbml } from "./dbml";
 import { importDbt } from "./dbt";
@@ -23,7 +24,7 @@ export { DIAGRAM_FORMATS, diagramFormatOf, type DiagramFormat };
 
 export interface DiagramsRead {
   format: DiagramFormat;
-  /** What was read, in the file's order: several only from Markdown. */
+  /** What was read, in the file's order: several from Markdown, or from a model with several views. */
   diagrams: ImportedDiagram[];
   /** Blocks of a Markdown file that couldn't be. */
   unread: ImportNote[];
@@ -51,6 +52,8 @@ function readIt(format: DiagramFormat, text: string, title: string | undefined):
       return readPlantUml(/^\s*@start/m.test(text) ? text : `@startuml\n${text}\n@enduml`);
     case "bpmn":
       return importBpmnXml(text, named);
+    case "archimate":
+      return importArchimateXml(text, named)[0]!;
     case "dbml":
       return tables("DBML schema", importDbml(text, named));
     case "prisma":
@@ -92,6 +95,7 @@ export function readDiagrams(text: string, { name = "" }: { name?: string } = {}
     throw new UnreadableDiagram(`it isn't in a format this reads: ${DIAGRAM_FORMATS.map((f) => f.label).join(", ")}`);
   }
   const title = titleFrom(name);
+  if (format === "archimate") return { format, diagrams: importArchimateXml(text, title ? { title } : {}), unread: [] };
   if (format !== "markdown") return { format, diagrams: [{ ...(title ? { name: title } : {}), ...readOne(format, text, title) }], unread: [] };
   const diagrams: ImportedDiagram[] = [];
   const unread: ImportNote[] = [];

@@ -58,7 +58,7 @@ export const IMPORT_FORMATS = `${DIAGRAM_FORMATS.map((f) => f.label).join(", ")}
 
 /**
  * Everything the file `name` has to draw, each placed and checked as the
- * editor would open it: several only from Markdown. `notes` are the parts of
+ * editor would open it: several from Markdown, or from a model with several views. `notes` are the parts of
  * it that couldn't be read at all.
  */
 export function importDiagrams(host: AgentHost, name: string, text: string, request: ImportRequest = {}): { diagrams: ImportedFile[]; notes: string[] } | { report: string } {
@@ -181,13 +181,13 @@ const DECKS_AND_PAGES = {
 } as const;
 
 /** What a diagram can be written as, as `--as` and the export tool say it. */
-export const EXPORT_FORMATS = ["mermaid", "markdown", "plantuml", "bpmn", "sql", "dbml", "tasks-csv", "tasks-md", "people-csv", "threats-csv", "hotspots-csv", "dictionary-md", "dictionary-csv", "pptx", "html"] as const;
+export const EXPORT_FORMATS = ["mermaid", "markdown", "plantuml", "bpmn", "archimate", "sql", "dbml", "tasks-csv", "tasks-md", "people-csv", "threats-csv", "hotspots-csv", "dictionary-md", "dictionary-csv", "pptx", "html"] as const;
 export type ExportFormat = (typeof EXPORT_FORMATS)[number];
 
 /** The format a file's name asks for, or undefined: ".md" is the diagram, and not one of the reports. */
 export const formatFor = (file: string): ExportFormat | undefined => {
   const ending = /\.[^./\\]+$/.exec(file)?.[0].toLowerCase();
-  const by: Readonly<Record<string, ExportFormat>> = { ".mmd": "mermaid", ".mermaid": "mermaid", ".md": "markdown", ".puml": "plantuml", ".plantuml": "plantuml", ".bpmn": "bpmn", ".sql": "sql", ".dbml": "dbml", ".csv": "tasks-csv", ".pptx": "pptx", ".html": "html", ".htm": "html" };
+  const by: Readonly<Record<string, ExportFormat>> = { ".mmd": "mermaid", ".mermaid": "mermaid", ".md": "markdown", ".puml": "plantuml", ".plantuml": "plantuml", ".bpmn": "bpmn", ".xml": "archimate", ".sql": "sql", ".dbml": "dbml", ".csv": "tasks-csv", ".pptx": "pptx", ".html": "html", ".htm": "html" };
   return ending ? by[ending] : undefined;
 };
 
@@ -265,7 +265,9 @@ export async function exportDiagram(host: AgentHost, name: string, text: string,
     if (format.whole && id !== "hotspots-csv") return { report: `${format.label} is written of the whole diagram: leave the level out.` };
   }
   const { writeText } = await import("../react/text-exports");
-  const data = writeText(id, level === undefined || format.whole ? whole : levelView(whole, level, kinds), filename, kinds, level);
+  // A model has more to say of itself than its text.
+  const model = id === "archimate" ? (await import("../contract/export/archimate-xml")).writeArchimate(whole, { containerKinds: kinds }) : undefined;
+  const data = model?.xml ?? writeText(id, level === undefined || format.whole ? whole : levelView(whole, level, kinds), filename, kinds, level);
   // A format that shows one level names what is inside a box, and that is all it can do.
   const deep = open.filter((n) => whole.nodes.some((c) => c.parentId === n));
   const left = level === undefined && (!format.whole || id === "hotspots-csv") && deep.length;
@@ -275,7 +277,8 @@ export async function exportDiagram(host: AgentHost, name: string, text: string,
     data,
     notes: [
       // Where things stand is only in a format that draws them.
-      ...(as === "bpmn" ? notes : []),
+      ...(as === "bpmn" || as === "archimate" ? notes : []),
+      ...(model?.notes ?? []),
       ...(left ? [`This is the top level. ${count(deep.length, "box has an inside", "boxes have an inside")} of ${deep.length === 1 ? "its" : "their"} own (${listed(deep, 24)}): give one's id as level${id === "hotspots-csv" ? "" : ", or write markdown, which has them all"}.`] : []),
     ],
   };

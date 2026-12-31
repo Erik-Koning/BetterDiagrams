@@ -19,7 +19,7 @@
  * Zero dependencies, and small: the exported page's bundle carries it.
  */
 
-const LAYERED = ["process", "function", "service", "collaboration", "interaction"];
+const LAYERED = ["process", "function", "service", "event", "collaboration", "interaction"];
 
 /** Every kind that has a frame of its own. */
 export const OPENING_KINDS: readonly string[] = /* @__PURE__ */ (() => [
@@ -30,31 +30,15 @@ export const OPENING_KINDS: readonly string[] = /* @__PURE__ */ (() => [
   "uml-node",
   "sysml-block",
   ...[
-    "resource",
-    "capability",
-    "value-stream",
-    "role",
-    "collaboration",
-    "process",
-    "function",
-    "service",
-    "location",
-    "business-actor",
-    "business-object",
-    "product",
-    "application-component",
-    "data-object",
-    "node",
-    "device",
-    "system-software",
-    "communication-network",
-    "artifact",
-    "equipment",
-    "facility",
-    "work-package",
-    "plateau",
+    ...["stakeholder", "driver", "assessment", "goal", "outcome", "principle", "requirement", "constraint", "meaning", "value"],
+    ...["resource", "capability", "value-stream", "course-of-action"],
+    ...["role", "collaboration", "process", "function", "service", "event", "path", "location"],
+    ...["business-actor", "business-role", "business-interface", "business-object", "contract", "representation", "product"],
+    ...["application-component", "application-interface", "data-object"],
+    ...["node", "device", "system-software", "technology-interface", "communication-network", "artifact"],
+    ...["equipment", "facility", "distribution-network", "material"],
+    ...["work-package", "deliverable", "implementation-event", "plateau", "gap"],
     ...["business", "application", "technology"].flatMap((layer) => LAYERED.map((what) => `${layer}-${what}`)),
-    "business-role",
   ].map((id) => `archimate-${id}`),
   // A network or a cluster, round what runs in it.
   ...["aws-vpc", "aws-subnet", "aws-eks", "aws-ecs"],
