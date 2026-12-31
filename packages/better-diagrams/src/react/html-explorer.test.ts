@@ -22,6 +22,7 @@ import { htmlExplorerData } from "./html-pipeline";
 import { buildTimelineHtml } from "./html-export";
 import { explorerDocument } from "./html-explorer";
 import { EXPLORER_RUNTIME, EXPLORER_RUNTIME_HASH, EXPLORER_RUNTIME_INPUTS } from "./html-explorer-runtime.generated";
+import { PLAN_RUNTIME, PLAN_RUNTIME_HASH, PLAN_RUNTIME_INPUTS } from "./html-plan-runtime.generated";
 import { createRegistry } from "./create-registry";
 import bakeryJson from "../../../../templates/examples/bakery-data-model.json";
 import { LIGHT_THEME, paletteFromTheme } from "./theme";
@@ -250,5 +251,25 @@ describe("the exported page", () => {
     expect(page).not.toContain("bd-search");
     expect(page).not.toContain("bd-explorer-data");
     expect(page).not.toContain("BDExplorer");
+  });
+});
+
+describe("the bundled schedule", () => {
+  it("is built from the current sources — run `npm run build:explorer` if this fails", () => {
+    const hash = createHash("sha256");
+    for (const rel of PLAN_RUNTIME_INPUTS) {
+      hash.update(rel);
+      hash.update("\0");
+      hash.update(readFileSync(`${packageRoot}${rel}`, "utf8").replace(/\r\n/g, "\n"));
+      hash.update("\0");
+    }
+    expect(hash.digest("hex")).toBe(PLAN_RUNTIME_HASH);
+    expect(PLAN_RUNTIME_INPUTS).toContain("src/contract/schedule.ts");
+  });
+
+  it("stays small, and can be inlined in a <script>", () => {
+    expect(PLAN_RUNTIME.length).toBeLessThan(20_000);
+    expect(PLAN_RUNTIME).not.toMatch(/<\/script/i);
+    expect(PLAN_RUNTIME).not.toContain("<!--");
   });
 });

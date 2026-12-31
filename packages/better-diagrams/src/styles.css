@@ -553,7 +553,14 @@
    alarm: a ring in the accent's own colour, the way a focused field is
    marked, rather than a second colour competing with the button's fill. */
 .as-btn--dirty {
+  position: relative;
   box-shadow: 0 0 0 3px var(--as-ring);
+}
+
+/* In the button's padding, so that an edit doesn't widen the toolbar and move the canvas under the pointer. */
+.as-btn__dot {
+  position: absolute;
+  right: 3px;
 }
 
 /* Destructive, but still a ghost: a 10% wash is enough to stop the eye
@@ -966,6 +973,13 @@
   font-family: var(--as-mono);
   font-size: 0.6875rem;
   cursor: pointer;
+}
+
+.as-context__chip--icon {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-family: inherit;
 }
 
 .as-context__chip:hover {
@@ -1497,7 +1511,7 @@
 }
 
 .as-canvas--dropping::after {
-  content: "Drop a .json template to load it";
+  content: "Drop a diagram file to open it";
   position: absolute;
   inset: 12px;
   z-index: 50;
@@ -1614,7 +1628,9 @@
 
 /* The end's heavy ring is its outline, so it takes the ink, not the hairline's
    faint blend; a start's ring is a hairline, a little firmer than a card's. */
-.as-node--circle-bold .as-node__silhouette-tint {
+.as-node--circle-bold .as-node__silhouette-tint,
+.as-node--circle-heavy .as-node__silhouette-tint,
+.as-node--heavy .as-node__silhouette-tint {
   stroke: var(--as-node-ink);
 }
 
@@ -1622,13 +1638,71 @@
 .as-node--circle-double .as-node__silhouette-tint,
 .as-node--diamond-cross .as-node__silhouette-tint,
 .as-node--diamond-plus .as-node__silhouette-tint,
-.as-node--diamond-ring .as-node__silhouette-tint {
+.as-node--diamond-ring .as-node__silhouette-tint,
+.as-node--diamond-event .as-node__silhouette-tint,
+.as-node--diamond-star .as-node__silhouette-tint {
   fill-opacity: 0.14;
   stroke: color-mix(in srgb, var(--as-node-accent) 70%, var(--as-border));
 }
 
 .as-node--circle-double .as-node__silhouette-detail {
   stroke: color-mix(in srgb, var(--as-node-accent) 70%, var(--as-border));
+}
+
+.as-node--circle-heavy .as-node__silhouette-tint {
+  fill-opacity: 0.14;
+}
+
+/* An event that leaves what it is on to carry on: its rings are dashed. */
+.as-node--carries-on .as-node__silhouette-tint,
+.as-node--carries-on .as-node__silhouette-detail {
+  stroke-dasharray: 4 3;
+}
+
+/* A remark: words beside a bracket, with nothing round them. Its box is there
+   to be selected and joined to, and shows only then. */
+.as-root .as-node--open .as-node__silhouette-base,
+.as-root .as-node--open .as-node__silhouette-grad,
+.as-root .as-node--open .as-node__silhouette-tint {
+  fill: none;
+  stroke: none;
+}
+
+.as-node__silhouette-open {
+  fill: none;
+  stroke: color-mix(in srgb, var(--as-node-accent) 70%, var(--as-border));
+  stroke-width: 1.5;
+}
+
+.as-root .as-node--open:hover .as-node__silhouette-tint {
+  stroke: color-mix(in srgb, var(--as-node-accent) 35%, transparent);
+  stroke-dasharray: 3 3;
+}
+
+.as-root .as-node--selected.as-node--open .as-node__silhouette-tint,
+.as-root .as-node--selected.as-node--open:hover .as-node__silhouette-tint {
+  stroke: var(--as-accent);
+  stroke-dasharray: none;
+}
+
+/* The marks along a step's foot (contract/markers.ts): again, several, more inside. */
+.as-node__markers {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.as-node__marker {
+  fill: none;
+  stroke: var(--as-node-ink);
+  stroke-width: 1.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.as-node__marker--fill {
+  fill: var(--as-node-ink);
+  stroke: none;
 }
 
 .as-node--selected.as-node--glyph .as-node__silhouette-tint {
@@ -1873,6 +1947,99 @@ input.as-node__captiontext {
 
 .as-root .as-node.as-node--shaped.as-node--filled {
   background: none;
+}
+
+/* ── Mind maps and fishbones (contract/trees.ts) ────────────────────────────
+   A topic is as large as its words, so there is less air round them than in a
+   card. The middle and the main branches are filled cards; what is under those
+   is words on a line, until somebody gives one a colour. */
+.as-root .as-node.as-node--topic {
+  padding: 4px 12px;
+}
+
+.as-root .as-node.as-node--words {
+  border-color: transparent;
+  background: none;
+  box-shadow: none;
+}
+
+.as-root .as-node.as-node--words.as-node--selected,
+.as-root .as-node.as-node--words:hover {
+  background: color-mix(in srgb, var(--as-node-accent) 9%, transparent);
+}
+
+.as-root .as-node--words .as-node__title {
+  overflow: visible;
+  font-weight: 500;
+}
+
+/* Its words stand in the middle of it, however large it was made. */
+.as-root .as-node--topic.as-node--wrap {
+  align-content: center;
+}
+
+/* A short word makes a small box, and a longer one still has to be typed in it. */
+.as-node--topic .as-inline-name {
+  position: relative;
+  z-index: 2;
+  width: auto;
+  min-width: 100%;
+  field-sizing: content;
+}
+
+.as-node__fold {
+  position: absolute;
+  top: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border: 1.2px solid var(--as-node-accent);
+  border-radius: 8px;
+  background: var(--as-surface);
+  color: var(--as-text-dim);
+  font-size: 0.625rem;
+  font-weight: 700;
+  line-height: 1;
+  opacity: 0;
+  cursor: pointer;
+  transform: translateY(-50%);
+}
+
+/* A target of 24px round a 16px mark. */
+.as-node__fold::after {
+  position: absolute;
+  inset: -4px;
+  content: "";
+}
+
+.as-node__fold--right {
+  left: calc(100% + 4px);
+}
+
+.as-node__fold--left {
+  right: calc(100% + 4px);
+}
+
+/* Who reports to somebody hangs from under them, so the mark sits on that edge. */
+.as-node__fold--down {
+  top: 100%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+}
+
+.as-node__fold--shut,
+.as-node__fold:focus-visible,
+.as-node--selected > .as-node__fold,
+.react-flow__node:hover .as-node__fold {
+  opacity: 1;
+}
+
+.as-node__fold:hover {
+  background: var(--as-surface-2);
+  color: var(--as-text);
 }
 
 /* A note takes a background the same way, boxed or plain, and its words the ink. */
@@ -2334,6 +2501,14 @@ input.as-node__captiontext {
   -webkit-line-clamp: 1;
 }
 
+/* A requirement's text: whole, under its rows. */
+.as-node__under {
+  padding-top: 4px;
+  font-size: 0.6875rem;
+  line-height: 14px;
+  color: var(--as-text-dim);
+}
+
 .as-node__fields {
   display: flex;
   flex-direction: column;
@@ -2362,7 +2537,14 @@ input.as-node__captiontext {
   border-radius: 3px;
 }
 .as-node__field.nodrag:hover {
-  background: color-mix(in srgb, var(--as-node-accent) 12%, transparent);
+  background-color: color-mix(in srgb, var(--as-node-accent) 12%, transparent);
+}
+/* The first of a class's operations, under the rule that parts them from its
+   attributes: a background line, so that the row keeps its 19px. */
+.as-node__field--parted {
+  background-image: linear-gradient(var(--as-border), var(--as-border));
+  background-size: 100% 1px;
+  background-repeat: no-repeat;
 }
 .as-node__field--pinned {
   box-shadow: inset 2px 0 0 var(--as-accent);
@@ -2385,7 +2567,7 @@ input.as-node__captiontext {
     0 0 0 3px color-mix(in srgb, var(--as-accent) 20%, transparent);
 }
 .as-node__field--match {
-  background: color-mix(in srgb, var(--as-accent) 18%, transparent);
+  background-color: color-mix(in srgb, var(--as-accent) 18%, transparent);
   box-shadow: inset 2px 0 0 var(--as-accent);
 }
 /* A hidden row — not readable by the reading principal — is drawn quiet
@@ -2533,6 +2715,15 @@ input.as-node__captiontext {
    The parent's hover-vivify carries it to full strength like everything else. */
 .as-date--overdue {
   border-color: color-mix(in srgb, var(--as-overdue) 65%, transparent);
+  color: var(--as-overdue);
+}
+
+/* How far the date has moved from the one agreed (the baseline). */
+.as-date__slip {
+  font-weight: 700;
+}
+
+.as-date__slip--late {
   color: var(--as-overdue);
 }
 
@@ -3164,7 +3355,7 @@ input.as-node__captiontext {
   border: var(--as-legend-border-width, 1px) var(--as-legend-border-style, solid)
     var(--as-legend-border, color-mix(in srgb, var(--as-text-dim) 60%, transparent));
   border-radius: 3px;
-  background: color-mix(in srgb, var(--as-legend-fill, transparent) 35%, var(--as-surface));
+  background: color-mix(in srgb, var(--as-legend-fill, transparent) var(--as-legend-fill-share, 35%), var(--as-surface));
   box-shadow: 0 0 0 var(--as-legend-ring-width, 0) var(--as-legend-ring, transparent);
   opacity: var(--as-legend-opacity, 1);
 }
@@ -3193,6 +3384,38 @@ input.as-node__captiontext {
   border-radius: 3px;
   background: #16a34a;
 }
+
+/* When the plan ends, against what was agreed: the first line of its section. */
+.as-legend__status {
+  display: block;
+  width: 100%;
+  max-width: 230px;
+  margin: 0 0 4px;
+  padding: 4px 7px;
+  border: 1px solid color-mix(in srgb, var(--as-pill) 40%, transparent);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--as-pill) 9%, transparent);
+  color: var(--as-text);
+  font: inherit;
+  font-size: 0.6875rem;
+  line-height: 1.4;
+  text-align: left;
+  cursor: pointer;
+}
+
+.as-legend__status strong {
+  display: block;
+  color: color-mix(in srgb, var(--as-pill) 82%, var(--as-text));
+}
+
+.as-legend__status:hover,
+.as-legend__status[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--as-pill) 18%, transparent);
+}
+
+.as-legend__status--ok { --as-pill: var(--as-accent); }
+.as-legend__status--done { --as-pill: #16a34a; }
+.as-legend__status--late { --as-pill: var(--as-overdue); }
 
 .as-legend__states {
   display: flex;
@@ -3823,6 +4046,52 @@ button.as-task__check--blocked[aria-disabled="true"] {
   color: var(--as-warn);
 }
 
+/* How far along an open task is: a line along the card's foot, cut to its
+   corners. Behind the words, and out of the pointer's way. */
+.as-node__progress {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+.as-node__progress::before,
+.as-node__progress > span {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  height: 4px;
+}
+
+.as-node__progress::before {
+  right: 0;
+  background: color-mix(in srgb, var(--as-text-dim) 16%, transparent);
+  content: "";
+}
+
+.as-node__progress > span {
+  background: #16a34a;
+}
+
+.as-node__percent {
+  --as-pill: #16a34a;
+}
+
+/* The dates a plan was agreed at, over the bars that hold now. */
+.as-roadmap-baselines {
+  position: absolute;
+  top: 0;
+  left: 0;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.as-roadmap-baselines__bar {
+  fill: var(--as-text-dim);
+  opacity: 0.55;
+}
+
 .as-rollup--over .as-rollup__bar > span {
   background: var(--as-warn);
 }
@@ -3952,6 +4221,23 @@ button.as-task__check--blocked[aria-disabled="true"] {
     color-mix(in srgb, var(--as-group-ink, var(--as-node-accent)) 14%, transparent),
     color-mix(in srgb, var(--as-group-ink, var(--as-node-accent)) 14%, transparent)
   );
+}
+
+/* A closed element a box is held over: let go, and it goes inside, a level down. */
+.as-root .as-node--droptarget .as-node {
+  border-color: var(--as-node-accent);
+  box-shadow: 0 0 0 5px color-mix(in srgb, var(--as-node-accent) 32%, transparent);
+}
+
+/* One drawn as a silhouette has no border of its own: the shape's outline says it. */
+.as-root .as-node--droptarget .as-node--shaped {
+  box-shadow: none;
+}
+
+.as-root .as-node--droptarget .as-node--shaped .as-node__silhouette-tint {
+  fill-opacity: 0.3;
+  stroke: var(--as-node-accent);
+  stroke-width: 3;
 }
 
 .as-node--droptarget .as-group__label {
@@ -4133,6 +4419,244 @@ input.as-lane__name {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* ── A chart ─────────────────────────────────────────────────────────────── */
+/* A plain panel with its axes, bands and words drawn on it (`chartMarks`), and
+   its boxes on their values. The bar over it is its title and what it moves by. */
+.as-chart__marks {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.as-chart__area--plot {
+  fill: color-mix(in srgb, var(--as-surface-2) 22%, transparent);
+}
+
+.as-chart__area--head {
+  fill: color-mix(in srgb, var(--as-surface-2) 55%, transparent);
+}
+
+.as-chart__area--own {
+  fill-opacity: 0.09;
+}
+
+.as-chart__line line {
+  stroke: var(--as-border);
+  stroke-width: 1px;
+}
+
+.as-chart__line--axis line {
+  stroke: color-mix(in srgb, var(--as-text-dim) 50%, var(--as-border));
+  stroke-width: 1.3px;
+}
+
+.as-chart__line--strong line {
+  stroke: var(--as-text-dim);
+  stroke-width: 1.3px;
+}
+
+.as-chart__line path {
+  fill: color-mix(in srgb, var(--as-text-dim) 50%, var(--as-border));
+}
+
+.as-chart__curve {
+  fill: none;
+  stroke: var(--as-node-accent);
+  stroke-width: 2.2px;
+  stroke-linecap: round;
+}
+
+.as-chart__text {
+  fill: var(--as-text-dim);
+  font-family: var(--as-font, inherit);
+}
+
+.as-chart__text--strong {
+  fill: var(--as-text);
+}
+
+.as-chart__lead line {
+  stroke: var(--as-text-dim);
+  stroke-dasharray: 2 3;
+}
+
+.as-chart__lead circle {
+  fill: var(--as-text-dim);
+}
+
+/* While a box is dragged: where it is, and what that is worth. */
+.as-chart__cell {
+  fill: color-mix(in srgb, var(--as-accent) 12%, transparent);
+  stroke: var(--as-accent);
+}
+
+.as-chart__cross {
+  stroke: var(--as-accent);
+  stroke-dasharray: 4 3;
+}
+
+.as-chart__pill {
+  fill: var(--as-accent);
+}
+
+.as-chart__pilltext {
+  fill: var(--as-accent-ink);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.as-root .as-chart > .as-group__label {
+  top: 0;
+  left: 0;
+  box-sizing: border-box;
+  width: 100%;
+  padding: 10px 20px 0;
+  align-items: flex-start;
+  border: 0;
+  background: none;
+  color: var(--as-text);
+  font-family: inherit;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.as-chart__add {
+  position: absolute;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 1px solid var(--as-border);
+  border-radius: 9px;
+  background: var(--as-surface);
+  color: var(--as-text-dim);
+  font-size: 13px;
+  line-height: 14px;
+  cursor: pointer;
+  opacity: 0;
+  pointer-events: auto;
+}
+
+.react-flow__node:hover > .as-chart .as-chart__add,
+.react-flow__node.selected > .as-chart .as-chart__add,
+.as-chart__add:focus-visible {
+  opacity: 1;
+}
+
+.as-chart__add:hover {
+  border-color: var(--as-accent);
+  color: var(--as-accent);
+}
+
+.as-chart__headfield {
+  position: absolute;
+  z-index: 5;
+  box-sizing: border-box;
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid var(--as-accent);
+  border-radius: 6px;
+  background: var(--as-surface);
+  color: var(--as-text);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  text-align: center;
+  pointer-events: auto;
+}
+
+.as-inspector .as-input.as-chartfield {
+  width: 150px;
+}
+
+.as-inspector .as-input.as-chartfield--narrow {
+  width: 84px;
+}
+
+.as-chartvalue {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--as-text-dim);
+  font-size: 0.75rem;
+}
+
+.as-chartvalue--wrong .as-input {
+  border-color: var(--as-danger, #dc2626);
+}
+
+/* ── An element drawn open ───────────────────────────────────────────────── */
+/* A UML node with what runs on it, an ArchiMate process with its steps: the
+   element's own outline, solid, in its colour, with its name at the top left
+   and its icon across from it. `--as-open-strip` is what the outline takes off
+   the top (a package's tab, a node's depth), and `--as-open-depth` off the
+   right. */
+.as-group--own > .as-group__label {
+  top: var(--as-open-strip, 0px);
+  left: 0;
+  max-width: calc(100% - 34px - var(--as-open-depth, 0px));
+  padding: 3px 9px;
+  border: 0;
+  background: none;
+  color: var(--as-text);
+  font-family: inherit;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.as-group__keyword {
+  color: var(--as-text-dim);
+  font-size: 0.6875rem;
+  font-weight: 400;
+}
+
+.as-group__icon {
+  position: absolute;
+  top: calc(var(--as-open-strip, 0px) + 6px);
+  right: calc(var(--as-open-depth, 0px) + 9px);
+  color: var(--as-node-ink);
+  pointer-events: none;
+}
+
+.as-group--shaped,
+.as-group--shaped.as-group--selected,
+.as-node--droptarget .as-group--shaped {
+  border: 0;
+  border-radius: 0;
+  background: none;
+}
+
+.as-group__outline {
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.as-group__outline-body {
+  fill: var(--as-group-fill);
+  stroke: var(--as-group-ink, var(--as-node-accent));
+  stroke-width: var(--as-group-border-width, 1px);
+  stroke-dasharray: var(--as-open-dash, none);
+}
+
+.as-group__outline-detail {
+  fill: none;
+  stroke: var(--as-group-ink, var(--as-node-accent));
+  stroke-width: var(--as-group-border-width, 1px);
+  stroke-dasharray: var(--as-open-dash, none);
+}
+
+.as-group--selected > .as-group__outline > path {
+  stroke: var(--as-accent);
+  stroke-width: 1.8px;
+}
+
+.as-node--droptarget .as-group--shaped > .as-group__outline > .as-group__outline-body {
+  fill: color-mix(in srgb, var(--as-group-ink, var(--as-node-accent)) 18%, transparent);
+  stroke-width: 2px;
 }
 
 /* Collapse toggle in the group label, and the collapsed chip. */
@@ -4768,8 +5292,20 @@ input.as-lane__name {
   line-height: 1.35;
 }
 
+/* What the plan makes of the task picked: words, not a control. */
+.as-inspector .as-inspector__note {
+  max-width: 340px;
+  color: var(--as-text-dim);
+  font-size: 0.75rem;
+  line-height: 1.35;
+}
+
 .as-inspector .as-inspector__points {
   width: 72px;
+}
+
+.as-inspector .as-inspector__points--wide {
+  width: 86px;
 }
 
 /* A task's own states: a small panel hung from the state picker, asked for
@@ -4913,6 +5449,13 @@ input.as-lane__name {
 .as-inspector .as-inspector__end {
   width: 60px;
   flex: none;
+}
+
+/* A kind the document has and this editor doesn't: said beside the picker. */
+.as-inspector__unknown {
+  color: var(--as-warn, #fa8072);
+  font-size: 11px;
+  white-space: nowrap;
 }
 
 /* One end's badge: its text, shape and fill stay together when the bar wraps. */
@@ -5096,6 +5639,7 @@ input.as-lane__name {
 .as-inspector__section:has(.as-inspector__desc),
 .as-inspector__section:has(.as-inspector__tech),
 .as-inspector__section:has(.as-inspector__url),
+.as-inspector__section:has(.as-threatlist),
 .as-inspector__section:has(.as-inspector__team) {
   flex: 1 1 auto;
 }
@@ -6500,6 +7044,147 @@ input.as-lane__name {
   margin: 12px 0;
 }
 
+/* A page with several diagrams in it: which of them. */
+.as-ask-arrange {
+  width: min(520px, 100%);
+}
+
+/* Two pictures side by side need all the room there is. */
+.as-ask-arrange--answered {
+  width: min(1180px, 100%);
+  max-height: 94%;
+}
+
+.as-ask-arrange__wish {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0 0 12px;
+}
+
+.as-ask-arrange__wish .as-textarea {
+  min-height: 0;
+  height: auto;
+  font-family: inherit;
+  font-size: 0.8125rem;
+}
+
+.as-ask-arrange .as-panel__model {
+  margin: 0 0 12px;
+}
+
+.as-ask-arrange__error {
+  margin: 0 0 12px;
+  font-size: 0.75rem;
+  line-height: 1.5;
+  color: var(--as-danger);
+}
+
+.as-ask-arrange .as-modal__actions {
+  margin-top: 14px;
+}
+
+.as-ask-arrange__options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr));
+  gap: 12px;
+  margin: 0 0 14px;
+}
+
+.as-ask-arrange__option {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--as-border);
+  border-radius: var(--as-radius-md);
+  background: var(--as-surface-2);
+  color: var(--as-text);
+  font: inherit;
+  font-size: 0.75rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.as-ask-arrange__option:hover,
+.as-ask-arrange__option:focus-visible {
+  border-color: var(--as-accent);
+  background: var(--as-hover);
+}
+
+.as-ask-arrange__name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 2px 8px;
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.as-ask-arrange__name .as-layout__cardscore {
+  font-size: 0.6875rem;
+  font-weight: 400;
+}
+
+.as-ask-arrange__picture {
+  display: block;
+  width: 100%;
+  height: min(46vh, 420px);
+  object-fit: contain;
+  border-radius: var(--as-radius-sm);
+  background: var(--as-bg);
+}
+
+.as-ask-arrange__said {
+  line-height: 1.5;
+  color: var(--as-text-dim);
+}
+
+.as-pick-diagrams {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: min(46vh, 380px);
+  margin: 12px 0;
+  overflow-y: auto;
+}
+
+.as-pick-diagrams__row {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 1px 9px;
+  padding: 7px 8px;
+  border-radius: var(--as-radius-md);
+}
+
+.as-pick-diagrams__row:hover {
+  background: var(--as-surface-2);
+}
+
+.as-pick-diagrams__row--off {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.as-pick-diagrams__name {
+  overflow-wrap: anywhere;
+  font-size: 0.8125rem;
+  color: var(--as-text);
+}
+
+.as-pick-diagrams__said {
+  grid-column: 2;
+}
+
+.as-pick-diagrams__unread {
+  margin: 0 0 12px;
+  padding-left: 18px;
+  font-size: 0.75rem;
+  line-height: 1.5;
+  color: var(--as-text-dim);
+}
+
 /* Indented under the "Custom…" radio it belongs to. */
 .as-export-states__custom {
   display: flex;
@@ -7115,6 +7800,18 @@ input.as-lane__name {
   pointer-events: none;
 }
 
+/* With a box made in it, its wash is a layer of its own, cut away round the box. */
+.as-seq-frag--holed {
+  background: none;
+}
+
+.as-seq-frag__wash {
+  position: absolute;
+  inset: 0;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--as-surface-2) 25%, transparent);
+}
+
 .as-seq-frag::before {
   content: "";
   position: absolute;
@@ -7258,6 +7955,107 @@ input.as-lane__name {
   fill: var(--as-text-dim);
 }
 
+/* Where a participant ends. */
+.as-seq-msg__cross {
+  stroke: var(--as-text-dim);
+  stroke-width: 2;
+  stroke-linecap: round;
+  fill: none;
+  pointer-events: none;
+}
+
+/* A reference to another sequence: a box over the lifelines it is about. */
+.as-seq-ref__box {
+  fill: color-mix(in srgb, var(--as-surface-2) 50%, var(--as-surface));
+  stroke: var(--as-border);
+  stroke-width: 1.4;
+}
+
+.as-seq-ref__tab {
+  fill: var(--as-surface-2);
+  stroke: var(--as-border);
+  stroke-width: 1;
+}
+
+.react-flow__edge:is(.selected, .selectable:focus) .as-seq-ref__box {
+  stroke: var(--as-accent);
+}
+
+.as-seq-ref {
+  position: absolute;
+  border-radius: 4px;
+  color: var(--as-text);
+  pointer-events: all;
+  user-select: none;
+}
+
+.as-seq-ref:hover {
+  background: color-mix(in srgb, var(--as-accent) 7%, transparent);
+}
+
+.as-seq-ref--selected {
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--as-accent) 20%, transparent);
+}
+
+.as-seq-ref__kind {
+  position: absolute;
+  top: 1px;
+  left: 8px;
+  font-family: var(--as-mono);
+  font-size: 0.625rem;
+  font-weight: 700;
+  line-height: 15px;
+}
+
+.as-seq-ref__name {
+  position: absolute;
+  top: 17px;
+  right: 12px;
+  left: 12px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 15px;
+  text-align: center;
+}
+
+.as-seq-ref__line {
+  display: block;
+  white-space: nowrap;
+}
+
+/* A field with no width of its own takes twenty letters. */
+.as-seq-ref .as-seq-inline {
+  width: calc(100% - 24px);
+}
+
+.as-seq-ref__corner {
+  position: absolute;
+  top: 1px;
+  right: 6px;
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  font-size: 0.625rem;
+  line-height: 15px;
+}
+
+.as-seq-ref__link {
+  padding: 0 4px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--as-text-dim);
+  font: inherit;
+  font-size: 0.75rem;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.as-seq-ref__link:hover {
+  background: var(--as-surface-2);
+  color: var(--as-accent);
+}
+
 /* The reorder handle: rendered in the EdgeLabelRenderer layer, above nodes. */
 .as-seq-msg__label {
   position: absolute;
@@ -7278,6 +8076,23 @@ input.as-lane__name {
 .as-seq-msg__label--selected {
   background: color-mix(in srgb, var(--as-accent) 12%, transparent);
   color: var(--as-text);
+}
+
+.as-seq-msg__text--lines {
+  text-align: center;
+  white-space: pre;
+}
+
+/* What it is sent over, and when, for a message with no room beside its words. */
+.as-seq-msg__under {
+  position: absolute;
+  display: flex;
+  gap: 6px;
+  align-items: baseline;
+  font-family: var(--as-mono);
+  font-size: 0.6875rem;
+  color: var(--as-text-dim);
+  pointer-events: none;
 }
 
 .as-seq-msg__tech {
@@ -7536,6 +8351,10 @@ input.as-lane__name {
      and it is instructions, so it reads as instructions: 85% clears AA on
      both canvases and is still quieter than anything else in the strip. */
   color: color-mix(in srgb, var(--as-text-dim) 85%, transparent);
+  /* On a full canvas it stands over boxes: a wash of the page keeps the two apart. */
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--as-bg) 82%, transparent);
 }
 
 .as-sr-only {
@@ -7783,6 +8602,26 @@ input.as-brief__name {
 
 .as-brief:hover .as-brief__icon {
   background: color-mix(in srgb, var(--as-node-accent) 24%, var(--as-surface));
+}
+
+/* A button where the others are boxes, and quieter than they are. */
+.as-brief--more {
+  --as-node-accent: var(--as-text-dim);
+  appearance: none;
+  border: 0;
+  background: none;
+  font: inherit;
+}
+
+.as-brief--more .as-brief__text,
+.as-brief--more .as-brief__name,
+.as-brief--more .as-brief__note {
+  display: block;
+}
+
+.as-brief--more:focus-visible {
+  outline: 2px solid var(--as-accent);
+  outline-offset: 1px;
 }
 
 .as-brief--selected {
@@ -8810,12 +9649,15 @@ input.as-brief__name {
 /* The kind's name is what the icon already says. The status and the drill
    badge beside it are not, so the row stays for those — and collapses when
    the name was all it had. */
+.as-node--quiet .as-node__kindname,
+.as-node--quiet .as-node__statussep,
 .as-root--marketing .as-node__kindname,
 .as-root--marketing .as-node__statussep {
   display: none;
 }
 
-.as-root--marketing .as-node__kind:not(:has(.as-node__status, .as-node__drill, .as-node__points, .as-node__priority, .as-node__stage, .as-node__reached, .as-node__number)) {
+.as-node--quiet .as-node__kind:not(:has(.as-node__status, .as-node__drill, .as-node__points, .as-node__percent, .as-node__number)),
+.as-root--marketing .as-node__kind:not(:has(.as-node__status, .as-node__drill, .as-node__points, .as-node__percent, .as-node__priority, .as-node__stage, .as-node__reached, .as-node__number)) {
   display: none;
 }
 
@@ -8898,11 +9740,33 @@ input.as-brief__name {
   font-size: 0.7188rem;
 }
 
+/* The kind's caption isn't said here, and the rows keep the place it gave
+   them: lines meet a row where the contract says it is (`fieldRowT`). */
+.as-root--marketing .as-node__fields {
+  margin-top: 11px;
+}
+
+.as-root--marketing .as-node__desc + .as-node__fields {
+  margin-top: 9px;
+}
+
+/* What is left of the caption row stands beside the name instead of above it,
+   where it pushed every row down off its lines. */
+.as-root--marketing .as-node--record .as-node__kind {
+  position: absolute;
+  top: 9px;
+  right: 10px;
+}
+
+.as-root--marketing .as-node--record .as-node__kind:has(.as-node__status, .as-node__drill, .as-node__number) + .as-node__title {
+  padding-right: 40px;
+}
+
 .as-root--marketing .as-node__fieldname {
   font-family: var(--as-font);
 }
 
-.as-root--marketing .as-node__fieldtype,
+.as-root--marketing .as-node__fields:not(.as-node__fields--valued) .as-node__fieldtype,
 .as-root--marketing .as-node__fieldreq,
 .as-root--marketing .as-node__fieldflag {
   display: none;
@@ -8925,6 +9789,15 @@ input.as-brief__name {
 
 .as-root--marketing .as-node__drill {
   font-family: var(--as-font);
+}
+
+/* With no kind's name before it the row is this mark alone, in the corner a
+   rule's badges hang over: on a full card one covered the other. */
+.as-root--marketing .as-node:has(> .as-node__rulebadges) .as-node__kind:has(.as-node__drill) {
+  display: flex;
+}
+.as-root--marketing .as-node:has(> .as-node__rulebadges) .as-node__drill {
+  margin-left: auto;
 }
 
 /* ── Groups ── */
@@ -9008,6 +9881,12 @@ input.as-brief__name {
 .as-root--marketing .as-edge__label--selected,
 .as-root--marketing .as-edge__labelgroup:hover .as-edge__label {
   fill: var(--as-text);
+}
+
+/* What threatens a line is on the same row, in the mark's own colour. */
+.as-edge__date--threat {
+  fill: color-mix(in srgb, var(--as-threat-ink) 62%, var(--as-text));
+  font-weight: 600;
 }
 
 .as-root--marketing .as-edge__tech {
@@ -10475,6 +11354,96 @@ button.as-gatepanel__task:hover {
   min-width: 0;
 }
 
+/* What threatens the picked box or line: a row for each, its words under it,
+   side by side where there is room. */
+.as-threatlist {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 6px 12px;
+  min-width: 0;
+}
+
+.as-threat {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 1 1 340px;
+  min-width: min(340px, 100%);
+  padding: 2px 0 2px 8px;
+  border-left: 2px solid #e11d48;
+}
+
+.as-threat--settled {
+  border-left-color: #16a34a;
+}
+
+.as-threat__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+/* Wide enough to say what could happen, on a row of its own if need be. */
+.as-threat__row--new {
+  flex: 1 1 340px;
+  flex-wrap: nowrap;
+  min-width: min(340px, 100%);
+}
+
+/* The list of them all: what became of each, what it is, and where. */
+.as-threats__item {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 2px 8px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid transparent;
+  border-radius: var(--as-radius-md);
+  background: none;
+  color: var(--as-text);
+  font: inherit;
+  font-size: 0.6875rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.as-threats__item:hover {
+  background: color-mix(in srgb, var(--as-accent) 10%, transparent);
+}
+
+.as-threats__state {
+  color: color-mix(in srgb, #16a34a 62%, var(--as-text));
+  font-size: 0.625rem;
+  font-weight: 600;
+}
+
+.as-threats__state--open {
+  color: color-mix(in srgb, #e11d48 62%, var(--as-text));
+}
+
+.as-threats__name {
+  font-weight: 600;
+}
+
+.as-threats__severity {
+  font-weight: 400;
+}
+
+.as-threats__where,
+.as-threats__text,
+.as-threats__answer {
+  grid-column: 2;
+  line-height: 1.4;
+}
+
+.as-threats__where,
+.as-threats__answer {
+  color: var(--as-text-dim);
+}
+
 .as-history {
   display: flex;
   flex-direction: column;
@@ -11416,6 +12385,20 @@ button.as-gatepanel__task:hover {
   border: 1px solid var(--as-border);
   border-radius: var(--as-radius-sm);
   background: var(--as-surface-2);
+}
+/* What the parts make together isn't typed here, so it reads as shown and not as entered; it is as legible as one that is. */
+.as-hotspots__input::placeholder {
+  color: var(--as-text-dim);
+  font-style: italic;
+  opacity: 1;
+}
+.as-hotspots__table--made .as-hotspots__number .as-hotspots__track {
+  width: calc(100% - 182px);
+}
+.as-hotspots__of {
+  color: var(--as-text-dim);
+  font-size: 0.75rem;
+  white-space: nowrap;
 }
 .as-hotspots__input[aria-invalid] {
   border-color: var(--as-danger);

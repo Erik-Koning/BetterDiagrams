@@ -10,7 +10,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { ArchitectureStudio } from "./ArchitectureStudio";
-import { parseArchitectureText } from "./welcome-parse";
+import { readIn } from "./read-in";
 import { sniffKind } from "./WelcomeModal";
 import type { DiagramTemplate } from "../contract/schema";
 
@@ -34,8 +34,9 @@ describe("loading a schema", () => {
     fireEvent.change(input, { target: { files: [new File([fixture("postgres.sql")], "shop.sql", { type: "application/sql" })] } });
     await waitFor(() => expect(last(onChange)?.nodes.some((n) => n.id === "sales.order_lines")).toBe(true));
     const doc = last(onChange)!;
-    expect(doc.meta?.title).toBe("shop");
-    expect(doc.edges).toHaveLength(4);
+    expect(doc.meta?.title).toBe("Shop");
+    // Four keys, and the column that holds one of a list of values.
+    expect(doc.edges).toHaveLength(5);
     // Laid out, not piled at the origin.
     expect(new Set(doc.nodes.map((n) => `${n.x},${n.y}`)).size).toBeGreaterThan(2);
     expect(await screen.findByText(/Imported 4 tables · 4 keys from shop\.sql/)).toBeInTheDocument();
@@ -75,13 +76,14 @@ describe("loading a schema", () => {
     await waitFor(() => expect(last(onChange)?.meta?.title).toBe("jaffle_shop"));
   });
 
-  it("the welcome modal takes pasted DDL as an architecture document", () => {
+  it("the welcome modal takes pasted DDL as an architecture document", async () => {
     const sql = fixture("sqlite.sql");
     expect(sniffKind(sql)).toBe("architecture");
-    const doc = parseArchitectureText(sql);
+    const [read] = (await readIn(sql, "")).diagrams;
+    const doc = read!.doc as DiagramTemplate;
     expect(doc.nodes.map((n) => n.id)).toEqual(["artists", "albums"]);
     expect(doc.nodes.some((n) => n.x !== 0 || n.y !== 0)).toBe(true);
     // Keys added to tables the script never creates: nothing to draw.
-    expect(() => parseArchitectureText("ALTER TABLE missing ADD CONSTRAINT pk PRIMARY KEY (id);")).toThrow(/No CREATE TABLE/);
+    await expect(readIn("ALTER TABLE missing ADD CONSTRAINT pk PRIMARY KEY (id);", "")).rejects.toThrow(/no tables could be read/);
   });
 });

@@ -91,8 +91,12 @@ arrangements, look at a picture of it, and open it in your browser, or in a tab 
 move is saved to the file. The skill is one file, `plugins/better-diagrams/skills/better-diagrams/SKILL.md`,
 for any agent that reads skills: `npx skills add Erik-Koning/BetterDiagrams` installs it in the others.
 
-**In Claude Desktop, Cursor and other apps that take MCP servers**, where the agent has no terminal, add
-`better-diagrams mcp` with the folder your diagrams are in:
+**In Claude Desktop**, download `better-diagrams.mcpb` from the
+[latest release](https://github.com/Erik-Koning/BetterDiagrams/releases) and open it (or drag it into Settings >
+Extensions). It asks for one folder, where your diagrams are kept, and needs nothing else installed.
+
+**In Cursor and other apps that take MCP servers**, where the agent has no terminal, add `better-diagrams mcp`
+with the folder your diagrams are in:
 
 ```json
 {
@@ -105,9 +109,16 @@ for any agent that reads skills: `npx skills add Erik-Koning/BetterDiagrams` ins
 }
 ```
 
+**The diagram is in the chat**, in the apps that show a tool's own page (MCP Apps: Claude, VS Code and others).
+Claude shows you a diagram when it is ready, and you search it, open its levels, follow its timeline and read its
+Checks right there. **Edit** opens the editor on that file, in your browser, or in a tab beside the chat in VS Code
+with the extension; what you change shows in the chat when you come back to it. If anyone else has changed the file
+since, the page says so. Where the app passes it on, Claude knows which level you have open and what you
+have picked, so "what does this one do?" has an answer.
+
 **In VS Code**, the extension gives its chat the same tools: see [VS Code](#vs-code).
 
-**Anything else** can run the commands itself: `prompt`, `check` and `render`, and `bd-layout`. See
+**Anything else** can run the commands itself: `prompt`, `check`, `render`, `import` and `export`, and `bd-layout`. See
 [For an agent, or a CI job](#for-an-agent-or-a-ci-job).
 
 ## Diagramming methods
@@ -125,10 +136,11 @@ each. **Not covered** says where a notation goes further than this package does.
 | **C4 system landscape** | Every system in an organisation, and who uses them | A context diagram with several `system` nodes, framed by `group` |  |
 | **C4 dynamic diagram** | Which parts work together, in what order, for one feature | Numbered lines (`seq`) and named `paths` |  |
 | **Deployment and cloud architecture** | What runs where | Zones, provider switching and the AWS, Azure and GCP packs · [example](templates/examples/multi-cloud-deployment.json) |  |
-| **UML sequence diagram** | Who calls whom, and when | The sequence editor: lifelines, activations, alt, opt, loop, par and break frames · [example](templates/examples/order-flow.json) | Not every UML fragment: no `critical`, `neg` or `ref` |
-| **UML class and object diagrams** | Types, what they hold and how they relate | `uml-class`, `uml-interface`; `settings.notation: "uml"` · [example](templates/examples/methods/uml-class.json) | Attributes and operations share one list, with no line between them |
-| **UML use case, component, package and deployment diagrams** | What a system does for whom, and how it is packaged and deployed | `uml-usecase`, `uml-component`, `uml-package`, `uml-node` · [example](templates/examples/methods/uml-use-cases.json) | A box can't be drawn inside a `uml-node`, a `uml-package` or a `uml-component`: put what it holds one drill in, or use a `group` |
-| **State machines (UML, Harel)** | The states a thing can be in, and what moves it | `state`, `start`, `end`; a state's own machine is one drill in · [example](templates/examples/state-machine-turnstile.json) | No orthogonal regions or history states |
+| **UML sequence diagram** | Who calls whom, and when | The sequence editor: lifelines, participants made and ended on the way, activations, references to other sequences, and alt, opt, loop, par, break and critical frames · [example](templates/examples/methods/uml-sequence.json) | The rarer fragments (`neg`, `strict`, `ignore` and the like) |
+| **UML class and object diagrams** | Types, what they hold and how they relate | `uml-class`, `uml-interface`; an operation is a field whose name ends in brackets · [example](templates/examples/methods/uml-class.json) |  |
+| **UML use case diagram** | What a system does, and for whom | `uml-usecase` and `actor`; a `group` for the system's boundary · [example](templates/examples/methods/uml-use-cases.json) |  |
+| **UML component, package and deployment diagrams** | How a system is divided up, and where each part of it runs | `uml-component`, `uml-package`, `uml-node`, `uml-artifact`, each drawn open with `-frame` after its kind; `uml-port` on an edge · [example](templates/examples/methods/uml-deployment.json) |  |
+| **State machines (UML, Harel)** | The states a thing can be in, and what moves it | `state`, `start`, `end`; a state's own machine is one drill in · [example](templates/examples/state-machine-turnstile.json) | Side-by-side regions are plain `group`s inside a `state-frame`, and a history state is a `state` named H |
 | **AI agent architecture** | How agents, tools, memory, guardrails and people fit together | `ai-*` kinds beside the language-model kinds. There is no standard notation for this yet: the pack follows the workflow patterns practitioners name · [example](templates/examples/methods/ai-agents.json) |  |
 
 #### Process and function
@@ -136,7 +148,7 @@ each. **Not covered** says where a notation goes further than this package does.
 | Method | What it shows | How it is drawn here | Not covered |
 |---|---|---|---|
 | **Flow chart (ISO 5807)** | The steps and decisions of a procedure | `terminator`, `process`, `decision`, `io`, `document`, `subprocess` · [example](templates/examples/flowchart-euclid.json) |  |
-| **Business process models (BPMN 2.0)** | A business process, with its events and gateways | `start`, `end`, `event`, the three gateways, pools and lanes · [example](templates/examples/bpmn-shipment.json) | The commonest elements, not the whole standard: no event attached to a task's edge, no event-based gateway, no choreographies or compensation, and no BPMN XML |
+| **Business process models (BPMN 2.0)** | A business process, from what sets it off to how each path ends, and what happens when a step runs late or fails | `bpmn-*` kinds with the plain gateways (`exclusive`, `parallel`, `inclusive`); pools and lanes; events on a task's edge (`attached`); `markers` along its foot · [example](templates/examples/methods/bpmn-refund.json) | No choreographies, conversations or transactions |
 | **Swimlane, cross-functional flow chart** | Who does which step | `lane` containers, across the page or down it · [example](templates/examples/swimlane-approvals.json) |  |
 | **IDEF0 function model** | What an operation does, and what feeds, governs and performs each function | `idef0-*` kinds; inputs left, controls top, outputs right, mechanisms below; numbered boxes on the diagonal; decomposition by drilling in · [example](templates/examples/methods/idef0-order-fulfilment.json) | No call arrows and no tunnel parentheses |
 | **Data flow diagram (Yourdon–DeMarco)** | Where data comes from, what changes it and where it rests | `dfd-*` kinds, numbered processes, context to level n by drilling in · [example](templates/examples/methods/dfd-threat-model.json) | A process's flows aren't checked against the level inside it |
@@ -146,7 +158,7 @@ each. **Not covered** says where a notation goes further than this package does.
 | Method | What it shows | How it is drawn here | Not covered |
 |---|---|---|---|
 | **Entity–relationship diagram (crow's foot, UML)** | Entities, keys and cardinality | `table`, `enum` and `fields`; `settings.notation`; import from a SQL script or a dbt project · [example](templates/examples/bakery-data-model.json) |  |
-| **Data lineage** | Which column a column comes from | The document's `lineage`, traced field to field | It is traced on the screen, and isn't drawn in an exported picture |
+| **Data lineage** | Which column a column comes from | The document's `lineage`, a line from row to row; `settings.lineage: "show"` draws all of it, and one column's is traced from its menu · [example](templates/examples/methods/data-lineage.json) |  |
 
 #### Domain-driven design
 
@@ -160,25 +172,32 @@ each. **Not covered** says where a notation goes further than this package does.
 
 | Method | What it shows | How it is drawn here | Not covered |
 |---|---|---|---|
-| **ArchiMate 3.2 and 4** | Motivation, strategy, business, applications and technology in one model | `archimate-*` kinds and the eleven relationships · [example](templates/examples/methods/archimate-layers.json) | Which relationship may join which elements isn't checked, there are no junctions, and there is no Open Exchange file |
-| **Capability map, organisation chart** | What an organisation can do, or who reports to whom | Nested boxes in the hierarchy view, or the tree layout |  |
+| **ArchiMate 3.2 and 4** | Motivation, strategy, business, applications and technology in one model | `archimate-*` kinds, junctions and the eleven relationships; an element round its parts with `-frame` after its kind · [example](templates/examples/methods/archimate-layers.json) |  |
+| **Capability map** | What an organisation can do | Nested boxes in the hierarchy view, or the tree layout |  |
 | **4+1 views, arc42** | One architecture described for several readers | A document for each view: a context diagram, a component diagram, a sequence, a deployment | The views are separate documents; arc42's text belongs in your docs |
 
 #### Systems, safety and security
 
 | Method | What it shows | How it is drawn here | Not covered |
 |---|---|---|---|
-| **SysML requirement and block diagrams** | Hardware and software as one system, traced to its requirements | `sysml-*` kinds; satisfy, verify, derive, refine, trace · [example](templates/examples/methods/sysml-requirements.json) | The diagrams, not the SysML 2 language: no textual notation or parametrics |
-| **Threat model (STRIDE)** | Where a system can be attacked | A data flow diagram with trust boundaries (a `group` with **Trust boundary** on) and threats as tags; the checks point at flows that cross one · [example](templates/examples/methods/dfd-threat-model.json) | A picture doesn't show the threats, or which are dealt with |
+| **SysML requirement diagram** | Hardware and software as one system, traced to its requirements | `sysml-*` kinds; satisfy, verify, derive, refine, trace · [example](templates/examples/methods/sysml-requirements.json) | The diagrams, not the SysML 2 language: no textual notation |
+| **SysML block diagrams** | What a system is made of, and what passes between its parts | `sysml-block`, its parts inside a `sysml-block-frame`, `sysml-port` on its edge, `sysml-connector` between ports · [example](templates/examples/methods/sysml-internal-block.json) | No parametric diagrams |
+| **Threat model (STRIDE)** | Where a system can be attacked | A data flow diagram with trust boundaries (a `group` with **Trust boundary** on), and `threats` on the boxes and lines they were found at; every picture marks what is still open, and the checks name it · [example](templates/examples/methods/dfd-threat-model.json) | |
 | **Fault tree, attack tree** | What combination of causes leads to a failure, or to a breach | `ft-*` kinds with AND and OR gates · [example](templates/examples/methods/attack-tree.json) | Probabilities are written, not computed |
 | **Assurance case (GSN)** | Why a system, or an AI model, is safe enough: claims down to evidence | `gsn-*` kinds; the checks find a claim with no evidence · [example](templates/examples/methods/gsn-assurance-case.json) | No modules or patterns |
+| **Fishbone (Ishikawa, cause and effect)** | What may be behind a problem, by category | `fish-cause`, on a spine and ribs that lay themselves out · [example](templates/examples/methods/fishbone.json) |  |
 | **Causal loop diagram** | The feedback that makes a system behave as it does | `cl-*` kinds; + and − at the lines' ends · [example](templates/examples/methods/causal-loop.json) |  |
 
 #### Strategy and organisation
 
 | Method | What it shows | How it is drawn here | Not covered |
 |---|---|---|---|
-| **Wardley map** | What users need, what that stands on, and how evolved each part is | `wardley-*` kinds in four `lane` columns, one for each stage of evolution · [example](templates/examples/methods/wardley-map.json) | A component's lane is its stage; where it stands within the lane is by hand |
+| **Wardley map** | What users need, what that stands on, and how evolved each part is | `wardley-*` kinds on a `chart` of evolution and visibility, each where its values say · [example](templates/examples/methods/wardley-map.json) |  |
+| **Quadrant chart, prioritisation matrix** | Where things stand on two scales at once | A `chart` with two axes and four named corners; a `chart-point` for each thing, placed by its values · [example](templates/examples/methods/quadrant.json) |  |
+| **Customer journey map** | What somebody does, thinks and feels at each stage | A `chart` with a column for each stage and a row for each question; `chart-note` in the cells, and a curve through the feelings · [example](templates/examples/methods/journey-map.json) |  |
+| **Service blueprint** | What a service shows its customer, and what has to happen behind it | A `chart` with a column for each step and rows parted by the lines of interaction and visibility; `chart-note` in the cells, joined by lines · [example](templates/examples/methods/service-blueprint.json) |  |
+| **Mind map** | What belongs to one subject, branch by branch | `mind-topic`; the map lays itself out, a colour to each main branch · [example](templates/examples/methods/mind-map.json) |  |
+| **Organisation chart** | Who reports to whom, by team, with the posts still to fill | `org-person` joined by `org-line`, `org-dotted` for a second manager; lays itself out, from a list, a CSV of people or by hand · [example](templates/examples/methods/org-chart.json) |  |
 | **Team Topologies** | Which kind each team is, and how they work together | `tt-*` kinds and the three interaction modes · [example](templates/examples/methods/team-topologies.json) |  |
 | **Opportunity solution tree, impact map, OKR tree** | How the things a team builds serve an outcome | `ost-*` kinds and the tree layout · [example](templates/examples/methods/opportunity-tree.json) |  |
 
@@ -186,13 +205,13 @@ each. **Not covered** says where a notation goes further than this package does.
 
 | Method | What it shows | How it is drawn here | Not covered |
 |---|---|---|---|
-| **Task graph (PERT, critical path)** | What has to be done before what | `task` and `milestone`; the critical path is lit · [example](templates/examples/task-flow.json) | The critical path is worked out from points, not from dates; no slack |
-| **Roadmap (Gantt)** | What happens when | Dates and `settings.arrange: "roadmap"` · [example](templates/examples/roadmap.json) | No baseline, and no percent complete |
+| **Task graph (PERT, critical path)** | What has to be done before what | `task` and `milestone`; the critical path, by dates or by points, is lit · [example](templates/examples/task-flow.json) | No resource levelling: who is free doesn't move a date |
+| **Roadmap (Gantt)** | What happens when | Dates and `settings.arrange: "roadmap"`, with percent complete and a baseline · [example](templates/examples/roadmap.json) | No calendar of holidays: work planned on weekdays stays on them, and no more |
 | **Software factory, agent work** | What agents are working on, and what waits for a person | Tasks with states, gates and events · [example](templates/examples/software-factory/agent-factory.json) |  |
 
 Whole frameworks such as TOGAF and Zachman are not notations: draw their diagrams with ArchiMate, BPMN
-and the entity–relationship kinds. There is no support for charts with two scaled axes (quadrants,
-technology radars), value stream maps, fishbone diagrams or Petri nets.
+and the entity–relationship kinds. There is no support for technology radars, value stream maps or
+Petri nets.
 
 ### Method packs
 
@@ -232,8 +251,31 @@ technology radars), value stream maps, fishbone diagrams or Petri nets.
 | `dfd-flow` | data moving between stores or external entities with no process |
 | `dfd-process-balance` | a process with flows only in, or only out |
 | `dfd-boundary` | a flow that crosses a trust boundary without saying how it is protected (`tech`) |
+| `threat-open` | a box or a line with a threat nothing has been decided about yet |
+| `threat-answer` | a threat marked as mitigated or accepted that doesn't say how, or why |
 | `gsn-unsupported` | a goal or strategy with nothing under it, unless tagged `undeveloped` |
 | `ft-gate-causes` | a gate with fewer than two causes |
+| `flow-decision` | a question with one way out, or an answer that doesn't say which it is |
+| `flow-unreached` | a step nothing leads to, once the chart says where it starts |
+| `flow-dead-end` | a step or a state that leads nowhere, once the chart says where it ends |
+| `lane-missing` | a step of a pool that is in none of its lanes |
+| `state-ambiguous` | a state with two ways out on one event |
+| `bpmn-ends` | work that goes into a start, or on from an end |
+| `bpmn-pools` | the order of work crossing from one pool to another, or a message inside one *(fix)* |
+| `bpmn-gateway` | a gateway that neither parts the work nor brings it together, or that waits for what is no event |
+| `bpmn-boundary` | an event on a step's edge with nothing after it, or with work going into it |
+| `uml-circle` | a class that is, through others, a kind of itself |
+| `uml-interface` | a class that extends an interface, or a line from an interface to a class *(fix)* |
+| `uml-count` | a multiplicity that can't be, such as `5..2` *(fix)* |
+| `archimate-relation` | a relationship ArchiMate doesn't have between two kinds of element *(fix, when it is only the wrong way round)* |
+| `sysml-open` | a requirement nothing satisfies or verifies, where the others are |
+| `same-id` | two requirements or claims with one id |
+| `dfd-levels` | a flow into a process that nothing on the level inside takes, or out of it that nothing gives |
+| `map-loose` | a topic beside a mind map or a fishbone, and on no branch of it; somebody in an organisation chart who reports to nobody, and nobody to them |
+
+They ask only what the notation is firm on, are warnings and never errors, and leave a diagram that is only begun
+alone. Where there is one right answer the finding has a **Fix**; an agent makes them with the build tool's
+`fix_checks`, and a terminal with `better-diagrams check --fix`.
 
 ## Using it
 
@@ -267,6 +309,7 @@ shadow.
 | `readOnly` | `boolean` | Hides editing affordances; pan/zoom/export still work. |
 | `registry` | `RegistryExtensions` | Add node kinds, icons, exporters. See below. |
 | `theme` | `Theme \| { light?, dark? }` | Overrides `--as-*` design tokens: one theme, or one per scheme for `colorScheme` to choose between. `LIGHT_THEME` / `DARK_THEME` are complete presets — `theme={LIGHT_THEME}` flips the whole editor **and** its image exports (the export palette derives from the theme). `parseTheme` reads one from JSON. See [In a host product](#in-a-host-product). |
+| `exportTheme` | `Theme \| { light?, dark? }` | What pictures, pages and slides are drawn in, when that isn't what the editor wears: a host whose own theme is brown sends out a plain diagram with `exportTheme={LIGHT_THEME}`. Absent, they look as the editor does. Both editors take it. |
 | `colorScheme` | `"light" \| "dark" \| "system"` | The host's light or dark. With it the editor is that scheme's complete look, exports included, with `theme` laid over it — so a host passes its own mode and nothing else. `"system"` follows the operating system's setting, live; the editor never reads that setting otherwise. Absent, nothing changes. Both editors take it. |
 | `controls` | `boolean \| StudioControls` | Which of the editor's own controls to show: `false` for none (the canvas alone, driven through the `ref`), or each by name, on unless it says `false` — `{ import: false, export: false }`. Both editors take it. See [In a host product](#in-a-host-product). |
 | `mode` | `"technical" \| "marketing"` | Presentation mode. Default `"technical"`. `"marketing"` restyles the same document for a slide or a landing page — see **Marketing mode** below. Both editors take it; unknown values fall back to technical. |
@@ -493,8 +536,8 @@ ways in:
 - **Copy Schema & System Prompt** — puts the registry-aware system prompt on the clipboard, so
   an external LLM can author the document.
 - **Paste JSON** — a CodeMirror editor with line numbers, folding, and live JSON linting.
-  Anything `Import` accepts works here too: a template, a raw React Flow export, or fenced LLM
-  output. A name field sets the file's title on insert. Everything the validator repairs
+  Anything `Import` accepts works here too: a template, a raw React Flow export, fenced LLM
+  output, or [another format](#importing-mermaid-bpmn-dbml-and-the-rest) such as Mermaid or SQL, which is not linted as JSON. A name field sets the file's title on insert. Everything the validator repairs
   *silently* gets a **yellow warning** stating the real consequence — never an error, Insert
   always proceeds: unknown keys ("ignored"), unknown enum values (`"kind": "spaceship"` →
   "inserted as \"service\"" — registry-aware, so custom kinds lint clean), dangling references
@@ -532,7 +575,18 @@ each styled in its provider's brand palette with a silhouette by role (databases
 queues are pipes) and an icon chosen per service where the role is too coarse: a virtual machine
 is a `server`, a serverless container is a `box`, a function is a `bolt`, and a managed
 Kubernetes cluster is a `grid`, so Compute Engine, Cloud Run, Cloud Functions and GKE read
-apart at a glance, and EC2, Azure VM and Compute Engine read alike across clouds.
+apart at a glance, and EC2, Azure VM and Compute Engine read alike across clouds. A box takes its
+kind's icon when the file names none; `"icon": "none"` keeps it bare.
+
+Each pack has something for every part of a deployment: compute, containers, storage, databases,
+caches, queues, events and streams, workflows, gateways and load balancers, DNS and CDN, networks,
+sign-in, secrets, monitoring and models. **Networks and clusters are drawn round what runs in
+them**: `aws-vpc-frame`, `aws-subnet-frame`, `aws-ecs-frame`, `aws-eks-frame`, `azure-vnet-frame`,
+`azure-subnet-frame`, `azure-aks-frame`, `azure-container-apps-frame`, `gcp-vpc-frame`,
+`gcp-subnet-frame` and `gcp-gke-frame` are containers like `group`. Drop the plain kind, right-click
+it and pick **Open in place** to turn it into its frame.
+[`architecture/aws-network`](templates/examples/architecture/aws-network.json) has a network, two
+subnets and a cluster.
 
 - **Always valid data**: cloud kinds are registered built-ins, so pasting, validation, and the
   schema lint accept them in any document. Relevance only shapes the UI.
@@ -895,8 +949,8 @@ are done. Edits that arrive as whole documents — import, paste, an AI reply �
 The setting is opt-in for the model too: the system prompt teaches it, but only for a request
 that asks for folded groups or a summary view.
 
-Two more settings are about names, and both sit in the **View** menu of every host (the web
-app, the npm component, the VS Code extension), each a document edit like the fold:
+Four more settings sit in the **View** menu of every host (the web app, the npm component, the
+VS Code extension), each a document edit like the fold:
 
 - **`nodeLabels`** — `"fit"`, the default and never stored, grows every box to show its whole
   name and opens the layout out round it (see [Names that fit](#names-that-fit)). `"truncate"`
@@ -905,17 +959,59 @@ app, the npm component, the VS Code extension), each a document edit like the fo
 - **`assignees`** — `"show"`, the default and never stored, hangs a task's people under its
   card. `"hide"` (**View → Show assignees**, off) leaves them off the canvas and every picture
   export. A read-only reader's tick is their own view, never written, like the fold's.
+- **`threats`** — `"show"`, the default and never stored, marks each box and line that has
+  [threats](#threats) with how many are open. `"hide"` (**View → Show threats**, off) leaves the marks
+  and the list out of pictures, decks, pages and Markdown; the document, its Checks and the Threats
+  panel keep them.
+- **`lineage`** — `"hide"`, the default and never stored. `"show"` (**View → Show lineage**) draws the
+  document's [column lineage](#data-model-analysis), a dashed line from row to row, on the canvas and in
+  every export.
+- **`shade`** — off when absent. `{ "by": "data.incidents" }` (**View → Shade by …**) shades the boxes by a
+  number they have, with a key, on the canvas and in every export. See
+  [Hotspots](#hotspots-what-to-work-on-first).
 
-A third there, **`boundaryView`**, is how the inside of a box shows what is round it: as a map, as
+Another there, **`boundaryView`**, is how the inside of a box shows what is round it: as a map, as
 icons and names close in (`"focus"`), or as a card a side (`"summary"`). **`inferBoundary`** (`true`,
 off when absent) puts there everything the box is joined to on the level above. See
 [Drill-down](#drill-down-c1c4-levels-in-one-document).
+
+### Threats
+
+What can go wrong with a box, or on the way along a line, is a list on it:
+
+```json
+{
+  "id": "vault",
+  "label": "Card vault",
+  "kind": "dfd-store",
+  "threats": [
+    { "type": "information-disclosure", "text": "A copied backup gives away the cards", "severity": "critical",
+      "status": "mitigated", "answer": "Only tokens are stored; the key is in the bank's module" },
+    { "type": "tampering", "text": "A token is pointed at another card" }
+  ]
+}
+```
+
+`type` is one of STRIDE's six (`spoofing`, `tampering`, `repudiation`, `information-disclosure`,
+`denial-of-service`, `elevation-of-privilege`) or a word of your own. `severity` is `low`, `medium`, `high`
+or `critical`. A threat with no `status` is **open**; `mitigated` and `accepted` settle it, and `answer` says
+how, or why. STRIDE types in a box's `tags`, as older documents have them, read as open threats.
+
+Every picture says how many are open: a red mark on each box and under each line's name, green once all of
+them are settled, and a row for each in the legend. A closed box speaks for everything inside it, and a line
+that stands for others for theirs too. In the editor, pick a box or a line to add, settle and answer them in
+the inspector, and **View → Threats** lists them all, worst first, each a click from where it is. A deck gets
+a table of them, an interactive page a panel, a Markdown page a table, and `threats-csv` a spreadsheet. The
+checks `threat-open` and `threat-answer` name what is still to be decided.
+
+`threatsOf(element)`, `threatMark(element)`, `listThreats(doc)` and `threatsCsv(doc)` in the contract.
 
 ### The key to the notation
 
 The legend explains what a document adds to the picture — its providers, its relationship kinds,
 its lit paths, its people. **View → Legend** puts it away and brings it back (on screen only: a
-picture exported keeps it; `legendShown` for a host). `settings.legend` adds the part that
+picture exported keeps it; `legendShown` for a host). It opens in a corner with no box under it; where every
+corner has one, the diagram is fitted beside it. `settings.legend` adds the part that
 explains the picture itself, for a reader who was never told what a cylinder or a dashed line is:
 
 ```json
@@ -1121,7 +1217,9 @@ that one; *Tidy* lets it all go again.
 - **Map** (the default): every neighbour a box, with what each line says on it. *How does this relate
   to what is round it?*
 - **Compact** (`"focus"` in a document): every neighbour an icon and a name, close to the frame, with what its line says underneath.
-  The room goes to the middle. *What is in here?*
+  The room goes to the middle. Past a dozen on a side they stand two abreast, and past two dozen the ones with the fewest
+  lines fold into one name, *and 13 more*: press it to see them all, and *show fewer* to fold them again. Searching for one of
+  them, or adding to a full side, opens it. A page names them when you point at it, and a slide in its notes. *What is in here?*
 - **Summary**: one card a side, listing what stands there, and one arrow for all of its lines. Point at a
   name, or at a box inside, to see its own lines, and press the arrow for all of that side's. *What does
   this depend on, and what depends on it?*
@@ -1226,6 +1324,38 @@ import { nestContents, inlineContents } from "@mosphere/better-diagrams";
 nestContents(template, "vpc", { kind: "azure-app-service" });  // frame → card, contents a level down
 inlineContents(template, "vpc");                               // card → frame, contents back inline
 ```
+
+**Elements drawn open.** Some notations draw an element round its parts in the element's own shape: a UML
+deployment node with the artifacts on it, a SysML block with its parts, an ArchiMate process with its steps.
+`uml-node`, `uml-package`, `uml-component`, `sysml-block`, `bpmn-subprocess` and every ArchiMate element but a
+junction (`OPENING_KINDS`) have a second kind for that, with `-frame` after the name:
+
+```json
+{ "id": "web", "label": "Web server", "kind": "uml-node-frame" }
+```
+
+It is the same element in its outline, colour and icon, solid and lightly filled, and the key counts the two
+as one kind. **Open in place** and **Close to one box**, on the box's menu, in the inspector and on `O`, go from
+one to the other. What stands round it makes room, and comes back when it closes. Any other box with something
+inside opens as a `group`. Drop a box on an open element to put it in the frame, or on the middle of a closed one
+to put it a level down. A line to the element and a line to one of its parts are both kept: closed, the second
+is drawn to the element.
+
+```ts
+import { openInPlace, closeToCard, putInside } from "@mosphere/better-diagrams";
+
+openInPlace(template, "web")?.template;             // round what it holds
+closeToCard(template, "web")?.template;             // one box again
+putInside(template, ["cache", "log"], "web")?.template;
+```
+
+Each gives `null` when there is nothing to do. Agents have them as the steps `open`, `close` and `put_inside`
+of `build_better_diagram`.
+
+**Ports.** `uml-port` and `sysml-port` stand on a box's edge, open or closed, by the same `attached` field as
+[an event on a step](#processes-flow-charts-process-models-swimlanes-state-machines). A line from inside the box and one from outside both end at the port.
+Right-click a component or a block and pick **Port**. ArchiMate's `archimate-junction` and
+`archimate-or-junction` are small marks of their own, for lines of one relationship that join or split.
 
 A stand-in for hidden contents keeps its words when it stands for exactly ONE edge, and goes
 blank only when it is summarising several — the same rule at every level, and in exports.
@@ -1802,7 +1932,8 @@ The one to start with is long both ways, and a sentence above the table says so:
 service: incidents 9, and 6 of the 11 others rely on it. Search has the most (12), but only 3 rely on
 it.”* Point at a row and what relies on it lights up, named, with what does so only through something
 else. **Show** goes to it in the diagram; **⊞** ranks what is inside it. Open
-`templates/examples/where-to-start.json` to try it.
+`templates/examples/where-to-start.json` to try it, or `numbers-inside.json`, where only the innermost boxes
+have numbers and the diagram is shaded by them.
 
 It is the same question for anything with parts that lean on each other, so nothing in it is about
 incidents:
@@ -1819,6 +1950,21 @@ incidents:
   each value is typed into its row, an ordinary edit with undo; the rows stand still while you type.
   With none, the level is compared by its lines, and the sentence claims no more than that. An element
   nobody has given a number has a dash, which isn't a zero, and no rank.
+- **A box with no number of its own** shows its parts', however deep they are, marked *total of 3*: give the
+  numbers to the innermost boxes and every level above has them. Shares, ages, scores and coverage are averaged
+  over all the parts instead of added up; **Its parts are** says which when the name misleads. Type one over it
+  and it is the box's own; clear it and the parts' is back.
+- **From a CSV…** brings a table of numbers in: a row for each element, by its id or its name, under headings
+  such as *Service, Incidents, Coverage*. It shows what each column would change and which rows match nothing
+  before a word of the document does, and it is one Undo. A copied table can be pasted into the view, and a
+  `.csv` dropped on the canvas or opened from Import. `$1,250`, `82%`, `1.200,50` and `;`-separated files are read
+  as what they say. From a terminal: `better-diagrams import numbers.csv --into docs/Context.json`, which changes
+  nothing while a row matches nothing, unless `--partial` says to.
+- **Shade the diagram** colours each box by the number, the worse the darker, with the number on it and a key:
+  on the canvas and in every picture, deck and page. It is **View → Shade by …** too, and off until asked for.
+  `settings.shade` is what it sets: `{ "by": "data.incidents" }`, with `"worse": "low" | "high"` and
+  `"parts": "total" | "average"` where the number's name would be read the wrong way. A box drawn open round its
+  parts isn't shaded: they are.
 - **What relies on it** is everything that would feel it, near or far, once each: through a group's
   own lines, through parts inside each box, and outside the level when you have opened a box. People
   count here and aren't ranked.
@@ -1830,7 +1976,8 @@ incidents:
   place to start looking, not a measurement: it knows how much relies on something, not how badly.
 
 It is a view like the hierarchy: choosing it edits nothing, and picture exports are still of the
-diagram (**Download CSV** takes the table). `controls={{ hotspots: false }}` takes the button away. In
+diagram (**Download CSV** takes the table, and so does `better-diagrams export --as hotspots-csv`, of any
+level). `better-diagrams check` says where to start for a diagram that has numbers. `controls={{ hotspots: false }}` takes the button away. In
 code, from `@mosphere/better-diagrams/contract`, for a report or an agent:
 
 ```ts
@@ -1840,6 +1987,10 @@ const view = hotspotView(doc, { number: "data.incidents" });
 hotspotHeadline(view);            // "Start with Token service: …"
 view.rows[0].reach;               // ids of everything that relies on it, nearest first
 ```
+
+`documentNumbers(doc)` gives any box's number, its own or its parts'; `readNumbers(csv, doc)`,
+`numbersNotes(read)` and `applyNumbers(doc, read)` are the import; `shadeMarks(doc, drawnIds)` says how a
+picture of those boxes is shaded.
 
 ## Data models: rows, keys, and cardinality
 
@@ -2147,9 +2298,12 @@ also works in the interactive HTML export — see **Interactive HTML**.
   one event, `{ events }`, or NDJSON), matching datasets to tables by entity name, label or id
   (`public.orders` → `orders`) and columns by name; *Remove lineage* takes it out again. A column
   a link names gets *Trace lineage* on its menu: upstream to what it is computed from, downstream
-  to what it feeds, 1–3 links or all, with each transform and job; the rows are marked, other
-  tables dim, and the links are drawn row to row over the canvas — to the card standing for a
-  table folded into a chip or a level down — and pointing at a column brightens its chain. A
+  to what it feeds, 1–3 links or all, with each transform and job. **View → Show lineage**
+  (`settings.lineage: "show"`) draws all of it instead, and so do pictures, decks and pages; an
+  export made during a trace draws that one, and a page opens on it. While one is traced the rows
+  are marked, other tables dim, and the links are drawn row to row over the canvas — to the card
+  standing for a table folded into a chip or a level down — and pointing at a column brightens its
+  chain. A
   column a link names but its table no longer lists is marked *not in the model* (the link is
   kept: a table an import cut short may simply not list it). `traceLineage(lineage, ref, { direction, maxDepth })`, `lineageChain`,
   `sensitiveLineage(doc)`, `importOpenLineage(doc, events, { resolveDataset })`, `mergeLineage`.
@@ -2403,6 +2557,12 @@ styling. `registryValidateOptions(createRegistry(extensions))` is the options ob
 itself validates with; pass it to `validateTemplate`, `validateTemplateReport` or
 `diagramJsonSchema`.
 
+**A kind nobody registered is kept.** The editor draws it as a plain card under its own name (a
+frame, where the document uses it as one) and saves it as it was written; Checks lists it, with a
+fix when it is a known kind misspelt. `validateTemplate(doc, { keepUnknown: true })` reads the same
+way, and `ownVocabulary(doc)` says which words those are. Without `keepUnknown`, as for a model's
+reply, an unknown kind still becomes a `service`.
+
 ### Host hooks: rules, menus, marks and fields
 
 The registry adds vocabulary. These props add behaviour, and none of them changes anything
@@ -2557,7 +2717,8 @@ operator given must hold, so `{ "field": "data.score", "gte": 0.4, "lt": 0.7 }` 
   `parent.<field>` on a node, and `source.<field>` / `target.<field>` on an edge.
 - **Computed fields**, which the editor works out: `$state` (a task's state, in the document's own
   words), `$blocked`, `$ready`, `$overdue`, `$reached` (a milestone), `$children`, `$in`, `$out`,
-  `$degree`, `$gated` (waits on an open gate), `$stale` (running, and silent past
+  `$degree`, `$gated` (waits on an open gate), `$critical` (decides when the plan ends), `$slack`
+  (weekdays it can slip), `$slip` (days its due date is past the baseline), `$stale` (running, and silent past
   `settings.heartbeat`), `$sinceUpdate` (minutes since `data.updatedAt`) and `$quietFor` (the same,
   in words: `45m`, `3h`, `2d`).
 - **Comparisons.** A field holding a list passes when any one item does. Equality is loose between
@@ -2734,16 +2895,90 @@ Six examples use all of it, in `templates/examples/` by use: `software-factory/a
 `architecture/platform-migration` (nested: services open onto their internals and latency) and
 `operations/nightly-data-pipeline`.
 
+## Importing: Mermaid, BPMN, DBML and the rest
+
+A diagram that is already in another format opens as one of ours, laid out and editable:
+
+| Format | Files | What is read |
+|---|---|---|
+| **Mermaid** | `.mmd`, `.mermaid` | flow chart, sequence, class, entity–relationship, state, Gantt, mind map, quadrant, user journey, architecture, C4 and Wardley |
+| **PlantUML** | `.puml`, `.plantuml`, `.iuml`, `.pu` | Sequence, class, entity, state, use case, component and deployment diagrams, mind maps, work breakdowns, and C4-PlantUML. Activity diagrams and Gantt charts aren't read |
+| **BPMN 2.0** | `.bpmn`, `.bpmn2` | pools, lanes, every element of the [method pack](#method-packs), and where they stand |
+| **ArchiMate** | `.xml` | a model in The Open Group's exchange file: a diagram for each of its views, as it stands there. See [below](#archimate-models) |
+| **DBML** | `.dbml` | tables, keys, enums, groups, notes and references |
+| **Prisma** | `.prisma` | models, enums and relations |
+| **SQL** | `.sql`, `.ddl` | see [Loading a schema](#loading-a-schema) |
+| **dbt** | `manifest.json` | see [Loading a schema](#loading-a-schema) |
+| **A task list** | `.csv`, `.tsv` | tasks, dates, owners and what each waits for: see [Task graphs](#task-graphs) |
+| **A staff list** | `.csv`, `.tsv` | names, jobs, teams and who each person reports to: see [Organisation charts](#organisation-charts) |
+| **Markdown** | `.md`, `.mdx` | every block in it that is in one of these formats. With none, its headings and bullets as a mind map |
+
+- **In the editors**: **Import → Open file…**, drop the file on the canvas, or paste its text on the canvas or in the box a
+  new file starts with. Pasted into a diagram that has something in it, boxes land beside what is there; a file
+  opens as a new one where the app keeps several, and asks before it replaces anything. A page with several diagrams, or a model with several views, asks which to take.
+- **From a terminal**: `better-diagrams import docs/flow.mmd` writes `docs/flow.json`. Of a Markdown page it takes every
+  diagram, each into a file named after its heading, or one with `--pick 2`; of a model, every view.
+- **For an agent**: `import_better_diagram`, which `better-diagrams mcp` serves.
+- **In VS Code**: **Better Diagrams: Import Diagram…**, in the palette and on such a file in the Explorer.
+- **From code**: `readDiagrams(text, { name })` in `@mosphere/better-diagrams/formats` returns `{ format, diagrams, unread }`.
+  Each diagram has its `doc`, a line that says what it is, and `notes`. `placeImported(doc)` lays it out.
+  `diagramFormatOf(text, name)` says which format a text is in, or `null`.
+
+**Nothing is dropped without a word.** What a format says and a diagram here has no place for, and a line that can't be
+read, are listed with their line numbers: in a bar over the canvas, in the command's output, and in the tool's answer.
+What these exports write comes back whole. Mermaid and PlantUML text carries what the format has no words for in
+comments (`%% data of orders: owner=Sales`), and BPMN and ArchiMate files in attributes and properties of our own;
+other tools pass over both.
+
+### ArchiMate models
+
+Archi, and most tools that keep an enterprise's models, write The Open Group's exchange file (*ArchiMate Model Exchange
+File Format*, version 3.1). In Archi: **Export → Model To Open Exchange File…**, and **Import → Model From Open
+Exchange File…** to read one. Archi's own `.archimate` file isn't read; opening one says this.
+
+- **In**, each view is a diagram: every element by its own kind, open round what is drawn inside it, with its
+  documentation and properties, each relationship with its arrows, notes, visual groups, and everything where it
+  stands. The drawing is stretched until each name fits. A colour comes along where it sets a box apart from others of its layer.
+  A picture of another view links to that diagram. A model without views is one diagram, its folders as groups.
+- **Out**, the diagram is a view, and the inside of each closed box another, opened from it. A box drawn inside another
+  becomes a relationship in the model as well: composition, aggregation or assignment, whichever suits the two. A process,
+  a service and the like get the layer of what does them, as ArchiMate 3 wants. A box that isn't ArchiMate's is written
+  as the nearest element, and the command says which.
+- What the file has no word for is kept in one property, `better-diagrams`, so a file written here comes back as it was.
+  Other tools show the property and keep it.
+- A relationship drawn to another relationship, a view's viewpoint, and elements in none of the views are named in the notes, and don't come in.
+
 ## Exports
 
 PNG, PDF, SVG, PowerPoint, Excel, template JSON, Content/Layout JSON (the split — see above), React
-Flow JSON, Mermaid, and C4-PlantUML ship built in. The
+Flow JSON, Mermaid, PlantUML, BPMN 2.0, ArchiMate's exchange file, SQL and DBML ship built in. The
 image formats render from one emitter: `emitTemplate(template, registry, palette, { mode })`
 produces a backend-neutral command list that `renderTemplateToCanvas` and `renderTemplateToSvg`
 both replay — through the **same** edge geometry the screen uses — so PNG, PDF, and SVG can never
 disagree with each other or the editor. The `palette` (see `ExportPalette`, `DARK_EXPORT_PALETTE`,
 `LIGHT_EXPORT_PALETTE`) recolours an export without touching its layout; the editor passes one
 derived from the active `theme`, so a light-mode app exports light images automatically.
+
+**Text formats.** Each is in the Export menu when the document has something to say in it, and
+`better-diagrams export <file.json> --as <format>` writes the same from a terminal:
+
+| `--as` | File | For |
+|---|---|---|
+| `mermaid` | `.mmd` | the Mermaid type that fits: `flowchart`, `sequenceDiagram`, `classDiagram`, `erDiagram`, `stateDiagram-v2`, `gantt`, `mindmap`, `quadrantChart`, `journey`, `wardley-beta` or `ishikawa-beta` |
+| `markdown` | `.md` | a page with a diagram for each level, and what each box is |
+| `plantuml` | `.puml` | The diagram that suits it: classes, entities, states, use cases, components, `@startmindmap`, `@startwbs` for an organisation chart, a sequence. A system, and anything else, is C4-PlantUML |
+| `bpmn` | `.bpmn` | BPMN 2.0 with its layout, for a modeller or an engine's editor |
+| `archimate` | `.xml` | the model and its views, in [ArchiMate's exchange file](#archimate-models) |
+| `sql`, `dbml` | `.sql`, `.dbml` | a data model's tables and keys; SQL as PostgreSQL takes it |
+| `dictionary-md`, `dictionary-csv` | `.md`, `.csv` | every table and field |
+| `tasks-csv`, `tasks-md` | `.csv`, `.md` | a plan's tasks, or a report on it |
+| `people-csv` | `.csv` | everybody in an organisation chart, with their job, team and manager |
+| `threats-csv` | `.csv` | every [threat](#threats): what it is on, how bad, what was decided and why |
+| `hotspots-csv` | `.csv` | the [ranking](#hotspots-what-to-work-on-first): each box's number, how many rely on it, and what they are |
+| `pptx`, `html` | `.pptx`, `.html` | the deck and the page below |
+
+Mermaid draws one level; the boxes inside others are named in the message that follows, and `markdown` has every level.
+See [Importing](#importing-mermaid-bpmn-dbml-and-the-rest) for the way back.
 
 **PowerPoint (.pptx)** is a deck of native, editable shapes rather than a picture: one slide per
 level — the top canvas, then the inside of every card that has one, and the boundary map of every box
@@ -2755,7 +2990,7 @@ as the PNG and SVG. The slide is 16:9 and grows rather than set text under 8pt. 
 hand-written OOXML with no dependency, loaded only when a deck is exported. The deck opens on a
 title slide — the title, `meta.description`, and a contents list linking to every level (past
 42 of them, to those with something inside) — and each slide carries speaker notes: the level's own description, and every box on it that has
-one. **PowerPoint, as a hierarchy (.pptx)** exports the levels as the hierarchy view reads them:
+one. A document with [threats](#threats) ends with a table of them, editable as one. **PowerPoint, as a hierarchy (.pptx)** exports the levels as the hierarchy view reads them:
 cells as rounded rectangles holding their names, elbow connectors glued between them, and a
 slide for each level and fold the view drills into, linked as the view drills. Sequence diagrams
 export to PowerPoint too: participants, dashed lifelines, messages styled sync, async or reply,
@@ -2871,7 +3106,9 @@ const generate = createProxyGenerator({ endpoint: "/api/diagram" });
 ```
 
 Your route receives `{ mode, input, systemPrompt, current, history, model }` and returns `{ text }`
-or `{ template }`.
+or `{ template }`. `mode` is `create`, `refine` or `arrange`. The answer to the last is a few lines of
+[rows](#rows-an-arrangement-in-words) and no JSON, so a route that parses replies should send that one back
+as `{ text }`. Where one doesn't, Arrange → *Ask the AI…* says it got no arrangement, and the diagram stays as it is.
 
 To let people choose the model, pass `aiModels`, `aiModel` and `onAiModelChange`: two or more models
 show a **Model** picker in the panel, and the chosen `id` arrives as `model`. It comes from the
@@ -2888,6 +3125,13 @@ turn. A route that ignores `history` still works; the model just forgets the ear
 cut off by its token limit is refused rather than merged, since the parts that never arrived would
 land as deletions. On an empty canvas the first message draws the diagram; **New diagram from a
 description** below the chat replaces a diagram outright.
+
+**Arrange → Ask the AI…** (in the Layout panel too) asks the same model where everything on the level goes. It is
+sent the names, descriptions, groups and lines, with what you want if you say it ("customers at the top"), and answers
+in rows. You see its arrangement beside Best fit, both drawn, and pick one, ask for a change, or keep what you have;
+nothing moves before that, and one undo puts it back. What the model says should stand over what is kept. Which of the
+boxes side by side goes first is worked out by the editor, so that fewer lines cross, unless you asked for an order.
+Rows that don't fit the diagram go back to the model once, with what is wrong with them. `askForArrangement` does it from code.
 
 The route ships with the package, as `@mosphere/better-diagrams/server`. It picks the provider
 from the server's environment (Anthropic first, OpenAI as the fallback), streams the reply, checks
@@ -2978,7 +3222,7 @@ The schema and editor cover C4's notational essentials:
 | **Search** | ⌘K, matches id/label/description/kind/tags, Enter cycles and centres |
 | **Snap & align** | Arrange: snap-to-grid, align left/centre/right/top/middle/bottom (2+ selected), distribute (3+), clear routes |
 | **Arrange modes** | Arrange: *Best fit* (default: the layout that measures best, in whatever shape that is), *Left to right* (proximity-based), *Untangle lines* (fewest crossings, lanes for long lines), *Directed flow* (a flow's lines kept from crossing first and running one way second, with a Priority slider for what to give up for what and a Method to look with; `settings.directed`), *Context map* (one box in the middle, sources left, interfaces right, technology below; `settings.contextMap`) or, for a dated plan, *By date* (a roadmap); stored as `settings.arrange`, applied on pick, one `⌘Z` undoes both |
-| **Layout panel** | Arrange → *Layout panel…*: a score out of 100 and what's behind it, *Polish* (keep the arrangement, fix what's wrong), *Selection* (arrange only what's selected), *Straighten* (the selected lines), Style, Direction, Inside groups, Shape, Spacing, Line ends and the two gaps, and thumbnails of the other arrangements to compare. Each one undo step. See [Auto-placement and layout lint](#auto-placement-and-layout-lint) |
+| **Layout panel** | Arrange → *Layout panel…*: a score out of 100 and what's behind it, *Polish* (keep the arrangement, fix what's wrong), *Selection* (arrange only what's selected), *Straighten* (the selected lines), Style, Direction, Inside groups, Shape, Spacing, Line ends and the two gaps, and thumbnails of the other arrangements to compare. *Ask the AI…*, with a model connected: it reads the names and says what stands where, shown beside Best fit to pick from. Each one undo step. See [Auto-placement and layout lint](#auto-placement-and-layout-lint) |
 | **Notation** — symbols and numbers / crow's foot / UML | View: how a line's ends draw cardinality; `settings.notation`. UML shows the end glyphs a crow's-foot symbol would replace |
 | **HTML page** — how it opens | Export ▸ Interactive HTML ▸ Page settings…: every line shown or a box's lines on hover (with or without the lines to groups), the legend, and for a dated diagram the timeline bar, the date it opens on, and later elements ghosted or hidden; `settings.htmlLines`, `htmlLegend`, `htmlTimeline`, `htmlTimelineDate`, `htmlLater` |
 | **Enumerations** | Kind `enum`: a record whose rows are the allowed values, «enumeration» style; Insert ▸ Enumeration |
@@ -2987,7 +3231,7 @@ The schema and editor cover C4's notational essentials:
 | **Row tags** | `field.tags`: free labels on a row, each an uppercase badge after the name (`ro` → RO, `pii` → PII) in the canvas and image exports, in the Mermaid ER comment, and a Tags column in the field grid. Two are known everywhere: `ro` (not writeable) and `hidden` (not readable by the reading principal — the row dims instead of badging). Edited per row in the inspector, comma-separated; the folder importer sets `ro` from `updateable: false`, `hidden` from `visible: false`, and copies a field's own `tags` |
 | **Junction tables** | Arrange ▸ Collapse junction tables: a table keyed by two foreign keys becomes one `*`–`*` line named after it, its other rows noted on the line; `junctionTables` / `collapseJunctions` in the contract |
 | **Title block** | `meta.title` stamps exported images |
-| **C4-PlantUML export** | `Person`/`ContainerDb`/`ContainerQueue`/`System_Ext`/`Container`, `Container_Boundary` for groups, `Deployment_Node` for zones, `Rel`/`BiRel` with tech |
+| **PlantUML export** | Classes, entities, states, use cases, components, mind maps and organisation charts as PlantUML's own; a system as C4: `Person`/`ContainerDb`/`ContainerQueue`/`System_Ext`/`Container`, `Container_Boundary` for groups, `Deployment_Node` for zones, `Rel`/`BiRel` with tech |
 
 Zone **Supports** is editable in place: chips toggle registered providers, the free-text input
 adds any provider by name (neutral colour until the host registers it), and custom entries can
@@ -3019,6 +3263,31 @@ a branch leaves by the foot. That side is worked out from the lines as they are 
 stored, so moving a line moves the name. `captionSides(doc)` returns it for a host drawing its own
 nodes, and `hangBelow(node)` is the room a name takes under its box, which every arrangement
 already allows for. Lines meet a diamond or a ring only at its four points.
+
+**An event on a step's edge** is what can come up while the step runs: it takes too long, it fails, a message
+arrives. Right-click a step and pick **Timer**, **Error** or **Message** under **Add on its edge**, or drag an
+event onto the edge until it holds. Pull it clear to take it off again.
+
+```json
+{ "id": "late", "kind": "bpmn-catch", "icon": "clock", "label": "2 days", "attached": { "to": "check", "side": "bottom", "at": 0.8 } }
+```
+
+- `to` is enough. `side` is `"top"`, `"right"`, `"bottom"` (the default) or `"left"`, and `at` how far along
+  it, from 0 to 1. Events that give no `at` share their side out between them.
+- Its place follows from the step, so the document's own `x`, `y` and `parentId` for it are worked out again.
+  It moves, is copied, is hidden and is deleted with its step.
+- `event` and `bpmn-catch` go on a `process`, a `subprocess` and BPMN's own tasks.
+- Arrangements set the main flow on one line and what happens on the event beside it.
+- It breaks the step off, unless its `markers` hold `"non-interrupting"`, which draws its rings dashed.
+
+**Marks along a step's foot** say how it is done: `markers` on a step takes `loop`, `parallel`, `sequential`,
+`ad-hoc` and `compensation`, in any order, and a `bpmn-subprocess` always has its plus. In the inspector they
+are the **Marks** buttons.
+
+**BPMN proper** is a [method pack](#method-packs): the ten kinds of event, tasks that say who does them, the
+event-based and complex gateways, data, annotations, and message, conditional, default and data flows. Notes
+and data stand over the step they are joined to, and are never taken for steps. The kinds in the table above
+stay as they are, for a process drawn in plain shapes.
 
 **Loops are ordinary edges.** A line from a box to itself is a loop on that box (see Self-loops
 above). A line back to an earlier step, with or without words, and a way round through another step
@@ -3062,9 +3331,163 @@ Mermaid gets rings for events (`((…))`, `(((…)))` for an end), a diamond for
 `subgraph` for a lane, and `flowchart TD` for a flow chart or a document that asks to read down.
 C4-PlantUML draws a lane as a boundary, like a group.
 
-Five worked examples ship in `templates/examples/`: `flowchart-euclid`, `bpmn-shipment`,
+Six worked examples ship in `templates/examples/`: `methods/bpmn-refund`, `flowchart-euclid`, `bpmn-shipment`,
 `swimlane-approvals`, `state-machine-turnstile` and `automation-job-poller` (see
 `templates/README.md`).
+
+## Charts: boxes that stand where their values say
+
+A quadrant, a Wardley map, a customer journey and a service blueprint are the same thing underneath: a frame
+with two axes, where a box's place *is* what it says. That frame is kind `chart`. Its `axes` name what runs
+across (`x`) and up (`y`), and a box in it says what it is worth with `at`:
+
+```json
+{ "version": 1, "edges": [], "nodes": [
+  { "id": "map", "kind": "chart", "label": "What to build next",
+    "axes": { "use": "quadrant", "x": { "label": "Effort", "from": "Low", "to": "High" },
+              "y": { "label": "Value", "from": "Low", "to": "High" },
+              "quadrants": ["Do first", "Plan", "Fill in", "Leave"] } },
+  { "id": "offline", "kind": "chart-point", "label": "Work offline", "parentId": "map", "at": { "x": 0.86, "y": 0.88 } }
+] }
+```
+
+There is no `x`, `y`, `w` or `h` to write: places and sizes follow from the values when the document is read.
+
+**An axis** is a scale or a list. A **scale** has words at its ends (`from`, `to`), runs from 0 to 1 unless it
+says `min` and `max`, and can be cut into named stages (`"bands": [{ "name": "Genesis", "until": 0.175 }, …]`); a
+value is a number, or a stage's name for the middle of it. Up is more. **Bands** without an `until` are named columns or rows, top
+row first, and a value is a band's name. A band can have a `color`, a named `line` under it ("Line of
+visibility"), and `curve: true`, which joins its boxes, each as high as its `level` from 0 to 1.
+
+**Four are ready made**, in the Insert menu and by name in `axes` or `axes.use`:
+
+| `use` | Across | Up | What stands on it |
+|---|---|---|---|
+| `quadrant` | a scale | a scale, and four names for the corners | `chart-point` |
+| `wardley` | Evolution, in its four stages | Value chain: how visible it is to the user | `wardley-anchor`, `wardley-component` |
+| `journey` | the stages, yours to name | Doing, Thinking, Feeling (a curve), Pains, Ideas | `chart-note`, and a `chart-point` for each feeling |
+| `blueprint` | the steps, yours to name | Evidence, Customer, Front of stage, Back of stage, Support, with the lines between them | `chart-note`, joined by lines |
+
+Any kind of node can stand on a chart, and what `axes` says beside `use` replaces that part of it.
+
+**In the editor**, dragging a box changes its value, which is read out as it moves, and typing the value in the
+inspector moves the box. Double-click an empty place to add something there; double-click a column or a row to
+rename it, and press the **+** at the end of them to add one. The inspector has the rest: words, numbers, colours, order. Columns and
+rows grow to hold what is in them, and boxes whose names would run into each other on a scale are moved apart, with a mark at
+their true place. Resizing a chart keeps every value, and Tidy never moves a box off one: to every arrangement
+a chart is a single box.
+
+A Wardley map drawn in four `lane` columns, as they were before, stays as it is. Right-click one of its lanes
+and pick **Turn into a chart** to change it over in one step.
+
+```ts
+import { changeBands, chartFromLanes, putOnChart } from "@mosphere/better-diagrams";
+
+putOnChart(template, "offline", "map", { x: 0.4 });                     // a new value; the rest stays
+changeBands(template, "journey", "x", { type: "add", name: "Renew" });  // a column at the end
+chartFromLanes(template);                                               // a lane-drawn Wardley map, as a chart
+```
+
+Each gives `null` when there is nothing to do. Agents have `add_chart`, `put_on_chart` and `change_bands` in
+`build_better_diagram`. Checks list a value the chart doesn't have. **Out of the app**, every picture export and
+PowerPoint draw the chart as the canvas does, and a document that is one chart exports to Mermaid as its own
+`quadrantChart`, `journey` or `wardley-beta`; what that form has no word for (what somebody thinks at a stage) goes
+in as a comment.
+
+Four examples ship in `templates/examples/methods/`: `quadrant`, `wardley-map`, `journey-map` and `service-blueprint`.
+
+## Mind maps and fishbones
+
+Both are an outline, drawn: a **mind map** with its subject in the middle and branches on both sides, a
+**fishbone** with a problem at its head and what may be behind it along the ribs. The topics are ordinary nodes,
+`mind-topic` or `fish-cause`, and what is under what is said by the edges, `mind-branch` or `fish-bone`:
+
+```json
+{ "version": 1, "nodes": [
+  { "id": "trip", "kind": "mind-topic", "label": "School trip" },
+  { "id": "travel", "kind": "mind-topic", "label": "Travel" },
+  { "id": "food", "kind": "mind-topic", "label": "Food" }
+], "edges": [
+  { "id": "a", "source": "trip", "target": "travel", "relation": "mind-branch" },
+  { "id": "b", "source": "trip", "target": "food", "relation": "mind-branch" }
+] }
+```
+
+There is no `x`, `y`, `w` or `h` to write: the map lays itself out when it is read, and again at every change. The topic
+that nothing leads to is the middle. Topics stand in the order their edges are written, until somebody drags one.
+`"collapsed": true` on a topic folds away what is under it, and a `color` on one colours its whole branch. A
+`mind-link` or `fish-link` edge joins two topics on different branches.
+
+**In the editor**, pick one from the Insert menu, or paste an indented list on an empty canvas, and type:
+
+| Key | On a topic |
+|---|---|
+| Tab | a new topic under it |
+| Enter, ⇧Enter | one after it, one before it |
+| ⌘Enter | one between it and what it is under |
+| ⇧Tab | out a level |
+| arrows, ⌥ and an arrow | to the next topic; move this one among its neighbours |
+| / | fold or unfold |
+| Delete | removes it and its branch |
+
+Drag a topic onto another to put its branch there, or between two; drag the middle to move the map. A list pasted
+on a topic becomes topics under it, and **Copy as a list** on the menu gives a branch back as Markdown. The menu
+also shares the branches out between the sides again, folds to the main branches, makes a branch a map of its own, and
+turns one kind of map into another. Boxes beside a map make room as it grows.
+
+```ts
+import { addTopic, EMPTY_TEMPLATE, newTree, outlineOf, parseOutline, restyleTree } from "@mosphere/better-diagrams";
+
+const { template, rootId } = newTree(EMPTY_TEMPLATE, "mind", parseOutline("- Trip\n  - Travel\n  - Food"));
+addTopic(template, rootId, "under", { label: "Tickets" }); // { template, nodeId }
+outlineOf(template, rootId);                               // the indented list again
+restyleTree(template, rootId, "fish");                     // the same, as a fishbone
+```
+
+From a terminal, `better-diagrams import notes.md --as mind-map` (or `fishbone`, `org-chart`, or `boxes` for a hierarchy) makes
+the file. Agents have `add_map` and `change_map` in `build_better_diagram`, and `add_below`, `add_beside`, `move_under`,
+`reorder` and `add_outline` work on topics too. To every arrangement a map is one box, and Tidy leaves it as it is.
+**Out of the app**, every picture export and PowerPoint draw it as the canvas does, lines and all, and a document that is
+one map exports to Mermaid as `mindmap` or `ishikawa-beta`.
+
+Two examples ship in `templates/examples/methods/`: `mind-map` and `fishbone`.
+
+## Organisation charts
+
+Who reports to whom, drawn the way they are always drawn: each manager over the middle of their team, right-angled
+lines, everybody in a card of one size. A person is an `org-person` node, their name in `label`, their job in
+`description` and their department in `team`, and `org-line` runs from a manager to each person who reports to them.
+
+```json
+{ "version": 1, "nodes": [
+  { "id": "ada", "kind": "org-person", "label": "Ada Quist", "description": "Managing director" },
+  { "id": "omar", "kind": "org-person", "label": "Omar Haddad", "description": "Head baker", "team": "Bakery" },
+  { "id": "post", "kind": "org-person", "label": "Vacant", "description": "Night baker", "team": "Bakery", "status": "planned" }
+], "edges": [
+  { "id": "a", "source": "ada", "target": "omar", "relation": "org-line" },
+  { "id": "b", "source": "omar", "target": "post", "relation": "org-line" }
+] }
+```
+
+Like a mind map it needs no `x` or `y`. It stands in rows while they fit on a screen; a large team hangs in columns
+under its manager, and a large organisation runs down as a list under each senior manager, whichever shows it largest.
+Everybody in a team has its colour, with a key to them. `"status": "planned"` is a post nobody is in, drawn dashed.
+Somebody who also answers to a second person has an `org-dotted` line from them, which finds its way round everybody
+else. `"collapsed": true` folds away who reports to somebody.
+
+**From a spreadsheet**: a CSV with a column of names and one of who each person reports to is a chart. Drop it on the
+canvas, or run `better-diagrams import people.csv`. The columns are told by what they are called (Name or First and Last
+name, Manager or Reports to, Job title, Department, Email, Employee ID, Dotted line manager), and a manager is found by
+name, number or email. What doesn't hold together is said by line: a manager who isn't in the list, two people who
+report to each other. Hundreds of people open at the levels that can be read, the rest folded. **People (.csv)** on the
+Export menu writes the same table back.
+
+**In the editor**, the keys are a mind map's: Tab adds somebody who reports to the picked person, Enter somebody beside
+them, ⌘Enter a manager over them. Type `Ana Ruiz, Head of Operations` and both are filled in; `Vacant, Line cook` makes
+a post to fill. Drag somebody onto another to move them, with their team, or between two people. A pasted list goes in
+the same way, and the menu turns a chart into a mind map or a fishbone and back.
+
+An example ships as `templates/examples/methods/org-chart`.
 
 ## Task graphs
 
@@ -3081,7 +3504,9 @@ three optional fields, all stored only when set:
   "stage": "in-progress",                 // or "in-review": where open work stands
   "priority": "p1",                       // p0 (most urgent) … p3
   "startDate": "2026-06-01",              // when work starts — a bar on a roadmap
-  "date": "2026-06-15"                    // the due date
+  "date": "2026-06-15",                   // the due date
+  "progress": 40,                         // how far along it is, 0 to 100
+  "baseline": { "startDate": "2026-06-01", "date": "2026-06-12" }   // the dates it was agreed at
 }
 ```
 
@@ -3223,9 +3648,16 @@ offers everyone already in the document, and you can type a new name.
   overdue. Each count is a toggle that keeps only those tasks bright.
 - **Task filter.** View → Tasks keeps one kind of task bright: Open, Ready, In progress,
   Blocked or Overdue.
-- **Critical path.** View → **Show critical path** lights the chain of prerequisites with the
-  most work left: open points, or 1 per unestimated task. That chain decides when the plan can
-  finish.
+- **Progress.** A task's `progress` (the inspector's **% done**) shows as a green line along the
+  card's foot and a pill in its header. Part-done work counts for its part in the roll-ups' and the
+  Plan legend's bars.
+- **Are we late?** Where at least half the open tasks have dates, the Plan legend opens with when the
+  plan ends and what decides that: "4 days late. Ends Mar 30, 4 days after the baseline. Build the
+  set is 9 days late, and Opening night waits on it." See
+  [when a plan ends](#when-a-plan-ends-dates-slack-and-the-baseline).
+- **Critical path.** View → **Show critical path**, or a click on that line, lights the chain that
+  decides when the plan can finish: the tasks with no room to slip where the plan has dates, else
+  the chain of prerequisites with the most points left (1 per unestimated task).
 - **Plan checks.** These sit in the Checks panel alongside the architecture checks; unassigned
   and unestimated only start once the plan assigns or estimates anything:
   - deadlocked tasks (a prerequisite loop)
@@ -3237,20 +3669,25 @@ offers everyone already in the document, and you can type a new name.
   - a person over capacity
   - a phase over capacity
 - **Compare.** A task line reads, for example, "+3 tasks · 2 done · scope +8 pts".
-- **Reports.** Export → **Task report (.md)** is a status report: progress, what needs
-  attention, in progress, ready, milestones, a table by person, and done. **Tasks (.csv)** has
-  one row per task.
-- **Import from a tracker.** Import a `.csv` or `.tsv` from Jira, Linear or GitHub, or paste
-  one into the Welcome box. Columns are recognised by name:
-  - summary or title, key, description;
+- **Reports.** Export → **Task report (.md)** is a status report: progress, how late the plan is and
+  why, what needs attention (overdue, slipped, can't keep its date, blocked), in progress and ready
+  with how long each can wait, milestones, a table by person, and done. **Tasks (.csv)** has one row
+  per task and milestone, with percent complete, the baseline, the slip, the expected finish, the
+  slack and the predecessors ("design SS+2 days"), and imports back as the same plan. **Mermaid**
+  writes a roadmap as a `gantt` chart.
+- **Import from a tracker.** Import a `.csv` or `.tsv` from Jira, Linear, GitHub or a scheduling
+  tool, or paste one into the Welcome box. Columns are recognised by name:
+  - summary, title or task name, key, description;
   - assignees, story points or estimate, status, priority, start date, due date, labels;
   - a sprint, cycle, epic or parent becomes a group;
   - "blocked by", "depends on" and "blocks", including Jira's issue-link columns, become
-    prerequisite arrows.
-- **Library functions.** All of it is pure in `contract/tasks.ts`, `task-lint.ts`,
+    prerequisite arrows; "predecessors" may say how they hold a task back ("3SS+2 days");
+  - percent complete, and baseline start and finish. A row that lasts 0 days is a milestone.
+- **Library functions.** All of it is pure in `contract/tasks.ts`, `schedule.ts`, `task-lint.ts`,
   `task-report.ts` and `import/task-csv.ts`:
   - `readyTasks`, `overdueWork`, `workDone`, `taskWorkload`, `taskRollups`, `planProgress`
   - `criticalPath`, `taskDeadlocks`, `taskChanges`
+  - `planSchedule`, `planStatus`, `planStatusWords`, `setBaseline`, `clearBaseline`, `moveLaterWork`
   - `taskLintRules`, `taskReportMarkdown`, `tasksCsv`
 
 The interactive HTML export keeps all of this live as checks change. A check struck through
@@ -3260,6 +3697,36 @@ today's date, and a page or editor left open past midnight re-counts on its own.
 
 **Tidy** ranks by prerequisites only. A dependency is a long-range link, so it doesn't pull its
 ends into neighbouring columns. Each task is spaced as its card plus its tabs.
+
+### When a plan ends: dates, slack and the baseline
+
+The dates in a plan are what someone wrote down. The editor works out what follows from them:
+
+- **Expected dates.** A task can't start before what it waits on lets it, nothing open can finish
+  before today, and work that is part done takes as long again as what is left of it. So every task
+  has an expected finish, which is its due date for as long as the plan holds. The inspector says it,
+  with how many weekdays the task can slip before the plan ends later.
+- **How one task waits on another.** A line between two tasks is finish to start. Its `dependency`
+  makes it `start-start`, `finish-finish` or `start-finish`, and `lag` puts days between the two
+  (negative: they overlap). Both are in the line's inspector under **Waits**, and are written on it.
+
+  ```jsonc
+  { "id": "e1", "source": "rehearse", "target": "programme", "dependency": "start-start", "lag": 28 }
+  ```
+
+- **Weekdays.** Work planned on weekdays stays on them: moved along, a task that ran Monday to
+  Wednesday still takes three weekdays. A task whose dates include a weekend runs through them all.
+- **Move later work along.** When a task slips past the ones that wait on it, the Plan legend and
+  View → Tasks offer to give each of those the first dates that work, as one undo step. Nothing
+  moves until you ask, and work already started stays where it is.
+- **The baseline.** View → Tasks → **Set baseline** keeps the dates as they are now
+  (`settings.baseline`, and `baseline` on each task and milestone). From then on a card says how far
+  its due date is from it ("+9 d"), a roadmap draws the old dates as a thin bar over the new, and the
+  plan is late or early against it. **Clear baseline** takes it off.
+
+Agents do the same through the build tool (`move_along`, `set_baseline`, and `connect` with
+`dependency` and `lag`), report `progress` with the state tool, and read the plan's status line from
+the check. `templates/examples/delivery/opening-night.json` is a plan that has slipped.
 
 ### Roadmap: a plan laid out by date
 
@@ -3279,6 +3746,7 @@ reopens as a roadmap and its exports draw one.
 - **Bars.** A task with a `startDate` runs from the start of that day to the end of its due
   day, never narrower than 120px (it then keeps its due edge; a name too long for its bar is cut). A task with only a due
   date is a standard card ending on its due day; a milestone sits centred on its day.
+- **Stretching a bar** by either side changes that date by whole days.
 - **Unscheduled.** Work with no date waits in a column of its own, left of the first date.
   Drag a card out of it onto the calendar and it takes the date it lands on.
 - **Bands.** Each group fits round its work. Groups that follow one another — sprints — share a
@@ -3344,10 +3812,11 @@ save, theming, version tag) but sequence-style:
 
 | Element | Schema | On canvas |
 |---|---|---|
-| Participants | `participants[]` — `kind` (actor/service/database/queue/external), `team`, `status` | Header row; drag a header past the halfway point to reorder columns, or `⌥←`/`⌥→`; double-click to rename |
+| Participants | `participants[]` — `kind` (actor/service/database/queue/external), `team`, `status`; `from` and `to` name the messages that make and end one that isn't there throughout | Header row; drag a header past the halfway point to reorder columns, or `⌥←`/`⌥→`; double-click to rename. Right-click a message to **make** or **end** its participant there, or choose the messages in the inspector: the box stands level with the first, and the lifeline stops at a cross at the last |
 | Messages | `messages[]` — `style` (sync/async/reply), `tech`, self-messages (`from === to`), lost/found (`null` endpoint, pick "(the environment)" as an end) | Horizontal arrows. **Drag across from one lifeline (or a bar on it) to another to draw one**, put in at the moment pressed; click the label to select, **drag it up/down to reorder time** (or `⌥↑`/`⌥↓`), double-click to rename. A picked arrow has a grip at each end: **drag one onto another lifeline to re-point it** (onto its own other end's lifeline, it calls itself) |
+| References | a message with `style: "ref"` — `label` names another sequence, `url` opens it (`file:Name`) | A box across the lifelines from `from` to `to`, not an arrow. `R`, Insert, or the right-click menu; its ends drag to other lifelines, and its ↗ goes to the diagram it names |
 | Activation bars | `activations[]` — anchored to message ids | **Press-drag down a lifeline to add one** (a click selects the column instead), drag it up or down to other rows, resize its ends, Delete to remove; drawn across, it starts a message |
-| Fragments | `fragments[]` — loop/alt/opt/par/break with else branches | Frames with operator tabs; wrap the selected messages via Insert or the right-click menu. Double-click the head to edit the guard. Branch guards are editable and removable one at a time, and `+ branch` is offered only on the kinds that can hold one. A frame takes presses only on its border, tab, guard and dividers: inside it, the lifelines and the canvas are as reachable as anywhere |
+| Fragments | `fragments[]` — loop/alt/opt/par/break/critical, with else branches on those that have them | Frames with operator tabs; wrap the selected messages via Insert or the right-click menu. Double-click the head to edit the guard. Branch guards are editable and removable one at a time, and `+ branch` is offered only on the kinds that can hold one. A frame takes presses only on its border, tab, guard and dividers: inside it, the lifelines and the canvas are as reachable as anywhere |
 | Notes | `notes[]` — side, anchor message, `across` for a second participant | Dog-eared cards that never cover a message: the rows make room; double-click to edit the text; drag onto another lifeline to re-anchor, above the first row to float free; *Stretch the note to* in the inspector spans two |
 
 Everything new opens for its name or text — a participant, a message, a note, a frame's guard —
@@ -3357,6 +3826,8 @@ canvas pans to what is new, moved or stepped to when that is out of view. A
 **right-click** offers what fits where it lands: on the bare canvas, a participant in that column
 gap or a message or note at that moment in time; on a message, its style, its direction, a frame
 around it, a note beside it; on a participant, a note, a message to itself and moving the column.
+Several messages or participants picked at once share an inspector: a style, a technology, a team, a
+status or a date set there is set for all of them, and what they differ in reads *Mixed*.
 `controls={{ contextMenu: false }}` leaves the right-click to the browser.
 
 The document stores **no coordinates**: participant column = array order, message time = array
@@ -3368,11 +3839,14 @@ makes removing or moving a BOUNDARY message need help. `removeMessages` and `mov
 each span to the ROWS IT COVERS before the list changes and re-hang its ends on the survivors, so
 deleting a loop's first message leaves the loop over what is left rather than deleting the loop,
 and dragging that message to the bottom takes it OUT of the loop rather than stretching the frame
-to follow it. Deleting a participant that carries messages asks first, and says what went with it.
+to follow it. A bar is the one exception: it follows the message its participant starts or ends its
+work with. Deleting a participant that carries messages asks first, and says what went with it.
 A fragment that would CROSS an existing one is refused: properly nested or disjoint frames are the
 only shapes Mermaid and PlantUML can express. Exports:
 PNG/PDF/SVG through the same draw-command backends (light/dark palettes included), Mermaid
-`sequenceDiagram`, PlantUML (full fidelity incl. lost/found), and the JSON itself. The example
+`sequenceDiagram`, PlantUML, and the JSON itself. Both languages carry who is made and ended on the
+way, references, and lost and found messages, with what they have no words for in comments, so either
+one reads back as the same diagram. The example
 app's **Architecture | Sequence** tabs switch editors.
 
 ```jsx
@@ -3541,7 +4015,8 @@ docs/BetterDiagram.json` from any folder.
 
 #### For an agent, or a CI job
 
-`prompt`, `check` and `render` don't open the editor or change a diagram; `compare` changes one only with `--pick`.
+`prompt`, `check` and `render` don't open the editor or change a diagram; `compare` changes one only with `--pick`,
+`import` makes a new one, and `export` writes beside it.
 
 ```bash
 npx @mosphere/better-diagrams prompt                               # the format: the prompt the editor gives its own AI
@@ -3549,7 +4024,12 @@ npx @mosphere/better-diagrams prompt tasks                         # or for a ta
 npx @mosphere/better-diagrams prompt --clouds aws --methods idef0  # with a cloud's components, or a method's
 npx @mosphere/better-diagrams prompt --out /tmp/format.md          # into a file, for an agent to read
 npx @mosphere/better-diagrams check docs/*.json                    # what the editor would drop or change, and what its Checks find
+npx @mosphere/better-diagrams check docs/*.json --fix              # and make each change its Checks offer
 npx @mosphere/better-diagrams render docs/Context.json             # a picture of it: docs/Context.png
+npx @mosphere/better-diagrams import docs/flow.mmd                 # Mermaid, BPMN, DBML, Prisma, SQL… as a diagram: docs/flow.json
+npx @mosphere/better-diagrams import notes.md --as mind-map        # an indented list as a diagram: notes.json
+npx @mosphere/better-diagrams import numbers.csv --into docs/Context.json  # a table's numbers onto its boxes
+npx @mosphere/better-diagrams export docs/Context.json --as mermaid  # and out again: docs/Context.mmd
 npx @mosphere/better-diagrams compare docs/Context.json            # it arranged up to four ways, side by side
 npx @mosphere/better-diagrams docs/Context.json --vscode           # open it in VS Code, not the browser
 npx @mosphere/better-diagrams mcp docs                             # the same and more as an MCP server, for one folder
@@ -3558,7 +4038,8 @@ npx @mosphere/better-diagrams mcp docs                             # the same an
 `check` exits 1 when a file has a line to a box that isn't there, a misspelt key, a kind that isn't
 built in (`--kinds` names your own), or anything else that wouldn't survive a save, and 2 for a file
 that isn't a diagram; `--json` answers as JSON. It also prints what the editor's **Checks** would find,
-which doesn't change the exit code. It says nothing about how the picture looks: that is `bd-layout lint`. A folder that is really called `check` or `prompt` opens as `./check`.
+which doesn't change the exit code. `--fix` makes the change each of those offers where it has one, and writes the
+file, unless the editor would drop something from it. It says nothing about how the picture looks: that is `bd-layout lint`. A folder that is really called `check` or `prompt` opens as `./check`.
 
 `render` draws a file as the editor does and prints where it put the picture. `--out` names it, a `.png`
 or an `.svg`; `--level <id>` draws the inside of a box; `--theme dark`, `--look technical` and `--scale`
@@ -3572,12 +4053,18 @@ says so and exits 1; an SVG needs neither.
 the best of the editor's own arrangements, four at most. Look at the sheet, then run it again with
 `--pick B` to write the file as the one you want.
 
+`import` reads a file in [another format](#importing-mermaid-bpmn-dbml-and-the-rest) and says what it brought and what it
+couldn't. `export` writes one in any of the [text formats](#exports), as a deck or as a page: `--out -` prints it, and
+`--level <id>` takes the inside of a box. Neither writes over a file; `export --force` does.
+
 `--vscode` opens the file in the extension's editor, in VS Code, VS Code Insiders or Cursor. Where the
 extension isn't installed, or is too old to answer, it says so and exits 1.
 
 `mcp` speaks the Model Context Protocol on stdin and stdout. Its tools read, write, check, draw, arrange
-and build on the diagrams in the folder it is given, and refuse anything outside it. It opens no port and
-sends nothing anywhere. A diagram is written over only as the agent last read it, so a change you make in
+and build on the diagrams in the folder it is given, and refuse anything outside it. It sends nothing anywhere, and
+opens no port, unless someone presses **Edit** on a diagram [shown in the chat](#with-claude-or-another-agent): then
+it serves the editor, on 127.0.0.1 only, until the chat ends. An app that doesn't show pages hears nothing of
+that. A diagram is written over only as the agent last read it, so a change you make in
 the editor meanwhile isn't lost, and one that you have arranged or committed isn't laid out again until
 the agent says you agreed. For that, the editor notes under `~/.better-diagrams` when you last changed a
 file.
@@ -3612,7 +4099,8 @@ line's ends, a line having no position of its own; one naming nothing at all (a 
 whole document, like the example below) leaves the view where it is. Built-in rules: unconnected components,
 synchronous cycles, external systems reaching datastores directly (error), partially-missing
 team ownership, unlabeled cross-team edges, and active components depending on
-deprecated/retired ones. Hosts add or remove rules through the registry:
+deprecated/retired ones, shading by a number nothing has (`shade-number`, with a fix), and a level with too much on it
+(`crowded-level`). Hosts add or remove rules through the registry:
 
 ```js
 registry={{ lintRules: {
@@ -3629,7 +4117,39 @@ One element can opt out with a **tag**: `lint-ignore` silences every rule on it,
 `lint-ignore:no-orphans` silences one. A tag rather than a schema field because that is where
 "this is deliberate, stop telling me" already lives in the document — it survives every
 round-trip and shows in the tag filter, so a reader can see what has been excused and why the
-Checks count is what it is. The built-in rules also know what is *not* a component: a retry
+Checks count is what it is.
+
+Where a finding has one right answer it carries a `fix`, which the panel's **Fix** button makes in one undoable
+edit. `applyLintFix(template, finding.fix)` makes it in code, and `applyLintFixes(template, check)` makes them all.
+A rule of your own offers one the same way: `fix: { kind: "edit", label: "Make it async", edges: { [id]: { style:
+"dashed" } } }`, with `null` to take a field away. Add `choice: true` when it only changes what is seen, as folding a group
+does: it is offered to people, and `applyLintFixes` leaves it alone without `{ choices: true }`.
+
+**Too much for one view.** When a level is opened whose names would be too small to read with all of it in sight (under half
+size on a laptop) and whose lines go round and round (a dozen more lines than boxes), the canvas says so once and offers to
+fold its busiest group: the one whose folding takes the most lines away. **Fold** is one undo step, and then the next group
+is offered, until there is little enough, and then arranging what is left, whose names get larger as the gaps close. Closing
+the notice is remembered. A group opened again where others have moved up offers to make room for itself. A long chain, a tree and a wall of notes are left
+in peace. `crowdedLevel(template, null)` measures the top level from code, and gives what folding would leave.
+
+A sequence diagram has checks of its own, in the same menu and panel:
+
+| Rule | Finds |
+|---|---|
+| `seq-unanswered` | a synchronous call nothing answers, where the others are answered |
+| `seq-reply` | a reply to somebody who asked nothing |
+| `seq-bar` | an activation bar that runs on after its participant's part is over *(fix)* |
+| `seq-frames` | two frames that cut through each other |
+| `seq-one-branch` | an `alt` with one branch *(fix: make it an `opt`)* |
+| `seq-silent` | a participant no message comes to or goes from |
+| `seq-not-there` | a message to or from somebody who isn't made yet, or has ended *(fix)* |
+| `seq-unnamed-ref` | a reference that doesn't say which sequence it stands for |
+
+`lintSequence(sequence)` runs them, and `<SequenceStudio lintRules={{ … }}>` adds yours or, with `null`, takes one
+away. A sequence has no tags, so what is meant is listed in `meta.lintIgnore`: a rule's name, or `rule:id` for one
+message, bar, frame or participant.
+
+The built-in rules also know what is *not* a component: a retry
 self-loop is not a cycle, a `direction: "none"` association is not a call, and nobody owns a
 decision diamond or the dot at the end of a dangling arrow.
 
@@ -3778,7 +4298,8 @@ render "the architecture as of 2026-06-15" without React.
 
 **Tidy** places the document the way that measures best, whatever shape that comes out: see
 [Auto-placement and layout lint](#auto-placement-and-layout-lint). That's *Best fit* (`"auto"`), the
-default. The **arrange modes** live in the Arrange menu and are stored in the document as
+default. A system of groups it sets out in rows: what comes in at the top, what it goes to under that, what is kept
+at the bottom, each group with rows of its own, and the boxes in one standing on the side their lines leave by. The **arrange modes** live in the Arrange menu and are stored in the document as
 `settings.arrange`, so every later Tidy keeps arranging the same way. The others arrange nodes within
 each zone and group using a layered (Sugiyama-style) layout, growing containers to fit but never
 moving them. (*By date* lays a plan out on a calendar instead — see
@@ -4076,6 +4597,13 @@ of the pool say the order of its lanes.
 doesn't fit), `bd-layout place --rows` and `better-diagrams compare --rows` from a terminal, and an agent's
 arrange tool takes them as `rows`. The next Tidy arranges over them, as it does over any placement by hand.
 
+**Untangled**, rows keep what they put over what, and where the groups stand, and the boxes side by side are put in
+the order that crosses fewest lines. That order is a sum, and one a person or a model gets wrong: a small model's rows
+for an invented shop crossed 39 times as written and 4 times untangled. Start a row with `>` to keep its order.
+`arrangeAsSaid(doc, parseArrangement(text))` does it from code, `--untangle` from a terminal, `untangle` in an agent's
+arrange tool; `compare` shows it as a picture of its own where it makes a difference. Rows with little wrong with them
+are left as they are.
+
 **A model that places well keeps what it placed.** After a generation, `arrangeBest` measures both:
 the model's arrangement is polished and kept unless the auto-placer's scores clearly better, so a
 model that gets better at this keeps more of its choices, with no setting to flip, and one that
@@ -4091,7 +4619,7 @@ bd-layout add diagram.json --write           # Place only the boxes with no posi
 bd-layout place diagram.json --direction down --algorithm tree --out placed.json
 bd-layout place diagram.json --mode directed --priority balanced --write
 bd-layout place diagram.json --mode context-map --hub orders --write
-bd-layout place diagram.json --rows rows.txt --write   # In the rows you wrote.
+bd-layout place diagram.json --rows rows.txt --write   # In the rows you wrote. --untangle: fewer lines cross.
 bd-layout best diagram.json --write          # What to run after a model writes a diagram.
 ```
 
@@ -4153,7 +4681,7 @@ wherever this editor has the same concept, so muscle memory carries over.
 | **Clipboard** | `⌘C` · `⌘V` · `⌘X` cut · `⌘D` duplicate with connections · `⌥`-drag to drag a copy and leave the original |
 | **Tools** | `V` cursor · `M` select (rubber-band) · `H` pan · `⇧`/`⌘`-click adds to the selection · `⇧`/`⌘`-drag bands *into* it |
 | **Insert** | `N` node · `G` group · `T` text note · `Z` zone — all land at the canvas centre, exactly as the Insert menu does |
-| **Arrange** | `←↑→↓` nudge 1px · `⇧`+arrows nudge 10px · `⌘⇧`+arrows align · `⌘G` wrap the selection in a container · `⌘⇧G` ungroup · `⌘⇧L` lock |
+| **Arrange** | `←↑→↓` nudge 1px · `⇧`+arrows nudge 10px · `⌘⇧`+arrows align · `⌘G` wrap the selection in a container · `⌘⇧G` ungroup · `O` open a box round what is inside it, or close it · `⌘⇧L` lock |
 | **View** | `⌘=`/`⌘-`/`⌘0` zoom · `⇧1` fit · `⇧2` fit selection · `⌘'` snap to grid · `⌘K` search (`⇧Enter` for the previous match) · `⌘⇧K` the selected node's link · `⌘⇧E` export PNG · `Space`-drag pan |
 | **Timeline** | `←`/`→` step between stops, while scrubbing with nothing selected |
 
@@ -4260,11 +4788,29 @@ layout measures and how new it is) and `#betterDiagramsArrange` (the editor's ar
 applied to the file, or the agent's own [rows](#rows-an-arrangement-in-words): all of a diagram the agent has
 just made, only the boxes it added to one a person has edited or committed, with `placeAdded`).
 `#betterDiagramsRender` and `#betterDiagramsCompare` show it a picture of a file, and the file arranged
-several ways, where VS Code and the model can take pictures. They are the tools `better-diagrams mcp` serves, from one source
+several ways, where VS Code and the model can take pictures; `#betterDiagramsImport` and `#betterDiagramsExport` read a
+file in another format and write one. They are the tools `better-diagrams mcp` serves, from one source
 (`packages/better-diagrams/src/agent`). For agents that read files instead, **Better Diagrams: Add Agent Instructions…** writes
 the same format into the repo and points `AGENTS.md`, `CLAUDE.md` or
 `.github/copilot-instructions.md` at it, and the extension offers to refresh that file when a later
 version's format differs.
+
+To have the diagram in the chat itself, add the server to the workspace, in `.vscode/mcp.json`:
+
+```json
+{
+  "servers": {
+    "better-diagrams": {
+      "type": "stdio",
+      "command": "npx",
+      "args": ["-y", "@mosphere/better-diagrams", "mcp", "${workspaceFolder}"]
+    }
+  }
+}
+```
+
+Its **Edit** opens the file in a tab of the extension, and the chat follows what you save. The server's tools are the
+extension's own under other names: switch one of the two sets off in the chat's tool picker.
 
 ```bash
 npm run build:vscode     # packages/vscode/dist
@@ -4283,6 +4829,7 @@ See `packages/vscode/README.md`.
 |---|---|---|
 | `@mosphere/better-diagrams` | The editors, exporters and registry, plus everything in `contract` | the browser (a `"use client"` module for Next.js) |
 | `@mosphere/better-diagrams/contract` | The document: types, validation and its report, edit helpers, JSON Schema, prompts, layout, lint, diff | anywhere — no dependencies |
+| `@mosphere/better-diagrams/formats` | What reads the other formats: `readDiagrams`, `placeImported`, `diagramFormatOf` | anywhere — no dependencies |
 | `@mosphere/better-diagrams/contract/folder/node` | The folder format's file-system adapter | Node |
 | `@mosphere/better-diagrams/server` | The AI route | Node, or any Fetch API runtime |
 | `@mosphere/better-diagrams/disk` | The disk store behind live files (`createDiskStore`), the standalone editor server (`startStandalone`), and the formatting and atomic write it saves with | Node — a local tool, never a public server |
@@ -4290,7 +4837,7 @@ See `packages/vscode/README.md`.
 | `@mosphere/better-diagrams/schema.json` | The document's JSON Schema | — |
 
 Three commands come with it: `better-diagrams` (the editor for a repo's diagrams, and `prompt`, `check`,
-`render` and `mcp` for agents, above),
+`render`, `import`, `export` and `mcp` for agents, above),
 `bd-layout` (arrange and check a diagram from a shell, above) and `bd-folder` (the folder format
 from a shell). Each entry is ESM and CommonJS with its own types (in Node, `require` of the editors takes 22.12
 or later: React Flow is an ES module). The build keeps one file per source module, so a
@@ -4307,8 +4854,8 @@ shape — every signature, prop and type — in the API reports under `packages/
 change to the public API therefore arrives as a diff someone reviews. Releases are listed in
 `CHANGELOG.md`. CI (`.github/workflows/ci.yml`) typechecks and tests the library on React 18 and
 19, checks the API reports, lints the packed tarball with publint and arethetypeswrong, runs the
-`better-diagrams` command from it, `render` and `mcp` included (`scripts/smoke-cli.mjs`), and runs the
-end-to-end suite.
+`better-diagrams` command from it, `render` and `mcp` included (`scripts/smoke-cli.mjs`), builds the Claude Desktop
+bundle, which starts what it packed before it is written, and runs the end-to-end suite.
 
 **Documents.** Documents carry a `version`, and `migrateTemplate` runs them up to `CURRENT_VERSION` through a
 registered migration chain. A document from a **newer** build throws rather than being coerced —
@@ -4325,7 +4872,8 @@ tagged publishes nothing, so every other push to `main` leaves the stores alone.
 
 - **The library**: the version in `packages/better-diagrams/package.json`.
   `.github/workflows/release-npm.yml` publishes it to npm by trusted publishing (OIDC — there is
-  no npm token anywhere), with provenance, and tags it `v<version>`. A prerelease
+  no npm token anywhere), with provenance, and tags it `v<version>`. That release carries
+  `better-diagrams.mcpb`, the bundle for Claude Desktop, which `npm run build:mcpb` makes locally. A prerelease
   (`0.2.0-beta.1`) goes out under `beta`, never `latest`.
 - **The VS Code extension**: the version in `packages/vscode/package.json`.
   `.github/workflows/release-vscode.yml` packages the `.vsix` once and publishes that file to the

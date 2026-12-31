@@ -1,0 +1,457 @@
+{
+  "version": 1,
+  "nodes": [
+    {
+      "id": "service",
+      "label": "Picking up a prescription",
+      "kind": "chart",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "axes": {
+        "use": "blueprint",
+        "x": {
+          "label": "Step",
+          "bands": [
+            {
+              "name": "Drop off"
+            },
+            {
+              "name": "Check"
+            },
+            {
+              "name": "Fill"
+            },
+            {
+              "name": "Collect"
+            },
+            {
+              "name": "At home"
+            }
+          ]
+        },
+        "y": {
+          "bands": [
+            {
+              "name": "Evidence"
+            },
+            {
+              "name": "Customer",
+              "line": "Line of interaction"
+            },
+            {
+              "name": "Front of stage",
+              "line": "Line of visibility"
+            },
+            {
+              "name": "Back of stage",
+              "line": "Line of internal interaction"
+            },
+            {
+              "name": "Support"
+            }
+          ]
+        }
+      },
+      "x": 0,
+      "y": 0,
+      "w": 1157,
+      "h": 571,
+      "fontSize": 13
+    },
+    {
+      "id": "slip",
+      "label": "Numbered slip",
+      "kind": "chart-note",
+      "icon": "none",
+      "description": "",
+      "parentId": "service",
+      "zoneId": null,
+      "at": {
+        "x": "Drop off",
+        "y": "Evidence"
+      },
+      "x": 213,
+      "y": 97,
+      "w": 156,
+      "h": 48,
+      "fontSize": 13
+    },
+    {
+      "id": "text",
+      "label": "Text: ready to collect",
+      "kind": "chart-note",
+      "icon": "none",
+      "description": "",
+      "parentId": "service",
+      "zoneId": null,
+      "at": {
+        "x": "Fill",
+        "y": "Evidence"
+      },
+      "wrap": true,
+      "x": 589,
+      "y": 94,
+      "w": 156,
+      "h": 53,
+      "fontSize": 13
+    },
+    {
+      "id": "bag",
+      "label": "Labelled bag",
+      "kind": "chart-note",
+      "icon": "none",
+      "description": "",
+      "parentId": "service",
+      "zoneId": null,
+      "at": {
+        "x": "Collect",
+        "y": "Evidence"
+      },
+      "x": 777,
+      "y": 97,
+      "w": 156,
+      "h": 48,
+      "fontSize": 13
+    },
+    {
+      "id": "leaflet",
+      "label": "Leaflet and a refill date",
+      "kind": "chart-note",
+      "icon": "none",
+      "description": "",
+      "parentId": "service",
+      "zoneId": null,
+      "at": {
+        "x": "At home",
+        "y": "Evidence"
+      },
+      "wrap": true,
+      "x": 965,
+      "y": 94,
+      "w": 156,
+      "h": 53,
+      "fontSize": 13
+    },
+    {
+      "id": "hands",
+      "label": "Hands in the prescription",
+      "kind": "chart-note",
+      "icon": "none",
+      "description": "",
+      "parentId": "service",
+      "zoneId": null,
+      "at": {
+        "x": "Drop off",
+        "y": "Customer"
+      },
+      "wrap": true,
+      "x": 213,
+      "y": 179,
+      "w": 156,
+      "h": 53,
+      "fontSize": 13
+    },
+    {
+      "id": "shops",
+      "label": "Shops, or goes home",
+      "kind": "chart-note",
+      "icon": "none",
+      "description": "",
+      "parentId": "service",
+      "zoneId": null,
+      "at": {
+        "x": "Check",
+        "y": "Customer"
+      },
+      "wrap": true,
+      "x": 401,
+      "y": 179,
+      "w": 156,
+      "h": 53,
+      "fontSize": 13
+    },
+    {
+      "id": "collects",
+      "label": "Shows the slip and pays",
+      "kind": "chart-note",
+      "icon": "none",
+      "description": "",
+      "parentId": "service",
+      "zoneId": null,
+      "at": {
+        "x": "Collect",
+        "y": "Customer"
+      },
+      "wrap": true,
+      "x": 777,
+      "y": 179,
+      "w": 156,
+      "h": 53,
+      "fontSize": 13
+    },
+    {
+      "id": "takes",
+      "label": "Takes the medicine",
+      "kind": "chart-note",
+      "icon": "none",
+      "description": "",
+      "parentId": "service",
+      "zoneId": null,
+      "at": {
+        "x": "At home",
+        "y": "Customer"
+      },
+      "wrap": true,
+      "x": 965,
+      "y": 179,
+      "w": 156,
+      "h": 53,
+      "fontSize": 13
+    },
+    {
+      "id": "scan",
+      "label": "Assistant scans it in",
+      "kind": "chart-note",
+      "icon": "none",
+      "description": "",
+      "parentId": "service",
+      "zoneId": null,
+      "at": {
+        "x": "Drop off",
+        "y": "Front of stage"
+      },
+      "wrap": true,
+      "x": 213,
+      "y": 273,
+      "w": 156,
+      "h": 53,
+      "fontSize": 13
+    },
+    {
+      "id": "explains",
+      "label": "Pharmacist explains the dose",
+      "kind": "chart-note",
+      "icon": "none",
+      "description": "",
+      "parentId": "service",
+      "zoneId": null,
+      "at": {
+        "x": "Collect",
+        "y": "Front of stage"
+      },
+      "wrap": true,
+      "x": 777,
+      "y": 264,
+      "w": 156,
+      "h": 71,
+      "fontSize": 13
+    },
+    {
+      "id": "checks",
+      "label": "Pharmacist checks it against the record",
+      "kind": "chart-note",
+      "icon": "none",
+      "description": "",
+      "parentId": "service",
+      "zoneId": null,
+      "at": {
+        "x": "Check",
+        "y": "Back of stage"
+      },
+      "wrap": true,
+      "x": 401,
+      "y": 367,
+      "w": 156,
+      "h": 88,
+      "fontSize": 13
+    },
+    {
+      "id": "fills",
+      "label": "Technician counts and labels",
+      "kind": "chart-note",
+      "icon": "none",
+      "description": "",
+      "parentId": "service",
+      "zoneId": null,
+      "at": {
+        "x": "Fill",
+        "y": "Back of stage"
+      },
+      "wrap": true,
+      "x": 589,
+      "y": 376,
+      "w": 156,
+      "h": 71,
+      "fontSize": 13
+    },
+    {
+      "id": "record",
+      "label": "Patient records",
+      "kind": "chart-note",
+      "icon": "none",
+      "description": "",
+      "parentId": "service",
+      "zoneId": null,
+      "at": {
+        "x": "Check",
+        "y": "Support"
+      },
+      "x": 401,
+      "y": 487,
+      "w": 156,
+      "h": 48,
+      "fontSize": 13
+    },
+    {
+      "id": "stock",
+      "label": "Stock system",
+      "kind": "chart-note",
+      "icon": "none",
+      "description": "",
+      "parentId": "service",
+      "zoneId": null,
+      "at": {
+        "x": "Fill",
+        "y": "Support"
+      },
+      "x": 589,
+      "y": 487,
+      "w": 156,
+      "h": 48,
+      "fontSize": 13
+    },
+    {
+      "id": "till",
+      "label": "Card terminal",
+      "kind": "chart-note",
+      "icon": "none",
+      "description": "",
+      "parentId": "service",
+      "zoneId": null,
+      "at": {
+        "x": "Collect",
+        "y": "Support"
+      },
+      "x": 777,
+      "y": 487,
+      "w": 156,
+      "h": 48,
+      "fontSize": 13
+    },
+    {
+      "id": "reminders",
+      "label": "Refill reminders",
+      "kind": "chart-note",
+      "icon": "none",
+      "description": "",
+      "parentId": "service",
+      "zoneId": null,
+      "at": {
+        "x": "At home",
+        "y": "Support"
+      },
+      "x": 965,
+      "y": 487,
+      "w": 156,
+      "h": 48,
+      "fontSize": 13
+    }
+  ],
+  "edges": [
+    {
+      "id": "e1",
+      "source": "hands",
+      "target": "scan",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate"
+    },
+    {
+      "id": "e2",
+      "source": "scan",
+      "target": "checks",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate"
+    },
+    {
+      "id": "e3",
+      "source": "checks",
+      "target": "record",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate"
+    },
+    {
+      "id": "e4",
+      "source": "checks",
+      "target": "fills",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate"
+    },
+    {
+      "id": "e5",
+      "source": "fills",
+      "target": "stock",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate"
+    },
+    {
+      "id": "e6",
+      "source": "fills",
+      "target": "text",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate"
+    },
+    {
+      "id": "e7",
+      "source": "text",
+      "target": "collects",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate"
+    },
+    {
+      "id": "e8",
+      "source": "collects",
+      "target": "explains",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate"
+    },
+    {
+      "id": "e9",
+      "source": "explains",
+      "target": "till",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate"
+    },
+    {
+      "id": "e10",
+      "source": "reminders",
+      "target": "takes",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate"
+    }
+  ],
+  "meta": {
+    "title": "Picking up a prescription"
+  }
+}

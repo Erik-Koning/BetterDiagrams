@@ -10,14 +10,18 @@
  *   id, title, description, assignees, story points, status, priority, start
  *   and due dates, labels, url, a sprint / epic / parent to group by, and links —
  *   "blocked by" / "depends on" (this waits on those) and "blocks" (those
- *   wait on this), which become prerequisite arrows.
+ *   wait on this), which become prerequisite arrows. From a scheduling tool
+ *   too: percent complete, the baseline's dates, and predecessors that say
+ *   how they hold it back ("3SS+2 days").
  *
  * A status that reads finished becomes the done check, one that reads under
  * way becomes a stage. Nodes come back unplaced; the caller lays them out.
  * Zero dependencies, like every contract module.
  */
+import { MILESTONE_KIND, TASK_DEPENDENCIES, TASK_DEPENDENCY_CODES, TASK_KIND, normalizeProgress, type TaskDependency } from "../tasks";
 import { normalizeDate } from "../timeline";
 import { validateTemplate, type DiagramTemplate, type TaskPriority, type TaskStage } from "../schema";
+import { lookup } from "../lookup";
 
 export interface TaskCsvWarning {
   message: string;
@@ -30,11 +34,16 @@ export interface TaskCsvImport {
   stats: { tasks: number; links: number; groups: number; skipped: number };
 }
 
-/** RFC 4180 reading — quoted fields, doubled quotes, line breaks in quotes — comma or tab separated. */
+/**
+ * RFC 4180 reading — quoted fields, doubled quotes, line breaks in quotes —
+ * separated by commas, tabs, or the semicolons a spreadsheet writes where the
+ * comma is the decimal point.
+ */
 export function parseCsv(text: string): string[][] {
   const body = text.replace(/^\uFEFF/, "");
-  const firstLine = body.slice(0, body.search(/\r?\n/) >= 0 ? body.search(/\r?\n/) : body.length);
-  const sep = (firstLine.match(/\t/g)?.length ?? 0) > (firstLine.match(/,/g)?.length ?? 0) ? "\t" : ",";
+  const firstLine = body.slice(0, body.search(/\r?\n/) >= 0 ? body.search(/\r?\n/) : body.length).replace(/"[^"]*"/g, "");
+  const many = (sep: string) => firstLine.split(sep).length - 1;
+  const sep = [",", "\t", ";"].reduce((best, next) => (many(next) > many(best) ? next : best));
   const rows: string[][] = [];
   let row: string[] = [];
   let field = "";
@@ -68,13 +77,17 @@ export function parseCsv(text: string): string[][] {
 const norm = (h: string) => h.trim().toLowerCase().replace(/\s+/g, " ");
 const COLUMNS: Record<string, RegExp> = {
   id: /^(issue key|key|id|issue id|identifier|number|#|ticket|issue)$/,
-  title: /^(summary|title|name|task|issue title)$/,
+  title: /^(summary|title|name|task|task name|issue title)$/,
   description: /^(description|body|details|notes)$/,
-  assignees: /^(assignee|assignees|owner|owners|assigned to)$/,
+  assignees: /^(assignee|assignees|owner|owners|assigned to|resource names?)$/,
   points: /^(story points?|story point estimate|custom field \(story points?\)|custom field \(story point estimate\)|estimate|points|sp)$/,
   status: /^(status|state|status category)$/,
   priority: /^(priority)$/,
-  due: /^(due date|due|due on|target date|deadline)$/,
+  due: /^(due date|due|due on|target date|deadline|finish|finish date|end|end date)$/,
+  progress: /^(% ?complete|percent complete|% ?done|progress|completion|percent)$/,
+  baselineStart: /^baseline start( date)?$/,
+  baselineDue: /^baseline (finish|due|end)( date)?$/,
+  duration: /^duration$/,
   start: /^(start date|start|start on|starts|begin date|planned start|custom field \(start date\))$/,
   labels: /^(labels?|tags?)$/,
   url: /^(url|link|html url|issue url)$/,
@@ -108,6 +121,13 @@ export function looksLikeTaskCsv(text: string): boolean {
   return roles.has("title") && ["id", "status", "assignees", "points", "blockedBy", "blocks", "priority"].some((r) => roles.has(r));
 }
 
+/** Whether a table's headings are of work at all: what only a task has, or a column of tasks by that name. */
+export function hasTaskColumns(text: string): boolean {
+  const header = parseCsv(text.trimStart().slice(0, 20_000))[0] ?? [];
+  const roles = mapHeader(header);
+  return header.some((h) => /^(task|task name|summary|issue title|title)$/.test(norm(h))) || ["status", "assignees", "points", "blockedBy", "blocks", "priority", "due", "progress", "duration", "start"].some((r) => roles.has(r));
+}
+
 const STAGE_OF = (status: string): { done?: true; stage?: TaskStage } => {
   const s = status.toLowerCase();
   if (/\b(done|closed|complete|completed|resolved|finished|shipped|merged|released|cancel+ed|won'?t (do|fix)|duplicate)\b/.test(s)) return { done: true };
@@ -128,19 +148,43 @@ const PRIORITY_OF = (raw: string): TaskPriority | undefined => {
 
 const MONTHS: Record<string, number> = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
 
-/** A tracker's date: ISO, Jira's "15/Jun/26 12:00 AM", or "Jun 15, 2026". */
-function dateOf(raw: string): string | undefined {
+/** Which of the first two numbers of "2/15/27" is the day. */
+type SlashOrder = "day-first" | "month-first";
+const SLASHED = /^(?:[A-Za-z]{2,9},? )?(\d{1,2})[/.](\d{1,2})[/.](\d{4}|\d{2})(?: |$)/;
+
+/**
+ * How a file writes "2/3/27", told by its other dates: one that can only be
+ * read one way says how all of them are. Undefined where none does, since a
+ * guess would put work on a date nobody wrote.
+ */
+function slashOrder(dates: Iterable<string>): SlashOrder | undefined {
+  for (const raw of dates) {
+    const m = SLASHED.exec(raw.trim());
+    if (m && Number(m[1]) > 12) return "day-first";
+    if (m && Number(m[2]) > 12) return "month-first";
+  }
+  return undefined;
+}
+
+/** A tracker's date: ISO, Jira's "15/Jun/26 12:00 AM", "Jun 15, 2026", or "Mon 6/15/26" where the file says which number is the day. */
+function dateOf(raw: string, order?: SlashOrder): string | undefined {
   const s = raw.trim();
   if (!s) return undefined;
+  const slashed = order && SLASHED.exec(s);
+  if (slashed) {
+    const year = slashed[3]!.length === 2 ? 2000 + Number(slashed[3]) : Number(slashed[3]);
+    const [month, day] = order === "day-first" ? [slashed[2], slashed[1]] : [slashed[1], slashed[2]];
+    return normalizeDate(`${year}-${month}-${day}`);
+  }
   const jira = /^(\d{1,2})\/([A-Za-z]{3})\/(\d{2,4})/.exec(s);
   if (jira) {
-    const month = MONTHS[jira[2]!.toLowerCase()];
+    const month = lookup(MONTHS, jira[2]!.toLowerCase());
     const year = jira[3]!.length === 2 ? 2000 + Number(jira[3]) : Number(jira[3]);
     if (month) return normalizeDate(`${year}-${month}-${jira[1]}`);
   }
   const worded = /^([A-Za-z]{3})[a-z]*\.? (\d{1,2}),? (\d{4})/.exec(s);
   if (worded) {
-    const month = MONTHS[worded[1]!.toLowerCase()];
+    const month = lookup(MONTHS, worded[1]!.toLowerCase());
     if (month) return normalizeDate(`${worded[3]}-${month}-${worded[2]}`);
   }
   return normalizeDate(s);
@@ -151,6 +195,25 @@ const listOf = (raw: string) =>
     .split(/[;,|\n]/)
     .map((v) => v.trim())
     .filter(Boolean);
+
+/** "3FS+2 days", "design SS-1w": the task, how it waits, and for how many days. */
+const PREDECESSOR = /^(.*?)\s*(FS|SS|FF|SF)?\s*(?:([+-])\s*(\d+(?:\.\d+)?)\s*e?(d|days?|w|wks?|weeks?)?)?$/;
+const DEPENDENCY_OF: Readonly<Record<string, TaskDependency>> = Object.fromEntries(TASK_DEPENDENCIES.map((kind) => [TASK_DEPENDENCY_CODES[kind], kind]));
+
+interface Held {
+  ref: string;
+  dependency?: TaskDependency;
+  lag?: number;
+}
+
+/** What a row's predecessor says, once its name alone is known not to be a task's. */
+function heldBy(text: string): Held {
+  const m = PREDECESSOR.exec(text);
+  if (!m?.[1] || (!m[2] && !m[4])) return { ref: text };
+  const days = m[4] ? Math.round(Number(m[4]) * (m[5]?.startsWith("w") ? 7 : 1)) * (m[3] === "-" ? -1 : 1) : 0;
+  const kind = m[2] && DEPENDENCY_OF[m[2]];
+  return { ref: m[1], ...(kind && kind !== "finish-start" ? { dependency: kind } : {}), ...(days ? { lag: days } : {}) };
+}
 
 const slug = (s: string) =>
   s
@@ -184,6 +247,24 @@ export function importTaskCsv(text: string, opts: TaskCsvOptions = {}): TaskCsvI
   const idOfKey = new Map<string, string>();
   const pending: Array<{ id: string; blockedBy: string[]; blocks: string[]; line: number }> = [];
   let skipped = 0;
+  const DATES = ["start", "due", "baselineStart", "baselineDue"];
+  const order = slashOrder(rows.slice(1).flatMap((row) => DATES.flatMap((role) => cells(row, role))));
+  /** A row's date in one of its columns, and a warning when it can't be read. */
+  const readDate = (row: string[], role: string, what: string, line: number) => {
+    const raw = first(row, role);
+    const date = dateOf(raw, order);
+    if (raw && !date && !/^(na|n\/a|-|none)$/i.test(raw)) warnings.push({ message: `Couldn't read the ${what} "${raw}"`, line });
+    return date;
+  };
+  // A scheduling tool's "Milestone" column says yes or no; a tracker's names one, and groups by it.
+  const flagAt = header.findIndex((h, i) => {
+    const said = norm(h) === "milestone" ? rows.slice(1).map((row) => (row[i] ?? "").trim()).filter(Boolean) : [];
+    return said.length > 0 && said.every((v) => /^(yes|no|true|false)$/i.test(v));
+  });
+  if (flagAt >= 0) roles.set("group", (roles.get("group") ?? []).filter((i) => i !== flagAt));
+  const read = new Set([...[...roles.values()].flat(), flagAt]);
+  const left = [...new Set(header.filter((h, i) => h.trim() && !read.has(i) && rows.slice(1).some((row) => row[i]?.trim())).map((h) => h.trim()))];
+  if (left.length) warnings.push({ message: `${left.length === 1 ? "A column" : `${left.length} columns`} a task has no place for: ${left.slice(0, 8).join(", ")}${left.length > 8 ? ", …" : ""}` });
 
   rows.slice(1).forEach((row, i) => {
     const line = i + 2;
@@ -216,24 +297,31 @@ export function importTaskCsv(text: string, opts: TaskCsvOptions = {}): TaskCsvI
     const pointsRaw = first(row, "points");
     const points = pointsRaw ? Number(pointsRaw) : NaN;
     const status = first(row, "status");
-    const due = dateOf(first(row, "due"));
-    if (first(row, "due") && !due) warnings.push({ message: `Couldn't read the due date "${first(row, "due")}"`, line });
-    const start = dateOf(first(row, "start"));
-    if (first(row, "start") && !start) warnings.push({ message: `Couldn't read the start date "${first(row, "start")}"`, line });
+    const due = readDate(row, "due", "due date", line);
+    const start = readDate(row, "start", "start date", line);
+    const agreedStart = readDate(row, "baselineStart", "baseline start", line);
+    const agreedDue = readDate(row, "baselineDue", "baseline finish", line);
+    const progress = normalizeProgress(first(row, "progress").replace(/\s*%$/, "") || undefined);
+    const milestone = (flagAt >= 0 && /^(yes|true)$/i.test((row[flagAt] ?? "").trim())) || /^0(\.0+)?\s*(d|days?|hrs?|h)?\??$/i.test(first(row, "duration"));
+    // Finished by its status, or by there being nothing left of it.
+    const state = STAGE_OF(status);
+    const done = !milestone && (state.done || progress === 100);
     nodes.push({
       id,
       label: title,
-      kind: "task",
+      kind: milestone ? MILESTONE_KIND : TASK_KIND,
       x: 0,
       y: 0,
       parentId,
       ...(first(row, "description") ? { description: first(row, "description") } : {}),
       ...(cells(row, "assignees").length ? { assignees: cells(row, "assignees").flatMap(listOf) } : {}),
       ...(Number.isFinite(points) && points >= 0 ? { storyPoints: points } : {}),
-      ...STAGE_OF(status),
+      ...(done ? { done: true } : milestone ? {} : state),
+      ...(!milestone && !done && progress ? { progress } : {}),
       ...(PRIORITY_OF(first(row, "priority")) ? { priority: PRIORITY_OF(first(row, "priority")) } : {}),
       ...(due ? { date: due } : {}),
-      ...(start ? { startDate: start } : {}),
+      ...(start && !milestone ? { startDate: start } : {}),
+      ...(agreedDue || agreedStart ? { baseline: { ...(agreedStart ? { startDate: agreedStart } : {}), ...(agreedDue ? { date: agreedDue } : {}) } } : {}),
       ...(cells(row, "labels").length ? { tags: cells(row, "labels").flatMap(listOf) } : {}),
       ...(first(row, "url") ? { url: first(row, "url") } : {}),
     });
@@ -242,17 +330,20 @@ export function importTaskCsv(text: string, opts: TaskCsvOptions = {}): TaskCsvI
 
   // Links last, once every key is known: "blocked by X" is X → this, "blocks Y" is this → Y.
   const edges: Array<Record<string, unknown>> = [];
-  const seen = new Set<string>();
-  const link = (source: string, target: string) => {
+  const seen = new Map<string, Record<string, unknown>>();
+  const link = (source: string, target: string, how: Omit<Held, "ref"> = {}) => {
     const pair = `${source}\u0000${target}`;
-    if (source === target || seen.has(pair)) return;
-    seen.add(pair);
-    edges.push({ id: `${source}--${target}`, source, target });
+    if (source === target) return;
+    // Named twice, in a column of open blockers and one of predecessors: one line, with all that either says.
+    const edge = seen.get(pair) ?? { id: `${source}--${target}`, source, target };
+    if (!seen.has(pair)) edges.push(edge);
+    seen.set(pair, Object.assign(edge, how));
   };
   for (const p of pending) {
     for (const ref of p.blockedBy) {
-      const from = idOfKey.get(ref.toLowerCase());
-      if (from) link(from, p.id);
+      const { ref: name, ...how } = idOfKey.has(ref.toLowerCase()) ? { ref } : heldBy(ref);
+      const from = idOfKey.get(name.toLowerCase());
+      if (from) link(from, p.id, how);
       else warnings.push({ message: `"${ref}" isn't in this export — that link was left out`, line: p.line });
     }
     for (const ref of p.blocks) {
@@ -262,10 +353,18 @@ export function importTaskCsv(text: string, opts: TaskCsvOptions = {}): TaskCsvI
     }
   }
 
-  const template = validateTemplate({ version: 1, meta: { title: opts.title ?? "Imported tasks" }, nodes, edges });
+  // The baseline as a whole ends when the last of its dates is; when it was set, the file doesn't say.
+  const agreed = nodes.flatMap((n) => Object.values((n.baseline ?? {}) as Record<string, string>)).sort();
+  const template = validateTemplate({
+    version: 1,
+    meta: { title: opts.title ?? "Imported tasks" },
+    nodes,
+    edges,
+    ...(agreed.length ? { settings: { baseline: { set: agreed[0], finish: agreed[agreed.length - 1] } } } : {}),
+  });
   return {
     template,
     warnings,
-    stats: { tasks: template.nodes.filter((n) => n.kind === "task").length, links: template.edges.length, groups: groups.size, skipped },
+    stats: { tasks: template.nodes.filter((n) => n.kind === TASK_KIND || n.kind === MILESTONE_KIND).length, links: template.edges.length, groups: groups.size, skipped },
   };
 }

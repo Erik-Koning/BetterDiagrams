@@ -2,8 +2,8 @@
 
 Open a Better Diagrams architecture or sequence diagram — the JSON a repo keeps beside its
 code — in the same editor as the web app and the `better-diagrams` command: the same studio,
-the same styling, the same default view (marketing cards, no minimap). Light or dark follows
-VS Code's colour theme, or pick one (see **The Settings menu**). The AI panel draws and edits
+the same styling, the same default view (marketing cards, no minimap). It wears
+VS Code's own colours, or plain light or dark (see **The Settings menu**). The AI panel draws and edits
 with VS Code's own language models, and agents get the format and a check of what they wrote
 (see **AI** and **Agents**).
 
@@ -28,7 +28,8 @@ from crossing first and running one way second, reading left to right unless the
 plainly the better picture. Under it in the menu: **Priority** (fewer crossings or one direction),
 **Method** and **Direction**. **Layout panel…** scores the picture, says what's behind the score,
 polishes it, and shows the other arrangements to pick from; **Reset** puts the layout choices back
-to their defaults. The choice is stored in the file (`settings.arrange`, `settings.directed`,
+to their defaults. **Ask the AI…**, where VS Code has a language model, has it read the names and say what
+should stand where, and shows that beside Best fit for you to pick from. The choice is stored in the file (`settings.arrange`, `settings.directed`,
 `settings.layout`), so the next Tidy, the web app and `bd-layout` arrange it the same way.
 
 ## Opening a diagram
@@ -72,13 +73,18 @@ To make it the default for a folder's diagrams, map them in your settings:
   edited.
 
 Exports (PNG, SVG, PDF, HTML, Mermaid, …) ask where to save, beside the diagram to begin with.
+**Better Diagrams: Export Diagram…**, in the palette and on a diagram in the Explorer, writes every format but the
+pictures without opening it.
 A node linked with `file:Name` opens the diagram called that in the same folder (`Name.json`,
 `name.json` as the web app names it, or one titled `Name`).
 
 Where the web app opens a new workspace file, VS Code asks where to write one and opens it: an
 import into a diagram that already has things in it, a sequence started from the welcome
 screen, **Derive sequence**. **Import › Open file…** is VS Code's open dialog: a diagram opens in
-its own tab, anything else (SQL, CSV, draw.io…) is read in. **Better Diagrams: Show JSON**
+its own tab, anything else (Mermaid, BPMN, an ArchiMate model's exchange file, SQL, CSV…) is read in. **Better Diagrams: Import Diagram…** does the
+same from the palette, and on a Mermaid, PlantUML, BPMN, DBML, Prisma, SQL, CSV or Markdown file in the Explorer. A page
+with several diagrams, or a model with several views, asks which; each becomes a file beside it. What couldn't be brought is a click away. A CSV of numbers (incidents, cost, coverage)
+isn't a diagram: it asks which one it is about, and puts them on its boxes for Hotspots. **Better Diagrams: Show JSON**
 (**⌘L**) opens the text beside the diagram, and what's selected on the canvas is lit in it.
 
 The canvas's shortcuts that VS Code also binds stay the canvas's while it has focus: **⌘K**
@@ -122,7 +128,7 @@ plus the diagram's **Checks**.
   `vscode.lm.invokeTool`) get these tools, which they use unasked or when you name them:
   - `#betterDiagramsSchema`: the format. It takes `kind` (`architecture`, `tasks` or
     `sequence`), `clouds` (`aws`, `azure`, `gcp`: their component kinds join the vocabulary),
-    `methods` (`idef0`, `dfd`, `archimate`, `uml`…: the elements and lines of that notation),
+    `methods` (`bpmn`, `idef0`, `dfd`, `archimate`, `uml`…: the elements and lines of that notation),
     `geometry: false` (no positions; the editor lays it out) and `file`: an existing diagram,
     which tailors the format to its kind and the clouds and methods it uses. Its answer goes to the agent
     only: the chat shows the call, not the prompt.
@@ -139,19 +145,25 @@ plus the diagram's **Checks**.
     Undo takes back. `scope: "all"` arranges the whole diagram: Best fit, which keeps a
     placement that already measures well, or the `mode` named (`flow`, `untangle`, `directed`,
     `roadmap`, `context-map`), which is recorded so Tidy keeps it. With `rows` it is arranged as the
-    agent says: which boxes stand beside which, row by row, and the editor works out the rest. `scope: "new"` places only the boxes in `ids`,
+    agent says: which boxes stand beside which, row by row, and the editor works out the rest; `untangle` puts the boxes side by side in the order
+    that crosses fewest lines. `scope: "new"` places only the boxes in `ids`,
     and any with no position, beside what they're wired to; nothing else moves. `scope: "polish"`
     keeps the arrangement and fixes it by the smallest moves.
   - `#betterDiagramsRender`: a picture of a `file` for the agent to look at, or of the inside of one
     box (`level`), light or dark. It needs Chrome, Edge, Chromium or Brave on the machine, and a VS Code
     and a model that take pictures; without them the agent is told to go by `#betterDiagramsValidate` instead.
   - `#betterDiagramsCompare`: the same `file` arranged up to four ways on one sheet, the agent's own
-    `rows` first, for it to choose by eye. It changes nothing.
+    `rows` first, as given and untangled, for it to choose by eye. It changes nothing.
   - `#betterDiagramsBuild`: builds up a `file`'s hierarchy by box id, the way the hierarchy view
     does: add a box beside another or below it, move a box under another, reorder siblings,
-    connect two boxes, group some, or add an indented outline under a box. Each new or moved box
-    is placed beside what it hangs from and nothing else moves. The steps apply as one edit, all
+    connect two boxes, set a new box into a line, group some, add an indented outline under a box,
+    draw a box open with what is inside it or closed again, or put boxes inside another. Each new or moved box is placed
+    beside what it hangs from and nothing else moves. The steps apply as one edit, all
     or none, and a step that can't be done says why.
+
+  - `#betterDiagramsImport`: makes a diagram of a `file` in another format, or of `text` in one, and says what couldn't
+    be brought. `#betterDiagramsExport`: a diagram `as` Mermaid, BPMN, an ArchiMate model, SQL, DBML and the rest, for the agent to read or
+    written `to` a file. Neither writes over a file unless told to.
 
   How much an agent arranges depends on how settled the diagram is. A diagram it has just made
   is its own to lay out whole. Once the arrange tool has laid one out, a change is most likely a
@@ -173,11 +185,29 @@ plus the diagram's **Checks**.
   A script can skip the questions:
   `executeCommand("betterDiagrams.addAgentInstructions", { clouds, methods, target, pointers })`.
 
+To have the diagram in the chat itself, add the server to the workspace, in `.vscode/mcp.json`:
+
+```json
+{
+  "servers": {
+    "better-diagrams": {
+      "type": "stdio",
+      "command": "npx",
+      "args": ["-y", "@mosphere/better-diagrams", "mcp", "${workspaceFolder}"]
+    }
+  }
+}
+```
+
+The agent then shows you a diagram inside the chat, to search and open level by level. **Edit** there opens the file in
+a tab of this extension, and the chat follows what you save. The server's tools are the same as the ones above under
+other names: switch one of the two sets off in the chat's tool picker.
+
 ## Settings
 
 | Setting | Default | |
 |---|---|---|
-| `betterDiagrams.theme` | `auto` | `auto` follows VS Code's light or dark; `light` or `dark` pins one. |
+| `betterDiagrams.theme` | `auto` | `auto` wears VS Code's own colours: its panels, text, borders and accent, moved only where they couldn't be read. `light` or `dark` pins a plain one. Exported pictures are plain light or dark either way. |
 | `betterDiagrams.presentation` | `marketing` | `marketing` (bigger type and icons, tucked-away labels) or `technical`. |
 | `betterDiagrams.gradients` | `false` | Marketing's gradients, or one flat coat per card, on screen and in picture exports. |
 | `betterDiagrams.minimap` | `false` | The overview in the canvas corner. |

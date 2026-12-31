@@ -21,6 +21,12 @@ import { approxTextWidth, wrapText } from "./text";
  *   circle-bold    — where it ends: a heavy ring round a dot
  *   circle-double  — something that happens on the way: two rings
  *   diamond-cross / -plus / -ring — a gateway: one path, every path, any of them
+ *   circle-heavy   — a process model's end: a heavy ring, empty, or round an icon
+ *   diamond-event / -star — a gateway: whichever happens first, a rule of its own
+ *   heavy          — a step defined elsewhere and called: a box with a heavy border
+ *   bracket        — a remark: words beside a bracket, and no box
+ *   dot            — a solid ring: a junction that waits for every line into it
+ *   square         — a small box on a bigger one's edge: a port
  *
  * and the ones the methods of methods.ts draw with:
  *
@@ -51,6 +57,13 @@ export const NODE_SHAPES = [
   "diamond-cross",
   "diamond-plus",
   "diamond-ring",
+  "circle-heavy",
+  "diamond-event",
+  "diamond-star",
+  "heavy",
+  "bracket",
+  "dot",
+  "square",
   "ellipse",
   "store",
   "folder",
@@ -67,12 +80,12 @@ export type NodeShape = (typeof NODE_SHAPES)[number];
 
 /** A diamond, marked or not: a line meets it at one of its four points. */
 export function isDiamondShape(shape: NodeShape | undefined): boolean {
-  return shape === "diamond" || shape === "diamond-cross" || shape === "diamond-plus" || shape === "diamond-ring";
+  return shape === "diamond" || shape === "diamond-cross" || shape === "diamond-plus" || shape === "diamond-ring" || shape === "diamond-event" || shape === "diamond-star";
 }
 
 /** A ring of any weight. */
 export function isCircleShape(shape: NodeShape | undefined): boolean {
-  return shape === "circle" || shape === "circle-bold" || shape === "circle-double";
+  return shape === "circle" || shape === "circle-bold" || shape === "circle-double" || shape === "circle-heavy" || shape === "dot";
 }
 
 /** A fault tree's gate. */
@@ -86,7 +99,7 @@ export function isGateShape(shape: NodeShape | undefined): boolean {
  * along the side, as on a box, they would end in thin air.
  */
 export function isPointedShape(shape: NodeShape | undefined): boolean {
-  return isDiamondShape(shape) || isCircleShape(shape) || isGateShape(shape);
+  return isDiamondShape(shape) || isCircleShape(shape) || isGateShape(shape) || shape === "square";
 }
 
 /**
@@ -95,7 +108,7 @@ export function isPointedShape(shape: NodeShape | undefined): boolean {
  * (`captionLines`) and is never made to fit inside.
  */
 export function isGlyphShape(shape: NodeShape | undefined): boolean {
-  return isCircleShape(shape) || isGateShape(shape) || (isDiamondShape(shape) && shape !== "diamond") || shape === "icon";
+  return isCircleShape(shape) || isGateShape(shape) || (isDiamondShape(shape) && shape !== "diamond") || shape === "icon" || shape === "square";
 }
 
 /**
@@ -242,6 +255,8 @@ export function shapeInsets(shape: NodeShape, w: number, h: number): ShapeInsets
     case "diamond-cross":
     case "diamond-plus":
     case "diamond-ring":
+    case "diamond-event":
+    case "diamond-star":
       return { top: h * 0.16, bottom: h * 0.16, inline: w * 0.18 };
     case "document":
       // The wave dips into the box on one side of its foot.

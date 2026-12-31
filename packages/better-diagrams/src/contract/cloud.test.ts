@@ -8,14 +8,18 @@ import {
   buildCloudPromptSections,
   cloudKindIds,
   cloudResources,
+  CLOUD_KIND_ICONS,
 } from "./cloud";
+import { closeToCard } from "./nesting";
+import { cardKindOf } from "./open-frames";
+import { CONTAINER_KINDS, ICON_NAMES, validateTemplate } from "./schema";
 
 describe("CLOUD_COMPONENTS", () => {
   it("ships the curated component counts per cloud", () => {
     // Deliberate pins — growing a pack should be a conscious edit here too.
-    expect(CLOUD_COMPONENTS.aws).toHaveLength(11);
-    expect(CLOUD_COMPONENTS.azure).toHaveLength(16);
-    expect(CLOUD_COMPONENTS.gcp).toHaveLength(15);
+    expect(CLOUD_COMPONENTS.aws).toHaveLength(24);
+    expect(CLOUD_COMPONENTS.azure).toHaveLength(25);
+    expect(CLOUD_COMPONENTS.gcp).toHaveLength(25);
   });
 
   it("prefixes every id with its provider, uniquely across clouds", () => {
@@ -26,6 +30,37 @@ describe("CLOUD_COMPONENTS", () => {
         expect(component.id.startsWith(`${provider}-`)).toBe(true);
       }
     }
+  });
+
+  it("gives every cloud something of every role, and every kind an icon the editor has", () => {
+    const roles = (provider: (typeof CLOUD_PROVIDER_IDS)[number]) => [...new Set(CLOUD_COMPONENTS[provider].map((c) => c.role))].sort();
+    expect(roles("azure")).toEqual(roles("aws"));
+    expect(roles("gcp")).toEqual(roles("aws"));
+    for (const kind of cloudKindIds(CLOUD_PROVIDER_IDS)) expect(ICON_NAMES as readonly string[], kind).toContain(CLOUD_KIND_ICONS[kind]);
+  });
+
+  it("gives a box its kind's icon when the file names none, and leaves one that says none bare", () => {
+    const doc = validateTemplate({
+      version: 1,
+      nodes: [
+        { id: "a", label: "Resize", kind: "aws-lambda" },
+        { id: "b", label: "Net", kind: "aws-vpc-frame" },
+        { id: "c", label: "Shop", kind: "archimate-application-component" },
+        { id: "d", label: "Bare", kind: "aws-lambda", icon: "none" },
+        { id: "e", label: "Plain", kind: "service" },
+        { id: "f", label: "Wrong", kind: "aws-lambda", icon: "lamda" },
+      ],
+      edges: [],
+    });
+    expect(doc.nodes.map((n) => n.icon)).toEqual(["bolt", "branch", "puzzle", "none", "none", "none"]);
+  });
+
+  it("draws a network round what runs in it, and closes it to one box", () => {
+    const doc = validateTemplate({ version: 1, nodes: [{ id: "net", label: "Shop network", kind: "aws-vpc-frame" }, { id: "db", label: "Orders", kind: "aws-rds", parentId: "net" }], edges: [] });
+    expect(CONTAINER_KINDS).toContain("aws-vpc-frame");
+    expect(doc.nodes.find((n) => n.id === "db")!.parentId).toBe("net");
+    expect(closeToCard(doc, "net")!.template.nodes.find((n) => n.id === "net")!.kind).toBe("aws-vpc");
+    expect(buildCloudPromptSections(["aws"])).toContain("aws-vpc-frame, aws-subnet-frame");
   });
 
   it("gives every cloud a model service — the packs stay comparable", () => {
@@ -53,7 +88,10 @@ describe("cloudKindIds", () => {
     expect(ids[0]).toBe("aws-lambda");
     expect(ids).toContain("gcp-pubsub");
     expect(ids).toContain("gcp-vertex-ai");
-    expect(ids).toHaveLength(CLOUD_COMPONENTS.aws.length + CLOUD_COMPONENTS.gcp.length);
+    // Each kind, and the frame of each that is drawn round what runs in it.
+    const frames = ids.filter((id) => cardKindOf(id));
+    expect(frames).toEqual(["aws-eks-frame", "aws-ecs-frame", "aws-vpc-frame", "aws-subnet-frame", "gcp-gke-frame", "gcp-vpc-frame", "gcp-subnet-frame"]);
+    expect(ids).toHaveLength(CLOUD_COMPONENTS.aws.length + CLOUD_COMPONENTS.gcp.length + frames.length);
     expect(ids.some((id) => id.startsWith("azure-"))).toBe(false);
   });
 

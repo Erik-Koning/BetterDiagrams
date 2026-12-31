@@ -1,3 +1,4 @@
+import { OPENING_KINDS, frameKindOf } from "../contract/open-frames";
 import { describe, expect, it } from "vitest";
 import { createRegistry as resolveRegistry } from "./create-registry";
 import { kindDef, iconPaths, providerDef, registryValidateOptions, zoneFill, zoneInk } from "./registry-types";
@@ -111,7 +112,7 @@ describe("resolveRegistry", () => {
   it("returns the built-ins when given nothing", () => {
     const r = resolveRegistry();
     expect(r.kindOrder).toContain("service");
-    expect(r.containerKinds).toEqual(["group", "lane"]);
+    expect(r.containerKinds).toEqual(["group", "lane", "chart", ...OPENING_KINDS.map((kind) => frameKindOf(kind)!)].sort((a, b) => r.kindOrder.indexOf(a) - r.kindOrder.indexOf(b)));
     expect(r.annotationKinds).toEqual(["text"]);
     expect(r.exporterOrder).toContain("png");
   });
@@ -164,6 +165,7 @@ describe("resolveRegistry", () => {
       "subprocess",
       "document",
       "state",
+      "state-frame",
       "start",
       "end",
       "event",
@@ -171,6 +173,7 @@ describe("resolveRegistry", () => {
       "parallel",
       "inclusive",
       "lane",
+      "chart",
       "task",
       "milestone",
       "metric",
@@ -220,7 +223,7 @@ describe("resolveRegistry", () => {
   });
 
   it("falls back to a neutral definition for an unregistered kind", () => {
-    expect(kindDef(resolveRegistry(), "never-registered").label).toBe("Node");
+    expect(kindDef(resolveRegistry(), "never-registered").label).toBe("never-registered");
   });
 
   it("registers a custom exporter and lists it after the built-ins", () => {

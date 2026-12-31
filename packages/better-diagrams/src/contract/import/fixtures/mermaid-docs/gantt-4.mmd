@@ -1,0 +1,16 @@
+gantt
+    title Shift timeline
+    dateFormat HH:mm
+    axisFormat %H:%M
+    tickInterval 15minute
+    todayMarker off
+    Initial milestone : milestone, m1, 17:49, 2m
+    Oven preheat      : vert, v1, 17:30, 2m
+    Task A : 10m
+    Task B : 5m
+    Final milestone : milestone, m2, 18:08, 4m
+    Final vert : vert, v2, 17:58, 4m
+    Lock up : active, lock, after m2, 3m
+    click m1 href "https://example.com/shift"
+    click lock call checkLock(lock)
+    %% comment at end

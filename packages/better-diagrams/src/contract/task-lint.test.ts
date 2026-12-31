@@ -31,6 +31,22 @@ describe("plan checks", () => {
     expect(byRule(f, "task-due-before-prereq")).toMatchObject([{ nodeIds: ["ui", "api"] }]);
   });
 
+  it("measure a due date by how the line waits, and for how long", () => {
+    const due = (edge: Record<string, unknown>, date = "2026-07-10") =>
+      byRule(
+        run({
+          nodes: [task("a", { startDate: "2026-07-01", date: "2026-07-20" }), task("b", { date })],
+          edges: [{ id: "1", source: "a", target: "b", ...edge }],
+        }),
+        "task-due-before-prereq",
+      ).map((x) => x.message);
+    expect(due({})).toEqual(['"B" is due 2026-07-10 but waits on "A", due 2026-07-20']);
+    expect(due({ dependency: "start-start" })).toEqual([]);
+    expect(due({ dependency: "start-start", lag: 14 })).toEqual(['"B" is due 2026-07-10 but waits on "A", which starts 2026-07-01, and 14 days more']);
+    expect(due({ lag: 3 }, "2026-07-22")).toEqual(['"B" is due 2026-07-22 but waits on "A", due 2026-07-20, and 3 days more']);
+    expect(due({ lag: -10 })).toEqual([]);
+  });
+
   it("flag open work that starts after it is due", () => {
     const f = run({
       nodes: [

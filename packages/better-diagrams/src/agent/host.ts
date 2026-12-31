@@ -33,6 +33,8 @@ export interface AgentHost extends AgentDocuments {
     confirm: string;
     /** Whether the person has an Undo that takes a tool's change back in one step. */
     undo: boolean;
+    /** How a table of numbers is given its diagram, in a sentence of its own. Default: as the tools' `into`. */
+    into?: string;
   };
 }
 

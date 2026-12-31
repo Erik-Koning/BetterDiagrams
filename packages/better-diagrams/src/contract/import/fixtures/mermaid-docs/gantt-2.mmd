@@ -1,0 +1,28 @@
+gantt
+    title Croissant line
+    dateFormat YYYY-MM-DD
+    section Sourcing
+    Butter order     :done, butter, 2026-01-05, 2026-01-08
+    Flour order      :flour, 2026-01-05, 3d
+    Oven delivery    :oven, after butter, 1w
+    Oven tests       :crit, active, ovtest, after butter flour oven, 2d
+    Fresh cream      :crit, done, cream, 2026-01-12, 24h
+    Milk trial       :cream2, 2026-01-12, 1.5d
+    Ms duration      :ms1, 2026-01-14, 500ms
+    Second duration  :s1, 2026-01-14, 30s
+    Minute duration  :m1, 2026-01-14, 45m
+    Hour duration    :h1, 2026-01-14, 4h
+    Month duration   :mo1, 2026-01-14, 1M
+    Year duration    :y1, 2026-01-14, 1y
+    Invalid duration :bad, 2026-01-14, 3dX
+    Bare duration    :5d
+    Bare end date    :2026-02-01
+    section Opening
+    Clean counters   :clean, 2026-02-02, until opening
+    Shelves          :shelf, after clean, until opening
+    Stock proof      :until opening
+    Start until      :2026-02-03, until opening
+    After end        :after shelf, 2026-02-10
+    After length     :after shelf, 3d
+    Length only      :2026-02-11, 2d
+    Opening day      :milestone, opening, 2026-02-14, 0d

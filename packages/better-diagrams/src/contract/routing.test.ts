@@ -898,6 +898,22 @@ describe("lines that share a side enter it side by side (lineEndSlots)", () => {
     expect(slots.get("out2")).toMatchObject({ startSide: "bottom" });
     expect(slots.get("in")).toMatchObject({ endSide: "bottom" });
   });
+
+  it("meets a wide bottom clear of the name tags that hang from its left", () => {
+    const d = model([box("wide", 300, 0, 500, 76), box("under", 60, 260)], [line("up", "under", "wide", { end: { side: "bottom" } }), line("own", "under", "wide")]);
+    const plain = nodeOf(d);
+    const at = (tags?: number) => {
+      const slot = lineEndSlots([d.edges[1]], (id) => ({ ...plain(id)!, box: boxOf(d, id), ...(id === "wide" ? { tags } : {}) })).get("own")!;
+      expect(slot.endSide).toBe("bottom");
+      return slot.end!;
+    };
+    // Heading for the left corner, it stops just past the tags; without any, at the corner.
+    expect(at() * 500).toBeLessThan(40);
+    expect(at(60) * 500).toBeGreaterThan(60);
+    expect(at(60) * 500).toBeLessThan(90);
+    // Tags all the way along leave nowhere better: it goes where it was heading.
+    expect(at(495)).toBeCloseTo(at(), 6);
+  });
 });
 
 describe("lines that land on one row land side by side, whatever the table is called", () => {

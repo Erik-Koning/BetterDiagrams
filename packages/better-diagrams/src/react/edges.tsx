@@ -23,6 +23,7 @@
  *   - on a selected edge, drag an endpoint to pin where it attaches — or drop
  *     it on another node to re-attach the edge there
  */
+import { aimedOnChart } from "../contract/charts";
 import { kindDef, type ResolvedRegistry } from "./registry-types";
 import { memo, useCallback, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
 import {
@@ -40,12 +41,11 @@ import {
 import {
   anchorFromPoint,
   crowsFootPath,
+  dashedStroke,
   edgeGeometryFor,
   edgeHeadPath,
-  endLabelInset,
   nearestTOnCurve,
   strokePath,
-  tAtDistance,
   type Box,
   type EdgeGeometry,
   type EdgePathSpec,
@@ -62,13 +62,17 @@ import {
   type DiagramEdgeData,
   type DiagramNodeData,
   type EndSlots,
+  type LayoutEnds,
   type Notation,
+  descriptionOverRows,
 } from "../contract/schema";
 import { sidesMeant } from "../contract/relations";
-import { END_BADGE_FONT, badgeDepth, endInset, glyphPlace, lineEndMarks, placeEndBadge, sideOfEnd, type PlacedBadge } from "../contract/line-ends";
+import { END_BADGE_FONT, endInset, endTextPlace, glyphPlace, lineEndMarks, placeEndBadge, type PlacedBadge } from "../contract/line-ends";
 import { topDropTarget } from "./dangling";
 import { isBundleEdge } from "./studio-utils";
 import { formatDiagramDate } from "../contract/timeline";
+import { lineNote, nameTagsReach } from "../contract/tasks";
+import { lineThreats, threatMark } from "../contract/threats";
 import { edgeRuleStroke } from "./rule-style";
 import { useStudio } from "./context";
 import { edgeLabelLayout } from "./shapes";
@@ -160,15 +164,16 @@ const LABEL_LAYER_STYLE: CSSProperties = {
  */
 const endSlotsCache = new WeakMap<
   NodesStore["nodes"],
-  { edges: EdgesStore["edges"]; notation: Notation | undefined; slots: Map<string, EndSlots> }
+  { edges: EdgesStore["edges"]; notation: Notation | undefined; sharing: LayoutEnds | undefined; slots: Map<string, EndSlots> }
 >();
 function endSlotsOf(
   { nodes, nodeLookup }: NodesStore,
   { edges }: EdgesStore,
   notation: Notation | undefined,
+  sharing: LayoutEnds | undefined,
 ): Map<string, EndSlots> {
   const hit = endSlotsCache.get(nodes);
-  if (hit && hit.edges === edges && hit.notation === notation) return hit.slots;
+  if (hit && hit.edges === edges && hit.notation === notation && hit.sharing === sharing) return hit.slots;
   const nodeOf = (id: string) => {
     const node = nodeLookup.get(id);
     if (!node || node.hidden) return undefined;
@@ -176,8 +181,9 @@ function endSlotsOf(
     const { x, y } = node.internals.positionAbsolute;
     return {
       fields: data?.fields,
-      description: data?.description,
+      description: data && descriptionOverRows(data),
       box: { x, y, width: node.measured?.width ?? 0, height: node.measured?.height ?? 0 },
+      tags: data && nameTagsReach(data),
     };
   };
   const slots = lineEndSlots(
@@ -195,6 +201,7 @@ function endSlotsOf(
               startField: data?.startField,
               endField: data?.endField,
               points: data?.points,
+              relation: data?.relation,
               direction: data?.direction,
               startHead: data?.startHead,
               endHead: data?.endHead,
@@ -205,7 +212,7 @@ function endSlotsOf(
               label: data?.label,
               labelAlign: data?.labelAlign,
               tech: data?.tech,
-              date: data?.date,
+              date: data && lineNote(data),
               seq: data?.seq,
               hush: data?.hush,
             },
@@ -219,8 +226,9 @@ function endSlotsOf(
           (id) => nodeOf(id)?.box,
         )
       : undefined,
+    sharing,
   );
-  endSlotsCache.set(nodes, { edges, notation, slots });
+  endSlotsCache.set(nodes, { edges, notation, sharing, slots });
   return slots;
 }
 
@@ -232,7 +240,7 @@ const NO_SLOTS: EndSlots = {};
  * is a primitive, so they are the same object for as long as none of it
  * changes — an edge the pass left alone never re-renders for it.
  */
-function useEndSlots(id: string, notation: Notation | undefined): EndSlots {
+function useEndSlots(id: string, notation: Notation | undefined, sharing: LayoutEnds | undefined): EndSlots {
   const { nodesStore, edgesStore } = useReactFlowStoreApi();
   const subscribe = useCallback(
     (onChange: () => void) => {
@@ -245,12 +253,15 @@ function useEndSlots(id: string, notation: Notation | undefined): EndSlots {
     },
     [nodesStore, edgesStore],
   );
-  const select = useShallow(() => endSlotsOf(nodesStore.getState(), edgesStore.getState(), notation).get(id) ?? NO_SLOTS);
+  const select = useShallow(() => endSlotsOf(nodesStore.getState(), edgesStore.getState(), notation, sharing).get(id) ?? NO_SLOTS);
   const read = () => select(undefined);
   return useSyncExternalStore(subscribe, read, read);
 }
 
 /** The outline a line's end meets: a node's own, or none for one drawn as an icon and a name. */
+/** What a node on the canvas is worth, and the chart it is on. */
+const chartPlace = (node: { data: unknown; parentId?: string } | undefined) => node && { at: (node.data as DiagramNodeData).at, parentId: node.parentId };
+
 const shapeOf = (registry: ResolvedRegistry, data: DiagramNodeData | undefined) =>
   data?.brief ? undefined : kindDef(registry, data?.kind as string).shape;
 
@@ -279,14 +290,14 @@ export const LabeledEdge = memo(function LabeledEdge({
   data,
   selected,
 }: EdgeProps<LabeledEdgeType>) {
-  const { readOnly, requestCommit, registry, showToast, notation, mode, ruleEdgeStyles } = useStudio();
+  const { readOnly, requestCommit, registry, showToast, notation, sharedEnds, mode, ruleEdgeStyles, showThreats = true } = useStudio();
   const { screenToFlowPosition, setEdges, setNodes, getEdges, getNodes, getInternalNode } =
     useReactFlow();
   const sourceNode = useInternalNode(source);
   const targetNode = useInternalNode(target);
   // Where the document-wide pass puts this edge's ends: a traded row, or a
   // place in the bundle on a side it shares.
-  const { start: startSlot, end: endSlot, startSide, endSide, startThrough, endThrough, bend } = useEndSlots(id, notation);
+  const { start: startSlot, end: endSlot, startSide, endSide, startThrough, endThrough, bend } = useEndSlots(id, notation, sharedEnds);
   const draggingRef = useRef(false);
   /**
    * An endpoint mid-drag: its end of the line follows the pointer instead of
@@ -346,7 +357,7 @@ export const LabeledEdge = memo(function LabeledEdge({
       const nodeData = node?.data as DiagramNodeData | undefined;
       return {
         fields: nodeData?.fields,
-        description: nodeData?.description,
+        description: nodeData && descriptionOverRows(nodeData),
         h: b.height,
         centerX: b.x + b.width / 2,
       };
@@ -368,6 +379,7 @@ export const LabeledEdge = memo(function LabeledEdge({
       points: data?.points,
       startShape: shapeOf(registry, sourceNode?.data as DiagramNodeData | undefined),
       endShape: shapeOf(registry, targetNode?.data as DiagramNodeData | undefined),
+      aimed: aimedOnChart(data, chartPlace(sourceNode), chartPlace(targetNode)),
     };
   };
 
@@ -649,9 +661,10 @@ export const LabeledEdge = memo(function LabeledEdge({
   // The document's style rules for this line — Compare's colours say more,
   // and win.
   const ruled = diffStroke ? edgeRuleStroke(undefined) : edgeRuleStroke(ruleEdgeStyles?.get(id));
-  const color = diffStroke ?? ruled.color ?? (EDGE_COLOR_HEX[data?.color ?? "slate"] ?? EDGE_COLOR_HEX.slate);
+  const color = diffStroke ?? ruled.color ?? data?.branch ?? (EDGE_COLOR_HEX[data?.color ?? "slate"] ?? EDGE_COLOR_HEX.slate);
   // A rule's colour goes inline: the palette classes outrank an attribute.
-  const ruleStroke: CSSProperties = ruled.color ? { stroke: ruled.color } : {};
+  const ownStroke = diffStroke ? undefined : (ruled.color ?? data?.branch);
+  const ruleStroke: CSSProperties = ownStroke ? { stroke: ownStroke } : {};
   const ruleFill: CSSProperties = ruled.color ? { fill: ruled.color } : {};
   // Colour arrives twice: the hex as an SVG attribute (jsdom, no-CSS
   // fallback), and a class the stylesheet resolves through --as-edge-* /
@@ -661,7 +674,7 @@ export const LabeledEdge = memo(function LabeledEdge({
   const ownDash = EDGE_DASH[data?.style ?? "solid"]?.join(" ") || undefined;
   const ruledDash = ruled.dash === "none" ? undefined : (ruled.dash ?? ownDash);
   // A line whose dashes flow needs dashes to flow.
-  const dash = ruled.animated && !ruledDash ? EDGE_DASH.dashed.join(" ") : ruledDash;
+  const fullDash = ruled.animated && !ruledDash ? EDGE_DASH.dashed.join(" ") : ruledDash;
   // What each end draws (`lineEndMarks`, shared with the exporters). `direction`
   // sets the default glyphs; an explicit head renders regardless of it — a
   // diamond-at-source aggregation keeps its plain forward arrow at the target.
@@ -671,8 +684,12 @@ export const LabeledEdge = memo(function LabeledEdge({
   // before any of them.
   const marks = lineEndMarks(data ?? {}, notation);
   // What its neighbour says for it, it says itself only while it is picked.
-  const said: Partial<DiagramEdgeData> | undefined = data?.hush === "words" && !selected ? { seq: data.seq } : data;
-  const hasLabel = !!said?.label || !!said?.tech || !!said?.seq || !!said?.date;
+  const said: Partial<DiagramEdgeData> | undefined = data?.hush === "words" && !selected ? { seq: data.seq, threats: data.threats, threatsInside: data.threatsInside } : data;
+  // When it lands, how one task waits on the other and what threatens it: one row, under its name.
+  const threats = showThreats && said ? lineThreats(said) : undefined;
+  const when = said && lineNote({ ...said, threats }, formatDiagramDate);
+  const menace = threats?.length ? threatMark({ threats }) : undefined;
+  const hasLabel = !!said?.label || !!said?.tech || !!said?.seq || !!when;
   // Lit paths this edge is on (the view pass sets it; see DiagramEdgeData).
   // The halo and the dash flow are extra strokes of the SAME `d`, drawn under
   // the line, so they follow every bend the line takes. The ink variable is
@@ -696,7 +713,7 @@ export const LabeledEdge = memo(function LabeledEdge({
     {
       label: said?.label,
       tech: marketing ? undefined : said?.tech,
-      date: said?.date ? formatDiagramDate(said.date) : undefined,
+      date: when,
       seq: !!data?.seq,
     },
     marketing ? 13 : 11,
@@ -710,24 +727,20 @@ export const LabeledEdge = memo(function LabeledEdge({
       : { x: geo.label.x, y: geo.label.y - 5, shift: "-50%" };
   const routeKeyTop = (data?.seq ? -36 : -24) - words.rise;
   const origin = geo.at(0);
-  const sides = { start: sideOfEnd(geo, "start"), end: sideOfEnd(geo, "end") };
   // What is stroked stops where an end glyph takes over: run to the point of
   // an arrow it buries the point and shows past the head. The grab area keeps
   // the whole line, box to box.
   const insets = { start: endInset(geo, "start", marks.start), end: endInset(geo, "end", marks.end) };
-  const stroked = strokePath(geo, insets.start, insets.end);
+  const { path: stroked, dash: dashes } = dashedStroke(geo, insets.start, insets.end, fullDash?.split(" ").map(Number) ?? []);
+  const dash = dashes.join(" ") || undefined;
   // Picked, a line is lifted over the boxes; where it runs behind them on its
   // way out of a group it stays faint, or it would strike their names out.
   const { out } = geo;
   const inView = selected && out ? strokePath({ ...geo, path: out.path }, out.start ? 0 : insets.start, out.end ? 0 : insets.end) : undefined;
   // Cardinality sits a fixed distance in from each box — near the end it
   // describes, wherever the middle label happens to be.
-  const startLabelAt = marks.start.text
-    ? geo.at(tAtDistance(geo, endLabelInset(marks.start.marker) + badgeDepth(marks.start.badge, sides.start)))
-    : null;
-  const endLabelAt = marks.end.text
-    ? geo.at(tAtDistance(geo, endLabelInset(marks.end.marker) + badgeDepth(marks.end.badge, sides.end), true))
-    : null;
+  const startLabelAt = endTextPlace(geo, "start", marks.start);
+  const endLabelAt = endTextPlace(geo, "end", marks.end);
 
   // Double-click means WORDS: name the connection right where it is —
   // bending is the drag gesture, as in every mainstream diagrammer.
@@ -1199,7 +1212,7 @@ export const LabeledEdge = memo(function LabeledEdge({
               <text
                 className="as-edge__endlabel"
                 x={startLabelAt.x}
-                y={startLabelAt.y - 4}
+                y={startLabelAt.baseline}
                 textAnchor="middle"
                 style={{ pointerEvents: "none" }}
               >
@@ -1210,7 +1223,7 @@ export const LabeledEdge = memo(function LabeledEdge({
               <text
                 className="as-edge__endlabel"
                 x={endLabelAt.x}
-                y={endLabelAt.y - 4}
+                y={endLabelAt.baseline}
                 textAnchor="middle"
                 style={{ pointerEvents: "none" }}
               >
@@ -1268,9 +1281,16 @@ export const LabeledEdge = memo(function LabeledEdge({
                   [{said.tech}]
                 </text>
               ) : null}
-              {said?.date ? (
-                <text className="as-edge__date" x={words.subX} y={words.dateY} textAnchor={words.anchor}>
-                  {formatDiagramDate(said.date)}
+              {when ? (
+                <text
+                  className={`as-edge__date${menace ? " as-edge__date--threat" : ""}`}
+                  style={menace ? ({ "--as-threat-ink": menace.color } as CSSProperties) : undefined}
+                  x={words.subX}
+                  // Marketing sets it larger, which is clear of the line it is under a little further down.
+                  y={words.dateY + (marketing && !words.beside ? 3 : 0)}
+                  textAnchor={words.anchor}
+                >
+                  {when}
                 </text>
               ) : null}
             </g>

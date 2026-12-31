@@ -500,7 +500,7 @@ function rimOf({ node, side }: Terminal, p: { x: number; y: number }): { x: numb
 }
 
 /** Places along a line as near as may be to where each wants to be, none nearer another than their halves. In order. */
-function spread(items: ReadonlyArray<{ want: number; half: number }>): number[] {
+export function spread(items: ReadonlyArray<{ want: number; half: number }>): number[] {
   // Runs of items that touch, each set where its members want to be on average.
   const blocks: Array<{ items: Array<{ want: number; half: number }>; at: number; size: number }> = [];
   const settle = (list: Array<{ want: number; half: number }>) => {

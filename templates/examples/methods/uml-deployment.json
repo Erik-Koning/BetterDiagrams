@@ -1,0 +1,255 @@
+{
+  "version": 1,
+  "nodes": [
+    {
+      "id": "browser",
+      "label": "Customer's browser",
+      "kind": "uml-node",
+      "icon": "none",
+      "description": "Any current browser",
+      "parentId": null,
+      "zoneId": null,
+      "x": 0,
+      "y": 300,
+      "w": 220,
+      "h": 90,
+      "fontSize": 13
+    },
+    {
+      "id": "balancer",
+      "label": "Load balancer",
+      "kind": "uml-node",
+      "icon": "none",
+      "description": "Terminates TLS",
+      "parentId": null,
+      "zoneId": null,
+      "x": 293,
+      "y": 300,
+      "w": 220,
+      "h": 90,
+      "fontSize": 13
+    },
+    {
+      "id": "app",
+      "label": "Application server",
+      "kind": "uml-node-frame",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": 579,
+      "y": 0,
+      "w": 532,
+      "h": 390,
+      "fontSize": 13
+    },
+    {
+      "id": "jvm",
+      "label": "Java 21 runtime",
+      "kind": "uml-node-frame",
+      "icon": "none",
+      "description": "",
+      "parentId": "app",
+      "zoneId": null,
+      "x": 32,
+      "y": 63,
+      "w": 234,
+      "h": 288,
+      "fontSize": 13
+    },
+    {
+      "id": "shop",
+      "label": "shop.jar",
+      "kind": "uml-artifact",
+      "icon": "none",
+      "description": "Catalogue, basket, checkout",
+      "parentId": "jvm",
+      "zoneId": null,
+      "x": 32,
+      "y": 180,
+      "w": 170,
+      "h": 76,
+      "fontSize": 13
+    },
+    {
+      "id": "jobs",
+      "label": "jobs.jar",
+      "kind": "uml-artifact",
+      "icon": "none",
+      "description": "Invoices and stock counts",
+      "parentId": "jvm",
+      "zoneId": null,
+      "x": 32,
+      "y": 56,
+      "w": 170,
+      "h": 76,
+      "fontSize": 13
+    },
+    {
+      "id": "config",
+      "label": "shop.yaml",
+      "kind": "uml-artifact",
+      "icon": "none",
+      "description": "Read when it starts",
+      "parentId": "app",
+      "zoneId": null,
+      "x": 330,
+      "y": 169,
+      "w": 170,
+      "h": 76,
+      "fontSize": 13
+    },
+    {
+      "id": "dbhost",
+      "label": "Database server",
+      "kind": "uml-node-frame",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": 1184,
+      "y": 0,
+      "w": 298,
+      "h": 252,
+      "fontSize": 13
+    },
+    {
+      "id": "pg",
+      "label": "PostgreSQL 17",
+      "kind": "uml-node-frame",
+      "icon": "none",
+      "description": "",
+      "parentId": "dbhost",
+      "zoneId": null,
+      "x": 32,
+      "y": 56,
+      "w": 234,
+      "h": 164,
+      "fontSize": 13
+    },
+    {
+      "id": "schema",
+      "label": "orders schema",
+      "kind": "uml-artifact",
+      "icon": "none",
+      "description": "",
+      "parentId": "pg",
+      "zoneId": null,
+      "x": 32,
+      "y": 56,
+      "w": 170,
+      "h": 76,
+      "fontSize": 13
+    },
+    {
+      "id": "pay",
+      "label": "Payment provider",
+      "kind": "uml-node",
+      "icon": "none",
+      "description": "Run by someone else",
+      "parentId": null,
+      "zoneId": null,
+      "x": 1223,
+      "y": 300,
+      "w": 220,
+      "h": 90,
+      "fontSize": 13
+    }
+  ],
+  "edges": [
+    {
+      "id": "browser-balancer",
+      "source": "browser",
+      "target": "balancer",
+      "label": "HTTPS",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "direction": "none"
+    },
+    {
+      "id": "balancer-shop",
+      "source": "balancer",
+      "target": "shop",
+      "label": "HTTP",
+      "labelT": 0.2,
+      "style": "solid",
+      "color": "slate",
+      "direction": "none"
+    },
+    {
+      "id": "shop-schema",
+      "source": "shop",
+      "target": "schema",
+      "label": "JDBC",
+      "labelT": 0.4,
+      "style": "solid",
+      "color": "slate",
+      "direction": "none",
+      "start": {
+        "side": "right",
+        "auto": true
+      },
+      "end": {
+        "side": "left",
+        "t": 0.632,
+        "auto": true
+      },
+      "points": [
+        [
+          1054,
+          295
+        ]
+      ]
+    },
+    {
+      "id": "jobs-schema",
+      "source": "jobs",
+      "target": "schema",
+      "label": "JDBC",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "direction": "none",
+      "end": {
+        "side": "left",
+        "t": 0.368,
+        "auto": true
+      }
+    },
+    {
+      "id": "shop-config",
+      "source": "shop",
+      "target": "config",
+      "label": "",
+      "labelT": 0.5,
+      "style": "dashed",
+      "color": "slate",
+      "relation": "uml-dependency",
+      "endHead": "open",
+      "start": {
+        "side": "right",
+        "t": 0.237,
+        "auto": true
+      }
+    },
+    {
+      "id": "shop-pay",
+      "source": "shop",
+      "target": "pay",
+      "label": "HTTPS",
+      "labelT": 0.55,
+      "style": "solid",
+      "color": "slate",
+      "direction": "none",
+      "start": {
+        "side": "right",
+        "t": 0.763,
+        "auto": true
+      }
+    }
+  ],
+  "meta": {
+    "title": "Online shop, as deployed"
+  }
+}

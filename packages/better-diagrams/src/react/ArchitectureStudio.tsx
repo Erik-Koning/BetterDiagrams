@@ -101,17 +101,22 @@ import {
   type DirectedPreferences,
   type LayoutPreferences,
   type LevelSide,
+  type ViewNode,
   type Notation,
   type GroupContents,
   BOUNDARY_VIEWS,
   type BoundaryView,
   type DiagramSettings,
+  type PartsTogether,
+  type ShadeSettings,
   type AssigneeDisplay,
   type NodeLabelMode,
   type NodeField,
   type VersionTagPosition,
   type ZoneBox,
   type ZoneNodeData,
+  TAKES_MARKS,
+  canSitOn,
 } from "../contract/schema";
 import { captionSides, type CaptionSide } from "../contract/captions";
 import { isGlyphShape } from "../contract/shapes";
@@ -126,14 +131,21 @@ import {
   zoneAt,
   type DiagramZone,
 } from "../contract/zones";
+import { crowdedLevel, readsWhole, type CrowdedLevel } from "../contract/crowded";
+import { lintIgnored } from "../contract/lint-ignore";
 import { lintTemplate, type LintFinding } from "../contract/lint";
+import { applyLintFix } from "../contract/lint-fix";
+import { around, showBox } from "./show-box";
+import { CHECKS_MENU_CAP, fixDone } from "./ChecksPanel";
 import { templateReplyLosses } from "../contract/reply-losses";
 import { diffTemplates, nodeMoves, type NodeMove, type TemplateDiff } from "../contract/diff";
 import { setTaskState, setTaskStates, taskState, taskStateChanges, taskStatesOf } from "../contract/task-states";
 import { gatedWork, type NodeGate } from "../contract/gates";
+import { hasThreats, listThreats, threatLegend, threatMarks, threatRowMembers, withThreatBadges, type ThreatDisplay } from "../contract/threats";
 import { guardPersonFields, MAX_EVENTS, stateAt, stateEvents, type StateEvent } from "../contract/events";
 import {
   dataFieldLabel,
+  looksTitle,
   styleLegend,
   styleRuleMatches,
   validateStyleRules,
@@ -167,7 +179,10 @@ import { C4_LEVEL_NAMES, ICON_KIND, ACTOR_KIND, drillDepth, levelLabelAt, setTop
 import { endBadgeSwatch } from "../contract/line-ends";
 import { setLegendMeaning, setLegendSymbols, symbolKey, symbolKeySize, symbolsShown } from "../contract/legend";
 import { DiffCanvas } from "./DiffCanvas";
+import { isNumberTable } from "../contract/import/numbers-csv";
 import { addHotspotNumber, hotspotCsv, hotspotView, setHotspotValue, type HotspotOptions } from "../contract/hotspots";
+import { documentNumbers, lowIsWorseFor, numberLabel, togetherFor } from "../contract/numbers";
+import { shadeLegend, shadeMarks, shadeRowMembers, withShade } from "../contract/shade";
 import { HotspotsView } from "./HotspotsView";
 import { HierarchyCanvas, actorKindsOf, hierarchyRowSiblings, type HierarchyAddPlace, type HierarchyPane, type StudioView } from "./HierarchyCanvas";
 import { hierarchyView } from "../contract/hierarchy";
@@ -193,6 +208,7 @@ import {
   ToolPicker,
   VersionTagChip,
   handOffImportReport,
+  ImportNotesBar,
   takeImportReport,
   LINK_FILE_HINT,
   NEW_FILE_HINT,
@@ -214,8 +230,12 @@ import {
 } from "./WelcomeModal";
 import { buildArchitectureLint } from "./schema-lint";
 import { fanOutResize, fittedWrappedBox } from "./resize";
+import { attachedPoint, type AttachedTo } from "../contract/attached";
+import { BUILTIN_ICON_PATHS, SvgIcon } from "./icons";
+import { edgeUnder, slidAlong, strayMarks, withAttachedMarks } from "./attached-marks";
 import { NestingModal } from "./NestingModal";
-import { inlineContents, nestContents, ungroup } from "../contract/nesting";
+import { closeToCard, inlineContents, nestContents, openInPlace, putInside, ungroup } from "../contract/nesting";
+import { cardKindOf, frameKindOf } from "../contract/open-frames";
 import { removeElements } from "../contract/edit";
 import { parseLlmTemplateReport, validateTemplateReport, type ValidationReport } from "../contract/validation-report";
 import { importFolder } from "../contract/folder";
@@ -225,9 +245,9 @@ import { ANALYSIS_KIND_LABEL, analysisDrift, analysisId, type SavedAnalysis, typ
 import { readAnalysis } from "./saved-analyses";
 import { SaveAnalysisDialog, SavedAnalysesMenu } from "./SavedAnalyses";
 import { importOpenLineage, mergeLineage } from "../contract/lineage";
-import { LineageOverlay } from "./LineageOverlay";
-import { importSqlDdl, looksLikeSqlDdl } from "../contract/import/sql-ddl";
-import { importTaskCsv, looksLikeTaskCsv, type TaskCsvImport } from "../contract/import/task-csv";
+import { LineageOverlay, type OverlayLink } from "./LineageOverlay";
+import { LINEAGE_ROW, lineageLegend, lineageTables, MAX_LINEAGE_DRAWN, type LineageDisplay } from "../contract/lineage-lines";
+import { legendCorner, type LegendCorner, type ScreenRect } from "./legend-corner";
 import { importDbt, isDbtManifest } from "../contract/import/dbt";
 import type { SchemaImport } from "../contract/import/table-model";
 import { CoveragePanel } from "./CoveragePanel";
@@ -236,15 +256,17 @@ import { KeyUsagePanel } from "./KeyUsagePanel";
 import { AiModelSelect, pickedAiModel } from "./ai-model-select";
 import { useAnalysisSidebar, type AnalysisMask, type AnalysisState } from "./analysis-sidebar";
 import { ContextMapControls, DirectedControls, type LayoutPatch } from "./LayoutPanel";
-import { arrangeOffer, rememberAnswer, wasAnswered, type ArrangeOffer } from "./arrange-offer";
+import { arrangeOffer, openedOver, rememberAnswer, wasAnswered, type ArrangeOffer } from "./arrange-offer";
 import { routeSql } from "../contract/route-sql";
 import {
   DEPENDENCY_RELATION,
   MILESTONE_KIND,
   TASK_KIND,
   blockedTasks,
-  criticalPath,
+  daysText,
+  dependencyOf,
   hasAssigneeStrip,
+  isStarted,
   isWorkItem,
   overdueWork,
   planProgress,
@@ -256,6 +278,7 @@ import {
   taskRollups,
   taskWorkload,
   workDone,
+  type PlanBaseline,
   type TaskAssignee,
   type TaskDocument,
 } from "../contract/tasks";
@@ -277,13 +300,22 @@ import {
   type PromptScopeOptions,
 } from "./template-prompt";
 import { autoLayout, hasOverlaps, type LayoutOptions } from "../contract/layout";
+import { arrangeAsSaid } from "../contract/ask-arrange";
+import { SketchError } from "../contract/sketch";
+import { AskArrangeModal, type ArrangementPick } from "./AskArrangeModal";
 import { contextMapHub } from "../contract/context-map";
 import { isFunctionLevel } from "../contract/function-model";
 import { methodNumbers } from "../contract/method-numbers";
 import { rerouteAfterMove, restyleLines } from "../contract/route-lines";
 import { arrangeBest, arrangeSelection, autoPlace, polishLayout, straightenLines, type LayoutCandidate } from "../contract/arrange";
 import { lintLayout } from "../contract/layout-lint";
-import { besideDates, hasRoadmapWork, isRoadmap, roadmapAxisOf, roadmapDragPatch, settleRoadmap, unscheduledEdge } from "../contract/roadmap";
+import { baselineMarks, besideDates, dependencySidesPatch, hasRoadmapWork, isRoadmap, roadmapAxisOf, roadmapDragPatch, roadmapStretchPatch, settleRoadmap, unscheduledEdge } from "../contract/roadmap";
+import { clearBaseline, criticalPath, hasBaseline, moveLaterWork, planSchedule, planStatus, planStatusWords, setBaseline, workStatusText, type CriticalPath } from "../contract/schedule";
+import { chartSize, hasCharts, isBanded, isChartKind, type ChartAt, type ChartAxes } from "../contract/charts";
+import { isBranch, isTopicKind, teamKey, topicsOf, treeStyleOf } from "../contract/trees";
+import { TREE_STARTERS, TREE_STYLE_NAMES, foldTopics, treeHolding, treeWords } from "../contract/tree-edit";
+import { roomForTrees } from "../contract/tree-room";
+import { CHART_STARTERS, changeBands, chartFromLanes, roomForCharts, wardleyLanes, type BandChange } from "../contract/chart-edit";
 import { collapseJunctions, junctionTables } from "../contract/junctions";
 import {
   PRESENTATION_FORMAT,
@@ -292,6 +324,9 @@ import {
   validatePresentation,
 } from "../contract/presentation";
 import { buildSequencePrompt, parseLlmSequence } from "../contract/sequence";
+import { OPENS, OPENS_SAID, otherFormat } from "./read-in";
+import { NUMBER_FILES, useNumbersIn } from "./use-numbers-in";
+import { useReadIn } from "./use-read-in";
 import { layoutIfUnpositioned, parseArchitectureText } from "./welcome-parse";
 import {
   copyFragment,
@@ -305,14 +340,14 @@ import { exportMenuRows } from "./export-menu";
 import { ExportStatesModal, type ExportStatesChoice } from "./ExportStatesModal";
 import { runStateExport, type StateExportFormat } from "./state-export";
 import type { ExportResult, RegistryExtensions, ResolvedRegistry } from "./registry-types";
-import { everyRelation, iconArt, kindDef, providerDef, registryValidateOptions, relationDef, zoneInk } from "./registry-types";
+import { everyRelation, iconArt, kindDef, knowsKind, providerDef, registryValidateOptions, relationDef, zoneInk } from "./registry-types";
 import { loadIconImages } from "./svg-icon";
 import { relationDressing, relationTurned, sidesMeant } from "../contract/relations";
 import { methodRelationFor, methodsNamedIn, referencedMethods } from "../contract/methods";
 import { CANVAS_NODE_TYPES } from "./BoundaryNodes";
 import { levelCardSide } from "../contract/boundary-views";
 import { QuickAddHandles } from "./QuickAddHandles";
-import { RoadmapBackdrop, RoadmapRuler } from "./RoadmapChrome";
+import { RoadmapBackdrop, RoadmapBaselines, RoadmapRuler } from "./RoadmapChrome";
 import { addBeside, containerInk, type QuickAddSide } from "./quick-add";
 import { EDGE_TYPES } from "./edges";
 import { topDropTarget } from "./dangling";
@@ -320,6 +355,7 @@ import { drawnFrames } from "../contract/schema";
 import { wayOut } from "../contract/through";
 import { BOUNDARY_VIEW_TEXT, LevelAbsent, LevelAddControls, LevelPickBar, LevelPlaceControl, levelSideText } from "./LevelControls";
 import { levelDrift, useLevelAdding, type LevelPick } from "./use-level-adding";
+import { useTreeEditing } from "./use-tree-editing";
 import { addOutside, clearLevelPlaces, dropOnLevel, leaveLevel, levelSidesOf, linesBetween, setLevelSide, showOnLevel, showOnLevelAbove, sideOfFrame, unjoinedBy } from "../contract/level-edit";
 import { StudioContext, type NodeDecoration } from "./context";
 import { useToday } from "./today";
@@ -348,6 +384,7 @@ import {
 } from "../contract/llm";
 import { isNodeLocked, type AlignMode, type EdgePatch, type NodePatch, type PatchOptions, type StudioDataField } from "./studio-shared";
 import { ContextItem, EdgeInspector, endPatch, MultiInspector, NodeInspector, WayOutRow, ZoneInspector } from "./studio-inspectors";
+import { ThreatsEditor } from "./threats-ui";
 import {
   documentSelection,
   withMetaTitle,
@@ -365,6 +402,11 @@ import {
   isBundleEdge,
   shownFrom,
   applyTimelineView,
+  canvasBoxes,
+  drawsSizes,
+  drawsTrees,
+  topicsPicked,
+  sameCharts,
   sortByDepth,
 } from "./studio-utils";
 
@@ -400,8 +442,12 @@ const SELECTED_EDGE_ELEVATION = SELECT_ELEVATION * 2;
 const FIT_MAX_ZOOM = 1.25;
 /** No folds stepped into: one array, so a level without any keeps its identity. */
 const NO_FOLDS: readonly string[] = [];
+const NO_TOPICS: ReadonlyMap<string, boolean> = new Map();
 /** The margin a fit leaves: a share of the view, or that with one side given in pixels. */
 type FitPadding = NonNullable<FitViewOptions["padding"]>;
+/** The strip along an open frame's top with its name on it, and the one a roadmap's ruler takes. */
+const FRAME_NAME_HEIGHT = 34;
+const RULER_BAND = 26;
 /** A canvas narrower than this has no room to give the legend; the fit ignores it. */
 const KEY_RESERVE_MIN_CANVAS = 720;
 /** As far out as the canvas zooms, fitted or by hand. */
@@ -414,8 +460,6 @@ const ALIGN_TOL = 6;
 
 /** No row marked — one shared empty set, so an unchanged "nothing" never re-renders the rows. */
 const NO_FIELDS: ReadonlySet<string> = new Set();
-/** Findings the Checks menu lists before it points at the panel. */
-const CHECKS_MENU_CAP = 30;
 
 // ─── Props ───────────────────────────────────────────────────────────────────
 
@@ -813,6 +857,12 @@ export interface ArchitectureStudioProps {
    * for `colorScheme` to choose between. See `resolveTheme`.
    */
   theme?: ThemeInput;
+  /**
+   * What pictures are drawn in, when that isn't what the editor wears: PNG,
+   * SVG, a web page, slides. A host whose own theme is brown sends out a plain
+   * diagram this way. Absent, a picture looks as the editor does.
+   */
+  exportTheme?: ThemeInput;
   /**
    * The host's light or dark. With it, the editor is that scheme's complete
    * look (`LIGHT_THEME` or `DARK_THEME`, image exports included) with `theme`
@@ -1291,6 +1341,24 @@ function changeCount(summary: { added: number; removed: number; changed: number 
     .join(" · ");
 }
 
+/** What a step's menu puts on its edge: what can come up while the step runs. */
+const EDGE_EVENTS = [
+  { icon: "clock", label: "Timer", title: "It takes too long" },
+  { icon: "error", label: "Error", title: "It fails" },
+  { icon: "mail", label: "Message", title: "Word comes meanwhile" },
+] as const;
+
+/** The kinds other parts connect to at a point on their edge, and what stands there. */
+const PORT_ON: Readonly<Record<string, string>> = { "uml-component": "uml-port", "uml-class": "uml-port", "sysml-block": "sysml-port" };
+const portOn = (kind: string | undefined): string | undefined => (kind ? PORT_ON[cardKindOf(kind) ?? kind] : undefined);
+
+/**
+ * How much of a closed element, in from each side, a box can be let go of
+ * over without going inside it: a box put down half over another was only
+ * put down close.
+ */
+const CLOSED_DROP_MARGIN = 0.2;
+
 /** The node fields a wrapped card's height is measured from (`wrappedNodeHeight`). */
 const WRAP_MEASURED_KEYS = ["label", "description", "fontSize", "icon", "kind", "date"] as const;
 
@@ -1316,6 +1384,8 @@ const TYPED_FIELDS = new Set([
   "endBadge",
   "fields",
   "storyPoints",
+  "progress",
+  "lag",
   "capacity",
 ]);
 
@@ -1333,6 +1403,9 @@ function firstTime(tip: string): boolean {
   toldTips.add(tip);
   return !told.includes(tip);
 }
+
+/** How long a critical path is, in what it was worked out from. */
+const criticalLength = (path: CriticalPath): string => (path.by === "dates" ? daysText(path.weight) : `${path.weight} pts left`);
 
 /** What the View menu's task filter can keep: each a set of tasks, the rest receding. */
 type TaskFilterKind = "open" | "ready" | "started" | "blocked" | "overdue";
@@ -1438,6 +1511,7 @@ function StudioInner({
   readOnly = false,
   registry: registryExtensions,
   theme: themeInput,
+  exportTheme: exportThemeInput,
   colorScheme,
   controls,
   mode,
@@ -1494,10 +1568,12 @@ function StudioInner({
   className,
   style,
 }: ArchitectureStudioProps & { handleRef: Ref<StudioHandle> }) {
-  const registry = useMemo(() => createRegistry(registryExtensions), [registryExtensions]);
+  // This editor's own, so that it can learn the open document's unknown kinds (`learnKinds`).
+  const registry = useMemo(() => ({ ...createRegistry(registryExtensions), learns: true }), [registryExtensions]);
   const flow = useReactFlow();
   // The theme to draw with: the host's scheme, if it gave one, under its tokens.
   const theme = useResolvedTheme(themeInput, colorScheme);
+  const pictureTheme = useResolvedTheme(exportThemeInput ?? themeInput, colorScheme);
   // Which controls this host shows. Keyed by what was decided, so an object
   // written inline on every render doesn't make a new one of these each time.
   const decidedControls = resolveControls(controls);
@@ -1612,7 +1688,9 @@ function StudioInner({
     (changes: NodeChangeset<Node>) => {
       // A resize of one selected node is repeated for the rest of the
       // selection, so they follow the handle together (see resize.ts).
-      flowNodesChange(new NodeChangeset(fanOutResize(changes.toArray(), flow.getNodes(), registry, fitNamesRef.current)));
+      // The marks on a box's edge go where it goes, in the same change.
+      const present = flow.getNodes();
+      flowNodesChange(new NodeChangeset(withAttachedMarks(fanOutResize(changes.toArray(), present, registry, fitNamesRef.current), present)));
       if (!changes.getByType("select").length) return;
       // The selection this click (or key) just made, taken NOW — see
       // `setSelection` for why the canvas's own report is too late.
@@ -1632,6 +1710,24 @@ function StudioInner({
     },
     [flowNodesChange, setNodes, flow, registry, setSelection],
   );
+
+  // Whatever else moved a box (a dropped one changing frames, one growing with
+  // its words, an alignment) left the marks on its edge behind: they follow.
+  useEffect(() => {
+    const stray = strayMarks(nodes);
+    if (!stray.size) return;
+    setNodes((current) => {
+      let moved = false;
+      const next = current.map((n) => {
+        const at = stray.get(n.id);
+        if (!at) return n;
+        if (at.parentId !== n.parentId) moved = true;
+        const { parentId: _was, ...rest } = n;
+        return { ...rest, position: at.position, ...(at.parentId ? { parentId: at.parentId } : {}) } as Node;
+      });
+      return moved ? sortByDepth(next) : next;
+    });
+  }, [nodes, setNodes]);
 
   const onEdgesChange = useCallback(
     (changes: EdgeChangeset<Edge>) => {
@@ -1700,6 +1796,8 @@ function StudioInner({
   const [busy, setBusy] = useState(false);
   const [saving, setSaving] = useState(false);
   const [createInput, setCreateInput] = useState("");
+  /** Arrange → Ask the AI: the document it was opened on, or null while it is closed. */
+  const [askingArrange, setAskingArrange] = useState<{ on: DiagramTemplate; from: DiagramTemplate } | null>(null);
   /** The Adjust with AI message being typed. */
   const [refineInput, setRefineInput] = useState("");
   /** The Adjust with AI conversation — this editor's own; a new mount starts fresh. */
@@ -1723,16 +1821,36 @@ function StudioInner({
    */
   const [foldOverride, setFoldOverride] = useState<GroupContents | null>(null);
   useEffect(() => {
-    if (!readOnly) setFoldOverride(null);
+    if (!readOnly) {
+      setFoldOverride(null);
+      setTopicOverrides(NO_TOPICS);
+    }
   }, [readOnly]);
   /** What the canvas is rendered under — the override while it stands, else nothing. */
   const viewFold: GroupContents | null = readOnly ? foldOverride : null;
+  /** The same for the topics of a mind map: what a viewer folded or unfolded, for themselves. */
+  const [topicOverrides, setTopicOverrides] = useState(NO_TOPICS);
+  const viewTopics = readOnly ? topicOverrides : NO_TOPICS;
+  /** The document as a viewer has folded its maps, what is beside one moved out of the way of what they opened. */
+  const asFolded = useCallback(
+    (doc: DiagramTemplate): DiagramTemplate => {
+      if (!viewTopics.size) return doc;
+      const opts = { containerKinds: registry.containerKinds };
+      const those = (folded: boolean) => [...viewTopics].flatMap(([id, is]) => (is === folded ? [id] : []));
+      return roomForTrees(doc, foldTopics(foldTopics(doc, those(false), false, opts), those(true), true, opts), opts);
+    },
+    [viewTopics, registry.containerKinds],
+  );
   /**
    * A read-only viewer's own say on the assignees' name tabs (see
    * `settings.assignees`), the way `foldOverride` is on the fold: a view,
    * never written, dropped once editing is allowed again.
    */
   const [assigneesOverride, setAssigneesOverride] = useState<AssigneeDisplay | null>(null);
+  const [threatsOverride, setThreatsOverride] = useState<ThreatDisplay | null>(null);
+  const [lineageOverride, setLineageOverride] = useState<LineageDisplay | null>(null);
+  /** A read-only viewer's own say on `settings.shade`: another number, or none. */
+  const [shadeOverride, setShadeOverride] = useState<ShadeSettings | "off" | null>(null);
   /** A read-only viewer's own way of seeing the inside of a box, over `settings.boundaryView`. */
   const [boundaryOverride, setBoundaryOverride] = useState<BoundaryView | null>(null);
   /** Their own say on whether a level starts from the one above, over `settings.inferBoundary`. */
@@ -1745,9 +1863,25 @@ function StudioInner({
         : null,
     [readOnly, boundaryOverride, inferOverride],
   );
-  const viewLevelKey = viewLevel ? JSON.stringify(viewLevel) : null;
+  /** The crowded sides opened on a level seen compact: this view's own, and of the last level one was opened on. */
+  const [openedOn, setOpenedOn] = useState<{ focus: string | null; sides: readonly LevelSide[] }>({ focus: null, sides: [] });
+  const viewLevelKey = viewLevel || openedOn.sides.length ? JSON.stringify([viewLevel, openedOn]) : null;
   /** What decides what a level draws, besides the document: for everything that asks what is on it. */
   const levelOptions = useMemo(() => ({ containerKinds: registry.containerKinds, includeHidden: showHidden, ...viewLevel }), [registry, showHidden, viewLevel]);
+  const openLevelSide = useCallback((side: LevelSide, open: boolean, focus = focusStackRef.current.at(-1) ?? null) => {
+    setOpenedOn((was) => {
+      const others = was.focus === focus ? was.sides.filter((s) => s !== side) : [];
+      return { focus, sides: open ? [...others, side] : others };
+    });
+  }, []);
+  /** The level inside a box, as this canvas shows it. */
+  const levelShown = useCallback(
+    (doc: DiagramTemplate, focus: string): DiagramTemplate => {
+      const opened = openedOn.focus === focus ? openedOn.sides : [];
+      return viewLevel || opened.length ? scopedView(doc, focus, { ...levelOptions, opened }) : levelView(doc, focus, registry.containerKinds, showHidden);
+    },
+    [viewLevel, openedOn, levelOptions, registry, showHidden],
+  );
   useEffect(() => {
     if (!readOnly) setAssigneesOverride(null);
   }, [readOnly]);
@@ -1922,6 +2056,9 @@ function StudioInner({
   >(null);
   /** The container the dragged node would land in, highlighted while it moves. */
   const [dropTargetId, setDropTargetId] = useState<string | null>(null);
+  /** `toggleOpen`, for the boxes' own buttons: a ref, so their context holds still while it changes. */
+  const toggleOpenRef = useRef<(id: string) => void>(() => {});
+  const changeChartBandsRef = useRef<(chartId: string, which: "x" | "y", change: BandChange) => void>(() => {});
   /** The node under the pointer — only tracked while `edgesOnHover` is on. */
   const [hoveredNodeId, setHoveredNodeId] = useState<string | null>(null);
   /** Dormant twins of the view edges, keyed by the edge object they came from. */
@@ -1990,6 +2127,42 @@ function StudioInner({
   /** The legend's width when last drawn with its key, and the canvas's: what the reserve is worked out from. */
   const keyedLegendWidth = useRef(0);
   const canvasWidth = useRef(0);
+  /** The corner the legend stands in: one with no box under it (see legend-corner.ts). */
+  const [legendAt, setLegendAt] = useState<LegendCorner>("top-right");
+  const legendAtRef = useRef(legendAt);
+  legendAtRef.current = legendAt;
+  /** What else stands in the canvas's corners, and how far down its top ones start. */
+  const cornersRef = useRef<{ taken: string[]; top: number }>({ taken: [], top: 0 });
+  /**
+   * Stand the legend where no box is under it with the canvas at `viewport`.
+   * False when every corner has one under it, so a fit can leave it room.
+   */
+  const placeLegend = useCallback(
+    (viewport: { x: number; y: number; zoom: number }): boolean => {
+      const canvas = canvasRef.current?.querySelector<HTMLElement>(".react-flow");
+      const legend = canvas?.querySelector<HTMLElement>(".as-legend");
+      // One with the key to the notation has the right-hand side to itself.
+      if (!canvas || !legend || legend.classList.contains("as-legend--keyed")) {
+        setLegendAt("top-right");
+        return true;
+      }
+      const size = { w: legend.offsetWidth, h: legend.offsetHeight };
+      if (!size.w || !canvas.clientWidth) return true;
+      const boxes = flow.getNodes().flatMap((n): ScreenRect[] => {
+        const at = n.hidden || n.type === "zone" ? undefined : flow.getInternalNode(n.id);
+        if (!at) return [];
+        const { x, y } = at.internals.positionAbsolute;
+        const w = at.measured.width ?? 0;
+        // An open frame is not in the way; its name is.
+        const h = n.type === "group" && !(n.data as DiagramNodeData).collapsed ? Math.min(at.measured.height ?? 0, FRAME_NAME_HEIGHT) : (at.measured.height ?? 0);
+        return [{ x: x * viewport.zoom + viewport.x, y: y * viewport.zoom + viewport.y, w: w * viewport.zoom, h: h * viewport.zoom }];
+      });
+      const { corner, clear } = legendCorner({ pane: { w: canvas.clientWidth, h: canvas.clientHeight }, legend: size, boxes, current: legendAtRef.current, ...cornersRef.current });
+      setLegendAt(clear ? corner : "top-right");
+      return clear;
+    },
+    [flow],
+  );
 
   /**
    * Fit the picture, its lines included. The canvas's own fit looks only at
@@ -2019,13 +2192,21 @@ function StudioInner({
           maxY = Math.max(maxY, y + FIT_LINE_MARGIN);
         }
       }
-      if (minX >= boxes.x && minY >= boxes.y && maxX <= boxes.x + boxes.width && maxY <= boxes.y + boxes.height) {
-        return void flow.fitView({ padding: fitPaddingRef.current, maxZoom: FIT_MAX_ZOOM, duration });
+      const within = (padding: FitPadding) =>
+        getViewportForBounds({ x: minX, y: minY, width: maxX - minX, height: maxY - minY }, pane.width, pane.height, FIT_MIN_ZOOM, FIT_MAX_ZOOM, padding);
+      // The legend stands where the picture isn't. Where the picture is in
+      // every corner it is fitted smaller, beside the legend.
+      let padding = fitPaddingRef.current;
+      if (!placeLegend(within(padding)) && pane.width >= KEY_RESERVE_MIN_CANVAS) {
+        const wide = canvasRef.current?.querySelector<HTMLElement>(".as-legend")?.offsetWidth ?? 0;
+        padding = { top: FIT_MARGIN, bottom: FIT_MARGIN, left: FIT_MARGIN, right: `${wide + 32}px` };
       }
-      const viewport = getViewportForBounds({ x: minX, y: minY, width: maxX - minX, height: maxY - minY }, pane.width, pane.height, FIT_MIN_ZOOM, FIT_MAX_ZOOM, fitPaddingRef.current);
-      void flow.setViewport(viewport, { duration });
+      if (minX >= boxes.x && minY >= boxes.y && maxX <= boxes.x + boxes.width && maxY <= boxes.y + boxes.height) {
+        return void flow.fitView({ padding, maxZoom: FIT_MAX_ZOOM, duration });
+      }
+      void flow.setViewport(within(padding), { duration });
     },
-    [flow],
+    [flow, placeLegend],
   );
   const searchInputRef = useRef<HTMLInputElement>(null);
   /** The inspector's Link field, so ⌘⇧K can put the cursor in it. */
@@ -2188,6 +2369,8 @@ function StudioInner({
    * while passing every non-StrictMode test.
    */
   const baseRef = useRef<DiagramTemplate>(initialTemplate);
+  /** Whether the canvas has a viewer's own folds in it (`viewTopics`). */
+  const rfTopicsRef = useRef(false);
 
   /**
    * The latest derived document, for event handlers (copy, tidy, export…).
@@ -2216,6 +2399,13 @@ function StudioInner({
       // round the frame is where that document put it, and against any other
       // everything the level moved by itself would read as moved by hand.
       const focus = rfFocusRef.current;
+      // A viewer folded a map for themselves: what that hides is not gone, and nothing here is an edit but a group they closed.
+      if (rfTopicsRef.current) {
+        const shut = new Map(n.map((node) => [node.id, !!(node.data as { collapsed?: boolean }).collapsed]));
+        const other = (b: DiagramNode) => shut.has(b.id) && !isTopicKind(b.kind) && shut.get(b.id) !== !!b.collapsed;
+        const base = baseRef.current;
+        return base.nodes.some(other) ? { ...base, nodes: base.nodes.map((b) => (other(b) ? { ...b, collapsed: shut.get(b.id) } : b)) } : base;
+      }
       if (focus && drawnForReader(n)) return assignZonesByGeometry(shownFrom(n) ?? baseRef.current, { containerKinds: registry.containerKinds });
       const lifted = focus
         ? liftScopedReactFlow(n, e, focus, {
@@ -2276,8 +2466,9 @@ function StudioInner({
    * geometry (see the `measured` carry below).
    */
   const canvasOf = useCallback(
-    (doc: DiagramTemplate, focus: string | null): { nodes: Node[]; edges: Edge[] } => {
-      const scoped = !focus ? doc : viewLevel ? scopedView(doc, focus, levelOptions) : levelView(doc, focus, registry.containerKinds, showHidden);
+    (whole: DiagramTemplate, focus: string | null): { nodes: Node[]; edges: Edge[] } => {
+      const doc = asFolded(whole);
+      const scoped = focus ? levelShown(doc, focus) : doc;
       // A viewer's fold override is applied to the VIEW document only — the
       // base the canvas is judged against stays the document as written.
       const viewDoc = viewFold
@@ -2286,7 +2477,7 @@ function StudioInner({
       const rf = toReactFlow(viewDoc, registryKinds(registry, showHidden)) as { nodes: Node[]; edges: Edge[] };
       return focus ? decorateLevel(rf, doc, levelOwnLines(doc, focus, levelOptions), !!viewLevel) : rf;
     },
-    [registry, showHidden, viewFold, viewLevel, levelOptions],
+    [registry, showHidden, viewFold, viewLevel, levelOptions, levelShown, asFolded],
   );
 
   const materializeTemplate = useCallback(
@@ -2315,9 +2506,10 @@ function StudioInner({
       meta.current = doc.meta;
       baseRef.current = doc; // materialization point
       templateRef.current = doc;
-      zoneSignatureRef.current = viewSignatureOf(doc, showHidden, top, registry.containerKinds, viewFold, viewLevelKey);
+      zoneSignatureRef.current = viewSignatureOf(doc, showHidden, top, registry.containerKinds, viewFold, viewLevelKey, viewTopics);
       rfIncludesHiddenRef.current = showHidden;
       rfFocusRef.current = top;
+      rfTopicsRef.current = viewTopics.size > 0;
       const rf = canvasOf(doc, top);
       const fresh = rf.nodes;
 
@@ -2367,7 +2559,7 @@ function StudioInner({
       setEdges(outEdges);
       return { nodes: outNodes, edges: outEdges };
     },
-    [registry, showHidden, viewFold, viewLevelKey, flow, setNodes, setEdges, setSelection, canvasOf],
+    [registry, showHidden, viewFold, viewLevelKey, viewTopics, flow, setNodes, setEdges, setSelection, canvasOf],
   );
 
   // ── What the host hears beside onChange ───────────────────────────────────
@@ -2492,14 +2684,24 @@ function StudioInner({
       // changed — a date in the inspector, a card added or dragged — the plan
       // is re-laid in the SAME commit: one undo step, and the host only ever
       // hears of a laid-out document. A no-op on any other document.
-      const next = askHost(settleRoadmap(edited, { containerKinds: registry.containerKinds }));
+      // And a chart that had to grow for what was put on it makes room round itself.
+      const opts = { containerKinds: registry.containerKinds };
+      const onCanvas = hasCharts(edited.nodes) ? canvasBoxes(n, edited) : edited;
+      // So does a mind map that grew.
+      const roomy = roomForTrees(baseRef.current, onCanvas === edited ? edited : roomForCharts(onCanvas, edited, opts), opts);
+      const next = askHost(settleRoadmap(roomy, opts));
       if (next === null) {
         // Refused: the canvas already shows the edit, so put back the
         // document it was made on — what an undo does, with nothing to undo.
         materializeTemplate(notifiedRef.current);
         return;
       }
-      if (next !== edited) ({ nodes: n, edges: e } = materializeTemplate(next));
+      // The boxes of a chart stand on their values, wherever on it one was let
+      // go of: the canvas shows the document, not the hand. And the document
+      // the next edit is read against is this one.
+      // A mind map places itself, so an edit to one moves what nobody touched.
+      // And a box that grew for a longer name or row moved what is beside it.
+      if (next !== edited || onCanvas !== edited || !sameCharts(baseRef.current, next) || !drawsTrees(n, baseRef.current, next) || !drawsSizes(n, next)) ({ nodes: n, edges: e } = materializeTemplate(next));
       // The snapshot carries the full document so undo can re-materialize it
       // instead of re-deriving against whatever frame is current by then —
       // undoing across a provider toggle must not re-judge (and lose) nodes.
@@ -2687,7 +2889,7 @@ function StudioInner({
     // and commit it into the new one.
     const live = templateRef.current;
     if (live !== template) return;
-    const signature = viewSignatureOf(template, showHidden, focusId, registry.containerKinds, viewFold, viewLevelKey);
+    const signature = viewSignatureOf(template, showHidden, focusId, registry.containerKinds, viewFold, viewLevelKey, viewTopics);
     if (signature === zoneSignatureRef.current) return;
     // The document part alone decides whether this rebuild is an EDIT
     // (provider switch, collapse — belongs in undo, host must hear) or a pure
@@ -2736,7 +2938,7 @@ function StudioInner({
       deferredCommit.current = null;
       commit(next.nodes, next.edges, doc, pending?.coalesce);
     }
-  }, [template, focusId, materializeTemplate, showHidden, viewFold, viewLevelKey, commit, flow, setNodes, registry]);
+  }, [template, focusId, materializeTemplate, showHidden, viewFold, viewLevelKey, viewTopics, commit, flow, setNodes, registry]);
 
   /**
    * Keep a level's own work up with its contents.
@@ -2801,14 +3003,9 @@ function StudioInner({
       // The declaration is truth on import: a generated document usually gets
       // membership right and coordinates approximately right, so move the node
       // to match its declared zone rather than dropping the membership.
-      const validated = askHost(
-        settleRoadmap(
-          snapNodesIntoZones(validateTemplate(incoming, registryValidateOptions(registry)), {
-            containerKinds: registry.containerKinds,
-          }),
-          { containerKinds: registry.containerKinds },
-        ),
-      );
+      const opts = { containerKinds: registry.containerKinds };
+      const inZones = snapNodesIntoZones(validateTemplate(incoming, registryValidateOptions(registry)), opts);
+      const validated = askHost(settleRoadmap(roomForTrees(baseRef.current, inZones, opts), opts));
       if (validated === null) return false;
       const next = materializeTemplate(validated, select);
       commitHistory(
@@ -2886,9 +3083,41 @@ function StudioInner({
     [registry],
   );
 
+  /** Growing a mind map or a fishbone: use-tree-editing.ts, set up further down with what it needs. */
+  const treesRef = useRef<ReturnType<typeof useTreeEditing> | null>(null);
+
+  /** Put a chart on the canvas, ready made or bare, clear of what is there. */
+  const addChart = useCallback(
+    (axes: ChartAxes, label: string) => {
+      if (readOnly) return;
+      const node = freshNode("chart");
+      const size = chartSize(axes);
+      const rect = canvasRef.current?.getBoundingClientRect();
+      const middle = rect ? flow.screenToFlowPosition({ x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }) : { x: 0, y: 0 };
+      const center = Number.isFinite(middle.x) && Number.isFinite(middle.y) ? middle : { x: 0, y: 0 };
+      const taken = flow.getNodes().flatMap((n) => {
+        if (n.hidden || n.parentId || isZoneNodeId(n.id) || isBoundaryNodeId(n.id)) return [];
+        return [{ x: n.position.x, y: n.position.y, w: n.measured?.width ?? n.width ?? 0, h: n.measured?.height ?? n.height ?? 0 }];
+      });
+      node.data = { ...node.data, label, axes };
+      // Not picked: what is picked has its settings laid over the foot of the canvas, and a new chart is looked at whole.
+      node.selected = false;
+      Object.assign(node, { width: size.w, height: size.h, style: { width: size.w, height: size.h } });
+      node.position = freeSpot({ x: center.x - size.w / 2, y: center.y - size.h / 2, ...size }, taken);
+      // A frame is written before what it will hold.
+      setNodes((current) => sortByDepth([node, ...current.map((n) => ({ ...n, selected: false }))]));
+      commitLater();
+      window.setTimeout(() => fitPicture(300), 60);
+    },
+    [readOnly, freshNode, flow, setNodes, commitLater, fitPicture],
+  );
+
   const addNode = useCallback(
     (kind: string) => {
       if (readOnly) return;
+      if (isChartKind(kind)) return addChart(CHART_STARTERS[0].axes, "New chart");
+      // A topic is the middle of a map, ready to grow.
+      if (isTopicKind(kind)) return treesRef.current?.insert(TREE_STYLE_NAMES[treeStyleOf(kind)!]);
       const node = freshNode(kind);
       const w = node.width!;
       const h = node.height!;
@@ -2919,7 +3148,52 @@ function StudioInner({
       if (focusId && kind !== "text") setRenamingId(node.id);
       commitLater();
     },
-    [readOnly, freshNode, flow, setNodes, commitLater, focusId, registry],
+    [readOnly, freshNode, flow, setNodes, commitLater, focusId, registry, addChart],
+  );
+
+  /** Put a box on a chart where it was double-clicked, of the kind its neighbours are, ready to be named. */
+  const addOnChart = useCallback(
+    (chartId: string, at: ChartAt, point: { x: number; y: number }) => {
+      const chart = flow.getNode(chartId);
+      const axes = (chart?.data as DiagramNodeData | undefined)?.axes;
+      if (readOnly || !chart || !axes) return;
+      const beside = flow.getNodes().filter((n) => n.parentId === chartId && !(n.data as DiagramNodeData).attached).map((n) => n.data as DiagramNodeData);
+      const curved = isBanded(axes.y) && !!axes.y.bands!.find((b) => b.name === at.y)?.curve;
+      const scaled = !isBanded(axes.x) && !isBanded(axes.y);
+      // In a row of columns a box is like the others in its row; on scales, like the last one put there.
+      const like = beside.filter((d) => scaled || d.at?.y === at.y).pop()?.kind as string | undefined;
+      const node = freshNode(like ?? (axes.use === "wardley" ? "wardley-component" : scaled || curved ? "chart-point" : "chart-note"));
+      node.data = { ...node.data, at };
+      node.position = { x: Math.round(point.x - node.width! / 2), y: Math.round(point.y - node.height! / 2) };
+      node.parentId = chartId;
+      node.zIndex = LEAF_Z_INDEX + (chart.zIndex ?? 0) + 1;
+      setNodes((current) => sortByDepth([...current.map((n) => ({ ...n, selected: false })), node]));
+      setRenamingId(node.id);
+      commitLater();
+    },
+    [readOnly, freshNode, flow, setNodes, commitLater],
+  );
+
+  /** Put an event on a step's edge, ready to be named: what happens if it comes up while the step runs. */
+  const addOnEdge = useCallback(
+    (hostId: string, icon: string | undefined, port?: string) => {
+      const host = flow.getNode(hostId);
+      if (readOnly || !host) return;
+      const node = freshNode(port ?? (String((host.data as DiagramNodeData).kind).startsWith("bpmn-") ? "bpmn-catch" : "event"));
+      const box = { x: host.position.x, y: host.position.y, w: host.width ?? host.measured?.width ?? 0, h: host.height ?? host.measured?.height ?? 0 };
+      // A port stands on the right, the next below the last; an event along the foot.
+      const ports = port ? flow.getNodes().filter((n) => (n.data as DiagramNodeData).attached?.to === hostId && (n.data as DiagramNodeData).attached?.side === "right").length : 0;
+      const [side, at] = port ? (["right", [0.5, 0.25, 0.75][ports] ?? 0.5] as const) : (["bottom", 0.75] as const);
+      node.data = { ...node.data, label: "", ...(icon ? { icon } : {}), attached: port ? { to: hostId, side: "right", at } : { to: hostId } };
+      node.position = attachedPoint(box, { w: node.width!, h: node.height! }, side, at);
+      node.zIndex = (host.zIndex ?? 0) + 1;
+      if (host.parentId) node.parentId = host.parentId;
+      else delete node.parentId;
+      setNodes((current) => sortByDepth([...current.map((n) => ({ ...n, selected: false })), node]));
+      setRenamingId(node.id);
+      commitLater();
+    },
+    [readOnly, freshNode, flow, setNodes, commitLater],
   );
 
   /**
@@ -2967,8 +3241,30 @@ function StudioInner({
     return fragment;
   }, [selectedNodeIds, showToast]);
 
+  /** Reading other formats in, once it is declared (`useReadIn`, further down). */
+  const readingRef = useRef<ReturnType<typeof useReadIn> | null>(null);
+  /** A block in another format, off the clipboard: beside what is here, or as the document where there is nothing yet. */
+  const pasteOther = useCallback(
+    async (text: string, label: string) => {
+      try {
+        const { read: readText, offer } = readingRef.current!;
+        const read = await readText(text);
+        const [only] = read.diagrams;
+        if (read.diagrams.length > 1 || only!.kind === "sequence" || !templateRef.current.nodes.length) {
+          offer(read, { source: "the clipboard" });
+          return;
+        }
+        await pasteClipboardRef.current(only!.doc as DiagramTemplate, `Pasted ${only!.said} from ${only!.what}`);
+        setImportNotes([...only!.notes, ...read.unread]);
+      } catch (err) {
+        showToast(`Couldn't read that as ${label}: ${(err as Error).message}`);
+      }
+    },
+    [showToast],
+  );
+  const pasteClipboardRef = useRef<(fragment?: DiagramTemplate | null, whole?: string) => Promise<void>>(async () => undefined);
   const pasteClipboard = useCallback(
-    async (fragment?: DiagramTemplate | null) => {
+    async (fragment?: DiagramTemplate | null, whole?: string) => {
       if (readOnly) return;
       let source = fragment ?? null;
       if (!source) {
@@ -2996,6 +3292,11 @@ function StudioInner({
           // With the registry, or an extension kind pasted from another tab
           // is coerced back to a plain "service".
           source = parseFragment(text, registryValidateOptions(registry));
+          // Mermaid, a schema, a page with diagrams in it: asked before a list, which much of that would read as.
+          const other = source ? null : otherFormat(text);
+          if (other) return void (await pasteOther(text, other.label));
+          // A list, as an outline or a note has one: topics.
+          if (!source && treesRef.current?.pasteText(text, selectionRef.current.nodes)) return;
           if (!source) {
             // Text on the clipboard, but not ours. A run of pastes from
             // elsewhere must not keep cascading either.
@@ -3008,6 +3309,8 @@ function StudioInner({
         }
       }
       if (!source?.nodes.length && !source?.zones?.length) return;
+      // Topics go under the topic that is picked, as a list pasted there does.
+      const under = source.nodes.some((n) => isTopicKind(n.kind)) ? (treesRef.current?.topicOf(selectionRef.current.nodes) ?? null) : null;
 
       // The cascade is about repeat pastes of the SAME thing. A different
       // fragment — copied in another tab, or a second copy here — starts over,
@@ -3024,21 +3327,24 @@ function StudioInner({
         ...registryValidateOptions(registry),
         offset: PASTE_OFFSET * ++pasteStep.current,
         into: rfFocusRef.current,
+        under,
+        beside: !!whole,
       });
       // Selected as it lands, so it can be dragged away immediately. Never
       // as a follow-up `setNodes` on a timer: that second write is what
       // stripped every line off the canvas (see materializeTemplate).
       const beside = next.nodes.filter((n) => n.outside && newNodeIds.includes(n.id));
-      // Beside a level's frame a copy goes to the end of its side, which may be off the screen.
-      applyTemplate(next, { fit: beside.length > 0, select: { nodes: newNodeIds } });
+      // Beside a level's frame a copy goes to the end of its side, and a whole map below what is there: off the screen, it may be.
+      applyTemplate(next, { fit: !!whole || beside.length > 0 || newNodeIds.some((id) => treeHolding(next, id)?.root === id), select: { nodes: topicsPicked(next, newNodeIds) } });
       const parts = [
         newNodeIds.length ? `${newNodeIds.length} node${newNodeIds.length === 1 ? "" : "s"}` : "",
         newZoneIds.length ? `${newZoneIds.length} zone${newZoneIds.length === 1 ? "" : "s"}` : "",
       ].filter(Boolean);
-      showToast(`Pasted ${parts.join(" + ")}${beside.length === 1 && newNodeIds.length === 1 ? " · F2 to name it" : ""}`);
+      showToast(whole ?? `Pasted ${parts.join(" + ")}${beside.length === 1 && newNodeIds.length === 1 ? " · F2 to name it" : ""}`);
     },
-    [readOnly, registry, applyTemplate, showToast],
+    [readOnly, registry, applyTemplate, showToast, pasteOther],
   );
+  pasteClipboardRef.current = pasteClipboard;
 
   const duplicateSelection = useCallback(() => {
     if (readOnly) return;
@@ -3060,7 +3366,7 @@ function StudioInner({
     });
     // Selected as they land, so they can be dragged away immediately (and not
     // by a deferred `setNodes` — see materializeTemplate for why that broke).
-    applyTemplate(next, { fit: next.nodes.some((n) => n.outside && newNodeIds.includes(n.id)), select: { nodes: newNodeIds } });
+    applyTemplate(next, { fit: next.nodes.some((n) => n.outside && newNodeIds.includes(n.id)) || newNodeIds.some((id) => treeHolding(next, id)?.root === id), select: { nodes: topicsPicked(next, newNodeIds) } });
     const what = zoneIds.length
       ? `${zoneIds.length} zone${zoneIds.length === 1 ? "" : "s"} + ${newNodeIds.length} node${newNodeIds.length === 1 ? "" : "s"}`
       : `${newNodeIds.length} node${newNodeIds.length === 1 ? "" : "s"}`;
@@ -3126,9 +3432,9 @@ function StudioInner({
         }
       };
       const internal = hierarchyOnRef.current || hotspotsOnRef.current ? undefined : flow.getInternalNode(match.id);
-      if (!internal) {
-        // The match lives on another level (or is hidden), or the hierarchy
-        // is up — drill to it.
+      if (!internal || internal.hidden) {
+        // The match lives on another level (or is hidden, or folded with the
+        // rest of a crowded side), or the hierarchy is up — go to it.
         navigateToNodeRef.current(match.id);
         land();
         return;
@@ -3367,41 +3673,19 @@ function StudioInner({
     },
     [applyTemplate, showToast],
   );
-  /** Apply a finding's fix: draw the reference a column's name implies, or tag a column. */
+  /** Apply a finding's fix, whatever it is, as one undoable edit. */
   const fixFinding = useCallback(
     (finding: LintFinding) => {
-      const fix = finding.fix;
-      if (fix?.kind === "tag-field") {
-        const doc = templateRef.current;
-        let done = false;
-        const nodes = doc.nodes.map((n) => {
-          if (n.id !== fix.field.nodeId || !n.fields?.some((f) => f.id === fix.field.fieldId)) return n;
-          done = true;
-          return { ...n, fields: n.fields.map((f) => (f.id === fix.field.fieldId ? { ...f, tags: [...new Set([...(f.tags ?? []), fix.tag])] } : f)) };
-        });
-        if (!done) return;
-        applyTemplate({ ...doc, nodes }, { fit: false });
-        showToast(`Tagged ${fix.field.fieldId} ${fix.tag}`);
-        return;
-      }
-      if (fix?.kind !== "draw-reference") return;
+      if (!finding.fix) return;
       const doc = templateRef.current;
-      const key = referencedKey(doc, { label: "", nodeId: fix.to });
-      const base = `${fix.from.nodeId}::${fix.from.fieldId}::${fix.to}`;
-      let id = base;
-      for (let n = 2; doc.edges.some((e) => e.id === id); n++) id = `${base}-${n}`;
-      const edge = {
-        id,
-        source: fix.from.nodeId,
-        target: fix.to,
-        label: "",
-        ...relationDressing(relationDef(registry, "reference")),
-        relation: "reference",
-        startField: fix.from.fieldId,
-        ...(key ? { endField: key.fieldId } : {}),
-      } as DiagramTemplate["edges"][number];
-      applyTemplate({ ...doc, edges: [...doc.edges, edge] }, { fit: false });
-      showToast(fix.label.replace(/^Draw/, "Drew"));
+      const fixed = applyLintFix(doc, finding.fix, {
+        iconOf: (kind) => kindDef(registry, kind).icon,
+        hasIcon: (icon) => !!iconArt(registry, icon),
+        reference: relationDef(registry, "reference"),
+      });
+      if (fixed === doc) return;
+      applyTemplate(fixed, { fit: false });
+      showToast(fixDone(finding.fix.label));
     },
     [applyTemplate, registry, showToast],
   );
@@ -3423,6 +3707,7 @@ function StudioInner({
     arrangeSelected: () => {},
     straighten: () => {},
     useLayoutCandidate: (_candidate: LayoutCandidate) => {},
+    askArrange: () => {},
   });
   const layoutFocus = focusId ?? null;
   const layoutPanelOptions = useMemo(
@@ -3469,6 +3754,7 @@ function StudioInner({
       onArrangeSelection: () => layoutActionsRef.current.arrangeSelected(),
       onStraighten: () => layoutActionsRef.current.straighten(),
       onCandidate: (candidate) => layoutActionsRef.current.useLayoutCandidate(candidate),
+      ...(generate && ui.ai ? { onAsk: () => layoutActionsRef.current.askArrange() } : {}),
       onJump: analysisJump,
     },
   });
@@ -3491,13 +3777,13 @@ function StudioInner({
   const [capacityOpen, setCapacityOpen] = useState(false);
   const [htmlSettingsOpen, setHtmlSettingsOpen] = useState(false);
   const criticalWalk = useMemo(
-    () => (showCritical && !(diffBase || compareTemplate) ? criticalPath(template) : null),
-    [showCritical, template, diffBase, compareTemplate],
+    () => (showCritical && !(diffBase || compareTemplate) ? criticalPath(template, { today }) : null),
+    [showCritical, template, diffBase, compareTemplate, today],
   );
   const criticalPaths = useMemo<DiagramPath[]>(
     () =>
       criticalWalk
-        ? [walkToPath(template, criticalWalk, { id: "~critical", title: `Critical path · ${criticalWalk.weight} pts left`, color: "amber" })]
+        ? [walkToPath(template, criticalWalk, { id: "~critical", title: `Critical path · ${criticalLength(criticalWalk)}`, color: "amber" })]
         : [],
     [criticalWalk, template],
   );
@@ -3639,7 +3925,8 @@ function StudioInner({
         n.kind,
         n.done ? 1 : 0,
         n.stage ?? "",
-        n.date ?? "",
+        // What the schedule reads: when, how far along, and what was agreed.
+        { date: n.date, startDate: n.startDate, progress: n.progress, baseline: n.baseline },
         n.assignees ?? [],
         n.storyPoints ?? null,
         n.parentId ?? null,
@@ -3653,26 +3940,28 @@ function StudioInner({
         .map((n) => [n.id, n.parentId ?? null, n.capacity ?? null]),
       template.edges
         .filter((e) => ids.has(e.source) && ids.has(e.target))
-        .map((e) => [e.id, e.source, e.target, e.relation ?? "", e.direction ?? ""]),
+        .map((e) => [e.id, e.source, e.target, e.relation ?? "", e.direction ?? "", e.dependency ?? "", e.lag ?? 0]),
       template.settings?.capacity ?? null,
+      template.settings?.baseline ?? null,
     ]);
   }, [template]);
   const taskGraph = useMemo(() => {
     if (!taskSig) return null;
-    const [rawWork, rawFrames, rawLinks, capacity] = JSON.parse(taskSig) as [
-      Array<[string, string, number, string, string, string[], number | null, string | null, NodeGate[] | null, Record<string, unknown> | null]>,
+    const [rawWork, rawFrames, rawLinks, capacity, baseline] = JSON.parse(taskSig) as [
+      Array<[string, string, number, string, Pick<DiagramNode, "date" | "startDate" | "progress" | "baseline">, string[], number | null, string | null, NodeGate[] | null, Record<string, unknown> | null]>,
       Array<[string, string | null, number | null]>,
-      Array<[string, string, string, string, string]>,
+      Array<[string, string, string, string, string, string, number]>,
       Record<string, number> | null,
+      PlanBaseline | null,
     ];
     const doc: TaskDocument = {
       nodes: [
-        ...rawWork.map(([id, kind, done, stage, date, assignees, points, parentId, gates, data]) => ({
+        ...rawWork.map(([id, kind, done, stage, dates, assignees, points, parentId, gates, data]) => ({
           id,
           kind,
           done: !!done,
           ...(stage ? { stage } : {}),
-          ...(date ? { date } : {}),
+          ...dates,
           assignees,
           ...(points !== null ? { storyPoints: points } : {}),
           parentId,
@@ -3681,14 +3970,16 @@ function StudioInner({
         })),
         ...rawFrames.map(([id, parentId, cap]) => ({ id, parentId, ...(cap !== null ? { capacity: cap } : {}) })),
       ],
-      edges: rawLinks.map(([id, source, target, relation, direction]) => ({
+      edges: rawLinks.map(([id, source, target, relation, direction, dependency, lag]) => ({
         id,
         source,
         target,
         ...(relation ? { relation } : {}),
         ...(direction ? { direction } : {}),
+        ...(dependency ? { dependency } : {}),
+        ...(lag ? { lag } : {}),
       })),
-      ...(capacity ? { settings: { capacity } } : {}),
+      ...(capacity || baseline ? { settings: { ...(capacity ? { capacity } : {}), ...(baseline ? { baseline } : {}) } } : {}),
     };
     const blocked = blockedTasks(doc);
     const byPerson = new Map<string, Set<string>>();
@@ -3712,9 +4003,18 @@ function StudioInner({
       rollups: taskRollups(doc),
       plan: planProgress(doc),
       byPerson,
+      // When it ends, and what decides that; null for a plan without dates.
+      schedule: planSchedule(doc, { today }),
+      status: planStatus(doc, { today }),
+      /** What later work is in the way, and would move along. */
+      inTheWay: moveLaterWork(doc).moved,
     };
   }, [taskSig, today]);
   const blockedIds = taskGraph?.blocked;
+  const planWords = useMemo(
+    () => (taskGraph?.status ? planStatusWords(taskGraph.status, (id) => template.nodes.find((n) => n.id === id)?.label ?? id) : null),
+    [taskGraph, template],
+  );
 
   // ── Run history: the canvas as it stood at a moment (events.ts) ───────────
   const historyMoments = useMemo(
@@ -3762,19 +4062,11 @@ function StudioInner({
     const timer = window.setInterval(() => setClockNow(Date.now()), 60_000);
     return () => window.clearInterval(timer);
   }, [readsTime]);
-  const ruleMatchesNow = useMemo(
-    () =>
-      styleRuleMatches(historyDoc ?? template, {
-        extraRules: hostRules,
-        today,
-        now: historyAt ?? (readsTime ? clockNow : Date.now()),
-      }),
-    [template, historyDoc, historyAt, hostRules, today, readsTime, clockNow],
-  );
-  const ruleMatchesKey = useMemo(() => styleMatchesKey(ruleMatchesNow), [ruleMatchesNow]);
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- held by content: see above
-  const ruleMatches = useMemo<StyleRuleMatches>(() => ruleMatchesNow, [ruleMatchesKey]);
-  const ruleLegend = useMemo(() => styleLegend(ruleMatches), [ruleMatches]);
+  // What threatens a box is hung beside the rules' badges, by the same way.
+  const anyThreats = useMemo(() => hasThreats(template), [template]);
+  const canBeThreatened = useMemo(() => template.nodes.some((n) => !isWorkItem(n) && !kindDef(registry, n.kind).annotation && !kindDef(registry, n.kind).container), [template, registry]);
+  /** Whether boxes and lines wear their marks: the viewer's say, else the document's (`settings.threats`). */
+  const threatsShown = ((readOnly ? threatsOverride : null) ?? template.settings?.threats ?? "show") !== "hide";
   // The inspector's custom fields: the host's, then the document's own
   // (`settings.dataFields`) under any key the host doesn't define. Held by
   // content — the settings object is rebuilt with every derive.
@@ -3792,6 +4084,44 @@ function StudioInner({
     for (const [key, label] of JSON.parse(hostFieldLabelsKey) as Array<[string, string | null]>) if (label) labels.set(key, label);
     return (key: string) => labels.get(key) ?? dataFieldLabel(key);
   }, [hostFieldLabelsKey, docDataFieldsKey]);
+  /** What shades the boxes: the viewer's say, else the document's (`settings.shade`). */
+  const shade = readOnly && shadeOverride ? (shadeOverride === "off" ? undefined : shadeOverride) : template.settings?.shade;
+  const drawnBoxes = shade || (anyThreats && threatsShown) ? nodes.flatMap((n) => (n.hidden ? [] : [documentNodeId(n.id) ?? n.id])).join("\n") : "";
+  const threatened = useMemo(() => threatMarks(template, new Set(drawnBoxes.split("\n")), threatsShown), [template, drawnBoxes, threatsShown]);
+  const shadeKey = shade ? JSON.stringify(shade) : "";
+  const shaded = useMemo(
+    () => shadeMarks(historyDoc ?? template, new Set(drawnBoxes.split("\n")), { shade: shadeKey ? (JSON.parse(shadeKey) as ShadeSettings) : null, containerKinds: registry.containerKinds, annotationKinds: registry.annotationKinds, labelOf: fieldLabelOf }),
+    [template, historyDoc, drawnBoxes, shadeKey, registry, fieldLabelOf],
+  );
+  const ruleMatchesNow = useMemo(
+    () =>
+      withShade(
+        withThreatBadges(
+          styleRuleMatches(historyDoc ?? template, {
+            extraRules: hostRules,
+            today,
+            now: historyAt ?? (readsTime ? clockNow : Date.now()),
+          }),
+          threatened,
+        ),
+        shaded,
+      ),
+    [template, historyDoc, historyAt, hostRules, today, readsTime, clockNow, threatened, shaded],
+  );
+  const ruleMatchesKey = useMemo(() => styleMatchesKey(ruleMatchesNow), [ruleMatchesNow]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- held by content: see above
+  const ruleMatches = useMemo<StyleRuleMatches>(() => ruleMatchesNow, [ruleMatchesKey]);
+  const ruleRows = useMemo(() => styleLegend(ruleMatches), [ruleMatches]);
+  /** Whether the canvas draws the document's column lineage: the viewer's say, else the document's (`settings.lineage`). */
+  const lineageShown = ((readOnly ? lineageOverride : null) ?? template.settings?.lineage ?? "hide") === "show";
+  /** The lineage on screen: the column being traced, else all of it when it is shown. */
+  const allLineage = useMemo<readonly OverlayLink[]>(() => (lineageShown ? (template.lineage ?? []).slice(0, MAX_LINEAGE_DRAWN) : []), [lineageShown, template.lineage]);
+  const lineageOnScreen = analysis.lineageLinks.length ? analysis.lineageLinks : allLineage;
+  const ruleLegend = useMemo(() => {
+    const [threats, lineage] = [threatLegend(threatened), lineageLegend(lineageOnScreen.length)];
+    return [...ruleRows, ...shadeLegend(shaded, !ruleRows.length && !threats.length && !lineage.length), ...threats, ...lineage];
+  }, [ruleRows, shaded, threatened, lineageOnScreen]);
+  const stylesTitle = looksTitle([[ruleRows.length > 0, "Styles"], [shaded.nodes.size > 0, `Shaded by ${shaded.label}`], [threatened.nodes.size + threatened.edges.size > 0, "Threats"], [lineageOnScreen.length > 0, "Lineage"]]);
   const inspectorDataFields = useMemo<readonly StudioDataField[] | undefined>(() => {
     const own = (JSON.parse(docDataFieldsKey) as DocumentDataField[]).map(
       (f): StudioDataField => ({ ...f, label: f.label ?? dataFieldLabel(f.key) }),
@@ -3829,7 +4159,7 @@ function StudioInner({
       case "ready":
         return taskGraph.ready;
       case "started":
-        return new Set(tasks.filter((n) => !n.done && n.stage).map((n) => n.id));
+        return new Set(tasks.filter((n) => !n.done && isStarted(n)).map((n) => n.id));
       case "blocked":
         return new Set(taskGraph.blocked.keys());
       case "overdue":
@@ -3923,10 +4253,18 @@ function StudioInner({
    */
   const [ruleFocus, setRuleFocus] = useState<string | null>(null);
   useEffect(() => {
-    if (ruleFocus && !ruleMatches.members.has(ruleFocus)) setRuleFocus(null);
-  }, [ruleFocus, ruleMatches]);
+    if (ruleFocus && !ruleMatches.members.has(ruleFocus) && !ruleLegend.some((row) => row.id === ruleFocus)) setRuleFocus(null);
+  }, [ruleFocus, ruleMatches, ruleLegend]);
   const ruleFocusSig = useMemo(() => {
     if (!ruleFocus || comparing) return "";
+    if (ruleFocus === LINEAGE_ROW) return JSON.stringify([[...lineageTables(lineageOnScreen)], []]);
+    const shades = shadeRowMembers(shaded, ruleFocus);
+    if (shades) return JSON.stringify([[...shades], []]);
+    const threats = threatRowMembers(threatened, ruleFocus);
+    if (threats) {
+      const lines = template.edges.filter((e) => threats.edges.has(e.id));
+      return JSON.stringify([[...threats.nodes, ...lines.flatMap((e) => [e.source, e.target])], lines.map((e) => e.id)]);
+    }
     const members = ruleMatches.members.get(ruleFocus);
     const rule = ruleMatches.rules.find((r) => r.id === ruleFocus);
     if (!members || !rule) return "";
@@ -3944,7 +4282,7 @@ function StudioInner({
       for (const e of template.edges) if (members.has(e.source) && members.has(e.target)) keepEdges.push(e.id);
     }
     return JSON.stringify([[...keep], keepEdges]);
-  }, [ruleFocus, comparing, ruleMatches, template]);
+  }, [ruleFocus, comparing, ruleMatches, template, threatened, lineageOnScreen]);
   const ruleMask = useMemo<AnalysisMask | null>(() => {
     if (!ruleFocusSig) return null;
     const [keep, keepEdges] = JSON.parse(ruleFocusSig) as [string[], string[]];
@@ -4044,16 +4382,12 @@ function StudioInner({
         : templateRef.current.edges
             .filter((e) => edgeIds.has(e.id))
             .flatMap((e) => [e.source, e.target]);
-      const first = aimAt.find((id) => flow.getInternalNode(id));
-      if (first) {
-        const internal = flow.getInternalNode(first)!;
-        const abs = internal.internals.positionAbsolute;
-        const w = (internal.measured?.width as number) ?? 170;
-        const h = (internal.measured?.height as number) ?? 76;
-        void flow.setCenter(abs.x + w / 2, abs.y + h / 2, {
-          zoom: Math.max(flow.getViewport().zoom, 0.9),
-          duration: 300,
-        });
+      const shown = aimAt.flatMap((id) => {
+        const internal = flow.getInternalNode(id);
+        return internal ? [{ ...internal.internals.positionAbsolute, width: internal.measured?.width ?? 170, height: internal.measured?.height ?? 76 }] : [];
+      });
+      if (shown.length) {
+        showBox(flow, canvasRef.current, around(shown), shown[0]);
         return;
       }
       // Nothing to aim at is on this canvas: it lives inside a collapsed
@@ -4123,7 +4457,7 @@ function StudioInner({
     [hierarchyOn, contentTemplate, focusId, hierarchyBelow, hierarchyAll, hierarchyKinds],
   );
   /** How the ranking is read. View state, like the view itself. */
-  const [hotspotChoice, setHotspotChoice] = useState<Pick<HotspotOptions, "number" | "lowIsWorse" | "arrows" | "order">>({});
+  const [hotspotChoice, setHotspotChoice] = useState<Pick<HotspotOptions, "number" | "lowIsWorse" | "together" | "arrows" | "order">>({});
   const hotspots = useMemo(
     () =>
       hotspotsOn
@@ -4139,6 +4473,22 @@ function StudioInner({
         : null,
     [hotspotsOn, contentTemplate, hotspotChoice, focusId, fieldLabelOf, registry],
   );
+  /** The number a switch would shade by: the one Hotspots has in use, else the one most boxes have. */
+  const numberToShadeBy = (): string | undefined => {
+    const numbers = documentNumbers(template, registry);
+    if (hotspotChoice.number && numbers.ids.includes(hotspotChoice.number)) return hotspotChoice.number;
+    const many = (id: string) => template.nodes.filter((n) => numbers.of(id, n.id, "total")).length;
+    return numbers.ids.map((id) => ({ id, count: many(id) })).filter(({ count }) => count > 0).sort((a, b) => b.count - a.count)[0]?.id;
+  };
+  /** The shading brought up to how the ranking reads its number; only a number it is shaded by already, unless it is being switched on. */
+  const reshade = (change: { lowIsWorse?: boolean; together?: PartsTogether }, on = shade?.by === hotspots?.number.id) => {
+    if (!on || !hotspots) return;
+    const { id, label, unit } = hotspots.number;
+    const low = change.lowIsWorse ?? hotspots.lowIsWorse;
+    const parts = change.together ?? hotspots.together;
+    // What its name says already isn't written down.
+    setShade({ by: id, ...(low === lowIsWorseFor(id, label) ? {} : { worse: low ? "low" : "high" }), ...(parts === togetherFor(id, label, unit) ? {} : { parts }) });
+  };
   const hierarchyBelowRef = useRef<readonly string[]>([]);
   hierarchyBelowRef.current = hierarchy?.below ?? [];
   const hierarchyViewRef = useRef(hierarchy);
@@ -4575,6 +4925,7 @@ function StudioInner({
 
   /** The document's `settings.notation`, "both" when it says nothing. */
   const notation: Notation = template.settings?.notation ?? "both";
+  const sharedEnds = template.settings?.layout?.ends;
 
   /**
    * A document setting, like the default routing: through applyTemplate so
@@ -4691,7 +5042,7 @@ function StudioInner({
 
   /** Write a document-wide setting, or take it back to its default, as one undoable edit. */
   const setDocumentSetting = useCallback(
-    <K extends "assignees" | "nodeLabels" | "boundaryView" | "inferBoundary">(key: K, value: NonNullable<DiagramSettings[K]> | undefined) => {
+    <K extends "assignees" | "threats" | "lineage" | "shade" | "nodeLabels" | "boundaryView" | "inferBoundary">(key: K, value: NonNullable<DiagramSettings[K]> | undefined) => {
       const { [key]: _old, ...rest } = templateRef.current.settings ?? {};
       applyTemplate(
         { ...templateRef.current, settings: { ...rest, ...(value === undefined ? {} : { [key]: value }) } },
@@ -4752,6 +5103,32 @@ function StudioInner({
       if (readOnly) setAssigneesOverride(next);
       else setDocumentSetting("assignees", next === "hide" ? "hide" : undefined);
       showToast(next === "hide" ? "Assignees' names hidden on the cards" : "Assignees' names shown on the cards");
+    },
+    [readOnly, setDocumentSetting, showToast],
+  );
+
+  const setThreatDisplay = useCallback(
+    (next: ThreatDisplay) => {
+      if (readOnly) setThreatsOverride(next);
+      else setDocumentSetting("threats", next === "hide" ? "hide" : undefined);
+      showToast(next === "hide" ? "Threat marks hidden" : "Threat marks shown");
+    },
+    [readOnly, setDocumentSetting, showToast],
+  );
+
+  const setShade = useCallback(
+    (next: ShadeSettings | undefined) => {
+      if (readOnly) setShadeOverride(next ?? "off");
+      else setDocumentSetting("shade", next);
+    },
+    [readOnly, setDocumentSetting],
+  );
+
+  const setLineageDisplay = useCallback(
+    (next: LineageDisplay) => {
+      if (readOnly) setLineageOverride(next);
+      else setDocumentSetting("lineage", next === "show" ? "show" : undefined);
+      showToast(next === "show" ? "Column lineage shown" : "Column lineage hidden");
     },
     [readOnly, setDocumentSetting, showToast],
   );
@@ -4859,7 +5236,22 @@ function StudioInner({
   const arrangeMode: ArrangeMode = template.settings?.arrange ?? "auto";
   /** The time axis the canvas is drawn on, at the top level of a roadmap; null anywhere else. */
   const roadmapAxis = arrangeMode === "roadmap" && !focusId ? roadmapAxisOf(template) : null;
+  const ruledByDate = !!roadmapAxis;
   const roadmapUnscheduled = roadmapAxis ? unscheduledEdge(template, roadmapAxis, registry.containerKinds) : null;
+  const roadmapBaselines = roadmapAxis && !activeDiffBase ? baselineMarks(template, roadmapAxis) : [];
+  /** What stretching a task on the roadmap says: its sides are its dates. */
+  const stretchDates = useCallback((id: string, sides: { left?: number; right?: number }) => {
+    const doc = templateRef.current;
+    const axis = isRoadmap(doc) && !rfFocusRef.current ? roadmapAxisOf(doc) : null;
+    const node = axis && doc.nodes.find((n) => n.id === id);
+    if (!axis || !node) return null;
+    // From where its frame stands, which stretching it doesn't move.
+    const origin = absolutePosition(node, new Map(doc.nodes.map((n) => [n.id, n]))).x - node.x;
+    return roadmapStretchPatch(node, axis, {
+      ...(sides.left !== undefined ? { left: origin + sides.left } : {}),
+      ...(sides.right !== undefined ? { right: origin + sides.right } : {}),
+    });
+  }, []);
 
   /**
    * Pick what Tidy optimises for — and tidy, right there, so the choice is
@@ -5053,6 +5445,67 @@ function StudioInner({
     rememberAnswer(templateRef.current);
   }, []);
 
+  /**
+   * Said once of a level, as it is opened with more on it than can be read at
+   * once: its busiest group, to fold. Taking it offers the next, until there
+   * is little enough; what is folded leaves room behind, and closing that up
+   * (`gaps`) is what makes the names larger.
+   */
+  const [crowd, setCrowd] = useState<CrowdedLevel | null>(null);
+  const [gaps, setGaps] = useState(false);
+  /** A group opened again where others have closed in on it meanwhile. */
+  const [over, setOver] = useState<{ id: string; label: string } | null>(null);
+  const closedRef = useRef<ReadonlySet<string>>(new Set());
+  useEffect(() => {
+    const closed = new Set(template.nodes.filter((n) => n.collapsed).map((n) => n.id));
+    const before = closedRef.current;
+    closedRef.current = closed;
+    if (readOnly || focusId) return setOver(null);
+    // Up already, it goes once there is room, or the group is closed again.
+    setOver((was) => openedOver(template, was ? new Set([...before, was.id]) : before));
+  }, [template, readOnly, focusId]);
+  const crowdHere = useCallback((doc = templateRef.current) => {
+    const here = crowdedLevel(doc, focusId, { containerKinds: registry.containerKinds, settled: (n) => lintIgnored(n, "crowded-level") });
+    return here?.fold ? here : null;
+  }, [focusId, registry]);
+  const crowdChecked = !readOnly && ui.checks && !!registry.lintRules["crowded-level"];
+  useEffect(() => {
+    if (!crowdChecked) return;
+    const timer = window.setTimeout(() => {
+      if (!wasAnswered(templateRef.current, focusId)) setCrowd(crowdHere());
+    }, 700);
+    return () => {
+      window.clearTimeout(timer);
+      setCrowd(null);
+      setGaps(false);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the level as it was opened, not after each edit on it
+  }, [focusId, crowdChecked]);
+  // Up already, it keeps to what is there now.
+  useEffect(() => {
+    setCrowd((was) => (was ? crowdHere() : was));
+    setGaps((was) => was && !crowdHere() && !readsWhole(templateRef.current, focusId, { containerKinds: registry.containerKinds }));
+  }, [template, crowdHere, focusId, registry]);
+  const foldBusiest = useCallback(() => {
+    const id = crowd?.fold?.id;
+    if (!id) return;
+    const doc = templateRef.current;
+    const label = doc.nodes.find((n) => n.id === id)?.label || id;
+    flow.updateNodeData(id, { collapsed: true });
+    const after = { ...doc, nodes: doc.nodes.map((n) => (n.id === id ? { ...n, collapsed: true } : n)) };
+    if (!crowdHere(after)) setGaps(!readsWhole(after, focusId, { containerKinds: registry.containerKinds }));
+    showToast(`Folded “${label}” · ${isMac() ? "⌘" : "Ctrl+"}Z to undo`);
+  }, [crowd, crowdHere, flow, focusId, registry, showToast]);
+  const closeGaps = useCallback(() => {
+    setGaps(false);
+    setOver(null);
+    tidy();
+  }, [tidy]);
+  const leaveCrowd = useCallback(() => {
+    setCrowd(null);
+    rememberAnswer(templateRef.current, focusId);
+  }, [focusId]);
+
   /** Use an arrangement from the Layout panel's gallery, and remember how it was made. */
   const useLayoutCandidate = useCallback(
     (candidate: LayoutCandidate) => {
@@ -5084,6 +5537,44 @@ function StudioInner({
       );
     },
     [readOnly, applyTemplate, levelLayoutOptions],
+  );
+
+  /** What Arrange → Ask the AI starts from: this level with nothing on it held to a date or a side. */
+  const readyToArrange = useCallback(() => unplaced(offRoadmap(templateRef.current)), [unplaced]);
+  const bestFitNow = useCallback(() => {
+    const from = readyToArrange();
+    return autoLayout({ ...from, settings: { ...from.settings, arrange: "auto" } }, { ...levelLayoutOptions(), mode: "auto" });
+  }, [readyToArrange, levelLayoutOptions]);
+  const askArrange = useCallback(() => {
+    if (!readOnly && generate) setAskingArrange({ on: templateRef.current, from: readyToArrange() });
+  }, [readOnly, generate, readyToArrange]);
+  /** Use what was chosen there, on the document as it is by now, in one undo step. */
+  const useAsked = useCallback(
+    (pick: ArrangementPick) => {
+      // What was drawn to choose from is what is used, unless the diagram has changed since (a linked file can).
+      const same = askingArrange?.on === templateRef.current;
+      setAskingArrange(null);
+      if (readOnly) return;
+      const mod = isMac() ? "⌘" : "Ctrl+";
+      if (pick.by === "best-fit") {
+        applyTemplate(same ? pick.drawn : bestFitNow(), { fit: true });
+        showToast(`Arranged with Best fit · ${mod}Z to undo`);
+        return;
+      }
+      try {
+        const scope = { frame: rfFocusRef.current ?? null, containerKinds: registry.containerKinds };
+        const next = same ? pick.drawn : arrangeAsSaid(readyToArrange(), pick.said, scope, levelLayoutOptions()).template;
+        // An arrangement that means something by where things stand is no longer the one on the canvas.
+        const mode = templateRef.current.settings?.arrange;
+        const stale = mode === "roadmap" || mode === "context-map";
+        applyTemplate(stale ? { ...next, settings: { ...next.settings, arrange: "auto" } } : next, { fit: true });
+        showToast(`Arranged as the AI said · ${mod}Z to undo`);
+      } catch (error) {
+        if (!(error instanceof SketchError)) throw error;
+        showToast("The diagram changed while you were choosing, so that arrangement no longer fits it. Ask again");
+      }
+    },
+    [readOnly, applyTemplate, showToast, bestFitNow, readyToArrange, levelLayoutOptions, askingArrange, registry],
   );
 
   /** Arrange only the selected boxes, around where they are now. */
@@ -5118,7 +5609,7 @@ function StudioInner({
     showToast(`Straightened · ${mod}Z to undo`);
   }, [readOnly, flow, applyTemplate, showToast]);
 
-  layoutActionsRef.current = { setLayoutPrefs, setDirectedPrefs, resetLayoutPrefs, tidy, polishNow, arrangeSelected, straighten, useLayoutCandidate };
+  layoutActionsRef.current = { setLayoutPrefs, setDirectedPrefs, resetLayoutPrefs, tidy, polishNow, arrangeSelected, straighten, useLayoutCandidate, askArrange };
 
   const addZone = useCallback(() => {
     if (readOnly) return;
@@ -5458,6 +5949,7 @@ function StudioInner({
       if (readOnly) return;
       const source = flow.getNode(sourceId);
       if (!source) return;
+      if (treesRef.current?.addOnSide(sourceId, side)) return;
       const blank = freshNode((source.data as DiagramNodeData).kind);
       // Beside a level's frame, the next one goes beside it too.
       const besides = (source.data as DiagramNodeData).outside;
@@ -5678,12 +6170,15 @@ function StudioInner({
             "team",
             "assignees",
             "storyPoints",
+            "progress",
+            "baseline",
             "done",
             "stage",
             "states",
             "priority",
             "capacity",
             "trustBoundary",
+            "threats",
             "status",
             "plain",
             "data",
@@ -5778,13 +6273,18 @@ function StudioInner({
 
   /** The edge twin of `patchNodes`. */
   const patchEdges = useCallback(
-    (ids: readonly string[], patch: EdgePatch) => {
+    (ids: readonly string[], patch: EdgePatch, options?: PatchOptions) => {
       if (readOnly || !ids.length) return;
       const targets = new Set(ids);
       setEdges((current) =>
         current.map((e) => {
           if (!targets.has(e.id) || isBundleEdge(e)) return e;
-          const own = typeof patch === "function" ? patch((e.data ?? {}) as DiagramEdgeData) : patch;
+          const asked = typeof patch === "function" ? patch((e.data ?? {}) as DiagramEdgeData) : patch;
+          // On a roadmap a bar's sides are its start and its finish, so how a line waits says which it meets.
+          const own =
+            "dependency" in asked && isRoadmap(templateRef.current)
+              ? { ...dependencySidesPatch(e.data as DiagramEdgeData, dependencyOf(e.data as DiagramEdgeData), dependencyOf(asked)), ...asked }
+              : asked;
           const data = { ...(e.data as DiagramEdgeData), ...own };
           // An end put on another side may make it another kind of line: IDEF0's.
           const meant = !("relation" in own) && ("start" in own || "end" in own) ? sidesMeant(data, kindsAt(e.source, e.target), registry.relationKinds) : {};
@@ -5792,7 +6292,7 @@ function StudioInner({
           // A spread keeps keys explicitly set to undefined; delete them so
           // "routing: default" and a cleared seq, date, anchor, or route
           // genuinely unset the field.
-          for (const key of ["routing", "seq", "direction", "startHead", "endHead", "date", "start", "end", "points", "providers", "startLabel", "endLabel", "startField", "endField", "startBadge", "endBadge", "labelAlign", "tech", "relation"] as const) {
+          for (const key of ["routing", "seq", "direction", "startHead", "endHead", "date", "start", "end", "points", "providers", "startLabel", "endLabel", "startField", "endField", "startBadge", "endBadge", "labelAlign", "tech", "relation", "dependency", "lag", "threats"] as const) {
             if ((key in own || key in meant) && data[key] === undefined) delete data[key];
           }
           // The edge's own routing changed (or was cleared) — recompute what
@@ -5811,7 +6311,7 @@ function StudioInner({
           };
         }),
       );
-      commitLater(typeof patch === "function" ? undefined : typingRunKey("edge", ids.join("+"), patch));
+      commitLater(options?.typing ? `edge:${ids.join("+")}:${options.typing}` : typeof patch === "function" ? undefined : typingRunKey("edge", ids.join("+"), patch, options?.continuous));
     },
     [readOnly, setEdges, commitLater, kindsAt, registry],
   );
@@ -5847,7 +6347,7 @@ function StudioInner({
    * commit re-derives it from geometry, and a set that changed every frame
    * would enrol whatever the region swept over on its way past.
    */
-  const zoneDrag = useRef<{ ids: string[]; last: { x: number; y: number } } | null>(null);
+  const zoneDrag = useRef<{ ids: string[]; last: { x: number; y: number }; lines?: ReadonlySet<string> } | null>(null);
 
   const altDragOrigins = useRef<Map<string, { x: number; y: number }> | null>(null);
   /** Ties an alt-drag's clone and its move into one undo entry. */
@@ -5868,6 +6368,11 @@ function StudioInner({
           new Set(flow.getNodes().map((n) => n.id)),
         );
         if (ids.length) zoneDrag.current = { ids, last: { ...node.position } };
+      }
+      // A topic takes what is under it along, and the lines between them.
+      const riders = readOnly ? [] : (treesRef.current?.ridersOf(dragged) ?? []);
+      if (riders.length || (!readOnly && dragged.some((n) => treesRef.current?.topicOf([n.id])))) {
+        zoneDrag.current = { ids: riders, last: { ...node.position }, lines: new Set([...riders, ...dragged.map((n) => n.id)]) };
       }
       roadmapDragFrom.current =
         !readOnly && isRoadmap(templateRef.current)
@@ -5909,6 +6414,8 @@ function StudioInner({
       const dy = node.position.y - state.last.y;
       if (!dx && !dy) return;
       state.last = { ...node.position };
+      if (state.lines) treesRef.current?.carryLines(state.lines, dx, dy);
+      if (!state.ids.length) return;
       const ids = new Set(state.ids);
       setNodes((current) =>
         current.map((n) =>
@@ -6026,8 +6533,39 @@ function StudioInner({
     [flow],
   );
 
+  /**
+   * The closed element a dragged box is held over: one that can be drawn open,
+   * with the box's middle well within it. Letting go puts it inside, a level
+   * down, as letting go over the open one puts it in the frame.
+   */
+  const closedUnder = useCallback(
+    (node: Node, movingIds: ReadonlySet<string>): Node | null => {
+      const placeOf = (id: string) => {
+        const internal = flow.getInternalNode(id);
+        if (!internal) return null;
+        const { x, y } = internal.internals.positionAbsolute;
+        return { x, y, w: (internal.measured?.width as number) ?? 0, h: (internal.measured?.height as number) ?? 0 };
+      };
+      if (isZoneNodeId(node.id) || isGhostNodeId(node.id) || isBoundaryNodeId(node.id) || (node.data as DiagramNodeData).attached || (node.data as DiagramNodeData).outside) return null;
+      const self = placeOf(node.id);
+      if (!self) return null;
+      const [cx, cy] = [self.x + self.w / 2, self.y + self.h / 2];
+      return (
+        flow.getNodes().find((n) => {
+          const data = n.data as DiagramNodeData;
+          if (movingIds.has(n.id) || isZoneNodeId(n.id) || isBoundaryNodeId(n.id) || isGhostNodeId(n.id) || data.locked) return false;
+          if (!frameKindOf(data.kind) || (n.parentId && movingIds.has(n.parentId))) return false;
+          const box = placeOf(n.id);
+          const [mx, my] = box ? [box.w * CLOSED_DROP_MARGIN, box.h * CLOSED_DROP_MARGIN] : [0, 0];
+          return !!box && cx > box.x + mx && cx < box.x + box.w - mx && cy > box.y + my && cy < box.y + box.h - my;
+        }) ?? null
+      );
+    },
+    [flow],
+  );
+
   const onNodeDrag = useCallback(
-    (_event: unknown, node: Node, dragged: Node[]) => {
+    (event: unknown, node: Node, dragged: Node[]) => {
       if (readOnly) return;
       dragZoneMembers(node);
       const boxOf = (id: string) => {
@@ -6047,7 +6585,23 @@ function StudioInner({
       // answer from the one the drop gives.
       const cx = self.x + self.w / 2;
       const cy = self.y + self.h / 2;
-      const movingIds = new Set(dragged.map((n) => n.id));
+      const movingIds = new Set([...dragged.map((n) => n.id), ...(zoneDrag.current?.lines ?? [])]);
+      // A topic goes where the map has room for it: under the one it is held over, or between two.
+      const topicDrop = zoneDrag.current?.lines ? treesRef.current?.dropOf(event, node, dragged) : null;
+      if (topicDrop || (zoneDrag.current?.lines && treesRef.current?.allBranches(dragged))) {
+        const by = topicDrop && topicDrop.place !== "under" ? boxOf(topicDrop.at) : null;
+        setDropTargetId(topicDrop?.place === "under" ? topicDrop.at : null);
+        const before = topicDrop?.place === "before";
+        setDragGuides(
+          !by
+            ? null
+            : topicDrop!.across
+              ? { axis: "x", at: before ? by.x - 4 : by.x + by.w + 4, from: by.y, to: by.y + by.h }
+              : { axis: "y", at: before ? by.y - 4 : by.y + by.h + 4, from: by.x, to: by.x + by.w },
+        );
+        pendingSnap.current = null;
+        return;
+      }
       const holding = roadmapDragFrom.current ? framesAround(flow.getNodes(), node.id) : null;
       let over: string | null = null;
       let overRank = -1;
@@ -6068,7 +6622,7 @@ function StudioInner({
           over = candidate.id;
         }
       }
-      setDropTargetId(over);
+      setDropTargetId((roadmapDragFrom.current ? null : closedUnder(node, movingIds)?.id) ?? over);
 
       // Guides are for a SINGLE dragged node — a multi-selection has no one
       // box to align, and snapping the group by one member's edge moves the
@@ -6094,11 +6648,11 @@ function StudioInner({
       // thing decides the last few pixels.
       pendingSnap.current = snapEnabled || roadmapDragFrom.current ? null : { id: node.id, moving: movingIds };
     },
-    [readOnly, flow, registry, snapEnabled, bestAlignment, dragZoneMembers],
+    [readOnly, flow, registry, snapEnabled, bestAlignment, dragZoneMembers, closedUnder],
   );
 
   const onNodeDragStop = useCallback(
-    (_event: unknown, node: Node, dragged: Node[]) => {
+    (event: unknown, node: Node, dragged: Node[]) => {
       // The last pointer move can land after the final `onNodeDrag`, so the
       // members settle here too before the gesture is forgotten.
       dragZoneMembers(node);
@@ -6115,6 +6669,18 @@ function StudioInner({
       altDragCommitKey.current = null;
       finishAltDrag();
       const dragKey = altDragCommitKey.current ?? undefined;
+      if (treesRef.current?.drop(event, node, dragged)) return;
+
+      // Let go of over a closed element: inside it, on the level a click down.
+      const closed = roadmapFrom || dragKey ? null : closedUnder(node, new Set(dragged.map((n) => n.id)));
+      if (closed) {
+        const ids = dragged.filter((n) => !isZoneNodeId(n.id) && !isGhostNodeId(n.id) && !isBoundaryNodeId(n.id)).map((n) => n.id);
+        const put = putInside(templateRef.current, ids, closed.id, { containerKinds: registry.containerKinds });
+        if (put && applyTemplate(put.template, { fit: false, select: { nodes: [closed.id] } })) {
+          showToast(`Moved inside ${(closed.data as DiagramNodeData).label || "the box"}, one level down`);
+          return;
+        }
+      }
 
       const all = flow.getNodes();
       const absOf = (id: string) => flow.getInternalNode(id)?.internals.positionAbsolute;
@@ -6156,7 +6722,7 @@ function StudioInner({
       const zones = rfFocusRef.current ? [] : (templateRef.current.zones ?? []);
       const updates = new Map<
         string,
-        { parentId?: string; position: { x: number; y: number }; zoneId?: string | null }
+        { parentId?: string; position: { x: number; y: number }; zoneId?: string | null; attached?: AttachedTo | null }
       >();
       /** What stands beside a level's frame: its place is the level's record, not the node's own geometry. */
       const besideMoves = new Map<string, { x: number; y: number; w: number; h: number }>();
@@ -6178,6 +6744,24 @@ function StudioInner({
         const cy = abs.y + h / 2;
         const excluded = descendantsOf(node.id);
         const holding = roadmapFrom ? framesAround(all, node.id) : null;
+
+        // An event let go of on a task's edge is put on it, and one pulled
+        // clear of its task comes off. Moved along with other boxes it stays on.
+        const was = (node.data as DiagramNodeData).attached;
+        const under = dragged.length === 1 ? edgeUnder({ id: node.id, kind: (node.data as DiagramNodeData).kind, ...abs, w, h }, all) : null;
+        if (under) {
+          const { host, attached } = under;
+          const frame = host.parentId ? absOf(host.parentId) : undefined;
+          updates.set(node.id, {
+            parentId: host.parentId,
+            position: { x: under.x - (frame?.x ?? 0), y: under.y - (frame?.y ?? 0) },
+            zoneId: (host.data as DiagramNodeData).zoneId ?? null,
+            attached,
+          });
+          if (was?.to !== host.id) showToast(`Put on the edge of ${(host.data as DiagramNodeData).label || "the box"}`);
+          continue;
+        }
+        if (was && dragged.length > 1) continue;
 
         let target: Node | null = null;
         let targetRank = -1;
@@ -6214,7 +6798,7 @@ function StudioInner({
         const nextParent = target?.id;
         const parentChanged = (nextParent ?? null) !== (node.parentId ?? null);
         const zoneChanged = nextZoneId !== currentZoneId;
-        if (!parentChanged && !zoneChanged) continue;
+        if (!parentChanged && !zoneChanged && !was) continue;
 
         const parentAbs = target ? absOf(target.id) : { x: 0, y: 0 };
         updates.set(node.id, {
@@ -6223,7 +6807,12 @@ function StudioInner({
             ? { x: abs.x - (parentAbs?.x ?? 0), y: abs.y - (parentAbs?.y ?? 0) }
             : node.position,
           zoneId: nextZoneId,
+          ...(was ? { attached: null } : {}),
         });
+        if (was && !parentChanged) {
+          const host = all.find((n) => n.id === was.to);
+          showToast(`Taken off ${(host?.data as DiagramNodeData | undefined)?.label || "its box"}`);
+        }
 
         if (parentChanged) {
           // Dropping into a COLLAPSED frame opens it. The node genuinely
@@ -6309,11 +6898,11 @@ function StudioInner({
             const dates = dated?.get(n.id);
             const update = updates.get(n.id);
             if (!update) return dates ? { ...n, data: { ...(n.data as DiagramNodeData), ...dates } } : n;
-            const { parentId, position, zoneId } = update;
+            const { parentId, position, zoneId, attached } = update;
             const copy: Node = {
               ...n,
               position,
-              data: { ...(n.data as DiagramNodeData), ...dates, zoneId },
+              data: { ...(n.data as DiagramNodeData), ...dates, zoneId, ...(attached === undefined ? {} : { attached: attached ?? undefined }) },
             };
             if (parentId) copy.parentId = parentId;
             else delete copy.parentId;
@@ -6338,7 +6927,7 @@ function StudioInner({
       }
       commitLater(dragKey, dragged.map((n) => n.id));
     },
-    [readOnly, flow, registry, setNodes, showToast, commitLater, documentFolds, deriveTemplate, materializeTemplate, commit, finishAltDrag, dragZoneMembers],
+    [readOnly, flow, registry, setNodes, showToast, commitLater, documentFolds, deriveTemplate, materializeTemplate, commit, finishAltDrag, dragZoneMembers, closedUnder, applyTemplate],
   );
 
   // ── Undo / redo ───────────────────────────────────────────────────────────
@@ -6416,6 +7005,8 @@ function StudioInner({
       if (activeDiffBase) return; // compare mode owns the canvas
       // A reader can add nothing to an empty level, so there has to be something on it.
       const doc = templateRef.current;
+      // What is in a chart is on this canvas, on its values: there is no level in it.
+      if (isChartKind(doc.nodes.find((n) => n.id === id)?.kind)) return;
       if (readOnly && !doc.nodes.some((n) => n.parentId === id) && !levelSides(doc, id, levelOptions).size) return;
       const internal = flow.getInternalNode(id);
       const reduced =
@@ -6433,7 +7024,7 @@ function StudioInner({
         if (tip && !readOnly && firstTime("rename")) showToast("This is the inside of the box. To rename a box, select it and press F2", undefined, 6000);
         canvasRef.current?.classList.remove("as-canvas--refocus");
         window.setTimeout(
-          () => flow.fitView({ padding: fitPaddingRef.current, maxZoom: FIT_MAX_ZOOM, duration: reduced ? 0 : 250 }),
+          () => fitPicture(reduced ? 0 : 250),
           60,
         );
       };
@@ -6454,7 +7045,7 @@ function StudioInner({
         swap();
       }
     },
-    [activeDiffBase, flow, drillTo, readOnly, levelOptions, showToast],
+    [activeDiffBase, flow, drillTo, readOnly, levelOptions, showToast, fitPicture],
   );
 
   /** Step one level out. Esc's "clean" press and the breadcrumbs share this. */
@@ -6464,9 +7055,9 @@ function StudioInner({
     canvasRef.current?.classList.add("as-canvas--refocus");
     window.setTimeout(() => {
       canvasRef.current?.classList.remove("as-canvas--refocus");
-      void flow.fitView({ padding: fitPaddingRef.current, maxZoom: FIT_MAX_ZOOM, duration: 250 });
+      fitPicture(250);
     }, 60);
-  }, [drillTo, flow]);
+  }, [drillTo, fitPicture]);
 
   // ── The hierarchy view's own steps ────────────────────────────────────────
 
@@ -6575,6 +7166,11 @@ function StudioInner({
     deleteSelection,
     // The keyboard handler's own test, declared further down with it.
     ownsKeyboard: () => ownsKeyboardOf(rootRef.current, studioId),
+    pasteOther: (text) => {
+      const other = otherFormat(text);
+      if (other) void pasteOther(text, other.label);
+      return !!other;
+    },
     active: hierarchyOn && !readOnly,
   });
   /** Read by the keyboard handler through a ref, so its long dependency list stays as it is. */
@@ -6627,7 +7223,12 @@ function StudioInner({
         setShowHidden(true);
         showToast(`Showing nodes hidden by the current provider — "${label}" is one`);
       }
-      drillTo(focusPath(doc, id));
+      const path = focusPath(doc, id);
+      const level = path.at(-1);
+      // Folded with the rest of a crowded side, it is brought out first.
+      const there = level === undefined ? undefined : (levelShown(doc, level).nodes.find((n) => n.id === id) as ViewNode | undefined);
+      if (there?.folded && there.outside) openLevelSide(there.outside, true, level);
+      drillTo(path);
       // Post-materialize timer, the applyTemplate precedent: the rebuild
       // effect must run before the node exists to select.
       window.setTimeout(() => {
@@ -6644,12 +7245,12 @@ function StudioInner({
             { zoom: Math.max(flow.getViewport().zoom, 0.9), duration: 300 },
           );
         } else {
-          void flow.fitView({ padding: fitPaddingRef.current, maxZoom: FIT_MAX_ZOOM, duration: 250 });
+          fitPicture(250);
         }
         // The canvas is mounted again as well as filled, so it needs a little longer.
       }, fromHotspots ? 160 : 80);
     },
-    [drillTo, flow, setNodes, setEdges, readOnly, showToast, revealInHierarchy, setStudioView],
+    [drillTo, flow, setNodes, setEdges, readOnly, showToast, revealInHierarchy, setStudioView, levelShown, openLevelSide],
   );
 
   useEffect(() => {
@@ -6679,10 +7280,10 @@ function StudioInner({
       canvasRef.current?.classList.add("as-canvas--refocus");
       window.setTimeout(() => {
         canvasRef.current?.classList.remove("as-canvas--refocus");
-        void flow.fitView({ padding: fitPaddingRef.current, maxZoom: FIT_MAX_ZOOM, duration: 250 });
+        fitPicture(250);
       }, 60);
     },
-    [activeDiffBase, drillTo, flow],
+    [activeDiffBase, drillTo, fitPicture],
   );
 
   const setActivePaths = useCallback((ids: readonly string[]) => {
@@ -7246,8 +7847,8 @@ function StudioInner({
       const row = ruleLegend.find((r) => r.id === ruleFocus);
       items.push({
         id: "style",
-        label: `Style: ${row?.label ?? ruleFocus}`,
-        hint: "What this style rule marks stays as it is; everything else steps back",
+        label: /^shade:/.test(ruleFocus) ? `${shaded.label}: ${row?.label.replace(`${shaded.label} `, "") ?? ""}` : /^(threats|lineage):/.test(ruleFocus) ? (row?.label ?? "Threats") : `Style: ${row?.label ?? ruleFocus}`,
+        hint: "What this marks stays as it is; everything else steps back",
         ...(row?.swatch.ring ?? row?.swatch.border ?? row?.swatch.fill
           ? { color: row?.swatch.ring ?? row?.swatch.border ?? row?.swatch.fill }
           : {}),
@@ -7336,7 +7937,7 @@ function StudioInner({
       const frame = () => {
         const boxes = [...new Set(standIns())].flatMap((id) => (id === undefined ? [] : (flow.getInternalNode(id) ?? [])));
         if (!boxes.length) {
-          void flow.fitView({ padding: fitPaddingRef.current, maxZoom: FIT_MAX_ZOOM, duration: 250 });
+          fitPicture(250);
           return;
         }
         let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
@@ -7760,7 +8361,7 @@ function StudioInner({
   // Derived in the theme workstream; dark until a light theme is passed.
   // Worked out when a picture is made, inside the editor: a host's `var()`
   // follows its own container, as it stands at that moment.
-  const exportPalette = useCallback(() => paletteFromTheme(theme, rootRef.current ?? undefined), [theme]);
+  const exportPalette = useCallback(() => paletteFromTheme(pictureTheme, rootRef.current ?? undefined), [pictureTheme]);
 
   /**
    * Run one exporter on what the screen shows and hand back what it made —
@@ -7775,15 +8376,43 @@ function StudioInner({
    * all, the picture keeps the document's.
    */
   const pictureSource = useCallback(
-    (doc: DiagramTemplate): DiagramTemplate => {
-      const own = readOnly ? { ...(assigneesOverride ? { assignees: assigneesOverride } : {}), ...viewLevel } : {};
-      const viewed = Object.keys(own).length ? { ...doc, settings: { ...doc.settings, ...own } } : doc;
+    (doc: DiagramTemplate, wholeLineage = false): DiagramTemplate => {
+      const own = readOnly
+        ? {
+            ...(assigneesOverride ? { assignees: assigneesOverride } : {}),
+            ...(threatsOverride ? { threats: threatsOverride } : {}),
+            ...(lineageOverride ? { lineage: lineageOverride } : {}),
+            ...(shadeOverride ? { shade: shadeOverride === "off" ? undefined : shadeOverride } : {}),
+            ...viewLevel,
+          }
+        : {};
+      const dressed = Object.keys(own).length ? { ...doc, settings: { ...doc.settings, ...own } } : doc;
+      // A column being traced is what the canvas draws of the lineage. A page
+      // keeps it all, and opens on the trace (`ExportContext.trace`).
+      const traced = new Set(wholeLineage ? [] : analysis.lineageLinks.map((l) => l.id));
+      const viewed: DiagramTemplate = traced.size ? { ...dressed, settings: { ...dressed.settings, lineage: "show" }, lineage: (doc.lineage ?? []).filter((l) => traced.has(l.id)) } : dressed;
       // Whether the key is on, as `symbolsOn` says it, but of THIS document:
       // an `update()` just before the export may have turned it on or off.
       const on = legend === "symbols" || ((readOnly ? symbolsOverride : null) ?? symbolsShown(viewed.settings));
       return legend && on !== symbolsShown(viewed.settings) ? setLegendSymbols(viewed, on) : viewed;
     },
-    [readOnly, assigneesOverride, viewLevel, legend, symbolsOverride],
+    [readOnly, assigneesOverride, threatsOverride, lineageOverride, shadeOverride, viewLevel, legend, symbolsOverride, analysis.lineageLinks],
+  );
+
+  /** The level on screen of a document, as a picture's address: what Ask the AI shows to choose from. */
+  const pictureOf = useCallback(
+    (doc: DiagramTemplate): string => {
+      const whole = pictureSource(doc);
+      const view = focusId ? scopedView(whole, focusId, { containerKinds: registry.containerKinds }) : whole;
+      const svg = renderTemplateToSvg(view, registry, exportPalette(), {
+        mode: studioMode,
+        gradients,
+        ...(hostRules.length ? { styleRules: hostRules } : {}),
+        ...(view !== whole ? { wholeDocument: whole } : {}),
+      });
+      return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+    },
+    [pictureSource, focusId, registry, exportPalette, studioMode, gradients, hostRules],
   );
 
   const produceExport = useCallback(
@@ -7802,7 +8431,7 @@ function StudioInner({
       // The document as it stands: `exportAs` straight after an `update()`
       // exports that edit, before the next render has seen it.
       const live = templateRef.current;
-      const shown = exporter.fullDocument && !exporter.dressed ? live : pictureSource(live);
+      const shown = exporter.fullDocument && !exporter.dressed ? live : pictureSource(live, key === "html");
       let subject =
         timelineActive && timelineFuture === "hide" && !exporter.fullDocument
           ? timelineView(shown, timelineAt, "hide").template
@@ -7858,9 +8487,10 @@ function StudioInner({
         view: hierarchyOn ? "hierarchy" : "diagram",
         ...(ui.hierarchy ? {} : { hierarchy: false }),
         ...(legendFoldedList.length ? { legendFolded: legendFoldedList } : {}),
+        ...(analysis.state?.kind === "lineage" ? { trace: analysis.state.subject } : {}),
       });
     },
-    [registry, template, filename, exportPalette, studioMode, gradients, timelineActive, timelineAt, timelineFuture, focusId, exportSelectionOnly, selectedDocNodeIds, selectedZoneIds, activeDiffBase, hostRules, pictureSource, hierarchyOn, ui.hierarchy, legendFoldedList],
+    [registry, template, filename, exportPalette, studioMode, gradients, timelineActive, timelineAt, timelineFuture, focusId, exportSelectionOnly, selectedDocNodeIds, selectedZoneIds, activeDiffBase, hostRules, pictureSource, hierarchyOn, ui.hierarchy, legendFoldedList, analysis.state],
   );
 
   const runDirectExport = useCallback(
@@ -8027,55 +8657,11 @@ function StudioInner({
     [landImport, studioMode],
   );
 
-  /**
-   * A tracker's CSV export (Jira, Linear, GitHub…) as the document: its
-   * issues as tasks, its blocking links as prerequisites, its sprints or
-   * epics as groups — laid out, with what couldn't be read noted.
-   */
-  const applyTaskImport = useCallback(
-    (result: TaskCsvImport, name: string, into: ImportTarget) => {
-      if (!result.stats.tasks) {
-        showToast(`No tasks could be read from ${name}`);
-        return;
-      }
-      const { tasks, links, groups } = result.stats;
-      landImport(
-        layoutIfUnpositioned(validateTemplate(result.template, registryValidateOptions(registry)), modeLayoutOptions(studioMode)),
-        into,
-        name.replace(/\.[^.]+$/, ""),
-        {
-          message: `Imported ${tasks} task${tasks === 1 ? "" : "s"} · ${links} link${links === 1 ? "" : "s"}${groups ? ` · ${groups} group${groups === 1 ? "" : "s"}` : ""}`,
-          notes: result.warnings.map((w) => (w.line ? `line ${w.line}: ${w.message}` : w.message)),
-        },
-      );
-    },
-    [landImport, registry, studioMode, showToast],
-  );
-
   const loadFile = useCallback(
     async (file: File, into: ImportTarget) => {
       try {
         const text = await file.text();
-        // A tracker's export: tasks, not tables — read by its columns.
-        if (/\.(csv|tsv)$/i.test(file.name)) {
-          applyTaskImport(importTaskCsv(text, { title: file.name.replace(/\.(csv|tsv)$/i, "") }), file.name, into);
-          return;
-        }
-        // A schema script: its tables and keys become the document.
-        if (/\.sql$/i.test(file.name) || (!/^\s*[{[]/.test(text) && looksLikeSqlDdl(text))) {
-          applySchemaImport(importSqlDdl(text, { title: file.name.replace(/\.sql$/i, "") }), file.name, into);
-          return;
-        }
-        if (looksLikeTaskCsv(text)) {
-          applyTaskImport(importTaskCsv(text, { title: file.name.replace(/\.[^.]+$/, "") }), file.name, into);
-          return;
-        }
         const raw = JSON.parse(text);
-        // A dbt manifest on its own (no catalog: the project's declared types).
-        if (isDbtManifest(raw)) {
-          applySchemaImport(importDbt({ manifest: raw }), file.name, into);
-          return;
-        }
         // A sequence diagram isn't this editor's to draw: the host opens it
         // in the one that does, as a new file, as the start screen has it.
         if (Array.isArray(raw?.participants) && !Array.isArray(raw.nodes)) {
@@ -8133,7 +8719,7 @@ function StudioInner({
         setPanelOpen(true);
       }
     },
-    [registry, applyTemplate, showToast, applySchemaImport, applyTaskImport, landImport, studioMode, onLinkFile, onFileCreate],
+    [registry, applyTemplate, showToast, landImport, studioMode, onLinkFile, onFileCreate],
   );
 
   /**
@@ -8200,9 +8786,9 @@ function StudioInner({
           (w) => `${w.code}${w.path ? ` · ${w.path}` : ""}: ${w.message}`,
         );
         // Kinds the dialect draws with that this editor was not told about
-        // render as plain services — say so, since the fix is one prop.
+        // render as plain cards — say so, since the fix is one prop.
         const unregistered = Object.keys(result.registry.nodeKinds ?? {}).filter(
-          (kind) => !registry.nodeKinds[kind],
+          (kind) => !knowsKind(registry, kind),
         );
         if (unregistered.length) {
           notes.unshift(
@@ -8246,6 +8832,57 @@ function StudioInner({
     },
     [importsAsNewFile],
   );
+
+  const reading = useReadIn({
+    draws: "architecture",
+    onFileCreate,
+    showToast,
+    setNotes: setImportNotes,
+    arrange: () => modeLayoutOptions(studioModeRef.current),
+    validate: registryValidateOptions(registry),
+    land: (one, source, report) => runImport(source, (into) => landImport(one.doc as DiagramTemplate, into, one.name, report)),
+  });
+  readingRef.current = reading;
+  const { bringIn } = reading;
+
+  /** A spreadsheet's numbers, onto the boxes here. */
+  const numbersInputRef = useRef<HTMLInputElement>(null);
+  const numbersIn = useNumbersIn({
+    template: () => templateRef.current,
+    kinds: registry,
+    apply: (next) => void applyTemplate(next, { fit: false }),
+    done: (ids, count, left) => {
+      setHotspotChoice(({ lowIsWorse: _low, together: _together, ...choice }) => (ids[0] ? { ...choice, number: ids[0] } : choice));
+      setImportNotes(left.map((name) => `"${name}" can't be added: the diagram has something else of that name, or no room for another number`));
+      if (ids.length) showToast(`${count} ${count === 1 ? "box has" : "boxes have"} new numbers${hotspotsOnRef.current ? "" : " — Hotspots ranks them"}`);
+    },
+  });
+  const { offer: offerNumbers } = numbersIn;
+
+  /** A file picked or dropped, whatever it is in. */
+  const openText = useCallback(
+    async (file: File) => {
+      try {
+        const text = await file.text();
+        // A table of numbers is for the boxes that are here, not another diagram.
+        if (templateRef.current.nodes.length && !otherFormat(text, file.name) && isNumberTable(text) && offerNumbers(text, file.name)) return;
+        // A .json is one of ours, broken or not; anything else is read as what it looks like.
+        const other = otherFormat(text, file.name) !== null || (!/\.json$/i.test(file.name) && !/^\s*[[{]/.test(text));
+        if (other) {
+          await bringIn(text, { source: file.name, file: file.name });
+          return;
+        }
+        // One that can't be read says so now, not after "Replace this diagram?".
+        JSON.parse(text);
+        runImport(file.name, (into) => void loadFile(file, into));
+      } catch (err) {
+        setError(`Could not load ${file.name}: ${(err as Error).message}`);
+        setPanelOpen(true);
+      }
+    },
+    [bringIn, runImport, loadFile, offerNumbers],
+  );
+
   /** Where Import puts what it reads, as its menu rows say it. */
   const importLanding = importsAsNewFile(template)
     ? "Opens as a new file"
@@ -8264,7 +8901,7 @@ function StudioInner({
     }
     onOpenFile().then(
       (file) => {
-        if (file) runImport(file.name, (into) => void loadFile(file, into));
+        if (file) void openText(file);
       },
       (err: unknown) => {
         const message = `Could not open the file: ${(err as Error).message}`;
@@ -8272,10 +8909,10 @@ function StudioInner({
         onErrorRef.current?.(message);
       },
     );
-  }, [onOpenFile, runImport, loadFile, showToast]);
+  }, [onOpenFile, openText, showToast]);
 
   importFileRef.current = (file) => {
-    if (!readOnly) runImport(file.name, (into) => void loadFile(file, into));
+    if (!readOnly) void openText(file);
   };
 
   const onDrop = useCallback(
@@ -8284,10 +8921,9 @@ function StudioInner({
       setDropActive(false);
       if (readOnly || !ui.import) return;
       const file = event.dataTransfer?.files?.[0];
-      if (!file) return;
-      runImport(file.name, (into) => void loadFile(file, into));
+      if (file) void openText(file);
     },
-    [readOnly, loadFile, runImport, ui.import],
+    [readOnly, openText, ui.import],
   );
 
   const onDragOver = useCallback(
@@ -8525,6 +9161,26 @@ function StudioInner({
     [zeroFiles, onFileCreate, applyTemplate, activeFile, onFileRename],
   );
 
+  /** The start screen's box held another format: read, it goes where a document typed there would. */
+  const handleWelcomeText = useCallback(
+    (text: string, name: string) => {
+      // "Untitled 1" is nobody's name for it: what the text calls it is better.
+      const typed = name !== welcomeName || !/^Untitled/.test(name) ? name : undefined;
+      return readingRef.current!.bringIn(text, {
+        source: "",
+        ...(typed ? { name: typed } : {}),
+        land: (one, _source, report) => {
+          if (zeroFiles && onFileCreate) handOffImportReport(report);
+          setImportNotes(report.notes ?? []);
+          showToast(report.message);
+          handleWelcomeInsert(one.doc, typed ?? one.name);
+        },
+        then: () => setWelcomeOpen(false),
+      });
+    },
+    [welcomeName, zeroFiles, onFileCreate, showToast, handleWelcomeInsert],
+  );
+
   /**
    * The picker chose "sequence" inside the architecture editor: this studio
    * cannot render that document, so the HOST gets a new file of the right
@@ -8697,7 +9353,8 @@ function StudioInner({
       );
       // A host may hand back a document it has parsed: read again, as the text it came from is.
       const reply = typeof result === "string" ? result : JSON.stringify(result);
-      const report = parseLlmTemplateReport(reply, rOpts);
+      // A kind the document already has is its own; one the model makes up is a mistake, repaired and reported.
+      const report = parseLlmTemplateReport(reply, { ...rOpts, keepUnknown: false });
       // A reply cut off by max_tokens closes and validates cleanly, so the
       // parts that never arrived would land as deletions.
       if (report.truncated) {
@@ -9031,6 +9688,7 @@ function StudioInner({
   // Zones share React Flow's node array but need their own inspector.
   const selectedZoneNode = singleSelected && isZoneNodeId(singleSelected.id) ? singleSelected : undefined;
   const selectedNode = singleSelected && !isZoneNodeId(singleSelected.id) ? singleSelected : undefined;
+  const inspectorAbout = `${selectedNodeIds.join()}|${selectedEdgeIds.join()}`;
   const selectedEdge = selectedEdgeIds.length === 1 ? edges.find((e) => e.id === selectedEdgeIds[0]) : undefined;
 
   /**
@@ -9197,7 +9855,8 @@ function StudioInner({
     const counts = new Map<string, number>();
     for (const edge of viewEdges) {
       const relation = (edge.data as DiagramEdgeData | undefined)?.relation;
-      if (!relation || edge.hidden) continue;
+      // What a branch of a mind map says, its place says.
+      if (!relation || edge.hidden || isBranch(relation)) continue;
       counts.set(relation, (counts.get(relation) ?? 0) + 1);
     }
     const ids = [
@@ -9206,10 +9865,17 @@ function StudioInner({
     ];
     return ids.map((id) => ({ id, count: counts.get(id)!, def: relationDef(registry, id) }));
   }, [viewEdges, registry]);
+  /** The teams of an organisation chart, each in the colour its people are drawn in. */
+  const teamRows = useMemo(() => {
+    if (!template.nodes.some((n) => n.team && isTopicKind(n.kind))) return [];
+    const drawn = new Set(viewNodes.flatMap((n) => (n.hidden ? [] : [n.id])));
+    return teamKey(template.nodes, (id) => drawn.has(id));
+  }, [template.nodes, viewNodes]);
   /** Whether the legend has anything to say on this canvas: it is drawn only then. */
   const legendHasRows = !!(
     symbols ||
     legendRows.length ||
+    teamRows.length ||
     relationRows.length ||
     activePaths.length ||
     transientPaths.length ||
@@ -9217,6 +9883,39 @@ function StudioInner({
     anyTasks ||
     ruleLegend.length
   );
+  cornersRef.current = { taken: [...(versionTag ? [versionTagPosition] : []), ...(minimap ? ["bottom-right"] : [])], top: roadmapAxis ? RULER_BAND : 0 };
+  // The first fit is the canvas's own, before there is a legend to measure:
+  // once there is, it is put where no box is, and the picture fitted beside it
+  // if there is nowhere. One that comes later finds its corner and leaves the
+  // view as the reader has it.
+  const legendMet = useRef(false);
+  useEffect(() => {
+    if (!legendOn || !legendHasRows) return;
+    const timer = window.setTimeout(() => {
+      const first = !legendMet.current;
+      legendMet.current = true;
+      if (!placeLegend(flow.getViewport()) && first) fitPicture(0);
+    }, 120);
+    return () => window.clearTimeout(timer);
+  }, [legendOn, legendHasRows, flow, placeLegend, fitPicture]);
+
+  /** An edit to the plan's dates as a whole: one undo step, and a line saying what it did. */
+  const editPlan = useCallback(
+    (edit: (doc: DiagramTemplate) => DiagramTemplate, said: string) => {
+      if (readOnly) return;
+      const next = edit(templateRef.current);
+      if (next === templateRef.current) return;
+      applyTemplate(next, { fit: false });
+      showToast(said);
+    },
+    [readOnly, applyTemplate, showToast],
+  );
+  const keepBaseline = useCallback(() => editPlan((doc) => setBaseline(doc, { today }), "Baseline set: these are the dates the plan is measured against"), [editPlan, today]);
+  const dropBaseline = useCallback(() => editPlan(clearBaseline, "Baseline cleared"), [editPlan]);
+  const moveLaterTasks = useCallback(() => {
+    const { moved } = moveLaterWork(templateRef.current);
+    editPlan((doc) => moveLaterWork(doc).doc, `Moved ${moved.length === 1 ? "1 later task" : `${moved.length} later tasks`} along`);
+  }, [editPlan]);
 
   const patchZone = useCallback(
     (zoneId: string, patch: Partial<DiagramZone>, options?: PatchOptions) => {
@@ -9271,8 +9970,9 @@ function StudioInner({
     // what stands round it from other levels can be picked, but deleting all of
     // this one is not a wish to take the box's lines off the level above.
     const elsewhere = (id: string) => isGhostNodeId(id) || isBoundaryNodeId(id);
-    setNodes((current) => current.map((n) => ({ ...n, selected: n.selectable !== false && !elsewhere(n.id) })));
-    setEdges((current) => current.map((e) => ({ ...e, selected: e.selectable !== false && !elsewhere(e.source) && !elsewhere(e.target) })));
+    // What a crowded side folds is not in sight, and nothing is taken that can't be seen.
+    setNodes((current) => current.map((n) => ({ ...n, selected: n.selectable !== false && !n.hidden && !elsewhere(n.id) })));
+    setEdges((current) => current.map((e) => ({ ...e, selected: e.selectable !== false && !e.hidden && !elsewhere(e.source) && !elsewhere(e.target) })));
   }, [setNodes, setEdges]);
 
   /**
@@ -9302,6 +10002,26 @@ function StudioInner({
     setSelection([], []);
   }, [setNodes, setEdges, setSelection]);
 
+  // ── Growing a mind map or a fishbone: use-tree-editing.ts ───────────────
+  const trees = useTreeEditing({
+    readOnly,
+    registry,
+    templateRef,
+    focusRef: rfFocusRef,
+    dateRef: timelineAtRef,
+    canvasRef,
+    flow,
+    setNodes,
+    setEdges,
+    applyTemplate,
+    asFolded,
+    foldInView: useCallback((id: string, folded: boolean) => setTopicOverrides((was) => new Map(was).set(id, folded)), []),
+    setRenamingId,
+    showToast,
+    undoKey: `${isMac() ? "⌘" : "Ctrl+"}Z`,
+  });
+  treesRef.current = trees;
+
   // ── Filling the sides of a box's own level: use-level-adding.ts ─────────
   const levelAdd = useLevelAdding({
     readOnly,
@@ -9324,6 +10044,23 @@ function StudioInner({
   });
   addMoreRef.current = levelAdd.addMore;
   /** What a name typed beside a level's frame asks for besides itself (InlineName's `onMore`). */
+  // Something picked that a crowded side folds, found or just added, opens the side: it can't be worked on unseen.
+  useEffect(() => {
+    if (!focusId || !selectedNodeIds.length) return;
+    const picked = new Set(selectedNodeIds);
+    const folded = nodes.filter((n) => n.hidden && picked.has(n.id)).map((n) => n.id);
+    if (!folded.length) return;
+    const sides = levelSides(template, focusId, levelOptions);
+    for (const id of folded) {
+      const side = sides.get(id);
+      if (side) openLevelSide(side, true);
+    }
+    // The canvas was set before the side grew: go to it once it has its place.
+    window.setTimeout(() => {
+      const put = flow.getInternalNode(folded[0]!);
+      if (put && !put.hidden) showBox(flow, canvasRef.current, { ...put.internals.positionAbsolute, width: put.measured?.width ?? 170, height: put.measured?.height ?? 40 });
+    }, 160);
+  }, [nodes, selectedNodeIds, focusId, template, levelOptions, openLevelSide, flow]);
   const addMoreLike = useCallback((id: string, name: string, names: string[]) => {
     const data = flow.getNode(id)?.data as DiagramNodeData | undefined;
     addMoreRef.current(id, names.length ? names : [data?.outside ? levelSideText(data.outside, functionLevelRef.current).fresh : name], { open: !names.length, renamed: name });
@@ -9424,10 +10161,17 @@ function StudioInner({
       if (readOnly) return;
       const ids = new Set(selectedNodeIds);
       if (!ids.size) return;
+      // A mark on a box's edge slides along it; moved with its box, it goes where the box goes.
+      const slid = (n: Node, all: Node[]): Node => {
+        const { attached } = n.data as DiagramNodeData;
+        if (!attached) return { ...n, position: { x: n.position.x + dx, y: n.position.y + dy } };
+        const at = ids.has(attached.to) ? null : slidAlong(n, all, dx, dy);
+        return at ? { ...n, data: { ...n.data, attached: at } } : n;
+      };
       setNodes((current) =>
         current.map((n) =>
           ids.has(n.id) && !isNodeLocked(n)
-            ? { ...n, position: { x: n.position.x + dx, y: n.position.y + dy } }
+            ? slid(n, current)
             : n,
         ),
       );
@@ -9508,7 +10252,10 @@ function StudioInner({
   const groupSelection = useCallback(() => {
     if (readOnly) return;
     // What stands beside a level's frame is not in it, and can't be framed there.
-    const ids = selectedDocNodeIds.filter((id) => !(flow.getNode(id)?.data as DiagramNodeData | undefined)?.outside);
+    const picked = selectedDocNodeIds.filter((id) => !(flow.getNode(id)?.data as DiagramNodeData | undefined)?.outside);
+    // A topic is where its map puts it, so a frame goes round the whole of the map.
+    const maps = picked.flatMap((id) => treeHolding(templateRef.current, id) ?? []);
+    const ids = [...new Set([...picked, ...maps.flatMap((tree) => [tree.root, ...tree.parent.keys()])])];
     if (ids.length < 1) return;
 
     const boxes = ids
@@ -9649,6 +10396,63 @@ function StudioInner({
     [pendingNest, readOnly, registry, applyTemplate, showToast],
   );
 
+  /**
+   * Draw a box open with what is in it on this canvas, or closed again as its
+   * card. An element with a frame of its own goes both ways and opens empty,
+   * to be filled; any other box opens as a group when it has something in it.
+   * A group that isn't an element has no card to go back to: it asks which.
+   */
+  const toggleOpen = useCallback(
+    (id: string) => {
+      const node = templateRef.current.nodes.find((n) => n.id === id);
+      if (!node || readOnly || node.locked) return;
+      const opts = { containerKinds: registry.containerKinds };
+      const count = templateRef.current.nodes.filter((n) => n.parentId === id && !n.outside).length;
+      const name = node.label.trim() || kindDef(registry, node.kind).label;
+      if (kindDef(registry, node.kind).container) {
+        const closed = closeToCard(templateRef.current, id, opts);
+        if (closed) {
+          if (applyTemplate(closed.template, { fit: false, select: { nodes: [id] } })) showToast(`Closed ${name}${count ? `, with ${count} inside` : ""}`);
+        } else if (count) setPendingNest({ id, label: node.label, count, mode: "nest" });
+        return;
+      }
+      const opened = openInPlace(templateRef.current, id, opts);
+      if (!opened) return;
+      if (applyTemplate(opened.template, { fit: false, select: { nodes: [id] } })) showToast(count ? `Opened ${name}` : `Opened ${name}: drop its parts in it`);
+    },
+    [readOnly, registry, applyTemplate, showToast],
+  );
+  toggleOpenRef.current = toggleOpen;
+
+  /** A chart's columns and rows, from its own names on the canvas and from the inspector. */
+  const changeChartBands = useCallback(
+    (chartId: string, which: "x" | "y", change: BandChange) => {
+      const chart = templateRef.current.nodes.find((n) => n.id === chartId);
+      if (readOnly || !chart || chart.locked) return;
+      const next = changeBands(templateRef.current, chartId, which, change);
+      if (next) applyTemplate(next, { fit: false, select: { nodes: [chartId] } });
+    },
+    [readOnly, applyTemplate],
+  );
+  changeChartBandsRef.current = changeChartBands;
+
+  /** The four lanes of a Wardley map drawn before there were charts, and that map as a chart. */
+  const lanesMap = useMemo(() => (readOnly ? undefined : wardleyLanes(template)), [readOnly, template]);
+  const lanesToChart = useCallback(() => {
+    const next = chartFromLanes(templateRef.current);
+    if (!next) return;
+    const had = new Set(templateRef.current.nodes.map((n) => n.id));
+    if (applyTemplate(next, { select: { nodes: next.nodes.filter((n) => !had.has(n.id)).map((n) => n.id) } })) showToast("Now a chart: drag a component, or type how evolved and how visible it is");
+  }, [applyTemplate, showToast]);
+
+  /** What the selected box's menu can put on its edge: what can come up while a step runs, or a port. */
+  const edgeMarks = (() => {
+    const kind = selectedDocNodeIds.length === 1 ? (template.nodes.find((n) => n.id === selectedDocNodeIds[0])?.kind as string | undefined) : undefined;
+    const events = !!kind && TAKES_MARKS.includes(cardKindOf(kind) ?? kind);
+    const port = portOn(kind);
+    return events || port ? { events, port } : null;
+  })();
+
   // ── Keyboard ──────────────────────────────────────────────────────────────
   //
   // One window-level handler owns every binding, so precedence is readable top
@@ -9657,7 +10461,7 @@ function StudioInner({
   // they could not, and why, are commented at the point of divergence.
 
   /** Any dialog is up, so the canvas is not what the keyboard is aimed at. */
-  const modalOpen = welcomeOpen || !!pendingExport || !!pendingNest || !!fieldGrid || capacityOpen || htmlSettingsOpen;
+  const modalOpen = welcomeOpen || reading.asking || numbersIn.asking || !!pendingReplace || !!pendingExport || !!pendingNest || !!fieldGrid || capacityOpen || htmlSettingsOpen || !!askingArrange || shortcutsOpen || !!linksFor;
 
   /** Whether a keystroke on `window` was meant for THIS editor — see keys.ts. */
   const ownsKeyboard = useCallback((): boolean => ownsKeyboardOf(rootRef.current, studioId), [studioId]);
@@ -9878,6 +10682,9 @@ function StudioInner({
         }
       }
 
+      // ── A topic picked: Tab, Enter and the arrows grow and walk its map ──
+      if (!activeDiffBase && !hierarchyOnRef.current && !hotspotsOnRef.current && !selectedEdgeIds.length && treesRef.current?.handleKey(event, selectedNodeIds, editing)) return;
+
       // ── Rename the selection in place — on the hierarchy's cell, too ──
       if (
         (editing || (hierarchyOnRef.current && !readOnly && !activeDiffBase)) &&
@@ -9921,6 +10728,8 @@ function StudioInner({
           g: () => addNode("group"),
           t: () => addNode("text"),
           z: () => addZone(),
+          // What is inside the selected box, here or a level down.
+          ...(selectedDocNodeIds.length === 1 ? { o: () => toggleOpen(selectedDocNodeIds[0]!) } : {}),
         };
         if (insert[key]) {
           event.preventDefault();
@@ -9982,10 +10791,6 @@ function StudioInner({
         // cursor you had scrubbed to; and jumping straight to drill-out meant
         // Escape with a node selected left the level instead of doing the one
         // thing Escape means everywhere else.
-        if (shortcutsOpen) {
-          setShortcutsOpen(false);
-          return;
-        }
         if (toolsOpen) {
           setToolsOpen(false);
           return;
@@ -10068,7 +10873,7 @@ function StudioInner({
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ui.hints, undoStep, redoStep, deleteSelection, onSave, onSaveFileAs, template, copySelection, pasteClipboard, duplicateSelection, cutSelection, selectAll, clearSelection, nudgeSelection, alignSelection, groupSelection, ungroupSelection, toggleLockSelection, restackZones, runExport, addNode, addZone, flow, readOnly, shortcutsOpen, activeDiffBase, timelineActive, stepTimelineStop, selectedNodeIds, selectedEdgeIds, openMenu, panelOpen, pathPanelOpen, refPanel, closeRefPanel, coverageOpen, usageOpen, analysis.state, closeAnalysis, timelineCursor, drillOut, modalOpen, ownsKeyboard, handleSave, tool, toolsOpen, ui.export]);
+  }, [ui.hints, undoStep, redoStep, deleteSelection, onSave, onSaveFileAs, template, copySelection, pasteClipboard, duplicateSelection, cutSelection, selectAll, clearSelection, nudgeSelection, alignSelection, groupSelection, ungroupSelection, toggleLockSelection, restackZones, runExport, addNode, addZone, flow, readOnly, activeDiffBase, timelineActive, stepTimelineStop, selectedNodeIds, selectedEdgeIds, openMenu, panelOpen, pathPanelOpen, refPanel, closeRefPanel, coverageOpen, usageOpen, analysis.state, closeAnalysis, timelineCursor, drillOut, modalOpen, ownsKeyboard, handleSave, tool, toolsOpen, ui.export]);
 
   // ── Zone resize gesture ───────────────────────────────────────────────────
   //
@@ -10170,13 +10975,9 @@ function StudioInner({
   // box they are the level's own lines, and the marks round it are on it too.
   const captionSig = useMemo(() => {
     if (!template.nodes.some((n) => isGlyphKind(n.kind as string))) return "";
-    const shown = !focusId
-      ? template
-      : viewLevel
-        ? scopedView(template, focusId, levelOptions)
-        : levelView(template, focusId, registry.containerKinds, showHidden);
+    const shown = focusId ? levelShown(template, focusId) : template;
     return [...captionSides(shown)].map(([id, side]) => `${side}:${id}`).join("|");
-  }, [template, focusId, viewLevel, levelOptions, registry, showHidden]);
+  }, [template, focusId, levelShown]);
   const captionSideOf = useMemo(() => {
     const sides = new Map<string, CaptionSide>();
     for (const part of captionSig ? captionSig.split("|") : []) {
@@ -10231,13 +11032,16 @@ function StudioInner({
   const nesting = useMemo(() => {
     if (readOnly || !selectedNode || isGhostNodeId(selectedNode.id)) return null;
     const count = childCounts.get(selectedNode.id) ?? 0;
-    if (!count) return null;
     const data = selectedNode.data as DiagramNodeData;
+    // An element with a frame of its own opens and closes as itself, with nothing to ask.
+    const own = !!(frameKindOf(data.kind) ?? cardKindOf(data.kind));
+    if (!count && !own) return null;
     return {
       id: selectedNode.id,
       label: data.label,
       count,
       mode: kindDef(registry, data.kind).container ? ("nest" as const) : ("inline" as const),
+      own,
     };
   }, [readOnly, selectedNode, childCounts, registry]);
 
@@ -10283,6 +11087,7 @@ function StudioInner({
       tagFilter,
       showTeams,
       showAssignees: assigneesShown,
+      showThreats: threatsShown,
       fitNames,
       gated: taskGraph?.gated,
       openLinks: setLinksFor,
@@ -10295,6 +11100,9 @@ function StudioInner({
       navigateFile: onNavigateFile,
       focus: focusContext,
       drillInto,
+      toggleOpen: (id: string) => toggleOpenRef.current(id),
+      changeChartBands: (chartId: string, which: "x" | "y", change: BandChange) => changeChartBandsRef.current(chartId, which, change),
+      addOnChart,
       navigateToNode,
       childCounts,
       captionSides: captionSideOf,
@@ -10302,6 +11110,9 @@ function StudioInner({
       renamingId,
       setRenamingId,
       addMoreLike: focusId && !readOnly ? addMoreLike : undefined,
+      openLevelSide,
+      topics: readOnly ? undefined : trees,
+      foldTopic: trees.fold,
       showToast,
       // No menu to open leaves a row inert: a click selects its table and a
       // right-click is the browser's, as on any other part of the card.
@@ -10318,16 +11129,19 @@ function StudioInner({
       personPreview,
       personFocus,
       overdueIds: taskGraph?.overdue,
+      stretchDates,
+      ruled: ruledByDate,
       reachedIds: taskGraph?.reached,
       rollups: taskGraph?.rollups,
       taskFilterIds,
       today,
       notation,
+      sharedEnds,
       ruleStyles: ruleMatches.nodes,
       ruleEdgeStyles: ruleMatches.edges,
       resizeIcons,
     }),
-    [resizeIcons, registry, readOnly, studioMode, tagFilter, showTeams, assigneesShown, fitNames, showLinks, commitLater, beginZoneResize, endZoneResize, onNavigateFile, focusContext, drillInto, navigateToNode, childCounts, captionSideOf, numbers, renamingId, addMoreLike, focusId, showToast, openFieldMenu, pinnedFields, shownHighlights, dimmedIds, pickDims, analysis.tint, blockedIds, sharedTaskStates, nodeDecorations, taskLabelOf, assigneeColorOf, personPreview, personFocus, taskGraph, taskFilterIds, today, notation, ruleMatches, currentUser, fieldLabelOf],
+    [resizeIcons, registry, readOnly, studioMode, tagFilter, showTeams, assigneesShown, threatsShown, fitNames, showLinks, commitLater, beginZoneResize, endZoneResize, onNavigateFile, focusContext, drillInto, navigateToNode, childCounts, captionSideOf, numbers, renamingId, addMoreLike, openLevelSide, trees, focusId, showToast, openFieldMenu, pinnedFields, shownHighlights, dimmedIds, pickDims, analysis.tint, blockedIds, sharedTaskStates, nodeDecorations, taskLabelOf, assigneeColorOf, personPreview, personFocus, taskGraph, stretchDates, ruledByDate, taskFilterIds, today, notation, sharedEnds, ruleMatches, currentUser, fieldLabelOf],
   );
   /** Right-clicked: a level's own frame alone, or nothing but elements from elsewhere. */
   const onlyFrame = selectedNodeIds.length === 1 && isBoundaryNodeId(selectedNodeIds[0]!);
@@ -10386,7 +11200,39 @@ function StudioInner({
     </button>
   );
 
+  /** The steps an event can be put on the edge of, on this canvas. */
+  const edgeHostsFor = (mark: string) =>
+    nodes.flatMap((n) => {
+      const { kind, label, attached } = n.data as DiagramNodeData;
+      return !attached && !isGhostNodeId(n.id) && !isZoneNodeId(n.id) && canSitOn(mark, kind) ? [{ id: n.id, label: label || n.id }] : [];
+    });
+  /** The axes of the chart every one of these stands on, or undefined. */
+  const chartUnder = (boxes: readonly Node[]): ChartAxes | undefined => {
+    const parent = boxes[0]?.parentId;
+    if (!parent || boxes.some((n) => n.parentId !== parent)) return undefined;
+    const data = nodes.find((n) => n.id === parent)?.data as DiagramNodeData | undefined;
+    return data && isChartKind(data.kind) ? data.axes : undefined;
+  };
   /** The node inspector for one box: every setting, or the hierarchy's small form. */
+  /** The author's own words for a kind of threat: offered again. */
+  const threatTypes = useMemo(() => (anyThreats ? [...new Set(listThreats(template).map((t) => t.type))] : []), [anyThreats, template]);
+  /** What threatens the one box or line picked: asked for in a threat model, and while its list is open. */
+  const threatSection = (node: Node | null | undefined, edge: Edge | null | undefined) => {
+    const data = (node?.data ?? edge?.data) as (DiagramNodeData & DiagramEdgeData) | undefined;
+    if (!data || (edge && !node && isBundleEdge(edge)) || (node && kindDef(registry, data.kind).annotation)) return null;
+    if (!data.threats && !anyThreats && analysis.state?.kind !== "threats" && !usedMethodSet.has("dfd") && !template.nodes.some((n) => n.trustBoundary)) return null;
+    const id = (node ?? edge)!.id;
+    return (
+      <ThreatsEditor
+        key={id}
+        el={data}
+        kind={node ? (data.kind as string) : "line"}
+        known={threatTypes}
+        onChange={(change, options) => (node ? patchNodes([id], change, options) : patchEdges([id], { threats: change.threats }, options))}
+      />
+    );
+  };
+
   const nodeInspectorFor = (node: Node, compact = false) => (
     <NodeInspector
       nodes={[node]}
@@ -10400,10 +11246,13 @@ function StudioInner({
       onPatch={patchNodes}
       editFieldId={editField?.nodeId === node.id ? editField.fieldId : undefined}
       onEditFieldFocused={() => setEditField(null)}
+      hosts={edgeHostsFor((node.data as DiagramNodeData).kind)}
+      onChart={chartUnder([node])}
       viewFieldsCount={selectedFieldCount}
       onViewFields={(nodeId) => setFieldGrid({ nodeId })}
       assigneeOptions={assigneeNames}
       taskStates={sharedTaskStates}
+      planNote={taskGraph?.schedule ? workStatusText(taskGraph.schedule, { id: documentNodeId(node.id) ?? node.id, ...(node.data as DiagramNodeData) }) : undefined}
       onSetDiagramTaskStates={(states, ids) => {
         // The diagram's list, and the selection following it:
         // a list of its own would go on winning over it.
@@ -10634,6 +11483,41 @@ function StudioInner({
                     <div className="as-menu__hint">{hint}</div>
                   </button>
                 ))}
+                <div className="as-menu__sep" role="separator" />
+                {/* A chart: what is in it stands on its values. */}
+                {CHART_STARTERS.map(({ use, label, hint, axes }) => (
+                  <button
+                    key={use}
+                    type="button"
+                    role="menuitem"
+                    className="as-menu__item"
+                    onClick={() => {
+                      addChart(axes, `New ${label[0]!.toLowerCase()}${label.slice(1)}`);
+                      setOpenMenu(null);
+                    }}
+                  >
+                    <div className="as-menu__label">{label}</div>
+                    <div className="as-menu__hint">{hint}</div>
+                  </button>
+                ))}
+                <div className="as-menu__sep" role="separator" />
+                {/* A map that grows from its middle, and places itself. */}
+                {TREE_STARTERS.map(({ id, label, description }) => (
+                  <button
+                    key={id}
+                    type="button"
+                    role="menuitem"
+                    className="as-menu__item"
+                    onClick={() => {
+                      trees.insert(id);
+                      setOpenMenu(null);
+                    }}
+                  >
+                    <div className="as-menu__label">{label}</div>
+                    <div className="as-menu__hint">{description}</div>
+                  </button>
+                ))}
+                <div className="as-menu__sep" role="separator" />
                 <button
                   type="button"
                   role="menuitem"
@@ -10719,6 +11603,21 @@ function StudioInner({
                   <div className="as-menu__label">Layout panel…</div>
                   <div className="as-menu__hint">A score for this picture, what's behind it, and other arrangements to compare</div>
                 </button>
+                {generate && ui.ai ? (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="as-menu__item"
+                    disabled={template.nodes.length < 2}
+                    onClick={() => {
+                      setOpenMenu(null);
+                      askArrange();
+                    }}
+                  >
+                    <div className="as-menu__label">Ask the AI…</div>
+                    <div className="as-menu__hint">It reads the names and says what should stand where. Choose between that and Best fit</div>
+                  </button>
+                ) : null}
                 <div className="as-menu__sep" role="separator" />
                 <label
                   className="as-menu__check"
@@ -10877,7 +11776,7 @@ function StudioInner({
                       : "Select a group that has something in it"
                   }
                   onClick={() => {
-                    if (nesting?.mode === "nest") setPendingNest(nesting);
+                    if (nesting?.mode === "nest") (nesting.own ? toggleOpen(nesting.id) : setPendingNest(nesting));
                     setOpenMenu(null);
                   }}
                 >
@@ -10919,7 +11818,7 @@ function StudioInner({
                       : "Select a card that has a level inside it"
                   }
                   onClick={() => {
-                    if (nesting?.mode === "inline") setPendingNest(nesting);
+                    if (nesting?.mode === "inline") (nesting.own ? toggleOpen(nesting.id) : setPendingNest(nesting));
                     setOpenMenu(null);
                   }}
                 >
@@ -11218,6 +12117,39 @@ function StudioInner({
                     Show assignees
                   </label>
                 ) : null}
+                {/* Likewise what threatens the boxes and lines (settings.threats). */}
+                {anyThreats || !threatsShown ? (
+                  <label
+                    className="as-menu__check"
+                    title="A mark on each box and line that says how many of its threats are open, and their list in an exported deck or page. Hidden, they stay in the document, and in the Threats panel"
+                  >
+                    <input type="checkbox" checked={threatsShown} onChange={() => setThreatDisplay(threatsShown ? "hide" : "show")} />
+                    Show threats
+                  </label>
+                ) : null}
+                {/* And which column is made from which (settings.lineage). */}
+                {template.lineage?.length ? (
+                  <label
+                    className="as-menu__check"
+                    title="A dashed line from each source column to the column made from it, on screen and in every export. Hidden, a column's own lineage still shows while it is traced"
+                  >
+                    <input type="checkbox" checked={lineageShown} onChange={() => setLineageDisplay(lineageShown ? "hide" : "show")} />
+                    Show lineage
+                  </label>
+                ) : null}
+                {/* The boxes shaded by a number they have (settings.shade): the one in use in Hotspots. */}
+                {(() => {
+                  const by = shade?.by ?? numberToShadeBy();
+                  return by ? (
+                    <label
+                      className="as-menu__check"
+                      title="Each box shaded by this number, the worse the darker, with a key — on screen and in every export. Hotspots, on the toolbar, chooses the number"
+                    >
+                      <input type="checkbox" checked={!!shade} onChange={() => setShade(shade ? undefined : { by })} />
+                      Shade by {numberLabel(template, by, fieldLabelOf).toLowerCase()}
+                    </label>
+                  ) : null;
+                })()}
                 {/* A document setting (settings.nodeLabels), so an edit:
                     offered to whoever may make one. */}
                 {!readOnly ? (
@@ -11313,10 +12245,53 @@ function StudioInner({
                         {label}
                       </label>
                     ))}
-                    <label className="as-menu__check" title="Light the chain of prerequisites with the most work left — what decides when the plan can finish">
+                    <label className="as-menu__check" title={taskGraph?.schedule ? "Light the chain of tasks with no room to slip — what decides when the plan ends, by its dates" : "Light the chain of prerequisites with the most work left — what decides when the plan can finish, by its points"}>
                       <input type="checkbox" checked={showCritical} onChange={() => setShowCritical((on) => !on)} />
                       Show critical path
                     </label>
+                    {!readOnly && taskGraph?.schedule ? (
+                      <>
+                        {taskGraph.inTheWay.length ? (
+                          <button
+                            type="button"
+                            role="menuitem"
+                            className="as-menu__item"
+                            title="Give each task that starts before what it waits on is done the first dates that work"
+                            onClick={() => {
+                              setOpenMenu(null);
+                              moveLaterTasks();
+                            }}
+                          >
+                            <div className="as-menu__label">Move later work along</div>
+                          </button>
+                        ) : null}
+                        <button
+                          type="button"
+                          role="menuitem"
+                          className="as-menu__item"
+                          title="Keep the dates as they are now, to measure the plan against"
+                          onClick={() => {
+                            setOpenMenu(null);
+                            keepBaseline();
+                          }}
+                        >
+                          <div className="as-menu__label">{hasBaseline(template) ? "Set baseline again" : "Set baseline"}</div>
+                        </button>
+                      </>
+                    ) : null}
+                    {!readOnly && hasBaseline(template) ? (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className="as-menu__item"
+                        onClick={() => {
+                          setOpenMenu(null);
+                          dropBaseline();
+                        }}
+                      >
+                        <div className="as-menu__label">Clear baseline</div>
+                      </button>
+                    ) : null}
                     {!readOnly ? (
                       <button
                         type="button"
@@ -11333,6 +12308,23 @@ function StudioInner({
                     ) : null}
                     <div className="as-menu__sep" role="separator" />
                   </>
+                ) : null}
+                {/* What can go wrong, listed. Offered wherever some could be
+                    named; with the panel open, the inspector takes them. */}
+                {anyThreats || (!readOnly && canBeThreatened) ? (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="as-menu__item"
+                    onClick={() => {
+                      if (analysis.state?.kind === "threats") closeAnalysis();
+                      else openAnalysis({ kind: "threats", openOnly: false });
+                      setOpenMenu(null);
+                    }}
+                  >
+                    <div className="as-menu__label">{analysis.state?.kind === "threats" ? "Hide threats" : "Threats"}</div>
+                    <div className="as-menu__hint">What can go wrong at each box and line, and what was done about it</div>
+                  </button>
                 ) : null}
                 {anyTables ? (
                   <>
@@ -11884,8 +12876,8 @@ function StudioInner({
                     <div className="as-menu__label">Open file…</div>
                     <div className="as-menu__hint">
                       {onOpenFile
-                        ? `A diagram .json is linked, so edits save to it. A .sql schema, dbt manifest or tracker CSV ${importLanding.toLowerCase()}`
-                        : `${importLanding}: a diagram .json, .sql schema, dbt manifest or tracker CSV${onLinkFile ? ", read in as a copy" : ""}`}
+                        ? `A diagram .json is linked, so edits save to it. Mermaid, PlantUML, BPMN, DBML, Prisma, SQL, dbt, a CSV of tasks or of people, or a Markdown page ${importLanding.toLowerCase()}`
+                        : `${importLanding}: ${OPENS_SAID}${onLinkFile ? ", read in as a copy" : ""}`}
                     </div>
                   </button>
                   {/* Beside Open file…, since it is the choice a diagram that
@@ -11939,11 +12931,11 @@ function StudioInner({
                 <input
                   ref={fileInputRef}
                   type="file"
-                  accept="application/json,.json,.sql,application/sql,.csv,text/csv,.tsv"
+                  accept={OPENS}
                   className="as-sr-only"
                   onChange={(event) => {
                     const file = event.target.files?.[0];
-                    if (file) runImport(file.name, (into) => void loadFile(file, into));
+                    if (file) void openText(file);
                     event.target.value = "";
                   }}
                 />
@@ -11964,6 +12956,21 @@ function StudioInner({
                       runImport(`${top}/`, (into) => void loadFolder(list, into));
                     }
                     event.target.value = "";
+                  }}
+                />
+                <input
+                  ref={numbersInputRef}
+                  type="file"
+                  accept={NUMBER_FILES}
+                  className="as-sr-only"
+                  aria-label="Spreadsheet of numbers"
+                  onChange={(event) => {
+                    const file = event.target.files?.[0];
+                    event.target.value = "";
+                    if (!file) return;
+                    void file.text().then((text) => {
+                      if (!numbersIn.offer(text, file.name)) showToast(`${file.name} has no column of numbers beside one of names`);
+                    });
                   }}
                 />
               </>
@@ -12042,7 +13049,8 @@ function StudioInner({
                       : `Everything is saved (${modKey}S)`
                 }
               >
-                {saving ? "Saving…" : dirty ? "Save •" : "Save"}
+                {/* The dot keeps its room when there is none, so that the first edit doesn't rewrap the toolbar and move the canvas under the pointer. */}
+                {saving ? "Saving…" : dirty ? <>Save<span className="as-btn__dot"> •</span></> : "Save"}
               </button>
             ) : null}
           </div>
@@ -12449,8 +13457,16 @@ function StudioInner({
               view={hotspots}
               arrows={hotspotChoice.arrows}
               // Which end is the bad one belongs to the number, so another number is read afresh.
-              onNumber={(number) => setHotspotChoice(({ lowIsWorse: _low, ...choice }) => ({ ...choice, number }))}
-              onLowIsWorse={(lowIsWorse) => setHotspotChoice((choice) => ({ ...choice, lowIsWorse }))}
+              onNumber={(number) => setHotspotChoice(({ lowIsWorse: _low, together: _together, ...choice }) => ({ ...choice, number }))}
+              onLowIsWorse={(lowIsWorse) => {
+                setHotspotChoice((choice) => ({ ...choice, lowIsWorse }));
+                reshade({ lowIsWorse });
+              }}
+              onTogether={(together) => {
+                setHotspotChoice((choice) => ({ ...choice, together }));
+                reshade({ together });
+              }}
+              {...(hotspots.number.counted ? {} : { shaded: { on: shade?.by === hotspots.number.id, onChange: (on: boolean) => (on ? reshade({}, true) : setShade(undefined)) } })}
               onArrows={(arrows) => setHotspotChoice((choice) => ({ ...choice, arrows }))}
               onOrder={(order) => setHotspotChoice((choice) => ({ ...choice, order }))}
               onShow={navigateToNode}
@@ -12465,9 +13481,12 @@ function StudioInner({
                         return false;
                       }
                       if (added.template !== templateRef.current) applyTemplate(added.template, { fit: false });
-                      setHotspotChoice(({ lowIsWorse: _low, ...choice }) => ({ ...choice, number: added.id }));
+                      setHotspotChoice(({ lowIsWorse: _low, together: _together, ...choice }) => ({ ...choice, number: added.id }));
                       return true;
                     },
+                    ...(ui.import
+                      ? { onBringNumbers: { pick: () => numbersInputRef.current?.click(), paste: (text: string) => numbersIn.offer(text, "what you pasted") } }
+                      : {}),
                   }
                 : {})}
               {...(ui.export ? { onDownload: () => download(new Blob([hotspotCsv(hotspots)], { type: "text/csv;charset=utf-8" }), `${filename}-hotspots.csv`) } : {})}
@@ -12640,18 +13659,20 @@ function StudioInner({
             {roadmapAxis ? (
               <>
                 <RoadmapBackdrop axis={roadmapAxis} today={today} unscheduledEdge={roadmapUnscheduled} />
+                <RoadmapBaselines marks={roadmapBaselines} />
                 <RoadmapRuler axis={roadmapAxis} today={today} unscheduledEdge={roadmapUnscheduled} />
               </>
             ) : null}
-            <LineageOverlay links={analysis.lineageLinks} reps={canvasReps} />
+            <LineageOverlay links={lineageOnScreen} reps={canvasReps} />
             {quickAddFrom ? (
               <QuickAddHandles
                 // Remounted per card, so a focused arrow does not carry over.
                 key={quickAddFrom.id}
                 nodeId={quickAddFrom.id}
                 kindLabel={kindDef(registry, (quickAddFrom.data as DiagramNodeData).kind).label}
-                // A task's assignee tabs hang one 16px row under its box.
-                hangBelow={hasAssigneeStrip(quickAddFrom.data as DiagramNodeData) ? 16 : 0}
+                // A task's assignee tabs hang one 16px row under its box, and a topic's fold mark stands off its outer side.
+                hang={hasAssigneeStrip(quickAddFrom.data as DiagramNodeData) ? { bottom: 16 } : trees.foldSide(quickAddFrom.data as DiagramNodeData)}
+                titles={trees.sideTitles(quickAddFrom.id)}
                 // Zones don't apply on a drilled-in canvas (see onNodeDragStop).
                 tint={containerInk(quickAddFrom, nodes, focusId ? [] : (template.zones ?? []), registry)}
                 onAdd={(side) => quickAdd(quickAddFrom.id, side)}
@@ -12775,7 +13796,7 @@ function StudioInner({
                 nodeColor={(node) =>
                   isZoneNodeId(node.id)
                     ? zoneInk(registry, (node.data as unknown as ZoneNodeData).zone)
-                    : kindDef(registry, (node.data as DiagramNodeData).kind).accent
+                    : ((node.data as DiagramNodeData).topic?.color ?? kindDef(registry, (node.data as DiagramNodeData).kind).accent)
                 }
               />
             ) : null}
@@ -12785,7 +13806,7 @@ function StudioInner({
                 would sit on top of the first. Corner-anchored so it reads as
                 a map key. */}
             {legendOn && legendHasRows ? (
-              <Panel position="top-right" className={`as-legend${symbols ? " as-legend--keyed" : ""}`}>
+              <Panel position={symbols ? "top-right" : legendAt} className={`as-legend${symbols ? " as-legend--keyed" : ""}`}>
                 {/* The key to the notation leads: what each shape and colour
                     is, then what the lines mean. Its rows are this canvas's. */}
                 {symbols ? (
@@ -12879,8 +13900,20 @@ function StudioInner({
                     ) : null}
                   </>
                 ) : null}
+                {teamRows.length ? (
+                  <div className={legendRows.length ? "as-legend__section" : undefined} role="list" aria-label="Teams">
+                    {legendTitle("teams", "Teams")}
+                    {legendFolded.has("teams") ? null : teamRows.map((row) => (
+                      <div key={row.team} className="as-legend__row" role="listitem">
+                        <span className="as-legend__swatch" style={{ "--as-legend-color": row.color } as CSSProperties} />
+                        <span className="as-legend__label">{row.team}</span>
+                        {row.count > 1 ? <span className="as-legend__count">{row.count}</span> : null}
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
                 {relationRows.length ? (
-                  <div className={legendRows.length ? "as-legend__section" : undefined} role="list" aria-label="Relationships">
+                  <div className={legendRows.length || teamRows.length ? "as-legend__section" : undefined} role="list" aria-label="Relationships">
                     {legendTitle("relationships", "Relationships")}
                     {legendFolded.has("relationships") ? null : relationRows.map((row) => (
                       <div key={row.id} className="as-legend__row" role="listitem" title={row.def.description || undefined}>
@@ -12894,7 +13927,7 @@ function StudioInner({
                   </div>
                 ) : null}
                 {activePaths.length ? (
-                  <div className={legendRows.length || relationRows.length ? "as-legend__section" : undefined}>
+                  <div className={legendRows.length || teamRows.length || relationRows.length ? "as-legend__section" : undefined}>
                     {legendTitle("paths", "Paths")}
                     {legendFolded.has("paths") ? null : activePaths.map((path) => (
                       <div key={path.id} className="as-legend__row">
@@ -12908,7 +13941,7 @@ function StudioInner({
                   </div>
                 ) : null}
                 {transientPaths.length ? (
-                  <div className={legendRows.length || relationRows.length || activePaths.length ? "as-legend__section" : undefined}>
+                  <div className={legendRows.length || teamRows.length || relationRows.length || activePaths.length ? "as-legend__section" : undefined}>
                     {legendTitle("routes", "Routes")}
                     {legendFolded.has("routes") ? null : transientPaths.map((path) => (
                       <div key={path.id} className="as-legend__row">
@@ -12933,16 +13966,16 @@ function StudioInner({
                 ) : null}
                 {criticalWalk ? (
                   <div
-                    className={legendRows.length || relationRows.length || activePaths.length || transientPaths.length ? "as-legend__section" : undefined}
+                    className={legendRows.length || teamRows.length || relationRows.length || activePaths.length || transientPaths.length ? "as-legend__section" : undefined}
                     role="group"
                     aria-label="Critical path"
                   >
                     {legendTitle("critical", "Critical path")}
                     {legendFolded.has("critical") ? null : (
-                      <div className="as-legend__row" title="The chain of prerequisites with the most work left — what decides when the plan can finish">
+                      <div className="as-legend__row" title={criticalWalk.by === "dates" ? "The chain of tasks with no room to slip — what decides when the plan ends, by its dates" : "The chain of prerequisites with the most work left — what decides when the plan can finish. By points: give the tasks dates to go by those"}>
                         <span className="as-legend__swatch" style={{ "--as-legend-color": "var(--as-edge-amber)" } as CSSProperties} />
                         <span className="as-legend__label">
-                          {criticalWalk.weight} pts left · {criticalWalk.nodes.length} steps
+                          {criticalLength(criticalWalk)} · {criticalWalk.nodes.length} steps
                         </span>
                       </div>
                     )}
@@ -12953,7 +13986,7 @@ function StudioInner({
                   // worth a look — each count a shortcut to the View filter.
                   <div
                     className={
-                      legendRows.length || relationRows.length || activePaths.length || transientPaths.length || criticalWalk
+                      legendRows.length || teamRows.length || relationRows.length || activePaths.length || transientPaths.length || criticalWalk
                         ? "as-legend__section"
                         : undefined
                     }
@@ -12961,6 +13994,23 @@ function StudioInner({
                     aria-label="Plan"
                   >
                     {legendTitle("plan", "Plan")}
+                    {planWords && !legendFolded.has("plan") ? (
+                      // Are we late? A click lights the chain that decides it.
+                      <button
+                        type="button"
+                        className={`as-legend__status as-legend__status--${planWords.tone}`}
+                        aria-pressed={showCritical}
+                        title={showCritical ? "Put out the critical path" : "Show what decides it"}
+                        onClick={() => setShowCritical((on) => !on)}
+                      >
+                        <strong>{planWords.short}</strong> {planWords.line}
+                      </button>
+                    ) : null}
+                    {planWords && !readOnly && taskGraph.inTheWay.length && !legendFolded.has("plan") ? (
+                      <button type="button" className="as-legend__expand" title="Give each task that starts before what it waits on is done the first dates that work" onClick={moveLaterTasks}>
+                        Move {taskGraph.inTheWay.length === 1 ? "1 later one" : `${taskGraph.inTheWay.length} later ones`} along
+                      </button>
+                    ) : null}
                     {taskGraph.plan.tasks && !legendFolded.has("plan") ? (
                       <div className="as-legend__plan" title={`${taskGraph.plan.done} of ${taskGraph.plan.tasks} tasks done`}>
                         <span className="as-legend__bar" aria-hidden="true">
@@ -12978,7 +14028,7 @@ function StudioInner({
                         [
                           ["open", taskGraph.plan.tasks - taskGraph.plan.done, "open"],
                           ["ready", taskGraph.ready.size, "ready"],
-                          ["started", taskGraph.doc.nodes.filter((n) => n.kind === TASK_KIND && !n.done && n.stage).length, "in progress"],
+                          ["started", taskGraph.doc.nodes.filter((n) => n.kind === TASK_KIND && !n.done && isStarted(n)).length, "in progress"],
                           ["blocked", taskGraph.blocked.size, "blocked"],
                           ["overdue", [...taskGraph.overdue].filter((id) => taskGraph.doc.nodes.some((n) => n.id === id && n.kind === TASK_KIND)).length, "overdue"],
                         ] as const
@@ -13060,14 +14110,14 @@ function StudioInner({
                   // keeps what it marks bright. A view, for readers too.
                   <div
                     className={
-                      legendRows.length || relationRows.length || activePaths.length || transientPaths.length || criticalWalk || taskGraph || peopleRows.length
+                      legendRows.length || teamRows.length || relationRows.length || activePaths.length || transientPaths.length || criticalWalk || taskGraph || peopleRows.length
                         ? "as-legend__section"
                         : undefined
                     }
                     role="group"
-                    aria-label="Styles"
+                    aria-label={stylesTitle}
                   >
-                    {legendTitle("styles", "Styles")}
+                    {legendTitle("styles", stylesTitle)}
                     {ruleLegend.filter((row) => !legendFolded.has("styles") || ruleFocus === row.id).map((row) => {
                       const on = ruleFocus === row.id;
                       return (
@@ -13119,7 +14169,7 @@ function StudioInner({
               const kind = (selectedNode.data as DiagramNodeData).kind as string;
               const row = hierarchyRowSiblings(hierarchy, id).map((c) => c.id);
               return (
-                <InspectorBar collapsed={inspectorCollapsed} onToggle={toggleInspector} summary={inspectorSummary}>
+                <InspectorBar about={inspectorAbout} collapsed={inspectorCollapsed} onToggle={toggleInspector} summary={inspectorSummary}>
                   {nodeInspectorFor(selectedNode, !hierarchyInspectorFull)}
                   <HierarchyBuildSection
                     frame={!!kindDef(registry, kind).container}
@@ -13145,7 +14195,7 @@ function StudioInner({
           !activeDiffBase &&
           ui.inspector &&
           selectedNodeIds.every((id) => hierarchy.cellOf[id] === id) ? (
-            <InspectorBar collapsed={inspectorCollapsed} onToggle={toggleInspector} summary={inspectorSummary}>
+            <InspectorBar about={inspectorAbout} collapsed={inspectorCollapsed} onToggle={toggleInspector} summary={inspectorSummary}>
               <HierarchyMultiSection count={selectedNodeIds.length} onGroup={() => hierarchyBuild.group(selectedNodeIds)} onDelete={deleteSelection} />
             </InspectorBar>
           ) : null}
@@ -13155,12 +14205,14 @@ function StudioInner({
               fewer controls than selecting one. */}
           {multiSelected && !readOnly && !activeDiffBase && !canvasAway && !levelPick && ui.inspector ? (
             <InspectorBar
+              about={inspectorAbout}
               collapsed={inspectorCollapsed}
               onToggle={toggleInspector}
               summary={inspectorSummary}
             >
               <MultiInspector
                 nodes={selectedDocNodes}
+                onChart={chartUnder(selectedDocNodes)}
                 edges={selectedEdges}
                 zoneIds={selectedZoneIds}
                 registry={registry}
@@ -13195,7 +14247,7 @@ function StudioInner({
           {/* Several neighbours from other levels, which no form here edits:
               where they stand, and the ways to take them off the level. */}
           {placedHere.length > 1 && !multiSelected && !selectedEdge && !selectedZoneNode && !readOnly && !activeDiffBase && !canvasAway && !levelPick && ui.inspector ? (
-            <InspectorBar collapsed={inspectorCollapsed} onToggle={toggleInspector} summary={inspectorSummary}>
+            <InspectorBar about={inspectorAbout} collapsed={inspectorCollapsed} onToggle={toggleInspector} summary={inspectorSummary}>
               <InspectorSection caption="Selection">
                 <span className="as-inspector__count">{inspectorSummary}</span>
               </InspectorSection>
@@ -13214,6 +14266,7 @@ function StudioInner({
 
           {(selectedNode || selectedEdge || selectedZoneNode) && !multiSelected && !readOnly && !activeDiffBase && !canvasAway && !levelPick && ui.inspector ? (
             <InspectorBar
+              about={inspectorAbout}
               collapsed={inspectorCollapsed}
               onToggle={toggleInspector}
               summary={inspectorSummary}
@@ -13285,6 +14338,7 @@ function StudioInner({
                   onClearRoutes={(ids) => clearEdgeRoutes(ids)}
                 />
               ) : null}
+              {multiSelected ? null : threatSection(selectedNode, selectedEdge)}
               {furtherIn ? (
                 <InspectorSection caption="Further in">
                   {furtherIn.parts.map(({ id, name, boxName }) => (
@@ -13300,16 +14354,20 @@ function StudioInner({
                 <button
                   type="button"
                   className="as-btn"
-                  onClick={() => setPendingNest(nesting)}
+                  onClick={() => (nesting.own ? toggleOpen(nesting.id) : setPendingNest(nesting))}
                   title={
-                    nesting.mode === "nest"
+                    nesting.own
+                      ? nesting.mode === "nest"
+                        ? "Draw it as one box again; what is inside goes a level down (O)"
+                        : "Draw it open here, with what is inside it in it (O)"
+                      : nesting.mode === "nest"
                       ? `Move the ${nesting.count} nodes inside this frame to their own level`
                       : `Bring this card's ${nesting.count} internal nodes back to this level`
                   }
                 >
                   {/* An ellipsis, not a caret: this opens a dialog, and the
                       caret would promise a dropdown. */}
-                  {nesting.mode === "nest" ? "Nest…" : "Inline…"}
+                  {nesting.own ? (nesting.mode === "nest" ? "Close" : "Open in place") : nesting.mode === "nest" ? "Nest…" : "Inline…"}
                 </button>
               ) : null}
               {(selectedNode && !isGhostNodeId(selectedNode.id) && !openedNode) || selectedZoneNode ? (
@@ -13378,29 +14436,43 @@ function StudioInner({
               </button>
             </div>
           ) : null}
-          {importNotes.length ? (
-            <div className="as-errorbar as-errorbar--notes" role="status">
-              <div className="as-errorbar__text">
-                <strong>
-                  {importNotes.length} import note{importNotes.length === 1 ? "" : "s"}
-                </strong>
-                <ul className="as-errorbar__list">
-                  {importNotes.map((note, i) => (
-                    <li key={i}>{note}</li>
-                  ))}
-                </ul>
-              </div>
+          {crowd?.fold && !offer && !hierarchyOn && !hotspotsOn && !importNotes.length && !activeDiffBase ? (
+            <div className="as-errorbar as-errorbar--notes as-errorbar--offer" role="status">
+              <span className="as-errorbar__text">
+                {crowd.boxes} boxes and {crowd.lines} lines: more than can be read at once. Fold “{template.nodes.find((n) => n.id === crowd.fold!.id)?.label || crowd.fold.id}”?
+              </span>
+              <button type="button" className="as-errorbar__do" onClick={foldBusiest} title={`Leaves ${crowd.fold.boxes} boxes and ${crowd.fold.lines} lines. Its ▸ opens it again`}>
+                Fold
+              </button>
+              <button type="button" className="as-btn as-btn--icon" onClick={leaveCrowd} aria-label="Leave this level as it is" title="Leave it">
+                <UiIcon name="close" size={13} />
+              </button>
+            </div>
+          ) : offers && (over || gaps) && !hierarchyOn && !hotspotsOn && !activeDiffBase ? (
+            <div className="as-errorbar as-errorbar--notes as-errorbar--offer" role="status">
+              <span className="as-errorbar__text">
+                {over ? `“${over.label}” opens over what is beside it. Arrange them again?` : "With the gaps closed, what is left can be drawn larger. Arrange it?"}
+              </span>
+              <button
+                type="button"
+                className="as-errorbar__do"
+                onClick={closeGaps}
+                title={`${over ? "Make room for it" : "Move the boxes closer together"}. One Undo takes it back`}
+              >
+                Arrange
+              </button>
               <button
                 type="button"
                 className="as-btn as-btn--icon"
-                onClick={() => setImportNotes([])}
-                aria-label="Dismiss import notes"
-                title="Dismiss"
+                onClick={() => (over ? setOver(null) : setGaps(false))}
+                aria-label="Leave the boxes where they are"
+                title="Leave it"
               >
                 <UiIcon name="close" size={13} />
               </button>
             </div>
           ) : null}
+          <ImportNotesBar notes={importNotes} onDismiss={() => setImportNotes([])} />
           {error && !aiPanelVisible ? (
             <div className="as-errorbar" role="alert">
               <span className="as-errorbar__text">{error}</span>
@@ -13477,6 +14549,7 @@ function StudioInner({
             initialMethods={usedMethods}
             parse={parseWelcomeJson}
             onInsert={handleWelcomeInsert}
+            onInsertText={handleWelcomeText}
             parseOther={onFileCreate ? parseLlmSequence : undefined}
             onInsertOther={onFileCreate ? handleWelcomeInsertOther : undefined}
             systemPromptOther={sequencePromptForCopy}
@@ -13680,6 +14753,68 @@ function StudioInner({
                     </>
                   );
                 })()}
+                {(() => {
+                  // A topic's menu leads with growing its map.
+                  if (contextMenu.kind !== "node" || selectedDocNodeIds.length !== 1) return null;
+                  const id = selectedDocNodeIds[0]!;
+                  const tree = treeHolding(template, id);
+                  if (!tree) return null;
+                  const root = tree.root === id;
+                  const word = treeWords(tree.style).one;
+                  const people = tree.style === "org";
+                  const main = tree.parent.get(id) === tree.root;
+                  const under = tree.children.get(id)?.length ?? 0;
+                  const folded = !!template.nodes.find((n) => n.id === id)?.collapsed;
+                  return (
+                    <>
+                      <ContextItem label={people ? "Add somebody who reports to them" : root && tree.style === "fish" ? "Add a category" : `Add a ${word} under it`} hint="Tab" onPick={() => trees.add(id, "under")} close={closeContext} />
+                      {root ? null : (
+                        <>
+                          <ContextItem label={people ? "Add somebody beside them" : main && tree.style === "fish" ? "Add a category after it" : `Add a ${word} after it`} hint="Enter" onPick={() => trees.add(id, "after")} close={closeContext} />
+                          <ContextItem label={people ? "Put a manager over them" : `Put a ${word} over it`} hint={`${modKey}Enter`} onPick={() => trees.add(id, "over")} close={closeContext} />
+                        </>
+                      )}
+                      {under ? <ContextItem label={folded ? "Unfold" : people ? "Fold away who reports to them" : "Fold away what is under it"} hint="/" onPick={() => trees.fold(id)} close={closeContext} /> : null}
+                      {root && topicsOf(tree).some((t) => tree.parent.get(t) !== undefined && tree.children.get(t)?.length) ? (
+                        <>
+                          <ContextItem label={people ? "Fold to the first level" : "Fold to the main branches"} onPick={() => trees.foldTo(id, 1)} close={closeContext} />
+                          <ContextItem label="Unfold everything" onPick={() => trees.foldTo(id, null)} close={closeContext} />
+                        </>
+                      ) : null}
+                      {root && tree.style === "mind" && under > 1 ? (
+                        <div className="as-context__chips" role="group" aria-label="Which side the branches are on">
+                          <span className="as-context__chips-label">Branches</span>
+                          {([["left", "Left"], ["both", "Both sides"], ["right", "Right"]] as const).map(([how, label]) => (
+                            <button
+                              key={how}
+                              type="button"
+                              role="menuitem"
+                              className="as-context__chip"
+                              onClick={() => {
+                                trees.balance(id, how);
+                                closeContext();
+                              }}
+                            >
+                              {label}
+                            </button>
+                          ))}
+                        </div>
+                      ) : null}
+                      <ContextItem label="Copy as a list" hint="Indented" onPick={() => void trees.copyOutline(id)} close={closeContext} />
+                      {root ? (
+                        (["mind", "fish", "org"] as const).filter((style) => style !== tree.style).map((style) => (
+                          <ContextItem key={style} label={`Turn into ${style === "org" ? "an" : "a"} ${treeWords(style).tree}`} onPick={() => trees.restyle(id, style)} close={closeContext} />
+                        ))
+                      ) : (
+                        <>
+                          <ContextItem label={people ? "Make it a chart of its own" : "Make it a map of its own"} onPick={() => trees.detach(id)} close={closeContext} />
+                          {under ? <ContextItem label={people ? "Remove them, keep who reports to them" : "Remove it, keep what is under it"} onPick={() => trees.lift(id)} close={closeContext} /> : null}
+                        </>
+                      )}
+                      <hr className="as-context__rule" />
+                    </>
+                  );
+                })()}
                 {onlyFrame || onlyGhost ? null : (
                   <>
                     <ContextItem
@@ -13788,7 +14923,10 @@ function StudioInner({
                       close={closeContext}
                     />
                     {/* What a double-click does, for a box with nothing in it too. */}
-                    {contextMenu.kind === "node" && selectedDocNodeIds.length === 1 ? (
+                    {contextMenu.kind === "node" && selectedDocNodeIds.length === 1 && lanesMap?.some((lane) => lane.id === selectedDocNodeIds[0]) ? (
+                      <ContextItem label="Turn into a chart" hint="Wardley map" onPick={lanesToChart} close={closeContext} />
+                    ) : null}
+                    {contextMenu.kind === "node" && selectedDocNodeIds.length === 1 && !isChartKind(template.nodes.find((n) => n.id === selectedDocNodeIds[0])?.kind) ? (
                       <ContextItem
                         label="Open its level"
                         hint={
@@ -13800,12 +14938,66 @@ function StudioInner({
                         close={closeContext}
                       />
                     ) : null}
+                    {(() => {
+                      if (contextMenu.kind !== "node" || selectedDocNodeIds.length !== 1) return null;
+                      const box = template.nodes.find((n) => n.id === selectedDocNodeIds[0]);
+                      if (!box || box.locked) return null;
+                      const kind = box.kind as string;
+                      const open = !!cardKindOf(kind);
+                      if (!open && !frameKindOf(kind) && (kindDef(registry, kind).container || !childCounts.get(box.id))) return null;
+                      return (
+                        <ContextItem
+                          label={open ? "Close to one box" : "Open in place"}
+                          hint="O"
+                          onPick={() => toggleOpen(box.id)}
+                          close={closeContext}
+                        />
+                      );
+                    })()}
                     {contextMenu.kind === "node" && selectedDocNodeIds.length === 1 && besideFrame?.has(selectedDocNodeIds[0]!) ? (
                       <ContextItem
                         label="Show on the level above"
                         onPick={() => showAbove(selectedDocNodeIds[0]!)}
                         close={closeContext}
                       />
+                    ) : null}
+                    {contextMenu.kind === "node" && selectedDocNodeIds.length === 1 && edgeMarks ? (
+                      <>
+                        <div className="as-context__chips" role="group" aria-label="Add on its edge">
+                          <span className="as-context__chips-label">On its edge</span>
+                          {edgeMarks.port ? (
+                            <button
+                              type="button"
+                              role="menuitem"
+                              className="as-context__chip as-context__chip--icon"
+                              title="Where something else connects to it"
+                              onClick={() => {
+                                addOnEdge(selectedDocNodeIds[0]!, undefined, edgeMarks.port);
+                                closeContext();
+                              }}
+                            >
+                              Port
+                            </button>
+                          ) : null}
+                          {(edgeMarks.events ? EDGE_EVENTS : []).map(({ icon, label, title }) => (
+                            <button
+                              key={icon}
+                              type="button"
+                              role="menuitem"
+                              className="as-context__chip as-context__chip--icon"
+                              title={title}
+                              onClick={() => {
+                                addOnEdge(selectedDocNodeIds[0]!, icon);
+                                closeContext();
+                              }}
+                            >
+                              <SvgIcon paths={BUILTIN_ICON_PATHS[icon]!} size={13} />
+                              {label}
+                            </button>
+                          ))}
+                        </div>
+                        <hr className="as-context__rule" />
+                      </>
                     ) : null}
                     <ContextItem
                       label="Group selection"
@@ -13876,6 +15068,22 @@ function StudioInner({
             )}
           </div>
         ) : null}
+        {askingArrange && generate ? (
+          <AskArrangeModal
+            template={askingArrange.from}
+            scope={{ frame: focusId ?? null, containerKinds: registry.containerKinds }}
+            options={layoutPanelOptions}
+            bestFit={bestFitNow}
+            generate={generate}
+            {...(aiLabel ? { aiLabel } : {})}
+            {...(aiModels ? { aiModels } : {})}
+            {...(aiModel ? { aiModel } : {})}
+            {...(onAiModelChange ? { onAiModelChange } : {})}
+            picture={pictureOf}
+            onPick={useAsked}
+            onCancel={() => setAskingArrange(null)}
+          />
+        ) : null}
         {shortcutsOpen ? <ShortcutsModal onClose={() => setShortcutsOpen(false)} /> : null}
         {linksFor ? (
           <LinkChooser
@@ -13910,6 +15118,8 @@ function StudioInner({
             onClose={() => setHtmlSettingsOpen(false)}
           />
         ) : null}
+        {reading.dialog}
+        {numbersIn.dialog}
         {pendingReplace ? (
           <Modal
             title={`Replace this diagram with “${pendingReplace.name}”?`}

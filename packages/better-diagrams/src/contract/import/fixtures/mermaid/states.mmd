@@ -1,0 +1,51 @@
+---
+title: Every form of a state diagram
+---
+stateDiagram-v2
+    direction LR
+    [*] --> Still
+    Still --> [*]
+    Still --> Moving : push
+    Moving --> Still : stop
+    Moving --> Crash
+    Crash --> [*]
+    state "Waiting for somebody" as waits
+    waits : it may be long
+    Slow : Going slowly
+    Still --> waits
+    state asks <<choice>>
+    waits --> asks
+    asks --> Slow : if n < 0
+    asks --> Fast : if n >= 0
+    state parts <<fork>>
+    state meets <<join>>
+    Fast --> parts
+    parts --> Left
+    parts --> Right
+    Left --> meets
+    Right --> meets
+    state Big {
+      [*] --> Small
+      Small --> Smaller
+      state Smaller {
+        [*] --> Tiny
+      }
+      Smaller --> [*]
+    }
+    meets --> Big
+    state Both {
+      [*] --> NumOff
+      NumOff --> NumOn : press
+      --
+      [*] --> CapsOff
+      CapsOff --> CapsOn : press
+    }
+    Big --> Both
+    note right of Still : It rests
+    note left of Moving
+      It goes
+      and goes
+    end note
+    classDef bad fill:#f00,color:white,font-weight:bold
+    class Crash bad
+    Both --> Broken:::bad

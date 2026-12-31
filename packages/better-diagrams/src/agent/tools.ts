@@ -5,8 +5,13 @@
  * besides — to read a diagram, write one, and look at it.
  *
  * Nothing outside the folder is read or written, and nothing in it but
- * diagrams: `.json` files that are one, or that aren't there yet.
+ * diagrams: `.json` files that are one, or that aren't there yet. Importing
+ * reads other files too, and exporting writes them, in the formats they are
+ * in: never a hidden file, or one in a hidden folder (`.env`, `.git`).
  */
+import { CHART_USES } from "../contract/charts";
+import { TREE_STARTERS } from "../contract/tree-edit";
+import { TASK_DEPENDENCIES } from "../contract/tasks";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { displayOf, isDir, isFile, isInside, lstatOrNull, realOrResolved, writeFileAtomic } from "../disk/files";
@@ -17,6 +22,7 @@ import { isDiagram } from "../disk/store";
 import { ARRANGE_MODES, LAYOUT_DIRECTIONS } from "../contract/schema";
 import { ARRANGE_SCOPES, arrangeDiagram, arrangePlan, type ArrangeRequest } from "./arrange";
 import { BUILD_OPS, buildDiagram } from "./build";
+import { chatTools, type ChatOptions } from "./chat";
 import { checkDiagram, fixDiagram, updateDiagramState } from "./check";
 import { compareLayouts, optionLines, type LayoutOption } from "./compare";
 import { committedAt, type DiagramHistory } from "./history";
@@ -24,6 +30,8 @@ import { listed, type AgentDocuments, type AgentHost } from "./host";
 import type { McpContent, McpTool } from "./mcp";
 import { CLOUDS, DIAGRAM_KINDS, methodsOf, schemaAnswer } from "./prompt";
 import { NoRaster, fittedScale, svgToPng } from "./raster";
+import { EXPORT_FORMATS, IMPORT_FORMATS, OUTLINE_STYLES, exportDiagram, formatFor, importReport, importSource, notForExport, planImport } from "./exchange";
+import { fileNumbers } from "./numbers-in";
 import { PICTURE_LOOKS, PICTURE_THEMES, drawDiagram } from "./render";
 
 export interface FolderToolsOptions {
@@ -33,15 +41,21 @@ export interface FolderToolsOptions {
   home: string;
   /** How the app reads a document: example/src/documents.js. */
   documents: AgentDocuments;
+  /** What a client that shows a tool's page needs; without it the tools for one are left out. */
+  chat?: ChatOptions;
 }
 
 /** The longer side of a picture handed to a model, in pixels: past it, one is scaled down before the model sees it. */
 const PICTURE_SIDE = 2000;
 /** A diagram is never megabytes: as the disk store has it. */
 const MAX_BYTES = 5_000_000;
+/** A database's dump or a dbt manifest may be. */
+const MAX_SOURCE_BYTES = 100_000_000;
 
 const ROWS =
   "Where everything goes, said as rows of box ids, like CSS grid-template-areas: boxes on one line stand side by side, a name repeated spans, a dot is an empty cell. Lines before any [frame] are the top level, where a group or zone is one name; [groupId] starts the rows inside that one. Example: \"web api\\ncore core\\n[core]\\norders billing\\n. ledger\". The sizes, gaps and lines are worked out for you. A frame without rows keeps its arrangement; a swimlane takes none (its pool's rows say the order of the lanes); a box left out goes beside what it's wired to. Put what is joined next to each other: a line between two boxes in one row runs behind any box between them. Aim for five or six boxes across the whole picture, counting those side by side inside groups.";
+const UNTANGLE =
+  "With rows: true keeps what your rows put over what, and where the groups stand, and puts the boxes side by side in the order that crosses fewest lines. Start a row with > to keep its order. Working out which of six boxes goes first is a sum: leave it to this unless the order says something.";
 const FILE = { type: "string", description: "The diagram's path in the folder: docs/architecture.json" };
 const text = (said: string): McpContent[] => [{ type: "text", text: said }];
 
@@ -55,7 +69,12 @@ To change one that is there: read_better_diagram first, since the person may hav
 
 The person sees and edits it with: npx @mosphere/better-diagrams <file>. That page updates by itself as the file changes, so they can keep it open while you work.`;
 
-export function folderTools({ root: folder, home, documents }: FolderToolsOptions): McpTool[] {
+/** What the two are for, said the same to every agent. */
+export const IMPORT_DESCRIPTION = `Makes a new diagram from a file or a text in another format: ${IMPORT_FORMATS}. Use it rather than redrawing one by hand: it keeps names, links, groups, colours and the kind of each box, places everything, and lists by line what couldn't be brought. A Markdown file may hold several diagrams, and an ArchiMate model several views: each becomes a file. Never writes over a file. With into it does something else: a table of numbers (CSV: a row for each box, by its id or name, and columns such as incidents, cost or coverage) goes onto the boxes of the diagram you name, to rank and shade them by; when a row matches nothing it says which and changes nothing, unless partial is true.`;
+export const EXPORT_DESCRIPTION =
+  "Writes a diagram in another format: mermaid (the type that suits the diagram: flow chart, ER, class, state, Gantt, mind map, quadrant, journey or sequence), markdown (a page with a Mermaid diagram for each level), plantuml (likewise the type that suits it: classes, entities, states, use cases, components, a mind map, a WBS for an organisation chart, a sequence, and C4 for a system), bpmn (a process, with its drawing), archimate (an ArchiMate model in The Open Group's exchange file, for Archi and other tools that keep models), sql or dbml (a data model's tables and keys), tasks-csv, tasks-md, people-csv (who reports to whom), threats-csv (what threatens each box and line, and what was decided), hotspots-csv (every box by the number it has, the worst first, with what relies on it), dictionary-md, dictionary-csv, pptx (a deck with a slide per level) or html (an interactive page). Without to, answers with the text, to paste into a README or a pull request. Mermaid, PlantUML, BPMN and the ArchiMate file carry, in comments, attributes or a property, what the format has no words for, so import_better_diagram gives the same diagram back: leave those lines in.";
+
+export function folderTools({ root: folder, home, documents, chat }: FolderToolsOptions): McpTool[] {
   const root = realOrResolved(folder);
   const host: AgentHost = {
     ...documents,
@@ -65,9 +84,9 @@ export function folderTools({ root: folder, home, documents }: FolderToolsOption
   /** The text of each file as this agent last had it from read or write: it may write over that text, and no other. */
   const known = new Map<string, string>();
 
-  /** A diagram's path, held to the folder: through a link on the way, too. */
-  const locate = (file: unknown): { path: string; name: string } => {
-    if (typeof file !== "string" || !file.trim()) throw new Error("Give the diagram's path as file.");
+  /** A path held to the folder: through a link on the way, too. */
+  const within = (file: unknown, what = "file"): { path: string; name: string } => {
+    if (typeof file !== "string" || !file.trim()) throw new Error(`Give the path as ${what}.`);
     const asked = isAbsolute(file) ? file : join(root, file);
     let there = resolve(asked);
     const missing: string[] = [];
@@ -79,14 +98,25 @@ export function folderTools({ root: folder, home, documents }: FolderToolsOption
     if (!existsSync(there)) throw new Error(`${file} goes through a link to something that isn't there.`);
     const path = join(realOrResolved(there), ...missing);
     if (!isInside(path, root)) throw new Error(`${file} is outside ${displayOf(root)}, the folder these tools work in.`);
-    if (!path.endsWith(".json")) throw new Error(`${file} isn't a .json file: a diagram is one.`);
     return { path, name: relative(root, path).split(sep).join("/") };
   };
+  /** The path of a file in another format. */
+  const foreign = (file: unknown, what?: string): { path: string; name: string } => {
+    const there = within(file, what);
+    if (there.name.split("/").some((part) => part.startsWith("."))) throw new Error(`${there.name} is hidden, or in a hidden folder: these tools leave those alone.`);
+    return there;
+  };
+  /** A diagram's path. */
+  const locate = (file: unknown, what?: string): { path: string; name: string } => {
+    const there = within(file, what);
+    if (!there.path.endsWith(".json")) throw new Error(`${String(file)} isn't a .json file: a diagram is one.`);
+    return there;
+  };
 
-  const read = (path: string, name: string): string => {
-    if (!isFile(path)) throw new Error(`There's no file at ${name}. read_better_diagram without a file lists the diagrams in the folder.`);
+  const read = (path: string, name: string, most = MAX_BYTES): string => {
+    if (!isFile(path)) throw new Error(`There's no file at ${name}.${name.endsWith(".json") ? " read_better_diagram without a file lists the diagrams in the folder." : ""}`);
     const said = readFileSync(path, "utf8");
-    if (said.length > MAX_BYTES) throw new Error(`${name} is too large to be a diagram.`);
+    if (said.length > most) throw new Error(`${name} is too large to be a diagram.`);
     return said;
   };
 
@@ -145,7 +175,7 @@ export function folderTools({ root: folder, home, documents }: FolderToolsOption
   /** What to ask arrange_better_diagram for to get an option. */
   const askFor = ({ pick }: LayoutOption) => {
     if (!pick) return "Leave it as it is.";
-    if (pick.rows) return "arrange_better_diagram with these rows.";
+    if (pick.rows) return `arrange_better_diagram with these rows${pick.untangle ? " and untangle: true" : ""}.`;
     return `arrange_better_diagram with ${Object.entries(pick).map(([key, value]) => `${key} "${value}"`).join(", ")}.`;
   };
 
@@ -195,7 +225,7 @@ export function folderTools({ root: folder, home, documents }: FolderToolsOption
           methods: {
             type: "array",
             items: { type: "string", enum: methodsOf(host).map((method) => method.id) },
-            description: "Diagramming methods whose elements and lines the diagram may use. dfd also covers STRIDE threat models. Default: the ones the file already uses, else none.",
+            description: "Diagramming methods whose elements and lines the diagram may use. bpmn draws a process to the BPMN standard; dfd also covers STRIDE threat models. Default: the ones the file already uses, else none.",
           },
           geometry: { type: "boolean", description: "false to leave out positions and sizes, for arrange_better_diagram to work out. Default true." },
           file: { type: "string", description: "An existing diagram in the folder to tailor the format to." },
@@ -370,6 +400,7 @@ export function folderTools({ root: folder, home, documents }: FolderToolsOption
           },
           direction: { type: "string", enum: LAYOUT_DIRECTIONS, description: "For scope all: the way the picture reads." },
           rows: { type: "string", description: ROWS },
+          untangle: { type: "boolean", description: UNTANGLE },
           confirmed: { type: "boolean", description: "true once the person has said yes to having all of their diagram arranged again. Only after you have asked them." },
         },
         required: ["file"],
@@ -384,6 +415,7 @@ export function folderTools({ root: folder, home, documents }: FolderToolsOption
           mode: oneOf(args.mode, ARRANGE_MODES, "mode"),
           direction: oneOf(args.direction, LAYOUT_DIRECTIONS, "direction"),
           ...rowsOf(args.rows),
+          ...(args.untangle === true ? { untangle: true } : {}),
           ...(ids ? { ids } : {}),
           history: await historyOf(path),
           presentation: "marketing",
@@ -407,7 +439,7 @@ export function folderTools({ root: folder, home, documents }: FolderToolsOption
       name: "compare_better_diagram_layouts",
       title: "Compare arrangements of a diagram",
       description:
-        "Returns one picture of an architecture diagram or task flow arranged up to four ways, lettered, with how each measures and what to ask arrange_better_diagram for to get it: the rows you give, the diagram as it stands, and the best of the editor's own arrangements. Changes nothing. Look at it and choose by eye: which one shows what belongs together, reads in order, and keeps its words clear. The score finds what is wrong with a picture, not which one says it best.",
+        "Returns one picture of an architecture diagram or task flow arranged up to four ways, lettered, with how each measures and what to ask arrange_better_diagram for to get it: the rows you give, those rows untangled, the diagram as it stands, and the best of the editor's own arrangements. Changes nothing. Look at it and choose by eye: which one shows what belongs together, reads in order, and keeps its words clear. The score finds what is wrong with a picture, not which one says it best.",
       inputSchema: {
         type: "object",
         properties: { file: FILE, rows: { type: "string", description: ROWS }, theme: { type: "string", enum: PICTURE_THEMES, description: "Default light." } },
@@ -431,7 +463,7 @@ export function folderTools({ root: folder, home, documents }: FolderToolsOption
       name: "build_better_diagram",
       title: "Add to a diagram",
       description:
-        "Adds to or reshapes an existing architecture diagram or task flow by box id, places each new or moved box beside what it hangs from, and leaves the rest of the person's arrangement alone. Prefer it to rewriting the file. A line runs from what uses to what is used, so a box hangs under the boxes that lead to it. Operations: add_beside (a sibling, fed by what feeds id), add_below (a new box id leads to), move_under (hang id under parent, its branch with it), reorder (sibling boxes in the order of ids), connect (a line from from to to), group (frame ids in a new group), add_outline (an indented list, one box per line, each under the one it's indented under). They apply all together or not at all: when one can't be done nothing is written, and the answer says which and why. A later one may name a box an earlier one made: give it newId.",
+        "Adds to or reshapes an existing architecture diagram or task flow by box id, places each new or moved box beside what it hangs from, and leaves the rest of the person's arrangement alone. Prefer it to rewriting the file. A line runs from what uses to what is used, so a box hangs under the boxes that lead to it. Operations: add_beside (a sibling, fed by what feeds id), add_below (a new box id leads to), move_under (hang id under parent, its branch with it), reorder (sibling boxes in the order of ids), connect (a line from from to to), insert_on_line (a new box set into the line from from to to, which then runs through it), group (frame ids in a new group), add_outline (an indented list, one box per line, each under the one it's indented under), open (draw a box open, with what is inside it on this canvas), close (draw it as one box again, what is inside it a level down), put_inside (move the boxes ids into the box frame, drawn open or closed), add_chart (a frame whose boxes stand on values: a quadrant, a Wardley map, a journey map, a service blueprint, or axes of its own), put_on_chart (a new box, or the one with id, worth at on a chart), change_bands (add, rename, move or remove a chart's columns or rows, its boxes going along), add_map (a mind map, a fishbone or an organisation chart from an indented list, which places itself), change_map (draw a map in another style, move its branches to one side, or fold it to a number of levels). In a map, add_below, add_beside, move_under, reorder and add_outline grow and change its branches, and open and close unfold and fold what is under a topic. In an organisation chart a line or a label is \"Name, Job\", and \"Vacant, Job\" is a post nobody is in. fix_checks makes the change each check offers (what validate_better_diagram ends with \"Fix:\"), all of them, or one rule's, or one box's; it alone works on a sequence diagram too. In a plan with dates, move_along gives each task that starts before what it waits on is done the first dates that work, set_baseline keeps the dates as they are to measure slips against, and connect takes how one task waits on another (dependency, lag). They apply all together or not at all: when one can't be done nothing is written, and the answer says which and why. A later one may name a box an earlier one made: give it newId.",
       inputSchema: {
         type: "object",
         properties: {
@@ -443,18 +475,33 @@ export function folderTools({ root: folder, home, documents }: FolderToolsOption
               type: "object",
               properties: {
                 op: { type: "string", enum: BUILD_OPS },
-                id: { type: "string", description: "add_beside, add_below: the box to add beside or below. move_under: the box to move." },
-                label: { type: "string", description: "add_beside, add_below: the new box's name (required). connect: the line's words. group: the group's name." },
-                kind: { type: "string", description: "add_beside, add_below, add_outline: the new boxes' kind (see get_better_diagrams_schema). Default: the kind of the box they're added at, or most of the diagram's." },
-                newId: { type: "string", description: "add_beside, add_below, group: the new box's id, for a later operation to name. Default: made from its label." },
+                id: { type: "string", description: "add_beside, add_below: the box to add beside or below. move_under: the box to move. open, close: the box to draw open or closed, or the topic to unfold or fold. change_map: any topic of the map. insert_on_line: the line's id, where from and to have more than one between them. fix_checks: only what is found about this box or line." },
+                label: { type: "string", description: "add_beside, add_below, insert_on_line: the new box's name (required). connect: the line's words. group: the group's name. add_chart: its title. put_on_chart: the new box's name. add_map: what is in the middle (a fishbone's problem, who heads an organisation chart); without it, the list's one top line is." },
+                kind: { type: "string", description: "add_beside, add_below, insert_on_line, add_outline: the new boxes' kind (see get_better_diagrams_schema). Default: the kind of the box they're added at (the line's end), or most of the diagram's. close: what a plain group becomes, such as system; an element drawn open goes back to its own kind." },
+                newId: { type: "string", description: "add_beside, add_below, insert_on_line, group, add_chart, put_on_chart, add_map (its middle): the new box's id, for a later operation to name. Default: made from its label." },
                 side: { type: "string", enum: ["before", "after"], description: "add_beside: before or after the box. Default after." },
                 parent: { type: "string", description: "move_under: the box to hang it under." },
-                ids: { type: "array", items: { type: "string" }, description: "reorder: sibling boxes in their new order. group: the boxes to frame, all in one frame." },
-                from: { type: "string", description: "connect: the box the line leads from (the one that uses)." },
-                to: { type: "string", description: "connect: the box the line leads to (the one used)." },
-                text: { type: "string", description: "add_outline: the indented list, one box per line." },
+                ids: { type: "array", items: { type: "string" }, description: "reorder: sibling boxes in their new order. group: the boxes to frame, all in one frame. put_inside: the boxes to move." },
+                from: { type: "string", description: "connect, insert_on_line: the box the line leads from (the one that uses)." },
+                to: { type: "string", description: "connect, insert_on_line: the box the line leads to (the one used)." },
+                text: { type: "string", description: "add_outline: the indented list, one box per line. add_map: the map as an indented list, one topic per line (\"Ana Ruiz, Head of Operations\" in an organisation chart); a fishbone without one starts with its style's usual categories." },
                 under: { type: "string", description: "add_outline: the box its top lines hang under. Default: they're new top boxes." },
-                frame: { type: "string", description: "add_outline without under: the group or box whose inside the new top boxes go in. Default: the top of the diagram." },
+                frame: { type: "string", description: "add_outline without under: the group or box whose inside the new top boxes go in. Default: the top of the diagram. put_inside: the box to move them into. Default: the top canvas. add_chart, add_map: the box to put it in. Default: the top canvas." },
+                axes: { type: ["string", "object"], description: `add_chart: ${CHART_USES.join(", ")}, or { "use"?, "x", "y", "quadrants"? }, each of x and y a scale { "label"?, "from"?, "to"?, "min"?, "max"? } or named columns or rows { "bands": ["…"] }. With "use": "journey" or "blueprint", give x's bands: the stages.` },
+                chart: { type: "string", description: "put_on_chart, change_bands: the chart. put_on_chart leaves it out for a box that is on one already." },
+                at: { type: "object", description: "put_on_chart: what the box is worth, { \"x\", \"y\", \"level\"? }: a number on a scale (0 to 1 unless the axis says otherwise, y going up), a column's or row's name on bands, and in a row with a curve a level from 0 to 1. What it leaves out stays as it was." },
+                axis: { type: "string", enum: ["x", "y"], description: "change_bands: x for columns, y for rows." },
+                change: { type: "string", enum: ["add", "rename", "move", "remove"], description: "change_bands: what to do." },
+                band: { type: "string", description: "change_bands: the column or row to rename, move or remove, by name." },
+                name: { type: "string", description: "change_bands: the new name, for add and rename." },
+                after: { type: "string", description: "change_bands: the column or row it goes after, for add and move. Default: add at the end, move to the start." },
+                style: { type: "string", enum: TREE_STARTERS.map((s) => s.id), description: "add_map: mind-map, fishbone (people, process, equipment, materials, measurement, environment), fishbone-service (policy, process, people, place), fishbone-support (surroundings, suppliers, systems, skills) or org-chart. Default mind-map. change_map: mind-map, fishbone or org-chart." },
+                sides: { type: "string", enum: ["both", "left", "right"], description: "change_map: where a mind map's main branches go." },
+                dependency: { type: "string", enum: TASK_DEPENDENCIES, description: "connect, between tasks: how the later one waits. finish-start: it starts once the other is done (the default). start-start: once the other has started. finish-finish: it is done no sooner than the other. start-finish: it is done no sooner than the other starts." },
+                lag: { type: "integer", description: "connect, between tasks: days that pass between the two; negative lets them overlap. Given for a line that is there already, dependency and lag change how it waits." },
+                clear: { type: "boolean", description: "set_baseline: true takes the baseline off instead." },
+                levels: { type: ["integer", "string"], description: "change_map: how many levels to show, the rest folded away, or \"all\"." },
+                rule: { type: "string", description: "fix_checks: only that check's findings, by the name validate_better_diagram gives it. Default: every finding with a fix." },
               },
               required: ["op"],
             },
@@ -476,7 +523,7 @@ export function folderTools({ root: folder, home, documents }: FolderToolsOption
       name: "update_better_diagram_state",
       title: "Report progress on a diagram",
       description:
-        "Reports progress on a diagram's elements without rewriting it: values in data (status, attempts…), a task's stage or done, a gate's met, links to add. Only the nodes named change, and each change joins the diagram's history. \"increment\" is for counters, \"expect\" refuses the change if someone moved the node on, and \"heartbeat\": [ids] says a step is still running. A person's approval (humanValidated) or a person-only gate is never an agent's to set.",
+        "Reports progress on a diagram's elements without rewriting it: values in data (status, attempts…), a task's stage, done or progress (0 to 100), a gate's met, links to add. Only the nodes named change, and each change joins the diagram's history. \"increment\" is for counters, \"expect\" refuses the change if someone moved the node on, and \"heartbeat\": [ids] says a step is still running. A person's approval (humanValidated) or a person-only gate is never an agent's to set.",
       inputSchema: {
         type: "object",
         properties: {
@@ -484,7 +531,7 @@ export function folderTools({ root: folder, home, documents }: FolderToolsOption
           patch: {
             type: "object",
             description:
-              '{ "by": "agent:<name>", "note"?: "why", "nodes": { "<id>": { "expect"?: { "stage": "build" }, "stage"?: "review", "done"?: true, "data"?: { "status": "passed" }, "increment"?: { "attempts": 1 }, "gates"?: { "<gate id>": { "met": true } }, "links"?: { "add": [{ "url": "https://…", "label": "PR #412", "kind": "pr" }] } } }, "heartbeat"?: ["<id>"] }',
+              '{ "by": "agent:<name>", "note"?: "why", "nodes": { "<id>": { "expect"?: { "stage": "build" }, "stage"?: "review", "done"?: true, "progress"?: 60, "data"?: { "status": "passed" }, "increment"?: { "attempts": 1 }, "gates"?: { "<gate id>": { "met": true } }, "links"?: { "add": [{ "url": "https://…", "label": "PR #412", "kind": "pr" }] } } }, "heartbeat"?: ["<id>"] }',
           },
         },
         required: ["file", "patch"],
@@ -507,13 +554,103 @@ export function folderTools({ root: folder, home, documents }: FolderToolsOption
         return text(result.report);
       },
     },
+    {
+      name: "import_better_diagram",
+      title: "Make a diagram from another format",
+      description: IMPORT_DESCRIPTION,
+      inputSchema: {
+        type: "object",
+        properties: {
+          file: { type: "string", description: "The file to read, by its path in the folder: docs/flow.mmd, README.md, db/schema.sql. Or give text." },
+          text: { type: "string", description: "The source itself, instead of file: a Mermaid diagram, SQL, an indented list, a table." },
+          to: { type: "string", description: "The .json to write. Default: beside file, under its name. Needed with text. Several diagrams of one file each add their own name to it." },
+          pick: { type: "integer", description: "Only the nth diagram of a Markdown file, or view of a model. Default: all of them, a file each." },
+          as: { type: "string", enum: OUTLINE_STYLES, description: "Read it as an indented list, or Markdown's headings and bullets, and draw it as this. Without it, a list is a mind-map." },
+          label: { type: "string", description: "For a list: what is in the middle, or the problem." },
+          into: { type: "string", description: "For a table of numbers: the diagram .json whose boxes they are about. It is changed; nothing else is written." },
+          partial: { type: "boolean", description: "With into: true to bring in what matches, though some rows or cells of the table do not. Default false." },
+        },
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+      async run(args) {
+        const given = importSource(args);
+        const from = "file" in given ? foreign(given.file) : undefined;
+        if (args.into !== undefined) {
+          const { path, name } = locate(args.into, "into");
+          const said = read(path, name);
+          const table = from ? read(from.path, from.name, MAX_SOURCE_BYTES) : (given as { text: string }).text;
+          const result = await fileNumbers(host, name, said, table, { ...(from ? { source: from.name } : {}), partial: args.partial === true }, (doc) => formatDiagram(path, doc));
+          if (result.text !== undefined) save(path, name, said, result.text);
+          return text(result.report);
+        }
+        const plan = planImport(host, args, from ? read(from.path, from.name, MAX_SOURCE_BYTES) : (given as { text: string }).text, {
+          ...(from ? { from: from.name } : {}),
+          ...(args.to === undefined ? {} : { to: locate(args.to, "to").name }),
+        });
+        const outs = plan.planned.map((d) => locate(d.to));
+        const there = outs.filter((out) => lstatOrNull(out.path));
+        if (there.length) throw new Error(`Nothing was written: ${there.map((out) => out.name).join(", ")} ${there.length === 1 ? "is" : "are"} there already. Name another place as to.`);
+        for (const [i, { path }] of outs.entries()) {
+          const next = await formatDiagram(path, plan.planned[i]!.doc);
+          mkdirSync(dirname(path), { recursive: true });
+          writeFileAtomic(path, next);
+          known.set(path, next);
+        }
+        const said = importReport(plan);
+        const [only] = outs;
+        if (outs.length === 1 && only) said.push("", checkDiagram(host, only.name, readFileSync(only.path, "utf8"), await historyOf(only.path)));
+        return text(said.join("\n"));
+      },
+    },
+    {
+      name: "export_better_diagram",
+      title: "A diagram in another format",
+      description: EXPORT_DESCRIPTION,
+      inputSchema: {
+        type: "object",
+        properties: {
+          file: FILE,
+          as: { type: "string", enum: EXPORT_FORMATS, description: "The format. Default: what the ending of to asks for." },
+          to: { type: "string", description: "The file to write, by its path in the folder. Without it the answer is the text itself; pptx and html need it." },
+          replace: { type: "boolean", description: "true to write over a file that is there already." },
+          level: { type: "string", description: "For mermaid, plantuml and hotspots-csv: the id of a box to write the inside of. Default: the top level." },
+          theme: { type: "string", enum: PICTURE_THEMES, description: "For pptx and html. Default light." },
+          look: { type: "string", enum: PICTURE_LOOKS, description: "For pptx and html. Default marketing." },
+        },
+        required: ["file"],
+      },
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+      async run(args) {
+        const { path, name } = locate(args.file);
+        const to = args.to === undefined ? undefined : foreign(args.to, "to");
+        const as = oneOf(args.as, EXPORT_FORMATS, "as") ?? (to && formatFor(to.name));
+        if (!as) throw new Error(`Say the format, as one of ${EXPORT_FORMATS.join(", ")}.${to && /\.(png|svg)$/i.test(to.name) ? " A picture is render_better_diagram's to make." : ""}`);
+        if (args.level !== undefined && typeof args.level !== "string") throw new Error("level is a box's id.");
+        const refused = to && notForExport(to.name, as);
+        if (refused) throw new Error(refused);
+        const made = await exportDiagram(host, name, read(path, name), { as, level: args.level || undefined, theme: oneOf(args.theme, PICTURE_THEMES, "theme"), look: oneOf(args.look, PICTURE_LOOKS, "look") });
+        if ("report" in made) throw new Error(made.report);
+        const notes = made.notes.length ? text(made.notes.join("\n")) : [];
+        if (!to) {
+          if (as === "html" || typeof made.data !== "string") throw new Error(`${made.label} isn't for reading here: give a file to write, as to.`);
+          return [...text(made.data), ...notes];
+        }
+        if (lstatOrNull(to.path) && args.replace !== true) throw new Error(`${to.name} is there already, so it wasn't written over. Name another, or give replace: true if it is yours to replace.`);
+        mkdirSync(dirname(to.path), { recursive: true });
+        writeFileAtomic(to.path, made.data);
+        return [...text(`Wrote ${to.name}: ${name} as ${made.label}.`), ...notes];
+      },
+    },
+    ...(chat ? chatTools({ locate, read }, host, chat) : []),
   ];
 
   // One at a time: two changes to a file at once would each be worked out from the file without the other.
   let last: Promise<unknown> = Promise.resolve();
   return tools.map((tool) => ({
     ...tool,
-    run(args) {
+    run(given) {
+      // Some models write null for what they leave out.
+      const args = Object.fromEntries(Object.entries(given).filter(([, value]) => value !== null));
       const turn = last.then(() => tool.run(args));
       last = turn.catch(() => {});
       return turn;

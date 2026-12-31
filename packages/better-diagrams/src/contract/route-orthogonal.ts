@@ -26,11 +26,13 @@
  * can drag it. A line someone routed by hand (waypoints, with no side an
  * arrangement chose) is left exactly as it is.
  */
+import { METHOD_RELATION_KINDS } from "./methods";
 import { buildScene, roomOfEnd, titleRect, zoneTitleRect, type Rect, type Scene, type SceneBox, type SceneLine } from "./layout-lint";
-import { fieldRowT, KIND_SHAPES, resolveRouting, runsThrough, type DiagramEdge, type DiagramTemplate, type EdgeAnchor, type EdgeAnchorSide } from "./schema";
+import { descriptionOverRows, fieldRowT, KIND_SHAPES, resolveRouting, runsThrough, type DiagramEdge, type DiagramTemplate, type EdgeAnchor, type EdgeAnchorSide } from "./schema";
 import { alignedReach, endOffsets, endReach } from "./line-ends";
-import { heldSide } from "./relations";
+import { heldSideTo } from "./relations";
 import { isPointedShape } from "./shapes";
+import { TREE_STYLES, isBranch } from "./trees";
 
 type Pt = { x: number; y: number };
 
@@ -93,7 +95,33 @@ interface Stub {
   y: number;
 }
 const NO_STUB: Stub = { x: 0, y: 0 };
+
+/**
+ * The gap between two boxes that face each other, too narrow for both ends'
+ * straight runs: how wide it is, and where its middle is. Each end then has
+ * half of it, and the line turns in the middle, where it would else go round
+ * the outside to find the room.
+ */
+function tightGap(a: Rect, b: Rect, stubs: { start: Stub; end: Stub }): { along: "x" | "y"; half: number; mid: number } | undefined {
+  for (const along of ["y", "x"] as const) {
+    const [size, side, width] = along === "y" ? (["h", "x", "w"] as const) : (["w", "y", "h"] as const);
+    if (a[side] >= b[side] + b[width] || b[side] >= a[side] + a[width]) continue;
+    const [first, second] = a[along] < b[along] ? [a, b] : [b, a];
+    const from = first[along] + first[size];
+    const gap = second[along] - from;
+    if (gap >= NEAR * 2 && gap < stubs.start[along] + stubs.end[along]) return { along, half: Math.floor(gap / 2), mid: from + Math.floor(gap / 2) };
+  }
+  return undefined;
+}
 const within = (p: Pt, r: Rect, { x, y }: Stub, more = 0) => inside(p, { x: r.x - x, y: r.y - y, w: r.w + x * 2, h: r.h + y * 2 }, more);
+
+/** Whether a method's line has no more at this end than any line has: nothing, or an arrowhead. */
+function bareEnd(relation: string, which: "start" | "end"): boolean {
+  const def = METHOD_RELATION_KINDS[relation];
+  if (!def) return false;
+  const head = which === "start" ? (def.startHead ?? "none") : (def.endHead ?? "arrow");
+  return head === "none" || head === "arrow" || head === "open";
+}
 
 /**
  * The straight run an end wants before its line may turn: the arrowhead and
@@ -101,7 +129,7 @@ const within = (p: Pt, r: Rect, { x, y }: Stub, more = 0) => inside(p, { x: r.x 
  */
 function stubOf({ edge, marks }: SceneLine, which: "start" | "end", words = true): Stub {
   const start = which === "start";
-  const marked = !!(start ? edge.startField || edge.startLabel : edge.endField || edge.endLabel) || !!edge.relation;
+  const marked = !!(start ? edge.startField || edge.startLabel : edge.endField || edge.endLabel) || (!!edge.relation && !bareEnd(edge.relation, which));
   const least = marked ? STUB_MARKED : STUB;
   const mine = marks[which];
   const aligned = words && edge.labelAlign === which;
@@ -116,6 +144,8 @@ const overlaps = (a: Rect, b: Rect) => a.x < b.x + b.w && a.x + a.w > b.x && a.y
 function routable(line: SceneLine, routing: string): boolean {
   const { edge, source, target } = line;
   if ((edge.routing ?? routing) !== "orthogonal") return false;
+  // An organisation chart draws its own (org-layout.ts).
+  if (isBranch(edge.relation) || edge.relation === TREE_STYLES.org.link) return false;
   if (source.id === target.id || overlaps(source, target)) return false;
   // Straight out of its group is a route too, and one the line draws for itself.
   if (runsThrough(edge)) return false;
@@ -125,11 +155,19 @@ function routable(line: SceneLine, routing: string): boolean {
   return true;
 }
 
-/** Sorted, whole, and without near-duplicates: two tracks a pixel apart are one track. */
-function tracks(values: number[]): number[] {
-  const sorted = [...new Set(values.map((v) => Math.round(v)))].sort((a, b) => a - b);
+/**
+ * Sorted, whole, and without near-duplicates: two tracks a pixel apart are one
+ * track. `exact` are the ones the other gives way to: the point of a ring or a
+ * diamond, where a line meets it and nowhere beside it.
+ */
+function tracks(values: number[], exact: readonly number[]): number[] {
+  const held = new Set(exact.map((v) => Math.round(v)));
+  const sorted = [...new Set([...values.map((v) => Math.round(v)), ...held])].sort((a, b) => a - b);
   const out: number[] = [];
-  for (const v of sorted) if (!out.length || v - out[out.length - 1]! >= 2) out.push(v);
+  for (const v of sorted) {
+    if (!out.length || v - out[out.length - 1]! >= 2) out.push(v);
+    else if (held.has(v) && !held.has(out[out.length - 1]!)) out[out.length - 1] = v;
+  }
   // The middle of every gap wide enough to hold a run of its own.
   const withMiddles = [...out];
   for (let i = 0; i + 1 < out.length; i += 1) {
@@ -211,7 +249,7 @@ export function routeOrthogonal(
   /** The height a line leaves a table at: its row's, when it names one. */
   const rowY = (box: SceneBox, field: string | undefined, anchor: EdgeAnchor | undefined): number | undefined => {
     if (!field || anchor?.side === "top" || anchor?.side === "bottom") return undefined;
-    const t = fieldRowT({ fields: box.node.fields, description: box.node.description, h: box.h }, field);
+    const t = fieldRowT({ fields: box.node.fields, description: descriptionOverRows(box.node), h: box.h }, field);
     return t === undefined ? undefined : Math.round(box.y + t * box.h);
   };
 
@@ -250,8 +288,13 @@ export function routeOrthogonal(
     if (a !== undefined) ysRaw.push(a);
     if (b !== undefined) ysRaw.push(b);
   }
-  const xs = tracks(xsRaw);
-  const ys = tracks(ysRaw);
+  const points = [...ends.values()].filter((box) => isPointedShape(KIND_SHAPES[box.node.kind as string]));
+  for (const line of lines) {
+    const tight = tightGap(line.source, line.target, { start: stubOf(line, "start"), end: stubOf(line, "end") });
+    if (tight) (tight.along === "x" ? xsRaw : ysRaw).push(tight.mid);
+  }
+  const xs = tracks(xsRaw, points.map((box) => box.x + box.w / 2));
+  const ys = tracks(ysRaw, points.map((box) => box.y + box.h / 2));
   const nx = xs.length;
   const ny = ys.length;
   if (nx * ny > GRID_LIMIT) return doc;
@@ -293,6 +336,7 @@ export function routeOrthogonal(
   // not run along it, where the two read as one stroke or as a frame with a
   // double edge. (The room kept round a box is about a group's own padding,
   // so the track beside a box at the edge of a group is exactly its border.)
+  const boxNodes = new Map(scene.boxes.map((b) => [b.id, b.node]));
   const framed: Array<Rect & { id: string }> = [...scene.boxes.filter((b) => b.frame), ...scene.zones.map((z) => ({ id: `zone:${z.id}`, x: z.x, y: z.y, w: z.w, h: z.h }))];
   for (const frameBox of framed) {
     const { id, x, y, w, h } = frameBox;
@@ -343,6 +387,10 @@ export function routeOrthogonal(
     const { edge, source, target } = line;
     const exempt = new Set([source.id, target.id, `title:${source.id}`, `title:${target.id}`]);
     const free = (blockers: string[] | undefined) => !blockers || blockers.every((id) => exempt.has(id));
+    const nodeOf = (id: string) => (id === source.id ? source.node : id === target.id ? target.node : boxNodes.get(id));
+    // A mark on a box's edge stands in that box's own margin: its line is let out through it, and no further along it.
+    const hosts = [source.node.attached?.to, target.node.attached?.to].filter((id): id is string => !!id);
+    const letOut = (blockers: string[] | undefined) => !blockers || blockers.every((id) => exempt.has(id) || hosts.includes(id));
     const rows = [
       ...(edge.startField ? [`${source.id}\u0000${edge.startField}`] : []),
       ...(edge.endField ? [`${target.id}\u0000${edge.endField}`] : []),
@@ -354,7 +402,7 @@ export function routeOrthogonal(
     // A table row leaves sideways, by the side asked for if one was.
     // What some kinds of line mean is the side they meet a box by (`heldSide`):
     // that side is not this router's to choose, though the place along it is.
-    const sideOf = (which: "start" | "end") => pinned(edge[which])?.side ?? heldSide(edge, which, (which === "start" ? source : target).node.kind as string);
+    const sideOf = (which: "start" | "end") => pinned(edge[which])?.side ?? heldSideTo({ ...edge, source: source.id, target: target.id }, which, nodeOf);
     const [leaveBy, arriveBy] = [sideOf("start"), sideOf("end")];
     const startDirs = leaveBy ? [DIR_OF_SIDE[leaveBy]] : startRow !== undefined ? [0, 2] : [0, 1, 2, 3];
     // Arriving by a side is travelling the other way.
@@ -439,12 +487,18 @@ export function routeOrthogonal(
           if (ni < 0 || nj < 0 || ni >= nx || nj >= ny) continue;
           const step = nd === 0 ? j * nx + i : nd === 2 ? j * nx + ni : nd === 1 ? j * nx + i : nj * nx + i;
           const along = nd === 0 || nd === 2;
-          if (!free(along ? hBlock[step] : vBlock[step])) continue;
           const next = { x: xs[ni]!, y: ys[nj]! };
+          const blockers = along ? hBlock[step] : vBlock[step];
+          if (!free(blockers)) {
+            const atMark = hosts.length > 0 && ((within(here, source, stubStart, 1) && within(next, source, stubStart, 1)) || (within(here, target, stubEnd, 1) && within(next, target, stubEnd, 1)));
+            if (!atMark || !letOut(blockers)) continue;
+          }
           if (next.x < loX || next.x > hiX || next.y < loY || next.y > hiY) continue;
           // Into the target only by a way it may be arrived at, and never back into the source.
           if (inside(next, target) && !inTarget && !arrive.includes(nd)) continue;
           if (inside(next, source) && !inSource) continue;
+          // And not on through the target: a line that has arrived has arrived.
+          if (inTarget && !inside(next, target)) continue;
           const length = Math.abs(next.x - here.x) + Math.abs(next.y - here.y);
           // Beside its own box a line is on its way to a place along the side
           // that it hasn't been given yet: every line into a box arrives up the
@@ -483,10 +537,14 @@ export function routeOrthogonal(
       : hintStart.length && hintEnd.length
         ? asked(hintStart, hintEnd)
         : [];
+    // Boxes that stand near each other share what room there is between them.
+    const tight = tightGap(source, target, stubs);
+    const halved = (stub: Stub): Stub => (tight ? { ...stub, [tight.along]: Math.min(stub[tight.along], tight.half - 1) } : stub);
+    const near: Try[] = tight ? [[hintStart.length ? hintStart : startDirs, hintEnd.length ? hintEnd : endDirs, halved(stubs.start), halved(stubs.end)]] : [];
     // With everything asked for; then without the arrangement's sides; then
     // without the stubs, for boxes too close together to have room for one.
     // … and each first nearby, then anywhere.
-    const tries: Try[] = [...wishes, ...asked(startDirs, endDirs), [startDirs, endDirs, NO_STUB, NO_STUB]];
+    const tries: Try[] = [...near, ...wishes, ...asked(startDirs, endDirs), [startDirs, endDirs, NO_STUB, NO_STUB]];
     // Every way of asking nearby before any of them everywhere: a search that
     // fails has looked at every track it was allowed, and "everywhere" on a big
     // canvas is half a million of them. The arrangement's sides are a wish, and

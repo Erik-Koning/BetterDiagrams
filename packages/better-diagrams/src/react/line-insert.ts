@@ -20,7 +20,7 @@ export interface LineInsertChoice {
 }
 
 /** Kinds that branch, end or mark a flow: set into a line, a copy of one is never what was meant. */
-const NOT_REPEATED = new Set(["decision", "exclusive", "parallel", "inclusive", "terminator", "milestone"]);
+const NOT_REPEATED = new Set(["decision", "exclusive", "parallel", "inclusive", "terminator", "milestone", "bpmn-event-gateway", "bpmn-complex"]);
 
 /** The rows of the menu, the likeliest first. */
 export function lineInsertChoices(

@@ -17,6 +17,7 @@ import {
   READABLE_ZOOM,
 } from "../contract/layout-lint";
 import { layoutCandidates, layoutGaps, type ArrangeOptions, type LayoutCandidate } from "../contract/arrange";
+import { lanesOnLevel } from "../contract/lanes";
 import { contextMapHub } from "../contract/context-map";
 import { directedLayout } from "../contract/directed";
 import {
@@ -303,6 +304,8 @@ export interface LayoutPanelProps {
   onArrangeSelection: () => void;
   onStraighten: () => void;
   onCandidate: (candidate: LayoutCandidate) => void;
+  /** Ask the panel's model for an arrangement. Absent where there is no model to ask. */
+  onAsk?: () => void;
   onJump: (finding: LayoutFinding) => void;
   /** Show this finding on the canvas, or stop. */
   onPoint: (finding: LayoutFinding | null) => void;
@@ -341,6 +344,7 @@ export function LayoutPanel({
   onArrangeSelection,
   onStraighten,
   onCandidate,
+  onAsk,
   onJump,
   onPoint,
   onClose,
@@ -498,6 +502,14 @@ export function LayoutPanel({
         </>
       ) : null}
 
+      {canEdit && onAsk ? (
+        <div className="as-layout__actions">
+          <button type="button" className="as-btn" onClick={onAsk} title="The model reads the names and says what should stand where. You see it beside Best fit before anything changes">
+            Ask the AI…
+          </button>
+        </div>
+      ) : null}
+
       {canEdit ? <Gallery template={measured} options={options} onPick={onCandidate} onDirected={mode === "directed" ? undefined : () => onDirected({})} /> : null}
 
       <Findings report={report} onJump={onJump} onPoint={onPoint} />
@@ -603,6 +615,8 @@ function Gallery({
   const offerDirected = !!onDirected && template.edges.length > 0;
   const directed = useMemo(() => {
     if (!show || !offerDirected) return null;
+    // A swimlane is laid out as one whichever way it is asked for: that card is there already.
+    if (lanesOnLevel(template, typeof options.frames === "object" ? options.frames.drill : null, options.containerKinds)) return null;
     const arranged = directedLayout(template, options);
     return { template: arranged, score: lintLayout(arranged, options).score };
   }, [show, offerDirected, template, options]);

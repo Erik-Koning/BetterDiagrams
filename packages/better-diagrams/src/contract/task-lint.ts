@@ -11,7 +11,9 @@
 import type { DiagramTemplate } from "./schema";
 import type { LintIssue, LintRuleDef } from "./lint";
 import { lintIgnored } from "./lint-ignore";
-import { TASK_KIND, isWorkItem, overdueWork, prerequisites, taskDeadlocks, taskRollups, taskWorkload, workDone } from "./tasks";
+import { dateToDay, dayToDate } from "./timeline";
+import { moveLaterWork } from "./schedule";
+import { TASK_KIND, blockedTasks, daysText, dependencyOf, isTaskLink, isWorkItem, overdueWork, taskDeadlocks, taskRollups, taskWorkload, workDone } from "./tasks";
 
 export interface TaskLintOptions {
   /** Today as `YYYY-MM-DD` — for tests; absent, the local date. */
@@ -65,20 +67,61 @@ export function taskLintRules(opts: TaskLintOptions = {}): Record<string, LintRu
         const byId = new Map(t.nodes.map((n) => [n.id, n]));
         const done = workDone(t);
         const issues: LintIssue[] = [];
-        for (const [id, feeding] of prerequisites(t)) {
-          const n = byId.get(id);
-          if (!n?.date || done.get(id) || lintIgnored(n, "task-due-before-prereq")) continue;
-          for (const p of feeding) {
-            const pre = byId.get(p);
-            if (pre?.date && pre.date > n.date && !done.get(p)) {
-              issues.push({
-                message: `"${n.label}" is due ${n.date} but waits on "${pre.label}", due ${pre.date}`,
-                nodeIds: [id, p],
-              });
-            }
-          }
+        const seen = new Set<string>();
+        for (const e of t.edges) {
+          const n = byId.get(e.target);
+          const pre = byId.get(e.source);
+          if (!n?.date || !pre || n === pre || !isTaskLink(e) || !isWorkItem(n) || !isWorkItem(pre)) continue;
+          if (done.get(n.id) || done.get(pre.id) || lintIgnored(n, "task-due-before-prereq")) continue;
+          // One that waits only for the other to start is measured from that; days between the two count either way.
+          const kind = dependencyOf(e);
+          const onStart = kind === "start-start" || kind === "start-finish";
+          const from = onStart ? pre.startDate : pre.date;
+          const first = from && (e.lag ? dayToDate(dateToDay(from) + e.lag) : from);
+          if (!first || first <= n.date || seen.has(`${n.id}\u0000${pre.id}`)) continue;
+          seen.add(`${n.id}\u0000${pre.id}`);
+          issues.push({
+            message: `"${n.label}" is due ${n.date} but waits on "${pre.label}", ${onStart ? "which starts" : "due"} ${from}${e.lag ? `, and ${daysText(e.lag)} ${e.lag > 0 ? "more" : "less"}` : ""}`,
+            nodeIds: [n.id, pre.id],
+          });
         }
         return issues;
+      },
+    },
+
+    "task-starts-early": {
+      label: "Planned before it can start",
+      description: "Work whose own dates fall before what it waits on allows, one task after another. Moving it along gives it the first dates that work.",
+      severity: "info",
+      check(t) {
+        const { doc, moved } = moveLaterWork(t);
+        if (!moved.length) return [];
+        const [was, now] = [new Map(t.nodes.map((n) => [n.id, n])), new Map(doc.nodes.map((n) => [n.id, n]))];
+        const dates = (n: DiagramTemplate["nodes"][number]) => ({ ...(n.startDate ? { startDate: n.startDate } : {}), ...(n.date ? { date: n.date } : {}) });
+        const fix = { kind: "edit" as const, label: `Move ${moved.length === 1 ? "it" : `all ${moved.length}`} along`, nodes: Object.fromEntries(moved.map((id) => [id, dates(now.get(id)!)])) };
+        return moved.flatMap((id) => {
+          const n = was.get(id)!;
+          if (lintIgnored(n, "task-starts-early")) return [];
+          const [has, can] = n.startDate ? [`starts ${n.startDate}`, now.get(id)!.startDate] : [`is due ${n.date}`, now.get(id)!.date];
+          return [{ message: `"${n.label}" ${has}, before what it waits on allows: ${can} at the earliest`, nodeIds: [id], fix }];
+        });
+      },
+    },
+
+    "task-progress": {
+      label: "Done, and not done",
+      description: "Progress that says one thing while the rest of the task says another: 100% and not ticked, or under way before what it waits on is done.",
+      severity: "info",
+      check(t) {
+        const waits = blockedTasks(t);
+        const name = labelOf(t);
+        return openTasks(t).flatMap((n): LintIssue[] => {
+          const progress = n.progress;
+          if (!progress || lintIgnored(n, "task-progress")) return [];
+          if (progress === 100) return [{ message: `"${n.label}" is 100% done and isn't ticked`, nodeIds: [n.id], fix: { kind: "edit", label: "Tick it", nodes: { [n.id]: { done: true, progress: null, stage: null } } } }];
+          const on = waits.get(n.id);
+          return on?.length ? [{ message: `"${n.label}" is ${progress}% done, and still waits on ${on.map((id) => `"${name(id)}"`).join(" and ")}`, nodeIds: [n.id, ...on] }] : [];
+        });
       },
     },
 
@@ -89,7 +132,12 @@ export function taskLintRules(opts: TaskLintOptions = {}): Record<string, LintRu
       check(t) {
         return openTasks(t)
           .filter((n) => n.startDate && n.date && n.startDate > n.date && !lintIgnored(n, "task-start-after-due"))
-          .map((n) => ({ message: `"${n.label}" starts ${n.startDate} but is due ${n.date}`, nodeIds: [n.id] }));
+          .map((n) => ({ message: `"${n.label}" starts ${n.startDate} but is due ${n.date}`, nodeIds: [n.id] }))
+          .concat(
+            openTasks(t)
+              .filter((n) => n.baseline?.startDate && n.baseline.date && n.baseline.startDate > n.baseline.date && !lintIgnored(n, "task-start-after-due"))
+              .map((n) => ({ message: `The baseline of "${n.label}" starts ${n.baseline!.startDate} and ends ${n.baseline!.date}`, nodeIds: [n.id] })),
+          );
       },
     },
 

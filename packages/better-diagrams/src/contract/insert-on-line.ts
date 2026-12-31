@@ -48,6 +48,8 @@ import {
   type DiagramTemplate,
 } from "./schema";
 import { LANE_BAND, laneRuns } from "./shapes";
+import { addTopic, movedBetween } from "./tree-edit";
+import { isBranch } from "./trees";
 import { zoneAt } from "./zones";
 
 export interface InsertOnLineOptions {
@@ -202,6 +204,12 @@ export function insertOnLine(
   const a = byId.get(edge.source);
   const b = byId.get(edge.target);
   if (!a || !b) return null;
+  // Into a mind map's branch goes a topic, between the two it joins (tree-edit.ts).
+  if (isBranch(edge.relation) && (options.node?.kind ?? b.kind) === b.kind) {
+    const added = addTopic(template, b.id, "over", options.node, options);
+    const onto = added?.template.edges.find((e) => e.source === added.nodeId && e.target === b.id);
+    if (added && onto) return { template: added.template, nodeId: added.nodeId, edgeIds: [edgeId, onto.id], moved: movedBetween(template, added.template) };
+  }
 
   const containerSet = new Set(options.containerKinds ?? CONTAINER_KINDS);
   const cards = cardParentIdsOf(template, options.containerKinds);

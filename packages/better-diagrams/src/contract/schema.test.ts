@@ -5,6 +5,7 @@ import {
   NODE_KEYS,
   buildSystemPrompt,
   fromReactFlow,
+  ownVocabulary,
   parseLlmTemplate,
   scaleZoneMembers,
   templateBounds,
@@ -12,6 +13,7 @@ import {
   validateTemplate,
   type DiagramTemplate,
 } from "./schema";
+import { validateTemplateReport } from "./validation-report";
 import { buildSequencePrompt, validateSequence } from "./sequence";
 
 const node = (over: Record<string, unknown> = {}) => ({
@@ -39,6 +41,21 @@ describe("validateTemplate", () => {
     const t = validateTemplate({ nodes: [node({ kind: "wormhole", icon: "banana" })] });
     expect(t.nodes[0].kind).toBe("service");
     expect(t.nodes[0].icon).toBe("none");
+  });
+
+  it("keeps unknown kinds and icons where the caller writes the document back", () => {
+    const raw = { nodes: [node({ kind: "wormhole", icon: "banana" })] };
+    expect(validateTemplate(raw, { keepUnknown: true }).nodes[0]).toMatchObject({ kind: "wormhole", icon: "banana" });
+    const told: string[] = [];
+    validateTemplate(raw, { keepUnknown: (own) => told.push(...own.notes) });
+    expect(told).toEqual([
+      'The kind "wormhole" isn\'t known here: it is kept as written, and drawn as a plain card.',
+      'The icon "banana" isn\'t known here: it is kept as written, and draws nothing.',
+    ]);
+    expect(ownVocabulary({ nodes: [node({ kind: "databse" })] }).notes[0]).toContain('(did you mean "database"?)');
+    // The report doesn't call kept what is kept.
+    expect(validateTemplateReport(raw, { keepUnknown: true }).issues).toEqual([]);
+    expect(validateTemplateReport(raw).issues).toHaveLength(2);
   });
 
   it("accepts kinds and icons contributed by a registry", () => {

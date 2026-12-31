@@ -16,8 +16,10 @@
 import type { DiagramTemplate, NodeField } from "../contract/schema";
 import type { LintFinding } from "../contract/lint";
 import type { GovernanceReport } from "../contract/dictionary";
+import type { ThreatEntry } from "../contract/threats";
 import type { StructureSummary } from "../contract/structure";
 import type { SavedAnalysis } from "../contract/analyses";
+import type { FieldRef } from "../contract/fields";
 import type { LineageLink } from "../contract/lineage-links";
 import { tableProfile, type TableProfile } from "../contract/fields";
 import type { ExportPalette } from "./draw";
@@ -90,6 +92,10 @@ export interface HtmlExplorerData {
   rules?: Record<string, { label: string; description?: string }>;
   /** The governance report, computed at export time — static, so the page carries the answer. */
   governance?: GovernanceReport;
+  /** What threatens the boxes and lines, the open ones first. */
+  threats?: ThreatEntry[];
+  /** The column whose lineage the page opens tracing: the one the editor was. */
+  trace?: FieldRef;
   /** Hubs, bridges and suggested domains, computed at export time (two tables or more). */
   structure?: StructureSummary;
   /** The document's saved analyses — the page re-runs them over the slice it carries. */
@@ -273,6 +279,11 @@ export function explorerCss(palette: ExportPalette, accent: string, routeColor: 
   .bd-item__label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .bd-item__detail { flex: 0 0 auto; font-family: ui-monospace, Menlo, monospace; font-size: 10px; color: ${palette.textDim}; }
   .bd-item--stack { flex-direction: column; align-items: flex-start; gap: 2px; }
+  .bd-threat .bd-item { flex-wrap: wrap; }
+  .bd-threat__state { flex: 0 0 auto; font-size: 10px; font-weight: 600; color: #16a34a; }
+  .bd-threat__state--open { color: #e11d48; }
+  .bd-threat__more { flex: 1 0 100%; font-size: 11px; color: ${palette.textDim}; }
+  .bd-threat__more--said { color: ${palette.text}; }
   .bd-item--stack .bd-item__detail { flex: 1 1 auto; white-space: normal; }
   .bd-item__drift { font-size: 10px; color: ${palette.overdue ?? "#d97706"}; }
   .bd-share { flex: 0 0 48px; height: 4px; overflow: hidden; border-radius: 2px; background: ${palette.surface2}; }
@@ -413,6 +424,8 @@ export function explorerCss(palette: ExportPalette, accent: string, routeColor: 
   .bd-x-lineage { fill: none; stroke: #8b5cf6; stroke-width: 1.75; stroke-dasharray: 6 4; opacity: 0.8; pointer-events: none; }
   .bd-x-lineage--on { stroke-width: 3; stroke-dasharray: none; opacity: 1; }
   .bd-x-lineage-arrow { fill: #8b5cf6; }
+  .bd-el.bd-x-away { display: none; }
+  .bd-el[data-el^="lineage:"] { pointer-events: none; }
   .bd-x-domain { fill: none; stroke: var(--bd-c); stroke-width: 4; stroke-opacity: 0.85; pointer-events: none; }
   .bd-swatch { flex: 0 0 auto; width: 10px; height: 10px; border-radius: 3px; }
   .bd-item--on { border-color: ${accent}; }
@@ -454,6 +467,7 @@ export const explorerSearchMarkup = `
       <span class="bd-searchhit" id="bd-searchhit" hidden></span>
     </div>
     <button class="bd-btn" id="bd-usagebtn" type="button" aria-pressed="false" title="Which tables carry a field, and what share of the model" hidden>Key usage</button>
+    <button class="bd-btn" id="bd-threatsbtn" type="button" aria-pressed="false" title="What can go wrong, where, and what was done about it" hidden>Threats</button>
     <button class="bd-btn" id="bd-checksbtn" type="button" aria-pressed="false" title="Architecture and data-model findings" hidden>Checks</button>
     <button class="bd-btn" id="bd-analysesbtn" type="button" aria-pressed="false" title="The analyses saved with this model" hidden>Analyses</button>`;
 

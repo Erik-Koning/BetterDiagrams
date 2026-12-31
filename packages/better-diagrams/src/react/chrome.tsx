@@ -6,6 +6,7 @@
  * bar of captioned sections, and the corner version-tag chip. These live here
  * so the two stay pixel-identical without either importing the other.
  */
+import { daysText, slipText } from "../contract/tasks";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { EDGE_COLOR_HEX, EDGE_DASH, VERSION_TAG_POSITIONS, type EdgeColor, type EdgeStyle, type VersionTagPosition } from "../contract/schema";
 import type { NodeShape } from "../contract/shapes";
@@ -522,6 +523,8 @@ export function DateChip({
   inline = false,
   prefix,
   overdue = false,
+  slip = 0,
+  year,
 }: {
   date?: DiagramDate;
   /** When a task's work starts: the chip reads as the range, start to `date`. */
@@ -535,17 +538,23 @@ export function DateChip({
    * this chip needs to be louder than grey. Compute with `isOverdue`.
    */
   overdue?: boolean;
+  /** Days past the date it was agreed at (`dateSlip`), or before it; said after the date. */
+  slip?: number;
+  /** "never" where the year is said elsewhere and the chip has no room for it. The tooltip always has it. */
+  year?: "auto" | "never";
 }) {
   if (!date) return null;
   const full = formatDiagramDate(date, { year: "always" });
   const ranged = !!start && start <= date;
   const label = `${ranged ? `Starts ${formatDiagramDate(start, { year: "always" })} · ` : ""}${prefix ? `${prefix} ${full}` : full}`;
+  const told = slip ? `${label} · ${daysText(slip)} ${slip > 0 ? "after" : "before"} the baseline` : label;
   return (
     <span
       className={`as-date${inline ? " as-date--inline" : ""}${overdue ? " as-date--overdue" : ""}`}
-      title={overdue ? `${label} — overdue` : label}
+      title={overdue ? `${told} — overdue` : told}
     >
-      {ranged ? `${formatDiagramDate(start)} – ${formatDiagramDate(date)}` : formatDiagramDate(date)}
+      {ranged ? `${formatDiagramDate(start, { year })} – ${formatDiagramDate(date, { year })}` : formatDiagramDate(date, { year })}
+      {slip ? <span className={`as-date__slip${slip > 0 ? " as-date__slip--late" : ""}`}> {slipText(slip)}</span> : null}
     </span>
   );
 }
@@ -865,6 +874,28 @@ export function takeImportReport(): ImportReport | null {
   return report && Date.now() < report.until ? { message: report.message, notes: report.notes } : null;
 }
 
+/** What an import couldn't bring, or brought another way, over the canvas until it is dismissed. */
+export function ImportNotesBar({ notes, onDismiss }: { notes: readonly string[]; onDismiss: () => void }) {
+  if (!notes.length) return null;
+  return (
+    <div className="as-errorbar as-errorbar--notes" role="status">
+      <div className="as-errorbar__text">
+        <strong>
+          {notes.length} import note{notes.length === 1 ? "" : "s"}
+        </strong>
+        <ul className="as-errorbar__list">
+          {notes.map((note, i) => (
+            <li key={i}>{note}</li>
+          ))}
+        </ul>
+      </div>
+      <button type="button" className="as-btn as-btn--icon" onClick={onDismiss} aria-label="Dismiss import notes" title="Dismiss">
+        <UiIcon name="close" size={13} />
+      </button>
+    </div>
+  );
+}
+
 /**
  * A window-centred dialog over a dimmed canvas. Escape and a backdrop click
  * both dismiss, so nothing can trap the user behind it.
@@ -1023,6 +1054,20 @@ export const SHORTCUT_GROUPS: Record<"architecture" | "sequence", ReadonlyArray<
       ],
     },
     {
+      title: "Mind maps, fishbones and organisation charts",
+      items: [
+        ["Tab", "Add a topic under the picked one"],
+        ["Enter / ⇧+Enter", "Add one after it, or before it"],
+        ["mod+Enter", "Put one over it"],
+        ["⇧+Tab", "Move it out a level"],
+        ["←↑→↓", "Walk the map"],
+        ["Alt+↑ / Alt+↓", "Move it up or down among its neighbours (people: ← and → too)"],
+        ["/", "Fold away what is under it, or show it"],
+        ["Drag", "Onto a topic to go under it, between two to go there"],
+        ["mod+V", "Paste an indented list as topics"],
+      ],
+    },
+    {
       title: "Arrange",
       items: [
         ["←↑→↓", "Nudge 1px"],
@@ -1030,6 +1075,7 @@ export const SHORTCUT_GROUPS: Record<"architecture" | "sequence", ReadonlyArray<
         ["mod+⇧+←↑→↓", "Align selection"],
         ["mod+G", "Group selection into a container"],
         ["mod+⇧+G", "Ungroup"],
+        ["O", "Open a box in place, or close it again"],
         ["mod+⇧+L", "Lock / unlock"],
         ["mod+] / mod+[", "Zone forward / backward"],
         ["mod+⇧+] / mod+⇧+[", "Zone to front / to back"],
@@ -1072,6 +1118,7 @@ export const SHORTCUT_GROUPS: Record<"architecture" | "sequence", ReadonlyArray<
         ["N", "Participant"],
         ["A", "Actor"],
         ["M", "Message"],
+        ["R", "Reference to another sequence"],
         ["T", "Note"],
       ],
     },
@@ -1423,6 +1470,7 @@ export function RuleSwatch({ entry }: { entry: StyleLegendEntry }) {
   }
   const vars: Record<string, string | number> = {};
   if (s.fill) vars["--as-legend-fill"] = s.fill;
+  if (s.fillOpacity !== undefined) vars["--as-legend-fill-share"] = `${s.fillOpacity * 100}%`;
   if (s.border) vars["--as-legend-border"] = s.border;
   if (s.borderStyle && s.borderStyle !== "none") vars["--as-legend-border-style"] = s.borderStyle;
   if (s.borderStyle === "none") vars["--as-legend-border-width"] = "0";
@@ -1512,7 +1560,11 @@ export function KindSwatch({
     const outline = silhouettePath(def.shape, 1.5, 1, 15, 12, { radius: 2.5 });
     return frame(
       <>
-        <path d={outline.body} fill={ink} fillOpacity="0.22" stroke={ink} strokeWidth={Math.min(1.6, outline.weight ?? 1.2)} strokeLinejoin="round" />
+        {outline.open ? (
+          <path d={outline.open} fill="none" stroke={ink} strokeWidth="1.2" />
+        ) : (
+          <path d={outline.body} fill={ink} fillOpacity="0.22" stroke={ink} strokeWidth={Math.min(1.6, outline.weight ?? 1.2)} strokeLinejoin="round" />
+        )}
         {outline.detail ? <path d={outline.detail} fill="none" stroke={ink} strokeWidth="1" /> : null}
         {outline.mark ? (
           <path d={outline.mark.d} fill={outline.mark.fill ? ink : "none"} stroke={outline.mark.fill ? "none" : ink} strokeWidth="1" />
@@ -1673,16 +1725,28 @@ export function InspectorBar({
   collapsed,
   onToggle,
   summary,
+  about = "",
   children,
 }: {
   collapsed: boolean;
   onToggle: () => void;
+  /** Which things are selected, by id: with another, the bar can grow under the pointer as one just opened does. */
+  about?: string;
   /** What is selected, for the collapsed pill — a label, or a count. */
   summary: string;
   children: ReactNode;
 }) {
+  const bar = useRef<HTMLDivElement>(null);
+  // The second click of a double-click is the box's, whether the first one opened the bar or only changed it (`as-inspector-arrives`).
+  useEffect(() => {
+    for (const arriving of bar.current?.getAnimations?.() ?? []) {
+      arriving.cancel();
+      arriving.play();
+    }
+  }, [about]);
   return (
     <div
+      ref={bar}
       className={`as-inspector${collapsed ? " as-inspector--collapsed" : ""}`}
       role="region"
       aria-label="Selection inspector"

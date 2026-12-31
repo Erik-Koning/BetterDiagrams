@@ -17,10 +17,10 @@ import {
 } from "../contract/schema";
 import { templateTimeline } from "../contract/timeline";
 import { boundaryMapIds, drillableIds, focusPath, scopedView } from "../contract/scope";
-import { levelCardSide } from "../contract/boundary-views";
+import { levelScenerySide } from "../contract/boundary-views";
 // Imports `./registry-types`, not `./registry` — registry.ts imports
 // BUILTIN_EXPORTERS from here, so depending on it directly would be a cycle.
-import { closedKindsOf, type ExportContext, type ExportResult, type ResolvedRegistry } from "./registry-types";
+import { closedKindsOf, registryFor, type ExportContext, type ExportResult, type ResolvedRegistry } from "./registry-types";
 import { renderTemplateToSvg } from "./exporters";
 import { emittedToSvg } from "./export-helpers";
 import { hasHierarchy, hierarchyView, type HierarchyOptions } from "../contract/hierarchy";
@@ -40,6 +40,7 @@ import { hasTasks, htmlTaskData } from "./html-tasks";
 import { lintTemplate } from "../contract/lint";
 import { storesFields } from "../contract/coverage";
 import { governanceReport } from "../contract/dictionary";
+import { hasThreats, listThreats } from "../contract/threats";
 import { modelStructure, summarizeStructure } from "../contract/structure";
 import { transientPathColors } from "./path-view";
 import { DARK_THEME, LIGHT_THEME } from "./theme";
@@ -95,6 +96,7 @@ export function htmlExplorerData(
   palette: Partial<ExportPalette> = {},
   maps: readonly string[] = mapOnlyIds(template, registry),
 ): HtmlExplorerData {
+  registry = registryFor(registry, template);
   const { containerKinds } = registry;
   const levels: Record<string, ExplorerLevel> = { "": explorerLevel(drawnElements(template, containerKinds)) };
   for (const focusId of [...drillableIds(template), ...maps]) {
@@ -107,7 +109,9 @@ export function htmlExplorerData(
   }
   const light = isLightHex(palette.bg ?? DARK_EXPORT_PALETTE.bg);
   // Checks run here, not in the page: a host's rules are functions.
-  const findings = lintTemplate(template, registry.lintRules);
+  // Threats a document keeps to itself aren't named by its checks here either.
+  const threatsTold = template.settings?.threats !== "hide";
+  const findings = lintTemplate(template, registry.lintRules).filter((f) => threatsTold || !f.rule.startsWith("threat-"));
   const rules: NonNullable<HtmlExplorerData["rules"]> = {};
   for (const f of findings) {
     const def = registry.lintRules[f.rule];
@@ -124,6 +128,7 @@ export function htmlExplorerData(
     routeColor: palette.routeColor ?? ((light ? LIGHT_THEME.routeColor : DARK_THEME.routeColor) as string),
     ...(template.nodes.some(storesFields) ? { governance: governanceReport(template) } : {}),
     ...(template.nodes.filter(storesFields).length >= 2 ? { structure: summarizeStructure(template, modelStructure(template)) } : {}),
+    ...(threatsTold && hasThreats(template) ? { threats: listThreats(template) } : {}),
     ...(template.analyses?.length ? { analyses: template.analyses } : {}),
     ...(findings.length
       ? {
@@ -159,6 +164,7 @@ export function htmlHierarchies(
   registry: ResolvedRegistry,
   palette: Partial<ExportPalette> = {},
 ): Map<string, LevelHierarchy> {
+  registry = registryFor(registry, template);
   const kinds: HierarchyOptions = {
     containerKinds: registry.containerKinds,
     annotationKinds: registry.annotationKinds,
@@ -256,7 +262,7 @@ function buildDrillViews(
     const view = scopedView(template, focusId, { containerKinds: registry.containerKinds });
     const drills: Record<string, string> = {};
     for (const n of view.nodes) {
-      if (levelCardSide(n.id)) continue;
+      if (levelScenerySide(n.id)) continue;
       if (isBoundaryNodeId(n.id)) {
         drills[`node:${n.id}`] = homeViewOf(focusId);
       } else if (isGhostNodeId(n.id)) {
@@ -290,12 +296,12 @@ function buildDrillViews(
 }
 
 /** The interactive HTML page for a document — what the "Interactive HTML" exporter downloads. */
-export function exportHtmlPage({ template, registry, filename, palette, mode, gradients, styleRules, view, hierarchy, legendFolded }: ExportContext): ExportResult {
+export function exportHtmlPage({ template, registry, filename, palette, mode, gradients, styleRules, view, hierarchy, legendFolded, trace }: ExportContext): ExportResult {
   const title = String(template.meta?.title ?? filename);
   const stops = templateTimeline(template).stops;
   const paths = htmlPathEntries(template, palette);
   const maps = mapOnlyIds(template, registry);
-  const explorer = htmlExplorerData(template, registry, palette, maps);
+  const explorer = { ...htmlExplorerData(template, registry, palette, maps), ...(trace ? { trace } : {}) };
   // A task graph comes alive in the page: checks toggle, the People legend
   // previews and focuses, and checks can be saved back into the file.
   const tasks = hasTasks(template)

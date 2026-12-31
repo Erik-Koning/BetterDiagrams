@@ -82,7 +82,7 @@ describe("captionSide", () => {
 });
 
 describe("the icons that come with it", () => {
-  const STANDALONE = ICON_NAMES.slice(ICON_NAMES.indexOf("actor"));
+  const STANDALONE = ICON_NAMES.slice(ICON_NAMES.indexOf("actor"), ICON_NAMES.indexOf("error"));
 
   it("include a set for what is not a box: people, places, devices, vehicles, the network, things", () => {
     expect(STANDALONE.length).toBeGreaterThanOrEqual(40);
@@ -324,7 +324,9 @@ describe("a host's own icons", () => {
       { version: 1, nodes: [{ id: "a", label: "A", kind: "service", icon: "crest", x: 0, y: 0 }, { id: "b", label: "B", kind: "service", icon: "broken", x: 300, y: 0 }], edges: [] },
       registryValidateOptions(registry),
     );
-    expect(doc.nodes.map((n) => n.icon)).toEqual(["crest", "none"]);
+    // A refused one is a word like any other the editor lacks: kept, and drawn as nothing.
+    expect(doc.nodes.map((n) => n.icon)).toEqual(["crest", "broken"]);
+    expect(iconArt(registry, "broken")).toBeUndefined();
   });
 
   it("are drawn in a picture export: in a card, and as an icon on its own at the node's size", () => {

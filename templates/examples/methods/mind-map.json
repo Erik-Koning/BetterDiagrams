@@ -1,0 +1,916 @@
+{
+  "version": 1,
+  "nodes": [
+    {
+      "id": "community-garden",
+      "label": "Community garden",
+      "kind": "mind-topic",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": 0,
+      "y": 0,
+      "w": 200,
+      "h": 50,
+      "fontSize": 13
+    },
+    {
+      "id": "plots",
+      "label": "Plots",
+      "kind": "mind-topic",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": 264,
+      "y": -115,
+      "w": 84,
+      "h": 36,
+      "fontSize": 13
+    },
+    {
+      "id": "raised-beds",
+      "label": "Raised beds",
+      "kind": "mind-topic",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": 392,
+      "y": -147,
+      "w": 114,
+      "h": 28,
+      "fontSize": 13
+    },
+    {
+      "id": "two-by-one-metres",
+      "label": "Two by one metres",
+      "kind": "mind-topic",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": 550,
+      "y": -165,
+      "w": 160,
+      "h": 28,
+      "fontSize": 13
+    },
+    {
+      "id": "cedar-boards",
+      "label": "Cedar boards",
+      "kind": "mind-topic",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": 550,
+      "y": -129,
+      "w": 122,
+      "h": 28,
+      "fontSize": 13
+    },
+    {
+      "id": "shared-herb-bed",
+      "label": "Shared herb bed",
+      "kind": "mind-topic",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": 392,
+      "y": -93,
+      "w": 144,
+      "h": 28,
+      "fontSize": 13
+    },
+    {
+      "id": "one-bed-for-wheelchair-users",
+      "label": "One bed for wheelchair users",
+      "kind": "mind-topic",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": 392,
+      "y": -57,
+      "w": 230,
+      "h": 28,
+      "fontSize": 13
+    },
+    {
+      "id": "water",
+      "label": "Water",
+      "kind": "mind-topic",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": 264,
+      "y": 25,
+      "w": 84,
+      "h": 36,
+      "fontSize": 13
+    },
+    {
+      "id": "rain-barrels",
+      "label": "Rain barrels",
+      "kind": "mind-topic",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": 392,
+      "y": -7,
+      "w": 112,
+      "h": 28,
+      "fontSize": 13
+    },
+    {
+      "id": "drip-line-on-a-timer",
+      "label": "Drip line on a timer",
+      "kind": "mind-topic",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": 392,
+      "y": 29,
+      "w": 166,
+      "h": 28,
+      "fontSize": 13
+    },
+    {
+      "id": "tap-from-the-school",
+      "label": "Tap from the school",
+      "kind": "mind-topic",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": 392,
+      "y": 65,
+      "w": 168,
+      "h": 28,
+      "fontSize": 13
+    },
+    {
+      "id": "people",
+      "label": "People",
+      "kind": "mind-topic",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": 264,
+      "y": 147,
+      "w": 84,
+      "h": 36,
+      "fontSize": 13
+    },
+    {
+      "id": "forty-households",
+      "label": "Forty households",
+      "kind": "mind-topic",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": 392,
+      "y": 115,
+      "w": 148,
+      "h": 28,
+      "fontSize": 13
+    },
+    {
+      "id": "plot-captain-for-each-row",
+      "label": "Plot captain for each row",
+      "kind": "mind-topic",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": 392,
+      "y": 151,
+      "w": 202,
+      "h": 28,
+      "fontSize": 13
+    },
+    {
+      "id": "saturday-work-days",
+      "label": "Saturday work days",
+      "kind": "mind-topic",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": 392,
+      "y": 187,
+      "w": 166,
+      "h": 28,
+      "fontSize": 13
+    },
+    {
+      "id": "money",
+      "label": "Money",
+      "kind": "mind-topic",
+      "icon": "none",
+      "description": "What it costs in a year, and where that comes from",
+      "parentId": null,
+      "zoneId": null,
+      "x": -240,
+      "y": -93,
+      "w": 176,
+      "h": 64,
+      "fontSize": 13,
+      "wrap": true
+    },
+    {
+      "id": "yearly-fee",
+      "label": "Yearly fee",
+      "kind": "mind-topic",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": -384,
+      "y": -129,
+      "w": 100,
+      "h": 28,
+      "fontSize": 13
+    },
+    {
+      "id": "city-grant",
+      "label": "City grant",
+      "kind": "mind-topic",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": -382,
+      "y": -75,
+      "w": 98,
+      "h": 28,
+      "fontSize": 13
+    },
+    {
+      "id": "due-in-march",
+      "label": "Due in March",
+      "kind": "mind-topic",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": -546,
+      "y": -93,
+      "w": 120,
+      "h": 28,
+      "fontSize": 13
+    },
+    {
+      "id": "needs-two-letters-of-support",
+      "label": "Needs two letters of support",
+      "kind": "mind-topic",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": -652,
+      "y": -57,
+      "w": 226,
+      "h": 28,
+      "fontSize": 13
+    },
+    {
+      "id": "plant-sale",
+      "label": "Plant sale",
+      "kind": "mind-topic",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": -382,
+      "y": -21,
+      "w": 98,
+      "h": 28,
+      "fontSize": 13
+    },
+    {
+      "id": "rules",
+      "label": "Rules",
+      "kind": "mind-topic",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": -148,
+      "y": 43,
+      "w": 84,
+      "h": 36,
+      "fontSize": 13
+    },
+    {
+      "id": "organic-only",
+      "label": "Organic only",
+      "kind": "mind-topic",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": -308,
+      "y": 29,
+      "w": 116,
+      "h": 28,
+      "fontSize": 13
+    },
+    {
+      "id": "keep-paths-clear",
+      "label": "Keep paths clear",
+      "kind": "mind-topic",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": -338,
+      "y": 65,
+      "w": 146,
+      "h": 28,
+      "fontSize": 13
+    },
+    {
+      "id": "season",
+      "label": "Season",
+      "kind": "mind-topic",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": -148,
+      "y": 129,
+      "w": 84,
+      "h": 36,
+      "fontSize": 13
+    },
+    {
+      "id": "seedlings-in-april",
+      "label": "Seedlings in April",
+      "kind": "mind-topic",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": -344,
+      "y": 115,
+      "w": 152,
+      "h": 28,
+      "fontSize": 13
+    },
+    {
+      "id": "harvest-supper",
+      "label": "Harvest supper",
+      "kind": "mind-topic",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": -328,
+      "y": 151,
+      "w": 136,
+      "h": 28,
+      "fontSize": 13
+    }
+  ],
+  "edges": [
+    {
+      "id": "e-community-garden-plots",
+      "source": "community-garden",
+      "target": "plots",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "relation": "mind-branch",
+      "direction": "none",
+      "routing": "curved",
+      "start": {
+        "side": "right",
+        "auto": true
+      },
+      "end": {
+        "side": "left",
+        "auto": true
+      }
+    },
+    {
+      "id": "e-plots-raised-beds",
+      "source": "plots",
+      "target": "raised-beds",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "relation": "mind-branch",
+      "direction": "none",
+      "routing": "curved",
+      "start": {
+        "side": "right",
+        "auto": true
+      },
+      "end": {
+        "side": "left",
+        "auto": true
+      }
+    },
+    {
+      "id": "e-raised-beds-two-by-one-metres",
+      "source": "raised-beds",
+      "target": "two-by-one-metres",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "relation": "mind-branch",
+      "direction": "none",
+      "routing": "curved",
+      "start": {
+        "side": "right",
+        "auto": true
+      },
+      "end": {
+        "side": "left",
+        "auto": true
+      }
+    },
+    {
+      "id": "e-raised-beds-cedar-boards",
+      "source": "raised-beds",
+      "target": "cedar-boards",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "relation": "mind-branch",
+      "direction": "none",
+      "routing": "curved",
+      "start": {
+        "side": "right",
+        "auto": true
+      },
+      "end": {
+        "side": "left",
+        "auto": true
+      }
+    },
+    {
+      "id": "e-plots-shared-herb-bed",
+      "source": "plots",
+      "target": "shared-herb-bed",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "relation": "mind-branch",
+      "direction": "none",
+      "routing": "curved",
+      "start": {
+        "side": "right",
+        "auto": true
+      },
+      "end": {
+        "side": "left",
+        "auto": true
+      }
+    },
+    {
+      "id": "e-plots-one-bed-for-wheelchair-users",
+      "source": "plots",
+      "target": "one-bed-for-wheelchair-users",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "relation": "mind-branch",
+      "direction": "none",
+      "routing": "curved",
+      "start": {
+        "side": "right",
+        "auto": true
+      },
+      "end": {
+        "side": "left",
+        "auto": true
+      }
+    },
+    {
+      "id": "e-community-garden-water",
+      "source": "community-garden",
+      "target": "water",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "relation": "mind-branch",
+      "direction": "none",
+      "routing": "curved",
+      "start": {
+        "side": "right",
+        "auto": true
+      },
+      "end": {
+        "side": "left",
+        "auto": true
+      }
+    },
+    {
+      "id": "e-water-rain-barrels",
+      "source": "water",
+      "target": "rain-barrels",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "relation": "mind-branch",
+      "direction": "none",
+      "routing": "curved",
+      "start": {
+        "side": "right",
+        "auto": true
+      },
+      "end": {
+        "side": "left",
+        "auto": true
+      }
+    },
+    {
+      "id": "e-water-drip-line-on-a-timer",
+      "source": "water",
+      "target": "drip-line-on-a-timer",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "relation": "mind-branch",
+      "direction": "none",
+      "routing": "curved",
+      "start": {
+        "side": "right",
+        "auto": true
+      },
+      "end": {
+        "side": "left",
+        "auto": true
+      }
+    },
+    {
+      "id": "e-water-tap-from-the-school",
+      "source": "water",
+      "target": "tap-from-the-school",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "relation": "mind-branch",
+      "direction": "none",
+      "routing": "curved",
+      "start": {
+        "side": "right",
+        "auto": true
+      },
+      "end": {
+        "side": "left",
+        "auto": true
+      }
+    },
+    {
+      "id": "e-community-garden-people",
+      "source": "community-garden",
+      "target": "people",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "relation": "mind-branch",
+      "direction": "none",
+      "routing": "curved",
+      "start": {
+        "side": "right",
+        "auto": true
+      },
+      "end": {
+        "side": "left",
+        "auto": true
+      }
+    },
+    {
+      "id": "e-people-forty-households",
+      "source": "people",
+      "target": "forty-households",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "relation": "mind-branch",
+      "direction": "none",
+      "routing": "curved",
+      "start": {
+        "side": "right",
+        "auto": true
+      },
+      "end": {
+        "side": "left",
+        "auto": true
+      }
+    },
+    {
+      "id": "e-people-plot-captain-for-each-row",
+      "source": "people",
+      "target": "plot-captain-for-each-row",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "relation": "mind-branch",
+      "direction": "none",
+      "routing": "curved",
+      "start": {
+        "side": "right",
+        "auto": true
+      },
+      "end": {
+        "side": "left",
+        "auto": true
+      }
+    },
+    {
+      "id": "e-people-saturday-work-days",
+      "source": "people",
+      "target": "saturday-work-days",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "relation": "mind-branch",
+      "direction": "none",
+      "routing": "curved",
+      "start": {
+        "side": "right",
+        "auto": true
+      },
+      "end": {
+        "side": "left",
+        "auto": true
+      }
+    },
+    {
+      "id": "e-community-garden-money",
+      "source": "community-garden",
+      "target": "money",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "relation": "mind-branch",
+      "direction": "none",
+      "routing": "curved",
+      "start": {
+        "side": "left",
+        "auto": true
+      },
+      "end": {
+        "side": "right",
+        "auto": true
+      }
+    },
+    {
+      "id": "e-money-yearly-fee",
+      "source": "money",
+      "target": "yearly-fee",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "relation": "mind-branch",
+      "direction": "none",
+      "routing": "curved",
+      "start": {
+        "side": "left",
+        "auto": true
+      },
+      "end": {
+        "side": "right",
+        "auto": true
+      }
+    },
+    {
+      "id": "e-money-city-grant",
+      "source": "money",
+      "target": "city-grant",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "relation": "mind-branch",
+      "direction": "none",
+      "routing": "curved",
+      "start": {
+        "side": "left",
+        "auto": true
+      },
+      "end": {
+        "side": "right",
+        "auto": true
+      }
+    },
+    {
+      "id": "e-city-grant-due-in-march",
+      "source": "city-grant",
+      "target": "due-in-march",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "relation": "mind-branch",
+      "direction": "none",
+      "routing": "curved",
+      "start": {
+        "side": "left",
+        "auto": true
+      },
+      "end": {
+        "side": "right",
+        "auto": true
+      }
+    },
+    {
+      "id": "e-city-grant-needs-two-letters-of-support",
+      "source": "city-grant",
+      "target": "needs-two-letters-of-support",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "relation": "mind-branch",
+      "direction": "none",
+      "routing": "curved",
+      "start": {
+        "side": "left",
+        "auto": true
+      },
+      "end": {
+        "side": "right",
+        "auto": true
+      }
+    },
+    {
+      "id": "e-money-plant-sale",
+      "source": "money",
+      "target": "plant-sale",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "relation": "mind-branch",
+      "direction": "none",
+      "routing": "curved",
+      "start": {
+        "side": "left",
+        "auto": true
+      },
+      "end": {
+        "side": "right",
+        "auto": true
+      }
+    },
+    {
+      "id": "e-community-garden-rules",
+      "source": "community-garden",
+      "target": "rules",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "relation": "mind-branch",
+      "direction": "none",
+      "routing": "curved",
+      "start": {
+        "side": "left",
+        "auto": true
+      },
+      "end": {
+        "side": "right",
+        "auto": true
+      }
+    },
+    {
+      "id": "e-rules-organic-only",
+      "source": "rules",
+      "target": "organic-only",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "relation": "mind-branch",
+      "direction": "none",
+      "routing": "curved",
+      "start": {
+        "side": "left",
+        "auto": true
+      },
+      "end": {
+        "side": "right",
+        "auto": true
+      }
+    },
+    {
+      "id": "e-rules-keep-paths-clear",
+      "source": "rules",
+      "target": "keep-paths-clear",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "relation": "mind-branch",
+      "direction": "none",
+      "routing": "curved",
+      "start": {
+        "side": "left",
+        "auto": true
+      },
+      "end": {
+        "side": "right",
+        "auto": true
+      }
+    },
+    {
+      "id": "e-community-garden-season",
+      "source": "community-garden",
+      "target": "season",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "relation": "mind-branch",
+      "direction": "none",
+      "routing": "curved",
+      "start": {
+        "side": "left",
+        "auto": true
+      },
+      "end": {
+        "side": "right",
+        "auto": true
+      }
+    },
+    {
+      "id": "e-season-seedlings-in-april",
+      "source": "season",
+      "target": "seedlings-in-april",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "relation": "mind-branch",
+      "direction": "none",
+      "routing": "curved",
+      "start": {
+        "side": "left",
+        "auto": true
+      },
+      "end": {
+        "side": "right",
+        "auto": true
+      }
+    },
+    {
+      "id": "e-season-harvest-supper",
+      "source": "season",
+      "target": "harvest-supper",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "relation": "mind-branch",
+      "direction": "none",
+      "routing": "curved",
+      "start": {
+        "side": "left",
+        "auto": true
+      },
+      "end": {
+        "side": "right",
+        "auto": true
+      }
+    },
+    {
+      "id": "e-people-season",
+      "source": "saturday-work-days",
+      "target": "season",
+      "label": "spring to autumn",
+      "labelT": 0.5,
+      "style": "dashed",
+      "color": "slate",
+      "relation": "mind-link"
+    }
+  ]
+}

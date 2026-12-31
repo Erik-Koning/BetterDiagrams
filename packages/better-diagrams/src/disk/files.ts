@@ -97,7 +97,7 @@ export function nearestDir(path: string): string | null {
  * file. A symlink is written THROUGH: the rename lands on the file it points
  * at, so the link stays a link. The file keeps its permissions.
  */
-export function writeFileAtomic(path: string, text: string): void {
+export function writeFileAtomic(path: string, text: string | Uint8Array): void {
   const real = realOrResolved(path);
   let mode: number | undefined;
   try {

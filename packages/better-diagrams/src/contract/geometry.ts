@@ -14,12 +14,14 @@
  * always was.
  */
 
+import { isotonic } from "./isotonic";
 import {
   cubeDepth,
   cylinderLidRadius,
   documentWave,
   folderTab,
   gateHollow,
+  isCircleShape,
   isPointedShape,
   noteFold,
   octagonCut,
@@ -65,6 +67,8 @@ export interface EdgePathSpec {
   endThrough?: number;
   /** How far along a right-angle line's way its one elbow is, 0–1: lines that leave a group together turn one after another. */
   bend?: number;
+  /** A straight line from the middle of one box to the middle of the other, seen between their outlines: how a line joins two places on a chart. */
+  aimed?: boolean;
 }
 
 /** Where a line comes out of the group one of its ends is in, and how far along the line (`EdgeGeometry.at`) that is. */
@@ -128,6 +132,14 @@ export function runsVerticallyAt(geo: EdgeGeometry, labelT: number): boolean {
 }
 
 /**
+ * How far a floating curve's control points stand out from its ends: a share
+ * of the way between the boxes' middles, but no more than the gap between the
+ * ends. Longer than that, the curve passes its end and doubles back over
+ * itself, as a short line to a very wide box did.
+ */
+const handleOf = (between: number, gap: number): number => Math.max(MIN_CONTROL_OFFSET, Math.min(Math.abs(between) * CONTROL_RATIO, Math.abs(gap)));
+
+/**
  * Route a curve between two boxes.
  *
  * `labelT` is clamped to [0.15, 0.85] so a label never sits underneath the
@@ -146,12 +158,12 @@ export function floatingEdgeGeometry(
 
   if (across) {
     // Leave/enter through the left or right edge.
-    const off = Math.max(MIN_CONTROL_OFFSET, Math.abs(dx) * CONTROL_RATIO);
+    const off = handleOf(dx, p2.x - p1.x);
     c1 = { x: p1.x + (dx > 0 ? off : -off), y: p1.y };
     c2 = { x: p2.x + (dx > 0 ? -off : off), y: p2.y };
   } else {
     // Leave/enter through the top or bottom edge.
-    const off = Math.max(MIN_CONTROL_OFFSET, Math.abs(dy) * CONTROL_RATIO);
+    const off = handleOf(dy, p2.y - p1.y);
     c1 = { x: p1.x, y: p1.y + (dy > 0 ? off : -off) };
     c2 = { x: p2.x, y: p2.y + (dy > 0 ? -off : off) };
   }
@@ -1091,6 +1103,18 @@ function cubicGeometry(segments: readonly CubicSegment[], labelT: number): EdgeG
   };
 }
 
+/** Where the line from the middle of `box` to the middle of `other` leaves `box`: on its circle, or on the box round anything else. */
+function toward(box: Box, other: Box, shape: NodeShape | undefined): Pt {
+  const [rx, ry] = [box.width / 2, box.height / 2];
+  const [cx, cy] = [box.x + rx, box.y + ry];
+  const [dx, dy] = [other.x + other.width / 2 - cx, other.y + other.height / 2 - cy];
+  if (!(rx > 0) || !(ry > 0) || (!dx && !dy)) return { x: cx, y: cy };
+  const round = shape === "ellipse" || isCircleShape(shape);
+  const k = round ? 1 / Math.hypot(dx / rx, dy / ry) : 1 / Math.max(Math.abs(dx) / rx, Math.abs(dy) / ry);
+  // Boxes over each other: the line stops halfway rather than coming out of the far side.
+  return { x: cx + dx * Math.min(k, 0.5), y: cy + dy * Math.min(k, 0.5) };
+}
+
 /**
  * One entry point for both routings, so the on-screen edge and the exporters
  * can never disagree about which router an edge uses. Pass the edge's stored
@@ -1117,6 +1141,9 @@ export function edgeGeometryFor(
     return selfLoopGeometry(source, routing, labelT, spec, waypoints);
   }
 
+  if (spec?.aimed && routing === "straight" && !waypoints.length) {
+    return { ...polylineGeometry([toward(source, target, spec.startShape), toward(target, source, spec.endShape)], labelT), sides: floatingSides(source, target) };
+  }
   const out = throughGeometry(routing, source, target, labelT, spec);
   if (out) return out;
   const sides = endSides(source, target, spec);
@@ -1368,7 +1395,18 @@ export interface BundleEnd {
   room?: { before: number; after: number; gap: number };
   /** Where the line heads first, along the axis the side runs — the bundle's order. */
   far: number;
+  /** Nobody has said where on the box it goes, so on a wide side it is where the line is heading. */
+  floats?: boolean;
 }
+
+/**
+ * A side this long is no longer one place: a line meets it where it is heading.
+ * Twenty lines to the middle of a frame a screen wide all cross each other on
+ * the way there, and whatever stands in front of it.
+ */
+export const WIDE_SIDE = 340;
+/** Clear space between neighbouring ends there. */
+const WIDE_GAP = 10;
 
 /** Clear space between neighbouring ends of a bundle. */
 const BUNDLE_GAP = 1;
@@ -1390,6 +1428,7 @@ const HEAD_SPAN: Record<EdgeHeadSpec, number> = {
   circle: 8.8,
   "circle-filled": 8,
   bar: 11.8,
+  slash: 11.8,
 };
 const MARKER_SPAN = 13.8;
 
@@ -1414,11 +1453,16 @@ export function endGlyphSpan(head: EdgeHeadSpec | undefined, marker: Cardinality
  * along the side. A bundle wider than the side is squeezed to fit it.
  *
  * Only sides two or more ends share are bundled; a lone end keeps floating.
+ * A side too wide to be one place (`WIDE_SIDE`) is the exception: the ends
+ * nobody has placed stand along it where their lines are heading, clear of
+ * what hangs from the left of a bottom side (`hangsOf`, how far in it reaches):
+ * an arrowhead behind a name tag can't be seen.
  * Returns each bundled end's fraction along its side, and the side.
  */
 export function bundleSideEnds(
   ends: readonly BundleEnd[],
   boxOf: (id: string) => Box | undefined,
+  hangsOf?: (id: string) => number | undefined,
 ): Map<string, EndSlots> {
   const groups = new Map<string, Array<{ end: BundleEnd; index: number }>>();
   ends.forEach((end, index) => {
@@ -1430,25 +1474,30 @@ export function bundleSideEnds(
 
   const out = new Map<string, EndSlots>();
   for (const group of groups.values()) {
-    if (group.length < 2) continue;
     const { node, side } = group[0].end;
     const box = boxOf(node);
     const [start, size] = !box ? [0, 0] : isHorizontal(side) ? [box.y, box.height] : [box.x, box.width];
-    if (!(size > 0)) continue;
-    const order = [...group].sort((a, b) => a.end.far - b.end.far || a.index - b.index);
+    const wide = size >= WIDE_SIDE && group.some(({ end }) => end.floats);
+    if (!(size > 0) || (group.length < 2 && !wide)) continue;
+    const wish = ({ far, floats }: BundleEnd) => (wide && !floats ? start + size / 2 : far);
+    const order = [...group].sort((a, b) => wish(a.end) - wish(b.end) || a.end.far - b.end.far || a.index - b.index);
     // Centre to centre, each neighbour sits half of each glyph plus the gap apart.
     const roomOf = ({ span, room }: BundleEnd) => room ?? { before: span / 2, after: span / 2, gap: BUNDLE_GAP };
     const offsets = [0];
     for (let i = 1; i < order.length; i++) {
       const a = roomOf(order[i - 1].end);
       const b = roomOf(order[i].end);
-      offsets.push(offsets[i - 1] + a.after + b.before + Math.max(a.gap, b.gap));
+      offsets.push(offsets[i - 1] + a.after + b.before + Math.max(a.gap, b.gap, wide ? WIDE_GAP : 0));
     }
     const total = offsets[offsets.length - 1];
-    const [lo, hi] = usableSpan(start, size);
+    const [first0, hi] = usableSpan(start, size);
+    const hangs = wide && side === "bottom" ? (hangsOf?.(node) ?? 0) : 0;
+    const lo = hangs && start + hangs + WIDE_GAP + total <= hi ? Math.max(first0, start + hangs + WIDE_GAP) : first0;
     const squeeze = total > hi - lo ? (hi - lo) / total : 1;
-    const first = start + size / 2 - (total * squeeze) / 2;
+    const middle = start + size / 2 - (total * squeeze) / 2;
+    const slid = wide ? isotonic(order.map(({ end }, i) => wish(end) - offsets[i] * squeeze), order.map(() => 1)) : [];
     order.forEach(({ end }, i) => {
+      const first = wide ? Math.min(hi - total * squeeze, Math.max(lo, slid[i])) : middle;
       const entry = out.get(end.id) ?? {};
       entry[end.which] = (first + offsets[i] * squeeze - start) / size;
       entry[end.which === "start" ? "startSide" : "endSide"] = side;
@@ -1511,7 +1560,7 @@ export function endNotation(
 }
 
 /** Structural twin of the schema's `EdgeHead` — geometry stays import-free. */
-export type EdgeHeadSpec = "arrow" | "open" | "diamond" | "diamond-filled" | "triangle" | "circle" | "circle-filled" | "bar";
+export type EdgeHeadSpec = "arrow" | "open" | "diamond" | "diamond-filled" | "triangle" | "circle" | "circle-filled" | "bar" | "slash";
 
 /**
  * One path for an end glyph at `point`, where `angleIntoBox` is the direction
@@ -1571,6 +1620,9 @@ export function edgeHeadPath(
     case "bar":
       // A tee: one perpendicular tick right at the attachment.
       return { d: `M ${at(1, 5)} L ${at(1, -5)}`, filled: false };
+    case "slash":
+      // A stroke across the line a little way out: BPMN's default flow.
+      return { d: `M ${at(13, 5)} L ${at(7, -5)}`, filled: false };
     default:
       // The classic solid triangle, apex at the attachment.
       return { d: `M ${at(0)} L ${at(9, 4.5)} L ${at(9, -4.5)} Z`, filled: true };
@@ -1597,6 +1649,7 @@ const HEAD_INSET: Record<EdgeHeadSpec, number> = {
   "circle-filled": 4,
   open: 0,
   bar: 0,
+  slash: 0,
 };
 
 /**
@@ -1838,6 +1891,50 @@ export function approxLength(geo: EdgeGeometry, samples = 24): number {
 }
 
 /**
+ * `strokePath` for a line in dashes, and the dashes for it at that length. On
+ * one too short to show two of them they are a dash, a gap and a dash of a
+ * third of it each: one dash with a gap after it reads as a solid line that
+ * stops early. A curve between two boxes nearly touching runs back over itself
+ * on its way, which fills its gaps in, so it is stroked straight.
+ */
+export function dashedStroke(geo: EdgeGeometry, startInset: number, endInset: number, dash: readonly number[]): { path: string; dash: number[] } {
+  const [on = 0, off = 0] = dash;
+  const whole = { path: strokePath(geo, startInset, endInset), dash: [...dash] };
+  if (!on) return whole;
+  const from = geo.at(0);
+  const to = geo.at(1);
+  const chord = Math.hypot(to.x - from.x, to.y - from.y);
+  const run = approxLength(geo);
+  if (!(chord > 0) || Math.min(chord, run) - startInset - endInset >= on * 2 + off) return whole;
+  const ux = (to.x - from.x) / chord;
+  const uy = (to.y - from.y) / chord;
+  const straight = Array.from({ length: 9 }, (_, i) => geo.at(i / 8)).every((p) => Math.abs((p.x - from.x) * uy - (p.y - from.y) * ux) < 0.5);
+  const length = (straight ? chord : run) - startInset - endInset;
+  if (length <= 0 || length >= on * 2 + off) return whole;
+  const third = Math.round((length * 10) / 3) / 10;
+  const num = (value: number) => Math.round(value * 1000) / 1000;
+  const put = (along: number) => `${num(from.x + ux * along)} ${num(from.y + uy * along)}`;
+  return { path: straight ? `M ${put(startInset)} L ${put(chord - endInset)}` : whole.path, dash: [third, third] };
+}
+
+/**
+ * The `t` at a distance along the drawn line from its start. A curve between
+ * two boxes hurries through its middle, so its `t` is no measure of length.
+ */
+function tAlong(geo: EdgeGeometry, distance: number, samples = 32): number {
+  let walked = 0;
+  let prev = geo.at(0);
+  for (let i = 1; i <= samples; i++) {
+    const next = geo.at(i / samples);
+    const step = Math.hypot(next.x - prev.x, next.y - prev.y);
+    if (walked + step >= distance) return (i - 1 + (step > 0 ? (distance - walked) / step : 0)) / samples;
+    walked += step;
+    prev = next;
+  }
+  return 1;
+}
+
+/**
  * The `t` a fixed distance in from one end — where an end label (cardinality)
  * sits, so it stays the same distance from its box whether the edge is 60px or
  * 600px long. Clamped to the middle third at worst, so the two ends of a very
@@ -1852,8 +1949,9 @@ export function tAtDistance(geo: EdgeGeometry, distance: number, fromEnd = false
     const fraction = Math.min(0.33, distance / Math.max(1, length - Math.hypot(out.x - geo.at(fromEnd ? 1 : 0).x, out.y - geo.at(fromEnd ? 1 : 0).y)));
     return fromEnd ? out.t - fraction * seen : out.t + fraction * seen;
   }
-  const fraction = length > 0 ? Math.min(0.33, distance / length) : 0.15;
-  return fromEnd ? 1 - fraction : fraction;
+  if (!(length > 0)) return fromEnd ? 0.85 : 0.15;
+  const inward = Math.min(0.33 * length, distance);
+  return tAlong(geo, fromEnd ? length - inward : inward);
 }
 
 /**

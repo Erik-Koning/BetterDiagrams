@@ -6,11 +6,12 @@
  * this split the two modules form a runtime import cycle.
  */
 import type { IconPaths } from "./icons";
+import type { FieldRef } from "../contract/fields";
 import type { LegendSection } from "./legend-sections";
-import type { DiagramTemplate, IconName, NodeKind, ValidateOptions } from "../contract/schema";
+import type { DiagramTemplate, IconName, NodeKind, OwnVocabulary, ValidateOptions } from "../contract/schema";
 import { isGlyphShape, type NodeShape } from "../contract/shapes";
 import type { StyleRule } from "../contract/style-rules";
-import { DEFAULT_ZONE_OPACITY } from "../contract/schema";
+import { DEFAULT_ZONE_OPACITY, ownVocabulary } from "../contract/schema";
 import type { DiagramZone } from "../contract/zones";
 import type { LintRuleDef } from "../contract/lint";
 import { FALLBACK_RELATION, type RelationKindDef } from "../contract/relations";
@@ -52,8 +53,18 @@ export interface NodeKindDef {
    * never stores it and a registry override restyles every node of the kind.
    */
   shape?: NodeShape;
+  /** A glyph's icon is filled in rather than outlined: an event that sends rather than waits. */
+  solidIcon?: boolean;
   /** Other nodes may nest inside this one via `parentId`. */
   container?: boolean;
+  /**
+   * The kind this container is when it is closed: an element that can be drawn
+   * open, with its parts in it (contract/open-frames.ts). It keeps that kind's
+   * outline, colour and icon, and pickers offer the card, not this.
+   */
+  frameOf?: string;
+  /** Its words are all it says: no line over them naming its kind. */
+  quiet?: boolean;
   /** Rendered as bare text with no box or icon. */
   annotation?: boolean;
   /**
@@ -83,6 +94,8 @@ export interface NodeKindDef {
    * groups the kind under its method, and a prompt teaches it with it.
    */
   method?: string;
+  /** A document's own word that nobody registered: drawn, and never offered. See `learnKinds`. */
+  unregistered?: boolean;
 }
 
 /** Used for kinds that are referenced but not registered. */
@@ -180,6 +193,8 @@ export interface ExportContext<TDoc = DiagramTemplate> {
    * row whatever the screen shows.
    */
   legendFolded?: readonly LegendSection[];
+  /** The column whose lineage the screen is tracing: the interactive HTML page opens tracing it. */
+  trace?: FieldRef;
 }
 
 export interface ExportResult {
@@ -282,13 +297,49 @@ export interface ResolvedRegistry {
   /** Kinds whose boxes hold rows (`record`): a data model's, which has no C4 level. */
   recordKinds: string[];
   promptExtraRules?: string;
+  /** One open editor's own: validating with its options teaches it the document's unknown kinds. See `learnKinds`. */
+  learns?: boolean;
 }
 
 // ─── Lookups ─────────────────────────────────────────────────────────────────
 
-/** Look up a kind, falling back to a neutral definition for unknown kinds. */
+/** Look up a kind. One nobody registered is a plain card in a neutral colour, with its own name on the kind line. */
 export function kindDef(registry: ResolvedRegistry, kind: NodeKind): NodeKindDef {
-  return registry.nodeKinds[kind as string] ?? FALLBACK_KIND;
+  const own = Object.hasOwn(registry.nodeKinds, kind as string) ? registry.nodeKinds[kind as string] : undefined;
+  if (own) return own;
+  const word = typeof kind === "string" ? kind : "";
+  let def = unregistered.get(word);
+  if (!def) unregistered.set(word, (def = { ...FALLBACK_KIND, ...(word ? { label: word } : {}) }));
+  return def;
+}
+const unregistered = new Map<string, NodeKindDef>();
+
+/** Whether a kind is one this registry has: neither a document's own word, nor a misspelt one. */
+export const knowsKind = (registry: ResolvedRegistry, kind: string): boolean => Object.hasOwn(registry.nodeKinds, kind) && !registry.nodeKinds[kind]!.unregistered;
+
+/**
+ * Teach a registry the words of a document that it has none for, so that a
+ * frame or a note of a kind nobody registered is drawn as one. The words are
+ * known from then on and never offered: they aren't in `kindOrder`. Only for a
+ * registry of one's own, such as the one an open editor has: it is changed.
+ */
+export function learnKinds(registry: ResolvedRegistry, own: OwnVocabulary): void {
+  for (const kind of own.kinds) {
+    if (Object.hasOwn(registry.nodeKinds, kind)) continue;
+    const container = !!own.options.containerKinds?.includes(kind);
+    const annotation = !!own.options.annotationKinds?.includes(kind);
+    registry.nodeKinds[kind] = { ...FALLBACK_KIND, label: kind, unregistered: true, ...(container ? { container, fill: "transparent" } : {}), ...(annotation ? { annotation } : {}) };
+    if (container) registry.containerKinds.push(kind);
+    if (annotation) registry.annotationKinds.push(kind);
+  }
+}
+
+/** The registry to draw a document with: the one given, or one like it that has learned the document's own kinds. */
+export function registryFor(registry: ResolvedRegistry, template: DiagramTemplate): ResolvedRegistry {
+  if (template.nodes.every((n) => Object.hasOwn(registry.nodeKinds, n.kind))) return registry;
+  const copy = { ...registry, nodeKinds: { ...registry.nodeKinds }, containerKinds: [...registry.containerKinds], annotationKinds: [...registry.annotationKinds] };
+  learnKinds(copy, ownVocabulary(template, { knownKinds: Object.keys(registry.nodeKinds), containerKinds: registry.containerKinds, annotationKinds: registry.annotationKinds }));
+  return copy;
 }
 
 /** The kinds that are a mark with a name, and never open on a level of their own. */
@@ -411,16 +462,20 @@ export function zoneFill(
  * annotation kinds, providers, and the shape each kind draws as. Validate a
  * document anywhere but the editor — a server, a pipeline, a test — with
  * these, or a custom kind is "repaired" into a service, its frame styling
- * dropped, and a wrapped one sized as a card rather than its shape:
+ * dropped, and a wrapped one sized as a card rather than its shape. A kind or
+ * an icon the registry doesn't have either is kept as it is written
+ * (`keepUnknown`), as the editor keeps it:
  *
  *   const opts = registryValidateOptions(createRegistry(myExtensions));
  *   validateTemplateReport(doc, opts);
  *   diagramJsonSchema(opts); // the JSON Schema that accepts the same kinds
  */
 export function registryValidateOptions(registry: ResolvedRegistry): ValidateOptions {
+  const learned = Object.keys(registry.nodeKinds).filter((kind) => registry.nodeKinds[kind]!.unregistered);
   return {
-    knownKinds: registry.kindOrder,
+    knownKinds: learned.length ? [...registry.kindOrder, ...learned] : registry.kindOrder,
     knownIcons: registry.iconNames,
+    keepUnknown: registry.learns ? (own) => learnKinds(registry, own) : true,
     containerKinds: registry.containerKinds,
     annotationKinds: registry.annotationKinds,
     knownProviders: registry.providerOrder,

@@ -9,8 +9,14 @@
       "description": "",
       "parentId": null,
       "zoneId": null,
-      "tags": [
-        "spoofing"
+      "threats": [
+        {
+          "type": "spoofing",
+          "text": "Somebody else pays with a stolen card",
+          "severity": "high",
+          "status": "mitigated",
+          "answer": "3-D Secure on every first payment"
+        }
       ],
       "x": 0,
       "y": 72,
@@ -26,6 +32,7 @@
       "description": "",
       "parentId": null,
       "zoneId": null,
+      "trustBoundary": true,
       "fill": false,
       "color": "#fb7185",
       "x": 323,
@@ -42,6 +49,7 @@
       "description": "",
       "parentId": null,
       "zoneId": null,
+      "trustBoundary": true,
       "fill": false,
       "color": "#fb7185",
       "x": 938,
@@ -58,9 +66,19 @@
       "description": "",
       "parentId": "shop",
       "zoneId": null,
-      "tags": [
-        "tampering",
-        "denial-of-service"
+      "threats": [
+        {
+          "type": "tampering",
+          "text": "A changed price is sent with the order",
+          "severity": "high",
+          "status": "mitigated",
+          "answer": "Prices are read from the catalogue, never from the browser"
+        },
+        {
+          "type": "denial-of-service",
+          "text": "A flood of small payments ties up the bank's connection",
+          "severity": "medium"
+        }
       ],
       "x": 32,
       "y": 56,
@@ -76,6 +94,15 @@
       "description": "",
       "parentId": "shop",
       "zoneId": null,
+      "threats": [
+        {
+          "type": "repudiation",
+          "text": "A buyer says they never ordered",
+          "severity": "low",
+          "status": "accepted",
+          "answer": "Refunds are cheaper than the proof"
+        }
+      ],
       "x": 316,
       "y": 76,
       "w": 170,
@@ -90,8 +117,12 @@
       "description": "",
       "parentId": "vault",
       "zoneId": null,
-      "tags": [
-        "elevation-of-privilege"
+      "threats": [
+        {
+          "type": "elevation-of-privilege",
+          "text": "A caller asks for the card behind a token",
+          "severity": "critical"
+        }
       ],
       "x": 32,
       "y": 56,
@@ -107,8 +138,14 @@
       "description": "",
       "parentId": "vault",
       "zoneId": null,
-      "tags": [
-        "information-disclosure"
+      "threats": [
+        {
+          "type": "information-disclosure",
+          "text": "A copied backup gives away the cards",
+          "severity": "critical",
+          "status": "mitigated",
+          "answer": "Only tokens are stored; the key is in the bank's module"
+        }
       ],
       "x": 338,
       "y": 76,
@@ -155,6 +192,15 @@
       "style": "solid",
       "color": "slate",
       "tech": "HTTPS",
+      "threats": [
+        {
+          "type": "information-disclosure",
+          "text": "The card number is read on the way",
+          "severity": "high",
+          "status": "mitigated",
+          "answer": "HTTPS only, and pages load nothing from elsewhere"
+        }
+      ],
       "direction": "both"
     },
     {
@@ -217,7 +263,14 @@
       "labelT": 0.5,
       "style": "solid",
       "color": "slate",
-      "tech": "mTLS"
+      "tech": "mTLS",
+      "threats": [
+        {
+          "type": "tampering",
+          "text": "A charge is sent twice",
+          "severity": "medium"
+        }
+      ]
     }
   ],
   "meta": {

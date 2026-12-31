@@ -1,7 +1,7 @@
 /**
  * analysis-sidebar.tsx — the data-model analyses that take the left
  * sidebar: neighbourhood, impact, checks, model structure, governance,
- * schema changes and lineage.
+ * schema changes, lineage and the threat list.
  *
  * One hook owns their view state, runs the contract analysis the open one
  * needs (memoised, and only while open), and returns what the studio places:
@@ -36,9 +36,11 @@ import { domainColor } from "./analysis-text";
 import { lineageChain, sensitiveLineage, traceLineage } from "../contract/lineage";
 import { LineagePanel, type LineageState } from "./LineagePanel";
 import type { OverlayLink } from "./LineageOverlay";
+import { ThreatsPanel, type ThreatsState } from "./threats-ui";
+import { listThreats, threatsCsv } from "../contract/threats";
 
-export type { NeighbourhoodState, ChecksState, ImpactState, GovernanceState, SchemaChangesState, StructureState, LineageState, LayoutState };
-export type AnalysisState = NeighbourhoodState | ChecksState | ImpactState | GovernanceState | SchemaChangesState | StructureState | LineageState | LayoutState;
+export type { NeighbourhoodState, ChecksState, ImpactState, GovernanceState, SchemaChangesState, StructureState, LineageState, LayoutState, ThreatsState };
+export type AnalysisState = NeighbourhoodState | ChecksState | ImpactState | GovernanceState | SchemaChangesState | StructureState | LineageState | LayoutState | ThreatsState;
 
 /** What stays bright on the canvas while an analysis shows something. */
 export interface AnalysisMask {
@@ -180,6 +182,7 @@ export function useAnalysisSidebar(args: AnalysisSidebarArgs): AnalysisSidebar {
   }, [trace, lineage, lineageById, lineageHover]);
 
   const governance = useMemo(() => (state?.kind === "governance" ? governanceReport(template) : null), [state, template]);
+  const threats = useMemo(() => (state?.kind === "threats" ? listThreats(template) : []), [state?.kind, template]);
   const changes = useMemo(
     () => (state?.kind === "changes" && args.diffBase ? schemaDiff(args.diffBase, template) : null),
     [state, template, args.diffBase],
@@ -286,6 +289,18 @@ export function useAnalysisSidebar(args: AnalysisSidebarArgs): AnalysisSidebar {
           if (format === "md") download?.(new Blob([dictionaryMarkdown(tables, `${args.title || "Data"} dictionary`)], { type: "text/markdown" }), `${slug}-dictionary.md`);
           else csv(dictionaryCsv(tables), `${slug}-dictionary.csv`);
         })}
+        onClose={close}
+      />
+    );
+  } else if (state?.kind === "threats") {
+    element = (
+      <ThreatsPanel
+        state={state}
+        threats={threats}
+        canEdit={args.canEdit}
+        onChange={patch}
+        onJump={(t) => args.onJumpFinding({ rule: "threats", severity: "info", message: t.where, ...(t.on === "node" ? { nodeIds: [t.id] } : { edgeIds: [t.id] }) })}
+        onDownload={offer(() => csv(threatsCsv(template), `${slug}-threats.csv`))}
         onClose={close}
       />
     );

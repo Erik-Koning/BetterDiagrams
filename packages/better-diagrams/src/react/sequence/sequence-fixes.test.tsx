@@ -7,7 +7,7 @@
  * ("far down is later"), like the main suite's.
  */
 import { describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { SequenceStudio } from "./SequenceStudio";
 import {
@@ -763,5 +763,51 @@ describe("dragging a participant header", () => {
 
     await waitFor(() => expect(onChange).toHaveBeenCalled());
     expect(last(onChange).participants.map((p) => p.id)).toEqual(["b", "a", "c"]);
+  });
+});
+
+describe("Checks", () => {
+  const doc = validateSequence({
+    ...framed,
+    messages: framed.messages.map((m, i) => ({ ...m, style: i % 2 ? "reply" : "sync" })).concat([{ id: "m5", from: "a", to: "b", label: "five", style: "sync" }]),
+    fragments: [{ id: "f", kind: "alt", label: "retry", from: "m1", to: "m3" }],
+  });
+
+  it("lists what a reader would ask about, and goes to it", async () => {
+    const user = userEvent.setup();
+    const picked = vi.fn();
+    mount(<SequenceStudio defaultValue={doc} onSelectionChange={picked} />);
+    await user.click(await screen.findByRole("button", { name: "Checks (2)" }));
+    await user.click(screen.getByRole("menuitem", { name: /Call that is never answered/ }));
+    await waitFor(() => expect(last(picked)).toMatchObject({ messages: ["m5"] }));
+  });
+
+  it("fixes one and ignores another, each one undoable edit", async () => {
+    const user = userEvent.setup();
+    const change = vi.fn();
+    mount(<SequenceStudio defaultValue={doc} onChange={change} />);
+    await user.click(await screen.findByRole("button", { name: /^Checks/ }));
+    await user.click(screen.getByRole("menuitem", { name: /Show all 2/ }));
+    const panel = await screen.findByRole("region", { name: "Checks" });
+    fireEvent.click(within(within(panel).getByRole("list", { name: "Choice with one branch" })).getByRole("button", { name: "Fix" }));
+    await waitFor(() => expect(last(change).fragments![0]!.kind).toBe("opt"));
+    expect(await screen.findByText("Made it an opt")).toBeInTheDocument();
+    fireEvent.click(within(within(panel).getByRole("list", { name: "Call that is never answered" })).getByRole("button", { name: "Ignore" }));
+    await waitFor(() => expect(last(change).meta?.lintIgnore).toEqual(["seq-unanswered:m5"]));
+    expect(screen.getByRole("button", { name: "Checks" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Undo" }));
+    await user.click(screen.getByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(last(change).fragments![0]!.kind).toBe("alt"));
+    expect(screen.getByRole("button", { name: "Checks (2)" })).toBeInTheDocument();
+  });
+
+  it("takes a host's own check, and is put away with the rest of the toolbar", async () => {
+    const lintRules = { house: { label: "House rule", severity: "warning" as const, check: () => [{ message: "Say who is calling", about: "m1", edgeIds: ["m1"] }] }, "seq-unanswered": null };
+    const { rerender } = mount(<SequenceStudio defaultValue={doc} lintRules={lintRules} readOnly />);
+    await userEvent.setup().click(await screen.findByRole("button", { name: "Checks (2)" }));
+    expect(screen.getByRole("menuitem", { name: /House rule/ })).toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: /never answered/ })).toBeNull();
+    rerender(<SequenceStudio defaultValue={doc} controls={{ checks: false }} />);
+    expect(screen.queryByRole("button", { name: /^Checks/ })).toBeNull();
   });
 });

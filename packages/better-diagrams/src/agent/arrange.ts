@@ -8,7 +8,8 @@ import { arrangeBest, polishLayout } from "../contract/arrange";
 import { autoLayout } from "../contract/layout";
 import { LAYOUT_RULES, type LayoutReport } from "../contract/layout-lint";
 import { placeAdded } from "../contract/place-added";
-import { SketchError, parseSketch, sketchLayout } from "../contract/sketch";
+import { arrangeAsSaid, parseArrangement } from "../contract/ask-arrange";
+import { SketchError, sketchLayout } from "../contract/sketch";
 import { ARRANGE_MODES, LAYOUT_DIRECTIONS, type ArrangeMode, type DiagramTemplate, type LayoutDirection } from "../contract/schema";
 import { ownVocabulary, type OwnVocabulary } from "../contract/schema";
 import { plainJson } from "../disk/format";
@@ -31,6 +32,8 @@ export interface ArrangeRequest {
   direction?: LayoutDirection;
   /** For "all": who stands beside whom, as rows of box ids (contract/sketch.ts), in place of a mode. */
   rows?: string;
+  /** With `rows`: keep what they put over what, and put the boxes side by side in the order that crosses fewest lines. */
+  untangle?: boolean;
   /** For "new": the boxes to place. Any box the file gives no position is placed too. */
   ids?: readonly string[];
   /** What has happened to the file. Unset: nothing known, so new. */
@@ -199,6 +202,7 @@ export async function arrangeDiagram(
   if (scope !== "all" && (chosen(request.mode) || chosen(request.direction))) {
     return { report: `mode and direction lay out the whole diagram: they go with scope "all", not "${scope}".` };
   }
+  if (request.untangle && !request.rows) return { report: "untangle goes with rows: it puts the boxes of a row in the order that crosses fewest lines." };
   if (request.rows && scope !== "all") return { report: `rows lay out the whole diagram: they go with scope "all", not "${scope}".` };
   if (request.rows && (chosen(request.mode) || chosen(request.direction))) return { report: "rows say where everything goes, so they take no mode and no direction." };
   const gaps = modeLayoutOptions(request.presentation);
@@ -209,11 +213,12 @@ export async function arrangeDiagram(
   let more: Pick<ArrangeResult, "kept" | "left"> = {};
   if (request.rows) {
     try {
-      const laid = sketchLayout(doc, parseSketch(request.rows), options);
+      const said = parseArrangement(request.rows);
+      const laid = request.untangle ? arrangeAsSaid(doc, said, {}, options) : sketchLayout(doc, said.sketch, options);
       result = laid.template;
       more = { left: laid.left };
       done = [
-        `Arranged ${name} in the rows you gave`,
+        `Arranged ${name} in the rows you gave${request.untangle ? ", boxes side by side put in the order that crosses fewest lines" : ""}`,
         laid.left.length ? `. Placed ${listed(laid.left)}, which the rows leave out, beside what ${laid.left.length === 1 ? "it's" : "they're"} wired to` : "",
         laid.locked.length ? `. Left the locked ${listed(laid.locked)} where ${laid.locked.length === 1 ? "it is" : "they are"}` : "",
       ].join("");

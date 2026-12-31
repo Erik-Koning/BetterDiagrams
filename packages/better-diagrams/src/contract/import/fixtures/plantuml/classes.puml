@@ -1,0 +1,46 @@
+@startuml
+' a small library, as somebody might write it
+skinparam classAttributeIconSize 0
+skinparam class {
+  BackgroundColor White
+}
+!theme plain
+title Lending library
+
+package "Catalogue" {
+  abstract class Item {
+    +{abstract} loanDays() : int
+    -title : String
+    {static} count : int
+    --
+    #shelf : Shelf
+  }
+  class "Audio book" as Audio extends Item implements Playable, Shareable
+  class Book<T extends Format> <<Entity>> #line:green {
+    -isbn : String
+  }
+  interface Playable {
+    play()
+  }
+}
+enum Format { PAPER HARDBACK }
+enum Genre {
+  FICTION
+  HISTORY
+}
+class Reader
+Item <|-- Book
+Item "1" o-left- "0..*" Copy : copies >
+Reader "1" *-- "many" Loan
+Loan ..> Copy : of
+Loan-->Reader
+Shareable ()-- Copy
+note left of Book : Printed ones only
+note "Seen from\nthe front desk" as N1
+N1 .. Loan
+note right of Reader::name
+  A person, once
+  they have joined
+end note
+Reader : +name : String
+@enduml

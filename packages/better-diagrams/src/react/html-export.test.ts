@@ -348,7 +348,9 @@ describe("buildMultiViewHtml — the drill-down page", () => {
 
   it("mermaid and c4puml project drill detail onto its card", () => {
     const mermaid = renderTemplateToMermaid(DOC);
-    expect(mermaid).not.toContain("Pay API");
+    // Named, in a comment, as something that is in there: not drawn.
+    expect(mermaid.replace(/%%.*/g, "")).not.toContain("Pay API");
+    expect(mermaid).toContain("%% inside Payments: Pay API");
     // Re-anchored onto the card — and since it is the ONLY edge landing on
     // that pair, it still says what it does (see `onlyEdgeBetween`).
     expect(mermaid).toContain('web -->|"buys"| pay');

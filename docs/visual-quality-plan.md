@@ -253,6 +253,9 @@ against the end of Phase 4.
 
 ## Phase 6: drawing less
 
+**Built 2026-12-30**: the check for a crowded level, with folding the busiest group as its fix, and a focus view that
+folds a long side. See section 16 of [diagram-types-plan.md](diagram-types-plan.md).
+
 **Problem.** The worst diagrams are too dense for any arrangement to rescue.
 
 **Build.**

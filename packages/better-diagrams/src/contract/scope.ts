@@ -91,6 +91,8 @@ export interface ScopedViewOptions {
   view?: ViewRecord;
   /** How to show what is round the frame. Defaults to `template.settings.boundaryView`. */
   boundaryView?: BoundaryView;
+  /** Seen compact, the sides on which everything is shown, however much there is. A crowded one folds what is least joined. */
+  opened?: readonly LevelSide[];
   /** Whether what the box is joined to on the level above stands round it here. Defaults to `template.settings.inferBoundary`. */
   inferBoundary?: boolean;
   /**
@@ -554,14 +556,18 @@ export function scopedView(
   const drawn: DiagramEdge[] = lines.map((line) => {
     // Group-focus interiors drop `points`: group children are inline at root,
     // so stored waypoints are root-space (lift restores them).
-    if (line.verbatim) return focusIsContainer && line.verbatim.points ? stripPoints(line.verbatim) : line.verbatim;
+    const under = [...line.of.slice(1), ...line.under];
+    if (line.verbatim) {
+      const own = focusIsContainer && line.verbatim.points ? stripPoints(line.verbatim) : line.verbatim;
+      return under.length ? ({ ...own, under } as ViewEdge) : own;
+    }
     const first = line.of[0]!;
     // A line standing for ONE that crosses the frame keeps its payload — labels
     // to externals are the point of a container diagram. Converging bundles and
     // interior remaps follow the collapse precedent: a stand-in shows no one
     // original's text.
     const keepPayload = speaksForOne(line);
-    const { start, end, points: _points, tech, seq, date, startBadge, endBadge, labelAlign, sourcePart: _sourcePart, targetPart: _targetPart, ...rest } = first;
+    const { start, end, points: _points, tech, seq, date, dependency, lag, threats, startBadge, endBadge, labelAlign, sourcePart: _sourcePart, targetPart: _targetPart, ...rest } = first;
     return {
       ...rest,
       id: line.id,
@@ -571,6 +577,10 @@ export function scopedView(
       ...(keepPayload && tech !== undefined ? { tech } : {}),
       ...(keepPayload && seq !== undefined ? { seq } : {}),
       ...(keepPayload && date !== undefined ? { date } : {}),
+      ...(keepPayload && dependency ? { dependency } : {}),
+      ...(keepPayload && lag ? { lag } : {}),
+      ...(threats ? { threats } : {}),
+      ...(under.length ? { under } : {}),
       ...(keepPayload && startBadge ? { startBadge } : {}),
       ...(keepPayload && endBadge ? { endBadge } : {}),
       ...(keepPayload && labelAlign ? { labelAlign } : {}),
@@ -607,13 +617,13 @@ export function scopedView(
   // the frame goes and how it is drawn. ──
   const seen = opts.boundaryView ?? t.settings?.boundaryView ?? "map";
   if (seen !== "map" && beside.length) {
-    const other = seen === "focus" ? focusView(round, { containerKinds: opts.containerKinds }) : summaryView(round);
+    const other = seen === "focus" ? focusView(round, { containerKinds: opts.containerKinds, opened: opts.opened }) : summaryView(round);
     frame = other.frame;
     const put = <T extends ViewNode>(n: T): T => {
       const place = other.at.get(n.id);
       if (!place) return n;
       const { collapsed: _collapsed, ...rest } = n;
-      return { ...rest, x: Math.round(place.x), y: Math.round(place.y), w: Math.round(place.w), h: Math.round(place.h), brief: place.brief } as T;
+      return { ...rest, x: Math.round(place.x), y: Math.round(place.y), w: Math.round(place.w), h: Math.round(place.h), brief: place.brief, ...(place.folded ? { folded: true } : {}) } as T;
     };
     return level([...other.cards, ...emittedChildren.map(put), ...ghostNodes.map(put)], other.edges);
   }
@@ -695,7 +705,7 @@ export function scopedView(
   // boxes is not where it put that. ──
   const planned = new Map(plan?.edges.map((e) => [e.id, e]));
   // An arrow whose side is its meaning keeps it, whoever arranged the level.
-  const heldBy = new Map([...inside, ...beside].map((n) => [n.id, n.kind as string]));
+  const heldBy = new Map([...inside, ...beside].map((n) => [n.id, n]));
   const edges = drawn.map((edge) => {
     const set = planned.get(edge.id);
     const moved = byHand.has(edge.source) || byHand.has(edge.target);
@@ -883,6 +893,8 @@ function ghostOf(node: DiagramNode, id: string, size: { w: number; h: number }, 
     ...(date !== undefined ? { date } : {}),
     // Its start only beside its own due date, not a date rolled up from inside.
     ...(node.startDate !== undefined && date === node.date ? { startDate: node.startDate } : {}),
+    ...(node.progress !== undefined ? { progress: node.progress } : {}),
+    ...(node.baseline !== undefined && date === node.date ? { baseline: node.baseline } : {}),
   };
 }
 
@@ -1140,7 +1152,7 @@ function letGo(line: DiagramEdge, ends: ReadonlyArray<"start" | "end"> = ["start
 
 /** What a line's own data says of the line itself, wherever it is drawn. */
 const LINE_WORDS = [
-  "label", "tech", "style", "color", "direction", "relation", "secondary", "providers", "date", "seq", "routing", "labelAlign",
+  "label", "tech", "style", "color", "direction", "relation", "dependency", "lag", "threats", "secondary", "providers", "date", "seq", "routing", "labelAlign",
   "startHead", "endHead", "startBadge", "endBadge", "startLabel", "endLabel", "startField", "endField", "data",
 ] as const;
 /** What it says of the line as it is drawn here, which the level keeps for itself. */

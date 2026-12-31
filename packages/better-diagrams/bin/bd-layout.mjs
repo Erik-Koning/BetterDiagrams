@@ -30,10 +30,12 @@
  *       look. What was chosen is written into the document's settings, as the
  *       editor does, so the next Tidy arranges it the same way.
  *
- *   bd-layout place <file.json> --rows <rows.txt> [--write | --out <file>]
+ *   bd-layout place <file.json> --rows <rows.txt> [--untangle] [--write | --out <file>]
  *       Place everything where a text file says: a row a line, a box id for each
  *       cell, as in CSS's grid-template-areas, and [group id] before the rows of
- *       what is inside one. The sizes, gaps and lines are worked out.
+ *       what is inside one. The sizes, gaps and lines are worked out. --untangle
+ *       keeps what stands over what, and puts the boxes side by side in the order
+ *       that crosses fewest lines; a row that starts with > keeps its order.
  *
  *   bd-layout best <file.json> [--write | --out <file>]
  *       Keep the author's arrangement if it's any good (polished), otherwise
@@ -77,7 +79,8 @@ const {
   ownVocabulary,
   placeAdded,
   SketchError,
-  parseSketch,
+  arrangeAsSaid,
+  parseArrangement,
   polishLayout,
   sketchLayout,
   validateTemplate,
@@ -85,7 +88,7 @@ const {
 } = contract;
 
 const VALUE_FLAGS = new Set(["min-score", "out", "algorithm", "direction", "shape", "spacing", "kinds", "container-kinds", "mode", "priority", "method", "hub", "rows"]);
-const SWITCHES = new Set(["json", "write", "all-canvases", "help", "force"]);
+const SWITCHES = new Set(["json", "write", "all-canvases", "help", "force", "untangle"]);
 
 function parseArgs(argv) {
   const positional = [];
@@ -129,7 +132,7 @@ const USAGE = [
   "       bd-layout place <file.json> [--mode auto|flow|untangle|directed|roadmap|context-map] [--algorithm <a>] [--direction <d>] [--shape <s>] [--spacing <s>] [--write | --out <file>]",
   "       bd-layout place <file.json> --mode directed [--priority <p>] [--method <m>] [--direction <d>] [--write | --out <file>]",
   "       bd-layout place <file.json> --mode context-map [--hub <id>] [--spacing <s>] [--write | --out <file>]",
-  "       bd-layout place <file.json> --rows <rows.txt> [--write | --out <file>]",
+  "       bd-layout place <file.json> --rows <rows.txt> [--untangle] [--write | --out <file>]",
   "       bd-layout best <file.json> [--write | --out <file>]",
   "       each also takes --kinds <a,b> and --container-kinds <a,b> for kinds of your own,",
   "       and fix, add, place and best take --force to write a file that reading changed",
@@ -144,6 +147,7 @@ function oneOf(value, allowed, name) {
 const { positional, flags } = parseArgs(process.argv.slice(2));
 const [command, file] = positional;
 if (flags.rows !== undefined && command !== "place") fail("--rows goes with place");
+if (flags.untangle && flags.rows === undefined) fail("--untangle goes with --rows");
 if (flags.help || !command) {
   console.error(USAGE);
   process.exit(flags.help ? 0 : 2);
@@ -247,9 +251,10 @@ if (command === "fix" || command === "add") {
     fail(`couldn't read ${flags.rows}: ${error.message}`);
   }
   try {
-    const laid = sketchLayout(doc, parseSketch(rows), options);
+    const said = parseArrangement(rows);
+    const laid = flags.untangle ? arrangeAsSaid(doc, said, containerKinds ? { containerKinds } : {}, options) : sketchLayout(doc, said.sketch, options);
     result = laid.template;
-    note = [`placed in the rows of ${flags.rows}`, laid.left.length ? `${laid.left.join(", ")}, which they leave out, beside what ${laid.left.length === 1 ? "it's" : "they're"} wired to` : ""].filter(Boolean).join("; ");
+    note = [`placed in the rows of ${flags.rows}${flags.untangle ? ", untangled" : ""}`, laid.left.length ? `${laid.left.join(", ")}, which they leave out, beside what ${laid.left.length === 1 ? "it's" : "they're"} wired to` : ""].filter(Boolean).join("; ");
   } catch (error) {
     if (!(error instanceof SketchError)) throw error;
     fail(`${flags.rows} doesn't fit ${file}:\n${error.problems.map((problem) => `  ${problem}`).join("\n")}`);

@@ -356,6 +356,24 @@ describe("styleRuleMatches", () => {
       return [...styleRuleMatches({ ...plan, settings: { styleRules: [rule] } }, { today: "2026-06-01" }).nodes.keys()];
     };
 
+    it("$critical, $slack, $slip", () => {
+      const dated = doc({
+        nodes: [
+          task("a", { startDate: "2027-01-04", date: "2027-01-08", baseline: { date: "2027-01-06" } }),
+          task("b", { startDate: "2027-01-11", date: "2027-01-15" }),
+          task("side", { startDate: "2027-01-04", date: "2027-01-12" }),
+        ],
+        edges: [{ id: "1", source: "a", target: "b" }],
+      });
+      const which = (when: unknown) => {
+        const rule = one({ when, style: { ring: "red" } })!;
+        return [...styleRuleMatches({ ...dated, settings: { styleRules: [rule] } }, { today: "2027-01-01" }).nodes.keys()];
+      };
+      expect(which({ field: "$critical", equals: true })).toEqual(["a", "b"]);
+      expect(which({ field: "$slack", gt: 0, lte: 3 })).toEqual(["side"]);
+      expect(which({ field: "$slip", gt: 0 })).toEqual(["a"]);
+    });
+
     it("$blocked, $ready, $overdue, $reached", () => {
       expect(ids({ field: "$blocked", equals: true })).toEqual(["test"]);
       expect(ids({ field: "$ready", equals: true })).toEqual(["docs"]);

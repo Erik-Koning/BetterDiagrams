@@ -28,6 +28,9 @@
 import { layoutGaps } from "./arrange";
 import { addEdge, uniqueId } from "./edit";
 import { branchFlow, placeBranch, type Axis } from "./place-branch";
+import { placeAdded } from "./place-added";
+import { addTopics, movedBetween, newTree } from "./tree-edit";
+import { treeStyleOf } from "./trees";
 import {
   ANNOTATION_KINDS,
   CONTAINER_KINDS,
@@ -213,6 +216,17 @@ export function addOutline(template: DiagramTemplate, items: readonly OutlineIte
   const under = options.under ? byId.get(options.under) : undefined;
   if (options.under && !under) return null;
   if (!under && options.frame && !byId.has(options.frame)) return null;
+  // Under a topic an outline is more of its mind map, and one of topics is a map of its own (tree-edit.ts).
+  const style = treeStyleOf(options.kind ?? under?.kind);
+  if (under && style && treeStyleOf(under.kind) === style) {
+    const grown = addTopics(template, items, under.id, options);
+    return grown && { ...grown, moved: movedBetween(template, grown.template) };
+  }
+  if (!under && style) {
+    const made = newTree(template, style, items, { ...(options.containerKinds ? { containerKinds: options.containerKinds } : {}), parentId: options.frame ?? null });
+    const placed = template.nodes.length ? placeAdded(made.template, [made.rootId], options).template : made.template;
+    return { template: placed, nodeIds: made.nodeIds, edgeIds: made.edgeIds, moved: movedBetween(template, placed) };
+  }
   const parentId = under ? (under.parentId && byId.has(under.parentId) ? under.parentId : null) : (options.frame ?? null);
   const containerKinds = options.containerKinds ?? CONTAINER_KINDS;
   const kind = options.kind ?? usualKind(template, containerKinds, options.actorKinds ?? ["actor"]);

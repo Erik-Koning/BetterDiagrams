@@ -9,6 +9,8 @@
  * `annotation` flags), not by a hard-coded list — see `toReactFlow`.
  */
 import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
+import { isGlobalChord } from "./keys";
 import {
   Handle,
   NodeResizer,
@@ -20,7 +22,12 @@ import {
 } from "@xyflow/react";
 import type { CSSProperties, KeyboardEvent, MouseEvent as ReactMouseEvent, SyntheticEvent } from "react";
 import { fieldKey } from "../contract/fields";
+import { operationsFrom } from "../contract/operations";
+import { defaultFrameOutline, frameKeyword } from "../contract/open-frames";
 import { SvgIcon } from "./icons";
+import { chartPlan, isChartKind } from "../contract/charts";
+import { PERSON_KIND, topicStyle, wordsOnly } from "../contract/trees";
+import { ChartFrame, chartFloor } from "./ChartFrame";
 import { useStudio, type NodeDecoration } from "./context";
 import { groupRuleClasses, groupRuleVars, nodeRuleClasses, nodeRuleVars } from "./rule-style";
 import { titleFitWidth } from "../contract/fit-labels";
@@ -31,11 +38,11 @@ import { GatePanel } from "./gate-panel";
 import { metricText } from "../contract/metric";
 import { pointIsMarked } from "../contract/line-ends";
 import { DateChip } from "./chrome";
-import { isOverdue } from "../contract/timeline";
+import { formatDiagramDate, isOverdue } from "../contract/timeline";
+import { dateSlip } from "../contract/schedule";
 import { kindDef, iconArt } from "./registry-types";
 import { ZoneNode } from "./ZoneNode";
 import {
-  ASSIGNEE_GAP,
   assigneeSwatch,
   fitChips,
   formatPoints,
@@ -43,7 +50,7 @@ import {
   swatchColor,
   teamColor,
 } from "./shapes";
-import { MILESTONE_KIND, TASK_KIND, hasAssigneeStrip, rollupFraction, rollupLabel, type TaskRollup } from "../contract/tasks";
+import { ASSIGNEE_GAP, MILESTONE_KIND, TASK_KIND, hasAssigneeStrip, rollupFraction, rollupLabel, slipText, type TaskRollup } from "../contract/tasks";
 import { CAPTION_WIDTH, ICON_SHAPE_FILL, isGlyphShape, isIconShape, laneRuns } from "../contract/shapes";
 
 import { TASK_DONE_INK, taskStateInk, taskStatePill } from "../contract/task-states";
@@ -55,6 +62,7 @@ import { fittedWrappedBox, groupContentBox, shapeMinHeight, wrappedTextRoom } fr
 import { useResizeHandles } from "./resize-handles";
 import {
   DEFAULT_CONTAINER_OPACITY,
+  OPEN_FRAME_OPACITY,
   DEFAULT_FONT_SIZE,
   FIELD_TAG_HIDDEN,
   FIELD_TAG_RO,
@@ -71,7 +79,11 @@ import {
   type DiagramEdgeData,
   type DiagramNodeData,
   type NodeField,
+  captionShift,
+  markerRoom,
+  descriptionOverRows,
 } from "../contract/schema";
+import { isNonInterrupting, markerPaths } from "../contract/markers";
 
 /** Breathing room kept between a frame's edge and the last thing inside it. */
 
@@ -155,10 +167,13 @@ export const meetsFilter = (tags: readonly string[] | undefined, filter: readonl
 function FieldList({
   nodeId,
   fields,
+  valued,
   rowsFiltered,
 }: {
   nodeId: string;
   fields: readonly NodeField[];
+  /** The rows say something by what they hold (a requirement's id, its risk), so both looks print it. */
+  valued: boolean;
   /** The tag filter is on and it was a ROW of this table that met it — so rows that don't are dimmed. */
   rowsFiltered: boolean;
 }) {
@@ -171,13 +186,15 @@ function FieldList({
   // to the 19px the anchors and the PNG export are computed from.
   const interactive = !!onFieldClick;
   const stop = (event: SyntheticEvent) => event.stopPropagation();
+  const firstOperation = operationsFrom(fields);
   return (
-    <ul className="as-node__fields">
-      {fields.map((field) => {
+    <ul className={valued ? "as-node__fields as-node__fields--valued" : "as-node__fields"}>
+      {fields.map((field, i) => {
         const key = fieldKey({ nodeId, fieldId: field.id });
         const hidden = !!field.tags?.includes(FIELD_TAG_HIDDEN);
         const className = [
           "as-node__field",
+          i === firstOperation ? "as-node__field--parted" : "",
           interactive ? "nodrag" : "",
           pinnedFields.has(key) ? "as-node__field--pinned" : "",
           highlightFields.has(key) ? "as-node__field--match" : "",
@@ -345,6 +362,8 @@ export function InlineName({
         onMore(names[0]!, names.slice(1));
       }}
       onKeyDown={(event) => {
+        // ⌘S takes the name with it, and is not this field's key to keep.
+        if (isGlobalChord(event.nativeEvent)) return flushSync(commit);
         if (event.key === "Enter" && event.shiftKey && onMore && !event.nativeEvent.isComposing) {
           event.preventDefault();
           onMore(draft.trim() || value, []);
@@ -394,13 +413,16 @@ function nodeFillVars(data: { fillColor?: string; opacity?: number }): Record<st
 
 export const ShapeNode = memo(function ShapeNode({
   id,
-  data,
+  data: stored,
   selected,
   width,
   height,
 }: NodeProps<ShapeNodeType>) {
-  const { registry, readOnly, mode, tagFilter, showTeams, showAssignees, fitNames, showLinks, requestCommit, navigateFile, drillInto, navigateToNode, setRenamingId, childCounts, captionSides, numbers, dimmedIds, pinnedFields, highlightFields, domainTint, blockedIds, taskStates, taskLabelOf, personPreview, personFocus, overdueIds, reachedIds, taskFilterIds, today, nodeDecorations, ruleStyles, gated, openLinks, currentUser, fieldLabelOf, addMoreLike } = useStudio();
+  const { registry, readOnly, mode, tagFilter, showTeams, showAssignees, fitNames, showLinks, requestCommit, navigateFile, drillInto, navigateToNode, setRenamingId, childCounts, captionSides, numbers, dimmedIds, pinnedFields, highlightFields, domainTint, blockedIds, taskStates, taskLabelOf, personPreview, personFocus, overdueIds, reachedIds, taskFilterIds, today, nodeDecorations, ruleStyles, gated, openLinks, currentUser, fieldLabelOf, addMoreLike, topics, foldTopic, stretchDates, ruled } = useStudio();
   const { updateNodeData, updateNode } = useReactFlow();
+  // A topic of a mind map looks as its place in the map says (contract/trees.ts).
+  const topic = stored.topic;
+  const data = useMemo(() => (topic ? topicStyle(stored, topic) : stored), [stored, topic]);
   const def = kindDef(registry, data.kind);
   // What the document's style rules say about this node: on a level, about the
   // node a stand-in is of, which looks here as it does where it lives. One the
@@ -436,27 +458,43 @@ export const ShapeNode = memo(function ShapeNode({
   // Otherwise double-click opens the box: what is in it, what feeds it, what
   // it offers and what it runs on. An empty one opens too, as the place where
   // its breakdown starts. A glyph (an event, a gateway) is a mark with a name
-  // and has no inside, so there it is the name that opens; everywhere else
-  // that is F2 or Enter. A viewer only opens what has something to see, which
+  // and has no inside, and a note on a chart is only its words, so there it is
+  // the name that opens; everywhere else that is F2 or Enter. A viewer only opens what has something to see, which
   // `drillInto` looks at when it is asked.
   const scopeGhost = isGhostNodeId(id);
   const childCount = scopeGhost ? 0 : (childCounts.get(id) ?? 0);
   const onDoubleClick = scopeGhost
     ? () => navigateToNode(ghostSourceId(id))
-    : childCount > 0 || !glyph
+    : childCount > 0 || !(glyph || def.quiet)
       ? () => drillInto(id, childCount === 0)
       : !readOnly
         ? () => setRenamingId(id)
         : undefined;
-  const handles = useResizeHandles(!readOnly && !data.locked && !scopeGhost, selected);
+  const handles = useResizeHandles(!readOnly && !data.locked && !scopeGhost && !topic, selected);
   // Stable, like `requestCommit` alone was: React Flow rebuilds a resizer
   // whenever its callbacks change identity, and this renders every frame of
   // a resize.
-  const onResizeEnd = useCallback(() => {
+  // On a roadmap a task's sides are its dates, so stretching it is a way of setting them.
+  const stretchFrom = useRef<{ x: number; width: number } | null>(null);
+  const onResizeStart = useCallback((_event: unknown, params: { x: number; width: number }) => {
+    handles.onResizeStart();
+    stretchFrom.current = { x: params.x, width: params.width };
+  }, [handles.onResizeStart]);
+  const onResizeEnd = useCallback((_event: unknown, params: { x: number; width: number }) => {
     handles.onResizeEnd();
+    const from = stretchFrom.current;
+    stretchFrom.current = null;
+    const [left, right] = [params.x, params.x + params.width];
+    const dates =
+      from &&
+      stretchDates?.(id, {
+        ...(Math.abs(left - from.x) >= 1 ? { left } : {}),
+        ...(Math.abs(right - from.x - from.width) >= 1 ? { right } : {}),
+      });
+    if (dates) updateNodeData(id, dates);
     // A box that changed size moved its sides: its connectors go with them.
     requestCommit(undefined, [id]);
-  }, [handles.onResizeEnd, requestCommit, id]);
+  }, [handles.onResizeEnd, requestCommit, id, stretchDates, updateNodeData]);
 
   const w = width ?? 170;
   const h = height ?? 76;
@@ -482,17 +520,30 @@ export const ShapeNode = memo(function ShapeNode({
   // A record keeps its one-line description above its rows, wrapped or not
   // (see `wrappedNodeHeight`).
   const textBelow = !!data.wrap && !data.fields?.length;
+  // A requirement's text stands under its rows, whole.
+  const textUnder = !!data.fields?.length && !!data.description && !descriptionOverRows(data);
   // Wrapped text inside a shape sits in the room it was measured in: the
   // outline's own insets, or for a diamond the centred column that fits it.
   const wrappedRoom = useMemo(
     () => (shape !== "card" && textBelow ? wrappedTextRoom(data, shape, w, h) : null),
     [data, shape, textBelow, w, h],
   );
+  // On a box's edge the name moves out from the box (`captionShift`).
+  const nameAt = glyph && data.attached ? captionShift({ label: data.label, w, h, attached: data.attached }, captionSides?.get(id) ?? "bottom") : undefined;
+  const nameShift = nameAt && (nameAt.dx || nameAt.dy) ? `${nameAt.dx}px ${nameAt.dy}px` : undefined;
+  // The marks along a step's foot, and the strip the words leave them.
+  const marks = glyph ? [] : markerPaths(data, { x: 0, y: 0, w, h });
+  const markRoom = glyph ? 0 : markerRoom(data);
   const room =
-    wrappedRoom ?? (sil ? { top: sil.contentTop, bottom: sil.contentBottom, inline: sil.contentInlinePad, centred: false } : null);
+    wrappedRoom ??
+    (sil
+      ? { top: sil.contentTop, bottom: sil.contentBottom + markRoom, inline: sil.contentInlinePad, centred: false }
+      : markRoom
+        ? { top: 0, bottom: markRoom, inline: 0, centred: false }
+        : null);
   // A step's wrapped name sits in the middle of its box, as its one line
   // does: there is nothing under it to read on to.
-  const stepCentred = !!data.wrap && (STEP_KINDS.includes(data.kind) || data.kind === "io") && !data.description && !data.date;
+  const stepCentred = !!data.wrap && (STEP_KINDS.includes(data.kind) || def.quiet || data.kind === "io" || shape === "bracket") && !data.description && !data.date;
 
   // The document node this card stands for — a ghost's rows and its place
   // in a reachable set belong to the real thing.
@@ -565,13 +616,21 @@ export const ShapeNode = memo(function ShapeNode({
       : {}),
   } as CSSProperties;
 
-  const dateChip = <DateChip date={data.date} start={data.startDate} prefix={isWork ? "Due" : "Lands"} overdue={overdue} />;
+  const slip = isWork ? dateSlip(data) : undefined;
+  // On a roadmap the ruler says the year, so a card too short for it leaves it out.
+  const bothDates = `${data.startDate ? `${formatDiagramDate(data.startDate)} – ` : ""}${formatDiagramDate(data.date)}${slip ? ` ${slipText(slip)}` : ""}`;
+  const dateYear = ruled && approxTextWidth(bothDates, 10, "mono") + 12 > w - 24 ? "never" : undefined;
+  const dateChip = <DateChip date={data.date} start={data.startDate} prefix={isWork ? "Due" : "Lands"} overdue={overdue} slip={slip} year={dateYear} />;
+  // How far along, while it is open: a line along the card's foot.
+  const progress = isTask && !done ? data.progress : undefined;
   const textAlign = data.textAlign ?? defaultTextAlign(data.kind);
 
   const className = [
     "as-node",
     shape !== "card" ? `as-node--shaped as-node--${shape}` : "",
     glyph ? "as-node--glyph" : "",
+    glyph && isNonInterrupting(data) ? "as-node--carries-on" : "",
+    sil?.open ? "as-node--open" : "",
     data.fields?.length ? "as-node--record" : "",
     selected ? "as-node--selected" : "",
     data.ghost || (scopeGhost && !found) ? "as-ghost" : "",
@@ -591,6 +650,7 @@ export const ShapeNode = memo(function ShapeNode({
     // reference or a search hit marks rows only and fades nothing.
     marksTables(highlightFields) && !nodeMarked(highlightFields, docId) ? "as-node--unmarked" : "",
     data.status ? `as-node--status-${data.status}` : "",
+    def.quiet ? "as-node--quiet" : "",
     isTask ? "as-node--task" : "",
     isMilestone ? "as-node--milestone" : "",
     done ? "as-node--done" : "",
@@ -603,6 +663,8 @@ export const ShapeNode = memo(function ShapeNode({
     room?.centred || stepCentred ? "as-node--wrap-centred" : "",
     // A process's kinds set their titles at one size in every presentation.
     isProcessKind(data.kind) && !glyph ? "as-node--flowtext" : "",
+    topic ? `as-node--topic as-node--topic-${Math.min(topic.level, 2)}` : "",
+    topic && wordsOnly(stored, topic) ? "as-node--words" : "",
   ]
     .filter(Boolean)
     .join(" ");
@@ -621,7 +683,7 @@ export const ShapeNode = memo(function ShapeNode({
         minHeight={glyph ? NODE_MIN_SIZE.glyph.h : minHeight}
         keepAspectRatio={glyph}
         lineClassName="as-resize-line"
-        onResizeStart={handles.onResizeStart}
+        onResizeStart={onResizeStart}
         onResizeEnd={onResizeEnd}
       />
       <ConnectHandles hidden={readOnly} />
@@ -662,6 +724,7 @@ export const ShapeNode = memo(function ShapeNode({
               d={sil.body}
               style={sil.weight ? { strokeWidth: sil.weight } : undefined}
             />
+            {sil.open ? <path className="as-node__silhouette-open" d={sil.open} /> : null}
             {sil.detail ? <path className="as-node__silhouette-detail" d={sil.detail} /> : null}
             {/* An end's dot gives way to an icon that says how it ends (a message, an error). */}
             {sil.mark && !(glyph && art && sil.mark.fill) ? (
@@ -671,6 +734,13 @@ export const ShapeNode = memo(function ShapeNode({
                 style={sil.mark.fill ? undefined : { strokeWidth: sil.mark.width }}
               />
             ) : null}
+          </svg>
+        ) : null}
+        {marks.length ? (
+          <svg className="as-node__markers" width={w} height={h} viewBox={`0 0 ${w} ${h}`} aria-hidden="true">
+            {marks.map((m) => (
+              <path key={m.marker} className={m.fill ? "as-node__marker as-node__marker--fill" : "as-node__marker"} d={m.d} />
+            ))}
           </svg>
         ) : null}
         {glyph ? (
@@ -686,6 +756,7 @@ export const ShapeNode = memo(function ShapeNode({
                   size={Math.round(Math.min(w, h) * (isIconShape(shape) ? ICON_SHAPE_FILL : 0.5))}
                   color={accent}
                   {...(isIconShape(shape) ? { strokeWidth: 1.5 } : {})}
+                  {...(def.solidIcon ? { solid: "var(--as-surface)" } : {})}
                 />
               </span>
             ) : null}
@@ -694,7 +765,7 @@ export const ShapeNode = memo(function ShapeNode({
                 mark's own width, and centred on it. */}
             <div
               className={`as-node__caption as-node__caption--${captionSides?.get(id) ?? "bottom"} nodrag`}
-              style={{ width: CAPTION_WIDTH }}
+              style={{ width: CAPTION_WIDTH, ...(nameShift ? { translate: nameShift } : {}) }}
               onDoubleClick={onDoubleClick}
             >
               <InlineName
@@ -711,6 +782,11 @@ export const ShapeNode = memo(function ShapeNode({
             </div>
           </>
         ) : null}
+        {progress ? (
+          <span className="as-node__progress" aria-hidden="true">
+            <span style={{ width: `${progress}%` }} />
+          </span>
+        ) : null}
         {art && !glyph ? (
           <span className="as-node__iconbox" aria-hidden="true">
             <SvgIcon paths={art.paths} image={art.image} size={iconSize} color={accent} />
@@ -724,7 +800,7 @@ export const ShapeNode = memo(function ShapeNode({
                 drill badge beside it stay. */}
             {numbers?.get(id) ? <span className="as-node__number">{numbers.get(id)}{" "}</span> : null}
             <span className="as-node__kindname">{def.label}</span>
-            {saidStatus(data.status) ? (
+            {saidStatus(data.status) && !(data.kind === PERSON_KIND && data.status === "planned") ? (
               <span className="as-node__status">
                 <span className="as-node__statussep"> · </span>
                 {data.status}
@@ -768,6 +844,11 @@ export const ShapeNode = memo(function ShapeNode({
             ) : isTask && !done && data.stage && STAGE_LABELS[data.stage] ? (
               <span className={`as-node__stage as-node__stage--${data.stage}`}>{STAGE_LABELS[data.stage]}</span>
             ) : null}
+            {progress !== undefined ? (
+              <span className="as-node__stage as-node__percent" title={`${progress}% done`}>
+                {progress}%
+              </span>
+            ) : null}
             {childCount > 0 ? (
               <button
                 type="button"
@@ -789,8 +870,11 @@ export const ShapeNode = memo(function ShapeNode({
             className="as-node__title"
             value={data.label}
             title={data.label}
-            onMore={data.outside && addMoreLike ? (name, names) => addMoreLike(id, name, names) : undefined}
+            onMore={topic && topics ? (name, names) => topics.more(id, name, names) : data.outside && addMoreLike ? (name, names) => addMoreLike(id, name, names) : undefined}
+            onKey={topic && topics ? (key) => topics.named(id, key) : undefined}
             onCommit={(label) => {
+              // Its box, and the map round it, follow at once.
+              if (topic && topics) return topics.rename(id, label);
               updateNodeData(id, { label });
               // A wrapped card fits its text, as the inspector's edits keep it
               // (`patchNodes`): a longer name needs a taller box, or a
@@ -810,9 +894,10 @@ export const ShapeNode = memo(function ShapeNode({
             }}
           />
           {data.kind === "metric" ? <MetricValue data={data.data} /> : null}
-          {data.description && !textBelow ? <div className="as-node__desc">{data.description}</div> : null}
-          {data.fields?.length ? <FieldList nodeId={docId} fields={data.fields} rowsFiltered={rowsFiltered} /> : null}
+          {data.description && !textBelow && !textUnder ? <div className="as-node__desc">{data.description}</div> : null}
+          {data.fields?.length ? <FieldList nodeId={docId} fields={data.fields} valued={data.kind === "sysml-requirement"} rowsFiltered={rowsFiltered} /> : null}
           {textBelow ? null : dateChip}
+          {textUnder ? <div className="as-node__under">{data.description}</div> : null}
         </div>
         )}
         {/* A wrapped card reads like a document: the icon and title head it,
@@ -822,6 +907,25 @@ export const ShapeNode = memo(function ShapeNode({
             {data.description ? <div className="as-node__desc">{data.description}</div> : null}
             {dateChip}
           </div>
+        ) : null}
+        {topic?.under && (topic.level > 0 || topic.folded) ? (
+          // Folds away what is under it, on the side that stands on.
+          <button
+            type="button"
+            className={`as-node__fold as-node__fold--${topic.outward === "left" || topic.outward === "down" ? topic.outward : "right"}${topic.folded ? " as-node__fold--shut" : ""} nodrag`}
+            title={topic.folded ? `Show the ${topic.folded} under it (/)` : "Fold away what is under it (/)"}
+            aria-label={topic.folded ? `Show the ${topic.folded} under ${data.label}` : `Fold away what is under ${data.label}`}
+            aria-expanded={!topic.folded}
+            onPointerDown={(event) => event.stopPropagation()}
+            onDoubleClick={(event) => event.stopPropagation()}
+            onClick={(event) => {
+              event.stopPropagation();
+              if (foldTopic) foldTopic(id);
+              else updateNodeData(id, { collapsed: !topic.folded });
+            }}
+          >
+            {topic.folded || "−"}
+          </button>
         ) : null}
         {!showLinks || !allLinks.length ? null : allLinks.length > 1 ? (
           <button
@@ -933,7 +1037,7 @@ export const ShapeNode = memo(function ShapeNode({
             team={showTeams ? data.team : undefined}
             width={w}
           />
-        ) : data.team && showTeams ? (
+        ) : data.team && showTeams && !topic ? (
           <span
             className="as-node__team"
             style={{ "--as-team-color": teamColor(data.team) } as CSSProperties}
@@ -1205,7 +1309,7 @@ function AssigneeStrip({ assignees, team, width }: { assignees: readonly string[
 const FRAME_EDGES = ["top", "right", "bottom", "left"] as const;
 
 export const GroupNode = memo(function GroupNode({ id, data, selected, draggable, width, height }: NodeProps<GroupNodeType>) {
-  const { registry, readOnly, showTeams, requestCommit, focus, drillInto, navigateToNode, setRenamingId, childCounts, dimmedIds, rollups, today, nodeDecorations, ruleStyles } = useStudio();
+  const { registry, readOnly, showTeams, requestCommit, focus, drillInto, toggleOpen, navigateToNode, setRenamingId, childCounts, dimmedIds, rollups, today, nodeDecorations, ruleStyles } = useStudio();
   const { updateNodeData, getNodes, setNodes, setEdges } = useReactFlow();
   // A phase's or sprint's progress, when it holds tasks: "8/21 pts" and a
   // bar, warn-coloured past the capacity set on it.
@@ -1297,17 +1401,19 @@ export const GroupNode = memo(function GroupNode({ id, data, selected, draggable
   // transparent grouping frame. A `fillColor` is the fill itself, at
   // `opacity` (solid when absent), the way a card takes its background.
   const ink = data.color || def.accent;
+  // An element drawn open (`frameOf`) is that element: its outline, solid, its colour, its icon in the corner.
+  const own = !!def.frameOf;
   // Untinted groups keep the neutral surface wash they have always had — the
   // ink-derived tint kicks in only once a colour or an opacity is actually
   // stored, so every pre-existing diagram renders pixel-identical.
-  const tinted = !!data.fillColor || !!data.color || data.opacity !== undefined;
+  const tinted = own || !!data.fillColor || !!data.color || data.opacity !== undefined;
   const fill =
     data.fill === false
       ? "transparent"
       : data.fillColor
         ? `color-mix(in srgb, ${data.fillColor} ${Math.round((data.opacity ?? 1) * 100)}%, transparent)`
         : tinted
-          ? `color-mix(in srgb, ${ink} ${Math.round((data.opacity ?? DEFAULT_CONTAINER_OPACITY) * 100)}%, transparent)`
+          ? `color-mix(in srgb, ${ink} ${Math.round((data.opacity ?? (own ? OPEN_FRAME_OPACITY : DEFAULT_CONTAINER_OPACITY)) * 100)}%, transparent)`
           : "color-mix(in srgb, var(--as-surface-2) 28%, transparent)";
   // What the document's style rules say about this frame — never a stand-in's.
   const rule = ruleStyles?.get(scopeGhost ? ghostSourceId(id) : id);
@@ -1315,7 +1421,7 @@ export const GroupNode = memo(function GroupNode({ id, data, selected, draggable
     "--as-node-accent": nodeAccent(data, def.accent),
     "--as-group-ink": ink,
     "--as-group-fill": fill,
-    "--as-group-outline": data.outline ?? "dashed",
+    "--as-group-outline": data.outline ?? defaultFrameOutline(data.kind),
     "--as-group-border-width": data.outline === "none" ? "0" : "1px",
     ...groupRuleVars(rule),
   } as CSSProperties;
@@ -1345,10 +1451,12 @@ export const GroupNode = memo(function GroupNode({ id, data, selected, draggable
       className="as-group__collapse nodrag"
       onClick={(event) => {
         event.stopPropagation();
-        updateNodeData(id, { collapsed: !data.collapsed });
+        // An element has a card to close to; a group only its chip.
+        if (own && !data.collapsed) toggleOpen(id);
+        else updateNodeData(id, { collapsed: !data.collapsed });
       }}
-      title={data.collapsed ? "Expand — restores the saved size and layout" : "Collapse to a chip"}
-      aria-label={data.collapsed ? `Expand ${data.label}` : `Collapse ${data.label}`}
+      title={data.collapsed ? "Expand — restores the saved size and layout" : own ? "Close to one box (O)" : "Collapse to a chip"}
+      aria-label={data.collapsed ? `Expand ${data.label}` : `${own ? "Close" : "Collapse"} ${data.label}`}
       aria-expanded={!data.collapsed}
     >
       {data.collapsed ? "▸" : "▾"}
@@ -1426,6 +1534,29 @@ export const GroupNode = memo(function GroupNode({ id, data, selected, draggable
     />
   );
 
+  // A chart is never smaller than its columns, rows and boxes come to; and while
+  // it is resized what is in it stays on its value, not where it was.
+  const chart = isChartKind(data.kind);
+  const chartNodes = chart ? getNodes().filter((n) => n.parentId === id && !(n.data as DiagramNodeData).attached) : [];
+  const chartLive = chartNodes.map((n) => ({ id: n.id, kind: (n.data as DiagramNodeData).kind as string, label: (n.data as DiagramNodeData).label, x: n.position.x, y: n.position.y, w: n.width ?? 0, h: n.height ?? 0, at: (n.data as DiagramNodeData).at }));
+  const chartMin = chart ? chartFloor(data.axes, data.label, chartLive) : null;
+  const chartResizer = chartMin ? (
+    <NodeResizer
+      isVisible={handles.visible}
+      minWidth={chartMin.w}
+      minHeight={chartMin.h}
+      onResizeStart={handles.onResizeStart}
+      onResize={(_event, params) => {
+        const { places } = chartPlan({ label: data.label, w: params.width, h: params.height, axes: data.axes }, chartLive);
+        setNodes((current) => current.map((n) => (places.has(n.id) ? { ...n, position: places.get(n.id)! } : n)));
+      }}
+      onResizeEnd={() => {
+        handles.onResizeEnd();
+        requestCommit(undefined, [id, ...chartLive.map((b) => b.id)]);
+      }}
+    />
+  ) : null;
+
   if (LANE_KINDS.includes(data.kind)) {
     // A swimlane: a plain band the length of its process, its name along one
     // end — up the left of a lane that runs across, over the top of one that
@@ -1466,15 +1597,76 @@ export const GroupNode = memo(function GroupNode({ id, data, selected, draggable
     );
   }
 
+  if (isChartKind(data.kind)) {
+    const chartStyle = {
+      ...decoStyle,
+      "--as-group-fill": data.fill === false ? "transparent" : tinted && (data.fillColor || data.opacity !== undefined) ? fill : "var(--as-surface)",
+      "--as-group-ink": data.color || "var(--as-border)",
+      "--as-group-outline": data.outline ?? "solid",
+      ...groupRuleVars(rule),
+    } as CSSProperties;
+    return (
+      <>
+        {chartResizer}
+        <ConnectHandles hidden={readOnly} />
+        <ChartFrame
+          id={id}
+          data={data}
+          width={width ?? 720}
+          height={height ?? 540}
+          hostRef={handles.hostRef}
+          className={`${selected ? " as-group--selected" : ""}${data.status ? ` as-node--status-${data.status}` : ""}${decoClass}`}
+          style={chartStyle}
+          still={readOnly || !!data.locked || scopeGhost}
+        >
+          <InlineName
+            id={id}
+            className="as-group__name"
+            value={data.label}
+            title={draggable && !readOnly ? `${data.label || "Chart"} — drag here to move the chart, double-click to rename it` : data.label}
+            onCommit={(label) => {
+              updateNodeData(id, { label });
+              requestCommit();
+            }}
+          />
+          <DateChip date={data.date} inline prefix="Lands" overdue={isOverdue(data.date, data.status, today)} />
+          {teamBadge}
+          <RuleBadges badges={rule?.badges} />
+          <DecorationBadge deco={deco} />
+        </ChartFrame>
+      </>
+    );
+  }
+
+  const [frameW, frameH] = [width ?? 320, height ?? 240];
+  const outline = own && def.shape && def.shape !== "card" ? silhouettePath(def.shape, 0.5, 0.5, frameW - 1, frameH - 1) : null;
+  const ownArt = own ? iconArt(registry, rule?.icon ?? data.icon) : undefined;
+  const keyword = own ? frameKeyword(data.kind) : "";
+  const ownStyle = own
+    ? ({
+        ...decoStyle,
+        "--as-open-strip": `${outline?.contentTop ?? 0}px`,
+        "--as-open-depth": `${def.shape === "cube" ? (outline?.contentTop ?? 0) : 0}px`,
+        "--as-open-dash": data.outline === "dashed" ? "6 5" : data.outline === "dotted" ? "2 4" : "none",
+      } as CSSProperties)
+    : decoStyle;
+
   return (
     <>
       {resizer}
       <ConnectHandles hidden={readOnly} />
       <div
         ref={handles.hostRef}
-        className={`as-group${isBoundary ? " as-group--boundary" : ""}${selected ? " as-group--selected" : ""}${data.status ? ` as-node--status-${data.status}` : ""}${decoClass}`}
-        style={decoStyle}
+        className={`as-group${own ? " as-group--own" : ""}${outline ? " as-group--shaped" : ""}${isBoundary ? " as-group--boundary" : ""}${selected ? " as-group--selected" : ""}${data.status ? ` as-node--status-${data.status}` : ""}${decoClass}`}
+        style={ownStyle}
       >
+        {outline ? (
+          <svg className="as-group__outline" width={frameW} height={frameH} viewBox={`0 0 ${frameW} ${frameH}`} aria-hidden="true">
+            <path className="as-group__outline-body" d={outline.body} />
+            {outline.detail ? <path className="as-group__outline-detail" d={outline.detail} /> : null}
+          </svg>
+        ) : null}
+        {ownArt ? <SvgIcon className="as-group__icon" paths={ownArt.paths} image={ownArt.image} size={16} /> : null}
         {isBoundary
           ? FRAME_EDGES.map((side) => <div key={side} className={`as-group__edge as-group__edge--${side}`} onClick={pickFrame} />)
           : null}
@@ -1496,6 +1688,7 @@ export const GroupNode = memo(function GroupNode({ id, data, selected, draggable
           onDoubleClick={onDoubleClick}
         >
           {!readOnly && !inScopedView ? toggle : null}
+          {keyword ? <span className="as-group__keyword">{keyword}</span> : null}
           {/* The name owns the truncation so the chips after it stay whole. */}
           <InlineName
             id={id}

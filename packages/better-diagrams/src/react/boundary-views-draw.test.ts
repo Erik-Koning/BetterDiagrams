@@ -37,6 +37,12 @@ describe("the picture of a boundary map", () => {
     for (const view of ["map", "focus", "summary"] as const) expect(svg(view)).toContain("4 elements · 2 connections");
   });
 
+  it("counts one as one", () => {
+    const pair = validateTemplate({ version: 1, meta: { title: "Pair" }, nodes: [{ id: "a", label: "A" }, { id: "b", label: "B", x: 300 }], edges: [{ id: "e", source: "a", target: "b" }] });
+    expect(drawToSvg(emitTemplate(pair, registry, {}).cmds)).toContain("2 elements · 1 connection<");
+    expect(drawToSvg(emitTemplate({ ...pair, nodes: pair.nodes.slice(0, 1), edges: [] }, registry, {}).cmds)).toContain("1 element · 0 connections");
+  });
+
   it("puts what a line says under the name, once", () => {
     expect(times(svg("focus"), ">customers<")).toBe(1);
     expect(svg("focus")).toContain(">ACL<");
@@ -48,6 +54,18 @@ describe("the picture of a boundary map", () => {
     expect(out).not.toContain("edge:ghost:in");
     expect(out).not.toContain(">ACL<");
     expect(out).toContain("edge:ghost::left");
+  });
+
+  it("counts what a crowded side folds, draws none of it, and names it where a page is pointed at", () => {
+    const nodes = [box("orders", "Orders", 400), box("search", "Order Search", 0, { parentId: "orders" }), ...Array.from({ length: 30 }, (_, i) => box(`s${i}`, `Source ${i}`, 0))];
+    const edges = Array.from({ length: 30 }, (_, i) => ({ id: `e${i}`, source: `s${i}`, target: "search", label: "feeds" }));
+    const crowd = scopedView(validateTemplate({ version: 1, meta: { title: "Crowd" }, nodes, edges }), "orders", { boundaryView: "focus" });
+    const out = drawToSvg(emitTemplate(crowd, registry, {}).cmds);
+    expect(out).toContain(">and 7 more<");
+    // The box, what is in it, and all thirty.
+    expect(out).toContain("32 elements · 30 connections");
+    expect(out).not.toContain(">Source 29<");
+    expect(out).toContain("<title>Source 23, Source 24, Source 25, Source 26, Source 27, Source 28, Source 29</title>");
   });
 
   it("gives the web page those lines to show when somebody points", () => {

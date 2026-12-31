@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createRegistry } from "./create-registry";
 import { emitTemplate, type DrawCmd } from "./draw";
 import { roadmapLayout } from "../contract/roadmap";
+import { footBarPath } from "./shapes";
 import { validateTemplate, type DiagramTemplate } from "../contract/schema";
 
 const registry = createRegistry();
@@ -66,5 +67,53 @@ describe("roadmap export", () => {
     const flow: DiagramTemplate = { ...laid, settings: { arrange: "flow", roadmap: { from: "2026-03-01", dayWidth: 3 } } };
     const plain = { ...laid, settings: {} } as DiagramTemplate;
     expect(emitTemplate(flow, registry)).toEqual(emitTemplate(plain, registry));
+  });
+});
+
+describe("a slipped plan in a picture", () => {
+  /** Pack slipped to the 13th; Drive waits on it, and Moved in on Drive. Keys has time to spare. */
+  const SLIPPED = {
+    version: 1,
+    meta: { title: "Move" },
+    settings: { baseline: { set: "2027-01-04", finish: "2027-01-15" } },
+    nodes: [
+      { id: "pack", label: "Pack", kind: "task", x: 0, y: 0, startDate: "2027-01-04", date: "2027-01-13", progress: 50, baseline: { startDate: "2027-01-04", date: "2027-01-08" } },
+      { id: "drive", label: "Drive", kind: "task", x: 300, y: 0, startDate: "2027-01-11", date: "2027-01-12" },
+      { id: "keys", label: "Keys", kind: "task", x: 0, y: 200, startDate: "2027-01-04", date: "2027-01-06" },
+      { id: "in", label: "Moved in", kind: "milestone", x: 600, y: 0, date: "2027-01-15", baseline: { date: "2027-01-15" } },
+    ],
+    edges: [
+      { id: "p-d", source: "pack", target: "drive" },
+      { id: "d-i", source: "drive", target: "in", lag: 3 },
+      { id: "k-i", source: "keys", target: "in" },
+    ],
+  };
+  const drawn = () => emitTemplate(roadmapLayout(validateTemplate({ ...SLIPPED, settings: { ...SLIPPED.settings, arrange: "roadmap" } })), registry);
+
+  it("says how late it is, when it ends and why, and how far each date has slipped", () => {
+    vi.useFakeTimers({ now: new Date(2027, 0, 5, 12), toFake: ["Date"] });
+    const said = texts(drawn().cmds);
+    expect(said).toContain("3 days late");
+    expect(said).toContain("ends Jan 18 ’27");
+    expect(said).toContain("Pack: 5 days late");
+    expect(said).toContain("50%");
+    expect(said.some((t) => t.endsWith("+5 d"))).toBe(true);
+    expect(said).toContain("+3 days");
+  });
+
+  it("leaves the year out of dates that have no room for it: the ruler says it", () => {
+    vi.useFakeTimers({ now: new Date(2027, 0, 5, 12), toFake: ["Date"] });
+    const said = texts(drawn().cmds);
+    expect(said).toContain("Jan 11 – Jan 12");
+    const flat = emitTemplate(validateTemplate({ ...SLIPPED, nodes: SLIPPED.nodes.map((n) => ({ ...n, w: 90 })) }), registry);
+    expect(texts(flat.cmds)).toContain("Jan 11 ’27 – Jan 12 ’27");
+  });
+
+  it("draws a card's progress to its corners, and nothing past them", () => {
+    const box = { x: 0, y: 0, w: 100, h: 50 };
+    expect(footBarPath(box, 10, 0)).toBe("");
+    expect(footBarPath(box, 10, 0.5)).toContain("H 50 V 50");
+    const ends = (f: number) => [...footBarPath(box, 10, f).matchAll(/-?\d+(?:\.\d+)?/g)].map(Number);
+    for (const f of [0.03, 0.06, 0.5, 0.93, 0.97, 1]) expect(Math.max(...ends(f))).toBeLessThanOrEqual(100);
   });
 });

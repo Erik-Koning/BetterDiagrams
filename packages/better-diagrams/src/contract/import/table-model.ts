@@ -14,7 +14,9 @@
  *                  its parent)
  *   reference      every other foreign key
  *
- * with the cardinality its nullability and uniqueness say. Nodes are left
+ * with the cardinality its nullability and uniqueness say. An enumeration is a
+ * box of its own, joined to the columns that hold one, and a link that keeps
+ * its rows in no table of its own is one line, many at both ends. Nodes are left
  * unplaced (0, 0), sized to their rows, for the caller's auto-layout. A key
  * naming a table the source never created is a warning, not a line.
  *
@@ -68,6 +70,14 @@ export interface TableSpec {
   foreignKeys?: ForeignKeySpec[];
 }
 
+/** A list of allowed values, and what it is called. */
+export interface EnumSpec {
+  schema?: string;
+  name: string;
+  description?: string;
+  values: Array<{ name: string; description?: string }>;
+}
+
 export interface SchemaImportWarning {
   message: string;
   /** 1-based line in the source, when it has lines. */
@@ -77,13 +87,26 @@ export interface SchemaImportWarning {
 export interface SchemaImport {
   template: DiagramTemplate;
   warnings: SchemaImportWarning[];
-  stats: { tables: number; columns: number; foreignKeys: number; skipped: number };
+  stats: {
+    tables: number;
+    columns: number;
+    foreignKeys: number;
+    skipped: number;
+    /** Columns with a default value, which a row of a table here has no place for. Absent when there are none. */
+    defaults?: number;
+  };
 }
 
 export interface TableModelOptions {
   title?: string;
   /** Schemas an unqualified reference falls back to, in order. Default `public`, `dbo`, `main`. */
   defaultSchemas?: string[];
+  /** Enumerations, each joined to the columns whose type it is. */
+  enums?: readonly EnumSpec[];
+  /** Tables kept together under a name, whatever their schema. */
+  groups?: ReadonlyArray<{ name: string; tables: readonly string[]; description?: string }>;
+  /** Two tables with many of each other, and no table between them. */
+  manyToMany?: ReadonlyArray<{ a: string; b: string; aColumn?: string; bColumn?: string; name?: string }>;
 }
 
 const lower = (s: string) => s.toLowerCase();
@@ -131,6 +154,17 @@ export function buildTableModel(tables: readonly TableSpec[], opts: TableModelOp
   const nodes: DiagramNode[] = multiSchema
     ? schemas.map((s) => ({ id: groupId(s), label: s, kind: "group", icon: "none", description: "", parentId: null, x: 0, y: 0 }) as DiagramNode)
     : [];
+  /** The named group a table was put in, which says more than the schema it is in. */
+  const groupOf = new Map<string, string>();
+  for (const [i, g] of (opts.groups ?? []).entries()) {
+    const id = `group-${lower(g.name).replace(/[^a-z0-9]+/g, "-") || i + 1}`;
+    nodes.push({ id, label: g.name, kind: "group", icon: "none", description: g.description ?? "", parentId: null, x: 0, y: 0 } as DiagramNode);
+    for (const name of g.tables) {
+      const table = tables.length ? resolve(name, tables[0]!) : undefined;
+      if (table) groupOf.set(idOf.get(table)!, id);
+      else warnings.push({ message: `The group ${g.name} names ${name}, which the source doesn't define` });
+    }
+  }
   const edges: DiagramEdge[] = [];
   let columns = 0;
   let foreignKeys = 0;
@@ -170,7 +204,7 @@ export function buildTableModel(tables: readonly TableSpec[], opts: TableModelOp
       kind: "table",
       icon: "none",
       description,
-      parentId: t.schema && multiSchema ? groupId(t.schema) : null,
+      parentId: groupOf.get(idOf.get(t)!) ?? (t.schema && multiSchema ? groupId(t.schema) : null),
       x: 0,
       y: 0,
       w: 240,
@@ -234,11 +268,51 @@ export function buildTableModel(tables: readonly TableSpec[], opts: TableModelOp
     }
   }
 
+  for (const { a, b, aColumn, bColumn, name } of opts.manyToMany ?? []) {
+    const [from, to] = [a, b].map((ref) => (tables.length ? resolve(ref, tables[0]!) : undefined));
+    if (!from || !to) {
+      warnings.push({ message: `${a} and ${b} are joined, and the source doesn't define ${from ? b : a}` });
+      continue;
+    }
+    const [source, target] = [idOf.get(from)!, idOf.get(to)!];
+    let id = `${source}<>${target}`;
+    for (let n = 2; edges.some((e) => e.id === id); n++) id = `${source}<>${target}-${n}`;
+    const rowOf = (t: TableSpec, column: string | undefined) => (column === undefined ? undefined : columnOf(t, column)?.name);
+    const [startField, endField] = [rowOf(from, aColumn), rowOf(to, bColumn)];
+    edges.push({ id, source, target, label: name ?? "", style: "solid", color: "slate", direction: "none", startLabel: "*", endLabel: "*", ...(startField ? { startField } : {}), ...(endField ? { endField } : {}) } as DiagramEdge);
+    foreignKeys++;
+  }
+
+  for (const e of opts.enums ?? []) {
+    let id = `enum-${lower(e.schema ? `${e.schema}.${e.name}` : e.name)}`;
+    for (let n = 2; taken.has(id); n++) id = `enum-${lower(e.name)}-${n}`;
+    taken.add(id);
+    const names = [e.name, ...(e.schema ? [`${e.schema}.${e.name}`] : [])].map(lower);
+    nodes.push({
+      id,
+      label: e.name,
+      kind: "enum",
+      icon: "none",
+      description: e.description ?? "",
+      parentId: e.schema && multiSchema && schemas.includes(e.schema) ? groupId(e.schema) : null,
+      x: 0,
+      y: 0,
+      w: 180,
+      h: fieldsBoxHeight(e.values.length, !!e.description),
+      fields: e.values.slice(0, MAX_NODE_FIELDS).map((v) => ({ id: v.name, name: v.name, ...(v.description ? { description: v.description } : {}) })),
+    } as DiagramNode);
+    for (const t of tables) {
+      const c = t.columns.find((column) => names.includes(lower((column.type ?? "").replace(/\[\]$|["`]/g, ""))));
+      if (c) edges.push({ id: `${idOf.get(t)}.${lower(c.name)}->${id}`, source: idOf.get(t)!, target: id, label: "", style: "dotted", color: "slate", startField: c.name } as DiagramEdge);
+    }
+  }
+
   const template = validateTemplate({
     version: 1,
     meta: { title: opts.title ?? "Data model" },
     nodes,
     edges,
   });
-  return { template, warnings, stats: { tables: tables.length, columns, foreignKeys, skipped: 0 } };
+  const defaults = tables.reduce((sum, t) => sum + t.columns.filter((c) => c.default !== undefined).length, 0);
+  return { template, warnings, stats: { tables: tables.length, columns, foreignKeys, skipped: 0, ...(defaults ? { defaults } : {}) } };
 }

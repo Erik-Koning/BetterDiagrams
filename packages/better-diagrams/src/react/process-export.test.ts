@@ -3,6 +3,7 @@
  * picture of a swimlane and of a glyph with its name, and what each becomes
  * in a text format that has a shape for it.
  */
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { createRegistry } from "./create-registry";
 import { emitTemplate, type DrawCmd } from "./draw";
@@ -230,5 +231,46 @@ describe("a process in a text format", () => {
     expect(mermaid).not.toMatch(/^\s*clerk\[/m);
     const c4 = renderTemplateToC4Puml(LANES);
     expect(c4).toMatch(/Boundary\(clerk, "Clerk"/);
+  });
+});
+
+describe("BPMN, as it leaves the app", () => {
+  const T = validateTemplate(JSON.parse(readFileSync(new URL("../../../../templates/examples/methods/bpmn-refund.json", import.meta.url), "utf8")));
+  const cmds = emitTemplate(T, registry).cmds;
+
+  it("fills in what a sending event sends, and leaves what a catching one waits for in outline", () => {
+    const of = (kind: string, icon: string) => {
+      const one = emitTemplate(doc({ nodes: [{ id: "a", label: "", kind, icon }] }), registry).cmds;
+      return paths(one).filter((c) => c.transform && c.transform.scale < 2);
+    };
+    expect(of("bpmn-throw", "mail").every((c) => !!c.fill)).toBe(true);
+    expect(of("bpmn-catch", "mail").some((c) => !!c.fill)).toBe(false);
+  });
+
+  it("dashes the rings of an event that breaks nothing off", () => {
+    const dashed = (markers?: string[]) =>
+      paths(emitTemplate(doc({ nodes: [{ id: "a", label: "", kind: "bpmn-catch", icon: "clock", ...(markers ? { markers } : {}) }] }), registry).cmds).filter((c) => c.dash?.length).length;
+    expect(dashed()).toBe(0);
+    expect(dashed(["non-interrupting"])).toBeGreaterThan(0);
+  });
+
+  it("draws the event over its task, its name off the task", () => {
+    const task = T.nodes.find((n) => n.id === "check")!;
+    const event = T.nodes.find((n) => n.id === "late")!;
+    const at = (label: string) => texts(cmds).find((c) => c.text === label)!;
+    expect(cmds.indexOf(at("2 days"))).toBeGreaterThan(cmds.indexOf(at("Check the photos")));
+    // The word's baseline is under the task's foot, which is level with the event's middle.
+    const foot = at("Check the photos").y + (event.y + event.h / 2 - (task.y + task.h / 2)) - 12;
+    expect(at("2 days").y).toBeGreaterThan(foot);
+  });
+
+  it("Mermaid: its shapes, and a line from a task to the event on its edge", () => {
+    const out = renderTemplateToMermaid(T);
+    expect(out).toContain('late(("2 days"))');
+    expect(out).toContain('done((("Refunded")))');
+    expect(out).toContain('pay[["Pay back each item"]]');
+    expect(out).toContain("check -.- late");
+    expect(renderTemplateToC4Puml(T)).toContain('Rel(check, late, "")');
+    expect(renderTemplateToMermaid(doc({ nodes: [{ id: "g", label: "", kind: "bpmn-event-gateway" }] }))).toContain('g{"event"}');
   });
 });

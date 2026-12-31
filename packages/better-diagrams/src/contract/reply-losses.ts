@@ -104,12 +104,15 @@ export function sequenceReplyLosses(reply: unknown, { issues, sequence }: LlmSeq
     return n ? [`${count(n, what)} left out: what ${n === 1 ? "it belongs" : "they belong"} to isn't there.`] : [];
   };
   const values = (list: string, key: string) => found(issues, raw, list, key).map((f) => f.value);
+  const lives = [values("participants", "from").length, values("participants", "to").length] as const;
   return [
     ...(messages.length
       ? [`${count(messages.length, "message")} left out: there's no participant ${names(ends)} for ${messages.length === 1 ? "it" : "them"} to join.`]
       : []),
     ...(nowhere ? [`${count(nowhere, "message")} left out: ${nowhere === 1 ? "it has" : "they have"} no participant at either end.`] : []),
     ...drawnAs("participant", values("participants", "kind"), "a service", "kind"),
+    ...(lives[0] ? [`${count(lives[0], "participant")} there from the start: the message said to make ${lives[0] === 1 ? "it isn't one it is sent" : "them isn't one they are sent"}.`] : []),
+    ...(lives[1] ? [`${count(lives[1], "participant")} there to the end: the message said to end ${lives[1] === 1 ? "it isn't one of its own" : "them isn't one of their own"}.`] : []),
     ...drawnAs("message", values("messages", "style"), "a call", "style"),
     ...hung("activations", "activation", ["participant", "from"]),
     ...hung("fragments", "frame", ["from", "to"]),

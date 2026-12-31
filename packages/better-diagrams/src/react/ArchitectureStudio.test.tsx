@@ -3206,7 +3206,7 @@ describe("ArchitectureStudio", () => {
     const browserPicker = vi.spyOn(container.querySelector('input[type="file"][accept*=".sql"]') as HTMLInputElement, "click");
     await user.click(screen.getByRole("button", { name: "Import" }));
     expect(screen.getByRole("menuitem", { name: /^Open file…/ })).toHaveTextContent(
-      "A diagram .json is linked, so edits save to it. A .sql schema, dbt manifest or tracker CSV opens here",
+      "A diagram .json is linked, so edits save to it. Mermaid, PlantUML, BPMN, DBML, Prisma, SQL, dbt, a CSV of tasks or of people, or a Markdown page opens here",
     );
     // The host linked a diagram (or the person cancelled): nothing is read in.
     await user.click(screen.getByRole("menuitem", { name: /^Open file…/ }));

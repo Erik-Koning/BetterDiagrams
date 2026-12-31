@@ -13,7 +13,7 @@
  *                         "links": { "add": [{ "url": "https://…/pull/412", "label": "PR #412" }] } } },
  *     "heartbeat": ["build-ui"] }
  *
- * State only: values in `data`, a task's `stage` and `done`, a gate's `met`,
+ * State only: values in `data`, a task's `stage`, `done` and `progress`, a gate's `met`,
  * `links`. Geometry, ids, kinds, structure, settings and rules are not a
  * patch's to touch — a node patch naming anything else is refused whole. So
  * is one whose `expect` no longer holds (someone moved the node on), one that
@@ -32,7 +32,8 @@ import { stateValue, withStateValues, type StateEvent, type StatefulNode } from 
 import { validateGates } from "./gates";
 import { appendRootKey, documentSpans, rewriteValue } from "./json-text";
 import { personOnlyKeys, validateDataFields } from "./style-rules";
-import { taskStatesOf, type TaskStateDocument } from "./task-states";
+import { TASK_STAGES } from "./schema";
+import { DEFAULT_TASK_STATES, sameTaskStates, taskStatesOf, type TaskStateDocument } from "./task-states";
 
 /** What one node's state becomes. */
 export interface NodeStatePatch {
@@ -42,6 +43,8 @@ export interface NodeStatePatch {
   stage?: string | null;
   /** Finished, or not. */
   done?: boolean | null;
+  /** How far along a task is, 0 to 100; null takes it off. */
+  progress?: number | null;
   /** Values to set in `data`; null removes a key. */
   data?: Record<string, unknown>;
   /** Numbers to add to `data` values (absent counts as 0) — atomic, so concurrent retries never collide. */
@@ -83,7 +86,7 @@ export interface StatePatchOptions {
 
 /** The most a single value may weigh in the file, as JSON. */
 const MAX_VALUE_JSON = 4000;
-const NODE_PATCH_KEYS: ReadonlySet<string> = new Set(["expect", "stage", "done", "data", "increment", "gates", "links"]);
+const NODE_PATCH_KEYS: ReadonlySet<string> = new Set(["expect", "stage", "done", "progress", "data", "increment", "gates", "links"]);
 const PATCH_KEYS: ReadonlySet<string> = new Set(["by", "note", "nodes", "heartbeat"]);
 const FORBIDDEN_KEY = (k: string) => k === "__proto__" || k === "prototype" || k === "constructor";
 
@@ -149,7 +152,7 @@ export function applyStatePatch<D extends PatchableDoc>(doc: D, patchRaw: unknow
     }
     const stray = Object.keys(change).find((k) => !NODE_PATCH_KEYS.has(k));
     if (stray) {
-      refuse(`"${stray}" isn't state a patch may change; it changes expect, stage, done, data, increment, gates and links.`);
+      refuse(`"${stray}" isn't state a patch may change; it changes expect, stage, done, progress, data, increment, gates and links.`);
       continue;
     }
     const original = nodes[i]! as Record<string, unknown>;
@@ -167,19 +170,27 @@ export function applyStatePatch<D extends PatchableDoc>(doc: D, patchRaw: unknow
 
     const set: Record<string, unknown> = {};
     let problem = "";
-    if (change.stage !== undefined || change.done !== undefined) {
-      if (node.kind !== "task") problem = `"${id}" is a ${String(node.kind)}, and only a task has a stage or a check.`;
+    if (change.stage !== undefined || change.done !== undefined || change.progress !== undefined) {
+      if (node.kind !== "task") problem = `"${id}" is a ${String(node.kind)}, and only a task has a stage, a check or progress.`;
       else if (change.stage !== undefined) {
         const states = taskStatesOf(doc as unknown as TaskStateDocument, node as never);
         const want = change.stage === null ? states[0]! : String(change.stage);
         const at = states.indexOf(want);
-        if (at < 0) problem = `"${want}" isn't one of ${id}'s states (${states.join(", ")}).`;
+        // Work under way, as a plan with no states of its own says it (`TASK_STAGES`).
+        if (at < 0 && sameTaskStates(states, DEFAULT_TASK_STATES) && (TASK_STAGES as readonly string[]).includes(want)) {
+          set.stage = want;
+          set.done = null;
+        } else if (at < 0) problem = `"${want}" isn't one of ${id}'s states (${states.join(", ")}).`;
         else {
           set.stage = at > 0 && at < states.length - 1 ? want : null;
           set.done = at === states.length - 1 ? true : null;
         }
       }
       if (!problem && change.done !== undefined) set.done = change.done === true ? true : null;
+      if (!problem && change.progress !== undefined) {
+        if (change.progress !== null && !(typeof change.progress === "number" && change.progress >= 0 && change.progress <= 100)) problem = `"progress" is a number from 0 to 100, not ${json(change.progress)}.`;
+        else set.progress = change.progress === null ? null : Math.round(change.progress);
+      }
     }
     for (const [key, value] of Object.entries(isRecord(change.data) ? change.data : {})) {
       if (FORBIDDEN_KEY(key) || key.length > 64) problem ||= `"${key}" can't be a data key.`;

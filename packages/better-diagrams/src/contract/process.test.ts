@@ -10,6 +10,7 @@ import { arrangeBest, autoPlace, hasPlacement, polishLayout } from "./arrange";
 import { directedLayout } from "./directed";
 import { settleLines } from "./route-lines";
 import { captionSides } from "./captions";
+import { ALL_METHOD_KIND_IDS } from "./methods";
 import { hasLanes, laneLayout, lanesRun } from "./lanes";
 import { lintLayout } from "./layout-lint";
 import {
@@ -61,7 +62,7 @@ const centre = (t: DiagramTemplate, id: string) => {
 describe("the kinds a process is drawn with", () => {
   it("are node kinds, each with its shape and a size to start at", () => {
     for (const kind of [...PROCESS_KINDS, ...LANE_KINDS]) {
-      expect(NODE_KINDS, kind).toContain(kind);
+      expect([...NODE_KINDS, ...ALL_METHOD_KIND_IDS], kind).toContain(kind);
       expect(KIND_DEFAULT_SIZE[kind], kind).toBeDefined();
     }
     expect(KIND_SHAPES.subprocess).toBe("subroutine");
@@ -383,10 +384,11 @@ describe("swimlanes", () => {
     expect(x("review")).toBeLessThan(x("ok"));
     expect(x("ok")).toBeLessThan(x("revise"));
     expect(x("review")).toBeLessThan(x("revise"));
-    // It leaves and arrives by the sides that face each other across the lanes.
+    // It goes round over the answer that sent the work back, and crosses nothing.
     const back = edge(laid, "revise", "review");
-    expect(back.start?.side).toBe("bottom");
+    expect(back.start?.side).toBe("top");
     expect(back.end?.side).toBe("top");
+    expect(lintLayout(laid).counts["line-crossing"] ?? 0).toBe(0);
   });
 
   it("is how a document with lanes is arranged, whichever way of arranging it asks for", () => {
@@ -421,9 +423,8 @@ describe("swimlanes", () => {
       expect(boxes(best.template)).toEqual(boxes(autoLayout(t, { frames: "all" })));
       expect(best.report.counts["uneven-lanes"] ?? 0).toBe(0);
     }
-    // Neither of the two it chooses between elsewhere keeps lanes: placing from
-    // the graph stands them apart, and that is what it used to return.
-    expect(uneven(autoPlace(bare)).length).toBeGreaterThan(0);
+    // And so it is when one of the ways it chooses between elsewhere is asked for by name.
+    expect(uneven(autoPlace(bare))).toEqual([]);
     // Columns when the document says the process reads down, and nothing was placed.
     const down = arrangeBest({ ...bare, settings: { layout: { direction: "down" } } }).template;
     const lanes = LANES.map((id) => node(down, id));

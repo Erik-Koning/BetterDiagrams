@@ -5,8 +5,10 @@
  * the registry as a prop. A context keeps the alternative — stuffing a copy of
  * the registry into every node's `data` — out of the serialised document.
  */
+import type { BandChange } from "../contract/chart-edit";
+import type { ChartAt } from "../contract/charts";
 import type { NodeGate } from "../contract/gates";
-import type { Notation } from "../contract/schema";
+import type { LayoutEnds, Notation, LevelSide } from "../contract/schema";
 import type { CaptionSide } from "../contract/captions";
 import { createContext, useContext, type ReactNode } from "react";
 import { createRegistry } from "./create-registry";
@@ -55,6 +57,8 @@ export interface StudioContextValue {
    * filter — presentational only, so hiding badges can't touch what persists.
    */
   showTeams: boolean;
+  /** Mark lines with how many of their threats are open (`settings.threats`). Absent means they are. */
+  showThreats?: boolean;
   /**
    * Hang the assignees' name tabs under each task card — the document's
    * `settings.assignees` (or a read-only viewer's own say on it). Hidden, a
@@ -115,6 +119,12 @@ export interface StudioContextValue {
   focus: { id: string; depth: number } | null;
   /** Step one level into a node — the drill badge and double-click land here. */
   drillInto: (id: string, tip?: boolean) => void;
+  /** Draw an element open with its parts in it, or closed again as one box. */
+  toggleOpen: (id: string) => void;
+  /** Add, name, order or remove a chart's columns or rows; its boxes go along. */
+  changeChartBands: (chartId: string, which: "x" | "y", change: BandChange) => void;
+  /** Put a new box on a chart, worth this, ready to be named. */
+  addOnChart: (chartId: string, at: ChartAt, point: { x: number; y: number }) => void;
   /** Jump to the level that shows a node — a ghost's "go to definition". */
   navigateToNode: (id: string) => void;
   /**
@@ -153,6 +163,22 @@ export interface StudioContextValue {
    * of `names`, or one still to be named when there are none.
    */
   addMoreLike?: ((id: string, name: string, names: string[]) => void) | undefined;
+  /** Show everything on a crowded side of a level seen compact, or only what is joined most again. */
+  openLevelSide?: ((side: LevelSide, open: boolean) => void) | undefined;
+  /**
+   * What a topic of a mind map or a fishbone does for itself: takes a name, a
+   * key pressed while it is typed, and more like it. Absent where the canvas
+   * can't be edited.
+   */
+  topics?:
+    | {
+        rename: (id: string, label: string) => void;
+        named: (id: string, key: "enter" | "tab" | "shift-tab") => void;
+        more: (id: string, name: string, names: readonly string[]) => void;
+      }
+    | undefined;
+  /** Fold or unfold what is under a topic: in the document, or for a reader in what they see of it. */
+  foldTopic?: ((id: string) => void) | undefined;
   /**
    * Say something in the editor's status strip.
    *
@@ -195,6 +221,10 @@ export interface StudioContextValue {
   taskLabelOf?: (id: string) => string;
   /** Work past its date and unfinished — a task due, a milestone not reached. */
   overdueIds?: ReadonlySet<string>;
+  /** Laid out by date, under a ruler that says the year: a short card's dates can leave it out. */
+  ruled?: boolean;
+  /** On a roadmap, the dates a task gets where one or both of its sides were put (x, as the node's own is); null anywhere else. */
+  stretchDates?: (id: string, sides: { left?: number; right?: number }) => { date?: string; startDate?: string } | null;
   /** Today as `YYYY-MM-DD`, turning over at midnight — what a date chip is late against. */
   today?: string;
   /** Milestones reached: everything feeding them is done. */
@@ -227,6 +257,8 @@ export interface StudioContextValue {
    * `settings.notation`, "both" when it says nothing. See `NOTATIONS`.
    */
   notation: Notation;
+  /** Whether lines that meet one side of a box stand together, however wide it is: `settings.layout.ends`. */
+  sharedEnds?: LayoutEnds;
   /**
    * What the style rules (`settings.styleRules`, then the host's) add up to,
    * by document node id. Absent or missing an id: the node looks as it would.
@@ -249,6 +281,9 @@ const FALLBACK: StudioContextValue = {
   endZoneResize: () => {},
   focus: null,
   drillInto: () => {},
+  toggleOpen: () => {},
+  changeChartBands: () => {},
+  addOnChart: () => {},
   navigateToNode: () => {},
   childCounts: new Map(),
   renamingId: null,

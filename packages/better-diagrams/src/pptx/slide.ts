@@ -36,7 +36,7 @@ import { ASCENT, createKit, LINE, pieceOf, slideXml, titleEl, type CircleCmd, ty
 import { mapSegs, parsePath, segsBounds, type Pt, type Seg } from "./path";
 import { nearestSite, nodePreset, presetSites, presetTextRect, prstGeomXml, roundRectAdj, type Preset } from "./presets";
 import { txBody, type Para } from "./text";
-import { angle, EMU_PER_PT, esc, parseColor } from "./xml";
+import { EMU_PER_PT, parseColor } from "./xml";
 import type { Relationship } from "./package";
 
 export type { SlideFit, SlideLink } from "./kit";
@@ -131,7 +131,9 @@ export function buildSlide(input: SlideInput): BuiltSlide {
         ? { prst: "roundRect", adj: { adj: roundRectAdj(input.marketing ? input.radius : 9, box.width, box.height) } }
         : LANE_KINDS.includes(node.kind as string)
           ? { prst: "rect" }
-          : { prst: "roundRect", adj: { adj: roundRectAdj(input.groupRadius, box.width, box.height) } };
+          : def.frameOf && def.shape
+            ? nodePreset(node.kind as string, def.shape, box.width, box.height, input.groupRadius)
+            : { prst: "roundRect", adj: { adj: roundRectAdj(input.groupRadius, box.width, box.height) } };
     } else {
       preset = nodePreset(node.kind as string, def.shape, box.width, box.height, input.radius);
     }
@@ -310,10 +312,11 @@ export function buildSlide(input: SlideInput): BuiltSlide {
       return { body, extras: [...rest(), ...iconEls, captionEl] };
     }
 
-    // A card: one shape, its name and description its own text.
+    // A card: one shape, its name and description its own text. A topic out along a branch is set lighter.
+    const titleWeight = ((node as ViewNode).topic?.level ?? 0) > 1 ? 500 : 600;
     const paint = bodyPaint();
     const iconEls = icon(true);
-    const titleAt = cmds.flatMap((c, i) => (!used.has(i) && c.op === "text" && c.weight === 600 && pieceOf(c.text, node.label) ? [i] : []));
+    const titleAt = cmds.flatMap((c, i) => (!used.has(i) && c.op === "text" && c.weight === titleWeight && pieceOf(c.text, node.label) ? [i] : []));
     const titleCmds = titleAt.map((i) => cmds[i] as TextCmd).filter((c, _i, all) => c.size === all[0]!.size);
     titleCmds.forEach((c) => used.add(cmds.indexOf(c)));
     const afterTitle = titleAt.length ? Math.max(...titleAt) : -1;
@@ -349,13 +352,27 @@ export function buildSlide(input: SlideInput): BuiltSlide {
       paras.push({ runs: [runOf(desc, node.description)], align, spaceBefore: lastTitle ? len(Math.max(0, want - natural)) / EMU_PER_PT : 0 });
     }
     const firstText = title ?? desc;
+    // Centred words have their middle where the picture has it, the same room either side.
+    const reach = firstText && align === "ctr" ? Math.min(firstText.x - textLeft, textRight - firstText.x) : 0;
+    const [from, to] = reach > 0 ? [firstText!.x - reach, firstText!.x + reach] : [textLeft, textRight];
+    const lastText = desc ? (cmds[descAt[descAt.length - 1]!] as TextCmd) : lastTitle;
     const top = firstText ? firstText.y - textPx(firstText.size) * ASCENT - boxPx.y : 0;
+    const upright = { t: Math.max(0, top), b: 2 };
+    // With no other words in the box, its text keeps to its own middle: the
+    // slide's font may set it in fewer lines than the picture measured.
+    const alone = !cmds.some((c, i) => c.op === "text" && !titleAt.includes(i) && !descAt.includes(i));
+    if (alone && lastText) {
+      const middle = (top + lastText.y + textPx(lastText.size) * (LINE - ASCENT) - boxPx.y) / 2;
+      const half = Math.max(0, Math.min(middle, boxPx.height - middle));
+      upright.t = middle - half;
+      upright.b = boxPx.height - middle - half;
+    }
     const body = bodySp(
       paint,
       {
         paras,
-        inset: { l: textLeft - boxPx.x, t: Math.max(0, top), r: boxPx.x + boxPx.width - textRight, b: 2 },
-        anchor: firstText ? "t" : "ctr",
+        inset: { l: from - boxPx.x, r: boxPx.x + boxPx.width - to, ...upright },
+        anchor: alone || !firstText ? "ctr" : "t",
       },
     );
     return { body, extras: [...iconEls, ...rest()] };
@@ -397,6 +414,7 @@ export function buildSlide(input: SlideInput): BuiltSlide {
         }),
       );
     } else {
+      const preset = bodies.get(node.id)!.preset;
       const frameCmd = cmds[0]?.op === "path" ? (used.add(0), cmds[0] as PathCmd) : undefined;
       out.push(
         sp({
@@ -405,11 +423,16 @@ export function buildSlide(input: SlideInput): BuiltSlide {
           descr: node.description?.trim() || undefined,
           link,
           box,
-          geom: prstGeomXml(bodies.get(node.id)!.preset),
+          geom: preset.outline && frameCmd ? custGeom([{ segs: mapSegs(parsePath(frameCmd.d), P), fill: true }], box, true) : prstGeomXml(preset),
           fill: fillOf(frameCmd, box),
           line: lineOf(frameCmd),
         }),
       );
+      // PowerPoint's cube has its own edges; the icon in an open element's corner is one shape.
+      if (preset.prst === "cube" && cmds[1]?.op === "path") used.add(1);
+      const strokes = cmds.flatMap((c, i) => (c.op === "path" && c.transform ? [i] : []));
+      strokes.forEach((i) => used.add(i));
+      if (strokes.length) out.push(iconEl(strokes.map((i) => cmds[i] as PathCmd), `${name}: icon`, link));
     }
     cmds.forEach((c, i) => {
       if (!used.has(i)) out.push(decor(c, `${name}: ${c.op === "text" ? c.text : "detail"}`, link));
@@ -468,18 +491,14 @@ export function buildSlide(input: SlideInput): BuiltSlide {
     const id = newId();
     edgeShapes.set(edge.id, id);
     const label = (nid: string) => geometry.nodes.find((n) => n.node.id === nid)?.node.label.trim() || nid;
-    const geom =
-      g.prst === null
-        ? custGeom([{ segs: g.custom!, fill: false }], { x: g.x, y: g.y, w: g.w, h: g.h })
-        : prstGeomXml({ prst: g.prst, ...(g.adj ? { adj: g.adj } : {}) });
-    const xml =
-      `<p:cxnSp><p:nvCxnSpPr><p:cNvPr id="${id}" name="${esc(`${label(edge.source)} → ${label(edge.target)}`)}"${edge.label ? ` descr="${esc(edge.label)}"` : ""}/>` +
-      `<p:cNvCxnSpPr>${glue(edge.source, first?.p, "stCxn")}${glue(edge.target, lastSeg?.p, "endCxn")}</p:cNvCxnSpPr><p:nvPr/></p:nvCxnSpPr>` +
-      `<p:spPr><a:xfrm${g.rot ? ` rot="${angle(g.rot)}"` : ""}${g.flipH ? ' flipH="1"' : ""}${g.flipV ? ' flipV="1"' : ""}>` +
-      `<a:off x="${g.x}" y="${g.y}"/><a:ext cx="${Math.max(0, g.w)}" cy="${Math.max(0, g.h)}"/></a:xfrm>` +
-      geom +
-      lineOf(stroke ?? { stroke: "#64748b", strokeWidth: 1.8 }, 1, headXml + tailXml) +
-      "</p:spPr></p:cxnSp>";
+    const xml = kit.lineXml({
+      id,
+      name: `${label(edge.source)} → ${label(edge.target)}`,
+      descr: edge.label,
+      glue: glue(edge.source, first?.p, "stCxn") + glue(edge.target, lastSeg?.p, "endCxn"),
+      g,
+      line: lineOf(stroke ?? { stroke: "#64748b", strokeWidth: 1.8 }, 1, headXml + tailXml),
+    });
     const routeBox = segsBounds(route);
     const els: Array<El | null> = [{ xml, box: routeBox }];
 
@@ -602,6 +621,8 @@ export function buildSlide(input: SlideInput): BuiltSlide {
     ...zones,
     ...level(null),
     ...labelLayer,
+    // Column lineage runs over the tables: a line and its head a link, and one group of them all to move or delete.
+    group("Column lineage", [...byTag].flatMap(([id, cmds]) => (id.startsWith("lineage:") ? [group("Lineage", cmds.map((c, i) => decor(c, i ? "Head" : "Line")))] : []))),
     group("Legend", chromeAfter.map((c) => decor(c, c.op === "text" ? `Legend: ${c.text}` : "Legend"))),
     titleEl(kit, input.title, input.size, palette),
   ];

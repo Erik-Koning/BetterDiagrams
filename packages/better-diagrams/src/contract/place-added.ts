@@ -28,6 +28,9 @@
  */
 import { addConnected } from "./add-connected";
 import type { NodeInput } from "./edit";
+import { reattach } from "./attached";
+import { holdsTrees, treesAsBoxes } from "./outside";
+import { fitLanes, isLane } from "./lane-fit";
 import { placeUnpositioned } from "./layout";
 import type { DiagramEdge, DiagramNode, DiagramTemplate } from "./schema";
 
@@ -61,10 +64,16 @@ const ZONE_PAD = 24;
  */
 export function placeAdded(template: DiagramTemplate, ids: readonly string[], options: PlaceAddedOptions = {}): PlaceAddedResult {
   const known = new Map(template.nodes.map((n) => [n.id, n]));
-  const pending = new Set(ids.filter((id) => known.has(id) && !known.get(id)!.locked && !known.get(id)!.outside));
+  const pending = new Set(ids.filter((id) => known.has(id) && !known.get(id)!.locked && !known.get(id)!.outside && !known.get(id)!.attached && !known.get(id)!.at));
   const beside: string[] = [];
   const stacked: string[] = [];
   if (!pending.size) return { template, beside, stacked };
+  if (holdsTrees(template)) {
+    // A new mind map or fishbone is placed whole, and one that is there is one box in the way.
+    let done: PlaceAddedResult = { template, beside, stacked };
+    const placed = treesAsBoxes(template, (doc) => (done = placeAdded(doc, ids, options)).template, options.containerKinds);
+    return { ...done, template: placed };
+  }
 
   const depthOf = (id: string): number => {
     let depth = 0;
@@ -102,7 +111,10 @@ export function placeAdded(template: DiagramTemplate, ids: readonly string[], op
       }
     }
   }
-  return { template: doc, beside, stacked };
+  // A step that is new to a lane leaves the pool's lanes even.
+  const laned = beside.filter((id) => isLane(known.get(known.get(id)?.parentId ?? "")));
+  if (laned.length) doc = fitLanes(doc, { containerKinds: options.containerKinds, frames: "all", touching: new Set(laned) });
+  return { template: reattach(doc), beside, stacked };
 }
 
 /** `doc` with the box `id` placed beside a box in place that it's wired to; null when there's none. */
@@ -117,7 +129,7 @@ function placeBeside(
   const parent = self.parentId ?? null;
   const inPlace = (other: string) => {
     const n = byId.get(other);
-    return !!n && !n.outside && other !== id && !pending.has(other) && (n.parentId ?? null) === parent;
+    return !!n && !n.outside && !n.attached && other !== id && !pending.has(other) && (n.parentId ?? null) === parent;
   };
   // What leads into it first: a flow reads forward, so a box goes after what it follows.
   const wired = (e: DiagramEdge) => e.source !== e.target;

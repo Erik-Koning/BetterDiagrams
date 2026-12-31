@@ -10,7 +10,9 @@
  * Opened off the canvas's edge, it brings itself into view.
  */
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { flushSync } from "react-dom";
 import { useReactFlow } from "@xyflow/react";
+import { isGlobalChord } from "../keys";
 import { bringIntoView } from "./into-view";
 
 export function InlineEdit({
@@ -66,6 +68,8 @@ export function InlineEdit({
     onDoubleClick: (event: { stopPropagation: () => void }) => event.stopPropagation(),
     onContextMenu: (event: { stopPropagation: () => void }) => event.stopPropagation(),
     onKeyDown: (event: ReactKeyboardEvent) => {
+      // ⌘S takes the text with it, and is not this field's key to keep.
+      if (isGlobalChord(event.nativeEvent)) return flushSync(() => finish(true));
       event.stopPropagation();
       if (event.nativeEvent.isComposing) return;
       if (event.key === "Escape") {

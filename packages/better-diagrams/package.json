@@ -90,6 +90,16 @@
         "default": "./dist/pptx.cjs"
       }
     },
+    "./formats": {
+      "import": {
+        "types": "./dist/formats.d.ts",
+        "default": "./dist/formats.js"
+      },
+      "require": {
+        "types": "./dist/formats.d.cts",
+        "default": "./dist/formats.cjs"
+      }
+    },
     "./styles.css": "./dist/better-diagrams.css",
     "./schema.json": "./dist/schema.json",
     "./package.json": "./package.json"
@@ -110,6 +120,9 @@
       ],
       "pptx": [
         "./dist/pptx.d.ts"
+      ],
+      "formats": [
+        "./dist/formats.d.ts"
       ]
     }
   },
@@ -130,7 +143,7 @@
   },
   "scripts": {
     "build": "tsc -p tsconfig.build.json && vite build && npm run build:dts-cts && npm run build:schema",
-    "build:dts-cts": "node -e \"for (const f of ['better-diagrams','contract','contract-folder-node','server','disk','pptx']) require('fs').copyFileSync('dist/'+f+'.d.ts','dist/'+f+'.d.cts')\"",
+    "build:dts-cts": "node -e \"for (const f of ['better-diagrams','contract','contract-folder-node','server','disk','pptx','formats']) require('fs').copyFileSync('dist/'+f+'.d.ts','dist/'+f+'.d.cts')\"",
     "build:schema": "node scripts/write-json-schema.mjs",
     "build:explorer": "node scripts/build-explorer-runtime.mjs",
     "api:check": "node scripts/api-report.mjs --check",

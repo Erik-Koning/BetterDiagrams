@@ -1,0 +1,27 @@
+@startuml
+hide empty description
+left to right direction
+[*] -> Draft
+state "Waiting for review" as Review #LightYellow
+state Published : seen by everybody
+Draft --> Review : send
+Review -left-> Draft : changes asked for
+state c <<choice>>
+Review -[#blue]-> c
+c --> Published : [approved]
+c --> Dropped : [refused]
+Dropped --> [*]
+state Published {
+  [*] --> Live
+  Live --> Quiet : after a year
+  Quiet --> Live : read again
+  --
+  [*] --> Counting
+}
+Published --> Published[H]
+Draft : being written
+note right of Review
+  Two people
+  look at it
+end note
+@enduml

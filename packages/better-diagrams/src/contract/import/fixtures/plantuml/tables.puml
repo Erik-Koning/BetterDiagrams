@@ -1,0 +1,19 @@
+@startuml
+!define primary_key(x) <b><u>x</u></b>
+hide circle
+skinparam linetype ortho
+entity "Member" as member {
+  * member_id : number <<generated>>
+  --
+  * full name : varchar(80, 2)
+  joined on : timestamp with time zone
+}
+entity loan {
+  *loan_id : number
+  --
+  *member_id : number <<FK>>
+  returned : date
+}
+member ||..o{ loan : borrows
+loan }|--|| branch
+@enduml

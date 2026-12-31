@@ -9,8 +9,8 @@
       "description": "",
       "parentId": null,
       "zoneId": null,
-      "x": 0,
-      "y": 112,
+      "x": 45,
+      "y": 171,
       "w": 48,
       "h": 48,
       "fontSize": 13
@@ -23,8 +23,8 @@
       "description": "",
       "parentId": null,
       "zoneId": null,
-      "x": 0,
-      "y": 208,
+      "x": 45,
+      "y": 342,
       "w": 48,
       "h": 48,
       "fontSize": 13
@@ -37,10 +37,10 @@
       "description": "",
       "parentId": null,
       "zoneId": null,
-      "x": 138,
-      "y": 0,
-      "w": 1028,
-      "h": 388,
+      "x": 213,
+      "y": 40,
+      "w": 720,
+      "h": 404,
       "fontSize": 13
     },
     {
@@ -51,8 +51,8 @@
       "description": "",
       "parentId": "lib",
       "zoneId": null,
-      "x": 382,
-      "y": 52,
+      "x": 36,
+      "y": 170,
       "w": 264,
       "h": 84,
       "fontSize": 13
@@ -65,8 +65,8 @@
       "description": "",
       "parentId": "lib",
       "zoneId": null,
-      "x": 382,
-      "y": 164,
+      "x": 36,
+      "y": 56,
       "w": 264,
       "h": 84,
       "fontSize": 13
@@ -79,8 +79,8 @@
       "description": "",
       "parentId": "lib",
       "zoneId": null,
-      "x": 28,
-      "y": 164,
+      "x": 420,
+      "y": 56,
       "w": 264,
       "h": 84,
       "fontSize": 13
@@ -93,8 +93,8 @@
       "description": "",
       "parentId": "lib",
       "zoneId": null,
-      "x": 736,
-      "y": 164,
+      "x": 420,
+      "y": 170,
       "w": 264,
       "h": 84,
       "fontSize": 13
@@ -107,8 +107,8 @@
       "description": "",
       "parentId": "lib",
       "zoneId": null,
-      "x": 382,
-      "y": 276,
+      "x": 36,
+      "y": 284,
       "w": 264,
       "h": 84,
       "fontSize": 13
@@ -126,7 +126,6 @@
       "direction": "none",
       "start": {
         "side": "right",
-        "t": 0.292,
         "auto": true
       },
       "end": {
@@ -145,20 +144,12 @@
       "direction": "none",
       "start": {
         "side": "right",
-        "t": 0.708,
         "auto": true
       },
       "end": {
         "side": "left",
-        "t": 0.262,
         "auto": true
-      },
-      "points": [
-        [
-          456,
-          138
-        ]
-      ]
+      }
     },
     {
       "id": "e2",
@@ -176,20 +167,14 @@
       "end": {
         "side": "left",
         "auto": true
-      },
-      "points": [
-        [
-          277,
-          314
-        ]
-      ]
+      }
     },
     {
       "id": "e3",
       "source": "borrow",
       "target": "signin",
       "label": "«include»",
-      "labelT": 0.5,
+      "labelT": 0.45,
       "style": "dashed",
       "color": "slate",
       "relation": "uml-include",
@@ -200,7 +185,6 @@
       },
       "end": {
         "side": "left",
-        "t": 0.262,
         "auto": true
       }
     },
@@ -209,7 +193,7 @@
       "source": "renew",
       "target": "signin",
       "label": "«include»",
-      "labelT": 0.5,
+      "labelT": 0.3,
       "style": "dashed",
       "color": "slate",
       "relation": "uml-include",
@@ -239,7 +223,6 @@
       },
       "end": {
         "side": "left",
-        "t": 0.738,
         "auto": true
       }
     },
@@ -248,17 +231,17 @@
       "source": "fine",
       "target": "renew",
       "label": "«extend»",
-      "labelT": 0.5,
+      "labelT": 0.6,
       "style": "dashed",
       "color": "slate",
       "relation": "uml-extend",
       "endHead": "open",
       "start": {
-        "side": "right",
+        "side": "left",
         "auto": true
       },
       "end": {
-        "side": "left",
+        "side": "right",
         "auto": true
       }
     }

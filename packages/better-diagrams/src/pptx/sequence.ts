@@ -16,13 +16,18 @@
  *     a reply dotted with the open head; a message to itself an elbow out
  *     and back; a lost or found one ends or starts in its dot; its label,
  *     protocol and date text boxes where the picture set them;
+ *   - a participant made part way has its column's header there, and one that
+ *     ends has its cross, grouped with it;
+ *   - a reference to another sequence is a rectangle holding its name, with
+ *     `ref` in its corner;
  *   - a fragment is its frame, its operator tab and its guards, grouped;
  *   - a note is a snipped-corner rectangle holding its text.
  *
  * The picture draws no participant boxes along the bottom, and neither does
  * the slide.
  */
-import type { SequenceTemplate } from "../contract/sequence";
+import type { SeqMessage, SequenceTemplate } from "../contract/sequence";
+import { messageCount } from "../contract/sequence-rows";
 import { DARK_EXPORT_PALETTE, emitOptions, makeSkin, type DrawCmd, type ExportPalette } from "../react/draw";
 import { emitSequence } from "../react/sequence-draw";
 import { resolveStudioMode } from "../react/theme";
@@ -33,7 +38,10 @@ import { ASCENT, createKit, LINE, pieceOf, slideXml, titleEl, type El, type Path
 import { mapSegs, parsePath, segsBounds, type Pt, type Seg } from "./path";
 import { prstGeomXml, roundRectAdj } from "./presets";
 import { txBody, type Para } from "./text";
-import { angle, EMU_PER_PT, esc, parseColor, type Rgba } from "./xml";
+import { EMU_PER_PT, parseColor, type Rgba } from "./xml";
+
+/** The first line of what a message says. */
+const firstWords = (cmds: readonly DrawCmd[]) => cmds.find((c): c is TextCmd => c.op === "text");
 
 /** What the tests read: the bytes, the slide's number, and its maps from element to shape. */
 export interface BuiltSequenceDeck {
@@ -58,7 +66,7 @@ export function buildSequenceDeck(template: SequenceTemplate, paletteOverride: P
   const emitted = emitSequence(bare, palette, emitOptions({ mode, gradients: options.gradients }));
   const size = deckSize([emitted]);
   const kit = createKit(fitFor(emitted, size), palette);
-  const { X, Y, P, len, textPx, fillOf, lineOf, shadowOf, sp, group, runOf, decor } = kit;
+  const { X, Y, P, len, textPx, fillOf, lineOf, shadowOf, sp, group, runOf, textBox, decor } = kit;
   const rootName = String(template.meta?.title ?? "").trim() || "Sequence diagram";
   const first = options.titleSlide === false ? 1 : 2;
 
@@ -161,6 +169,8 @@ export function buildSequenceDeck(template: SequenceTemplate, paletteOverride: P
         ]),
       );
     }
+    // The cross it ends at.
+    for (const c of groups.get(`ending:${p.id}`) ?? []) els.push(decor(c, `${name}: ends`));
     return group(`Participant: ${name}`, els);
   });
 
@@ -200,11 +210,41 @@ export function buildSequenceDeck(template: SequenceTemplate, paletteOverride: P
     });
   });
 
+  // ── References: a rectangle holding the other sequence's name ──
+  const reference = (m: SeqMessage, cmds: DrawCmd[]): El | null => {
+    const [coat, paint, tab] = cmds.filter((c): c is PathCmd => c.op === "path");
+    if (!coat || !paint) return null;
+    const { px, box } = boundsOf(coat);
+    const said = cmds.filter((c): c is TextCmd => c.op === "text");
+    const words = said.filter((c) => c.anchor === "middle");
+    const name = m.label.trim();
+    const head = words[0];
+    return group(`Reference: ${name || m.id}`, [
+      sp({
+        name: name || "Reference",
+        descr: m.url,
+        box,
+        geom: prstGeomXml({ prst: "roundRect", adj: { adj: roundRectAdj(4, px.w, px.h) } }),
+        fill: fillOf(paint, box, opaqueOf(coat)),
+        line: lineOf(paint),
+        text: txBody(head ? [{ align: "ctr", runs: [runOf(head, words.map((w) => w.text).join(" "))] }] : [], {
+          wrap: true,
+          inset: { l: len(10), t: len(Math.max(0, head ? head.y - textPx(head.size) * ASCENT - px.y : 0)), r: len(10), b: 0 },
+          anchor: "t",
+          autofit: "norm",
+        }),
+      }),
+      tab ? decor(tab, "ref") : null,
+      ...said.filter((c) => c.anchor !== "middle").map((c) => decor(c, `Reference: ${c.text}`)),
+    ]);
+  };
+
   // ── Messages: an arrow each, in its style, with its words ──
   const messageShapes = new Map<string, number>();
   const msgById = new Map(template.messages.map((m) => [m.id, m]));
   const messages = byKind("message:").map(({ id, cmds }) => {
     const m = msgById.get(id);
+    if (m?.style === "ref") return reference(m, cmds);
     const lineAt = cmds.findIndex((c) => c.op === "path");
     const line = lineAt >= 0 ? (cmds[lineAt] as PathCmd) : undefined;
     const label = m?.label.trim() || "";
@@ -230,20 +270,22 @@ export function buildSequenceDeck(template: SequenceTemplate, paletteOverride: P
       const cid = kit.newId();
       messageShapes.set(id, cid);
       const head = HEAD[m?.style ?? "sync"] ?? "triangle";
-      const geom =
-        g.prst === null
-          ? kit.custGeom([{ segs: g.custom!, fill: false }], { x: g.x, y: g.y, w: g.w, h: g.h })
-          : prstGeomXml({ prst: g.prst, ...(g.adj ? { adj: g.adj } : {}) });
       els.push({
-        xml:
-          `<p:cxnSp><p:nvCxnSpPr><p:cNvPr id="${cid}" name="${esc(`${from} → ${to}`)}"${label ? ` descr="${esc(label)}"` : ""}/><p:cNvCxnSpPr/><p:nvPr/></p:nvCxnSpPr>` +
-          `<p:spPr><a:xfrm${g.rot ? ` rot="${angle(g.rot)}"` : ""}${g.flipH ? ' flipH="1"' : ""}${g.flipV ? ' flipV="1"' : ""}>` +
-          `<a:off x="${g.x}" y="${g.y}"/><a:ext cx="${Math.max(0, g.w)}" cy="${Math.max(0, g.h)}"/></a:xfrm>` +
-          geom +
-          lineOf(line, 1, `<a:headEnd type="none"/><a:tailEnd type="${head}" w="lg" len="lg"/>`) +
-          "</p:spPr></p:cxnSp>",
+        xml: kit.lineXml({
+          id: cid,
+          name: `${from} → ${to}`,
+          descr: label,
+          g,
+          line: lineOf(line, 1, `<a:headEnd type="none"/><a:tailEnd type="${head}" w="lg" len="lg"/>`),
+        }),
         box: segsBounds(mapSegs(route, P)),
       });
+    }
+    // Its words are one box to type in, in however many lines they are written.
+    const words = cmds.flatMap((c, i) => (c.op === "text" && c.anchor === "middle" && c.size === firstWords(cmds)?.size && !c.alpha ? [i] : []));
+    if (words.length > 1) {
+      words.forEach((i) => used.add(i));
+      els.push(textBox(words.map((i) => cmds[i] as TextCmd), `Message: ${label}`));
     }
     cmds.forEach((c, i) => {
       if (!used.has(i)) els.push(decor(c, c.op === "text" ? `Message: ${c.text}` : c.op === "circle" ? (m?.from === null ? "Found" : "Lost") : "Message"));
@@ -270,7 +312,7 @@ export function buildSequenceDeck(template: SequenceTemplate, paletteOverride: P
         subtitle: metaDescription(template.meta),
         facts: [
           `${template.participants.length} participant${template.participants.length === 1 ? "" : "s"}`,
-          `${template.messages.length} message${template.messages.length === 1 ? "" : "s"}`,
+          `${messageCount(template)} message${messageCount(template) === 1 ? "" : "s"}`,
           ...(template.meta?.versionTag ? [String(template.meta.versionTag)] : []),
         ],
         contents: [{ label: rootName, depth: 0, slide: first }],

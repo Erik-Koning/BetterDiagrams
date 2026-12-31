@@ -13,6 +13,8 @@
  */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { hotspotHeadline, hotspotValue, isHotspotNumberEditable, type HotspotArrows, type HotspotOrder, type HotspotRow, type HotspotView } from "../contract/hotspots";
+import { numberText, togetherWord } from "../contract/numbers";
+import type { PartsTogether } from "../contract/schema";
 import { UiIcon } from "./ui-icons";
 
 export interface HotspotsViewProps {
@@ -23,6 +25,9 @@ export interface HotspotsViewProps {
   onLowIsWorse: (low: boolean) => void;
   onArrows: (arrows: HotspotArrows | undefined) => void;
   onOrder: (order: HotspotOrder) => void;
+  onTogether: (together: PartsTogether) => void;
+  /** Whether the diagram is shaded by the number in use, and the switch for it. Absent, it can't be. */
+  shaded?: { on: boolean; onChange: (on: boolean) => void };
   /** Back to the diagram, at this element. */
   onShow: (id: string) => void;
   /** The level inside this element. */
@@ -31,6 +36,8 @@ export interface HotspotsViewProps {
   onSetValue?: (id: string, value: number | undefined) => void;
   /** A new number to compare by; false when it couldn't be made. */
   onAddNumber?: (name: string) => boolean;
+  /** Numbers from a spreadsheet: picked as a file, or pasted here. Absent, no button for it. */
+  onBringNumbers?: { pick: () => void; paste: (text: string) => boolean };
   /** Absent, no Download button. */
   onDownload?: () => void;
 }
@@ -60,8 +67,8 @@ function typedNumber(text: string): number | undefined | null {
   return Number.isFinite(n) ? n : null;
 }
 
-function ValueInput({ row, label, onSet }: { row: HotspotRow; label: string; onSet: (value: number | undefined) => void }) {
-  const stored = row.value === undefined ? "" : String(row.value);
+function ValueInput({ row, label, made, onSet }: { row: HotspotRow; label: string; /** What its parts make together, where the value is theirs. */ made: string | undefined; onSet: (value: number | undefined) => void }) {
+  const stored = row.value === undefined || row.of !== undefined ? "" : String(row.value);
   const [draft, setDraft] = useState<string | null>(null);
   const text = draft ?? stored;
   const bad = typedNumber(text) === null;
@@ -69,17 +76,17 @@ function ValueInput({ row, label, onSet }: { row: HotspotRow; label: string; onS
     if (draft === null) return;
     const next = typedNumber(draft);
     setDraft(null);
-    if (next !== null && next !== row.value) onSet(next);
+    if (next !== null && next !== (row.of === undefined ? row.value : undefined)) onSet(next);
   };
   return (
     <input
       className="as-hotspots__input"
       inputMode="decimal"
       value={text}
-      placeholder="–"
+      placeholder={made ?? "–"}
       aria-label={`${label} of ${row.label}`}
       aria-invalid={bad || undefined}
-      title={bad ? "Not a number" : undefined}
+      title={bad ? "Not a number" : made !== undefined ? "Its parts' together. Type one to give it its own" : undefined}
       onFocus={(event) => event.currentTarget.select()}
       onChange={(event) => setDraft(event.target.value)}
       onBlur={commit}
@@ -98,7 +105,7 @@ function ValueInput({ row, label, onSet }: { row: HotspotRow; label: string; onS
   );
 }
 
-export function HotspotsView({ view, arrows, onNumber, onLowIsWorse, onArrows, onOrder, onShow, onInside, onSetValue, onAddNumber, onDownload }: HotspotsViewProps) {
+export function HotspotsView({ view, arrows, onNumber, onLowIsWorse, onArrows, onOrder, onTogether, shaded, onShow, onInside, onSetValue, onAddNumber, onBringNumbers, onDownload }: HotspotsViewProps) {
   const { number } = view;
   const [pointed, setPointed] = useState<string | null>(null);
   const [picked, setPicked] = useState<string | null>(null);
@@ -125,12 +132,14 @@ export function HotspotsView({ view, arrows, onNumber, onLowIsWorse, onArrows, o
 
   const editable = !!onSetValue && isHotspotNumberEditable(number);
   const missing = view.rows.filter((r) => r.value === undefined).length;
+  const made = view.rows.filter((r) => r.of !== undefined).length;
   const headline = hotspotHeadline(view);
   const name = number.label;
   const barOf = (value: number | undefined) => (value === undefined || view.maxValue <= 0 ? 0 : (Math.max(0, value) / view.maxValue) * 100);
   const through = active ? active.reach.slice(active.direct.length) : [];
   const notes = [
-    missing && missing < view.rows.length ? `${missing} of ${view.rows.length} have no number yet` : "",
+    missing && missing < view.rows.length ? `${missing} of ${view.rows.length} ${missing === 1 ? "has" : "have"} no number yet` : "",
+    made ? `${made} without one of ${made === 1 ? "its" : "their"} own ${made === 1 ? "shows its" : "show their"} parts' ${togetherWord(view.together)}` : "",
     view.finished ? `${view.finished} finished left out` : "",
     all.length > ROW_CAP ? `the first ${ROW_CAP} of ${all.length} shown` : "",
   ].filter(Boolean);
@@ -148,7 +157,16 @@ export function HotspotsView({ view, arrows, onNumber, onLowIsWorse, onArrows, o
   };
 
   return (
-    <div className="as-hotspots" role="region" aria-label="Hotspots">
+    <div
+      className="as-hotspots"
+      role="region"
+      aria-label="Hotspots"
+      onPaste={(event) => {
+        // A table, not a value: several cells copied from a spreadsheet.
+        const text = event.clipboardData.getData("text/plain");
+        if (/[\n\t]./.test(text.trim()) && onBringNumbers?.paste(text)) event.preventDefault();
+      }}
+    >
       <div className="as-hotspots__bar">
         <label className="as-hotspots__field">
           Compare by
@@ -207,6 +225,15 @@ export function HotspotsView({ view, arrows, onNumber, onLowIsWorse, onArrows, o
             <option value="low">low</option>
           </select>
         </label>
+        {made ? (
+          <label className="as-hotspots__field" title="What an element with no number of its own shows: its parts' numbers added up, or their average, for a share or an age">
+            Its parts are
+            <select className="as-select" value={view.together} onChange={(event) => onTogether(event.target.value as PartsTogether)}>
+              <option value="total">added up</option>
+              <option value="average">averaged</option>
+            </select>
+          </label>
+        ) : null}
         {view.arrows || arrows ? (
           <label className="as-hotspots__field" title="Who relies on whom: “Orders → Database” says Orders uses the database, “Design → Build” says Build comes after Design">
             An arrow points to
@@ -219,11 +246,24 @@ export function HotspotsView({ view, arrows, onNumber, onLowIsWorse, onArrows, o
             </select>
           </label>
         ) : null}
-        {onDownload ? (
-          <button type="button" className="as-btn" disabled={!view.rows.length} onClick={onDownload}>
-            Download CSV
-          </button>
+        {shaded ? (
+          <label className="as-hotspots__field as-check" title={`Shade each box of the diagram by its ${name}, the worse the darker, with a key: on the canvas and in every picture`}>
+            <input type="checkbox" checked={shaded.on} onChange={(event) => shaded.onChange(event.target.checked)} />
+            Shade the diagram
+          </label>
         ) : null}
+        <span className="as-hotspots__field">
+          {onBringNumbers ? (
+            <button type="button" className="as-btn" title="Numbers from a spreadsheet: a row for each element, by its id or name. You see what matches before anything changes. A copied table can be pasted here too" onClick={onBringNumbers.pick}>
+              From a CSV…
+            </button>
+          ) : null}
+          {onDownload ? (
+            <button type="button" className="as-btn" disabled={!view.rows.length} onClick={onDownload}>
+              Download CSV
+            </button>
+          ) : null}
+        </span>
       </div>
 
       <p className="as-hotspots__headline" role="status">
@@ -249,7 +289,7 @@ export function HotspotsView({ view, arrows, onNumber, onLowIsWorse, onArrows, o
 
       {rows.length ? (
         <div className="as-hotspots__scroll">
-          <table className="as-hotspots__table">
+          <table className={`as-hotspots__table${made ? " as-hotspots__table--made" : ""}`}>
             <thead>
               <tr>
                 <th className="as-hotspots__arcshead" aria-hidden />
@@ -316,10 +356,15 @@ export function HotspotsView({ view, arrows, onNumber, onLowIsWorse, onArrows, o
                       <span className="as-hotspots__fill" style={{ width: `${barOf(row.value)}%` }} />
                     </span>
                     {editable ? (
-                      <ValueInput row={row} label={name} onSet={(value) => onSetValue(row.id, value)} />
+                      <ValueInput row={row} label={name} made={row.of === undefined ? undefined : numberText(row.value!, number.unit)} onSet={(value) => onSetValue(row.id, value)} />
                     ) : (
                       <span className="as-hotspots__count">{row.value === undefined ? "–" : hotspotValue(number, row.value)}</span>
                     )}
+                    {row.of !== undefined ? (
+                      <span className="as-hotspots__of" title={`The ${togetherWord(view.together)} of the ${row.of} ${row.of === 1 ? "part" : "parts"} inside that ${row.of === 1 ? "has" : "have"} one`}>
+                        {togetherWord(view.together)} of {row.of}
+                      </span>
+                    ) : null}
                   </td>
                   <td className="as-hotspots__acts">
                     <button type="button" className="as-btn" title={`Show ${row.label} in the diagram`} aria-label={`Show ${row.label} in the diagram`} onClick={() => onShow(row.id)}>

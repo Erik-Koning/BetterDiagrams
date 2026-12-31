@@ -1,0 +1,20 @@
+---
+title: Clinic example
+---
+erDiagram
+    "This ❤ Unicode" ||--o{ "This **is** _Markdown_" : "label with spaces"
+    DOCTOR |o--o| CLINIC : "works at"
+    PATIENT ||--|| RECORD : "has"
+    PATIENT }o--o{ APPOINTMENT : books
+    CLINIC }|--|{ ROOM : contains
+    ROOM }|..|{ EQUIPMENT : uses
+    ROOM |o..o| PARKING : near
+    DOCTOR }o..o| NURSE : "supervises"
+    DOCTOR one or zero to one or more NURSE : supervises
+    DOCTOR zero or one optionally to zero or more CLINIC : works
+    DOCTOR zero or many to 0+ PATIENT : sees
+    DOCTOR many(0) to many(1) ROOM : uses
+    DOCTOR 1+ optionally to 1 EQUIPMENT : operates
+    DOCTOR only one to 1 RECORD : signs
+    DOCTOR 1 to 0+ APPOINTMENT : holds
+    DOCTOR many(1) optionally to zero or more PARKING : parks

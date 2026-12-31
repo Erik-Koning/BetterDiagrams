@@ -62,9 +62,10 @@ export function buildZip(entries: ZipEntry[]): Blob {
 
 /**
  * The same archive as bytes, synchronously — for a format that IS a zip (a
- * .pptx is one) and hands its caller bytes rather than a download.
+ * .pptx is one) and hands its caller bytes rather than a download. `deflate`
+ * (raw DEFLATE, which this module doesn't carry) makes it a smaller one.
  */
-export function zipBytes(entries: ZipEntry[]): Uint8Array<ArrayBuffer> {
+export function zipBytes(entries: ZipEntry[], deflate?: (data: Uint8Array) => Uint8Array): Uint8Array<ArrayBuffer> {
   const encoder = new TextEncoder();
   const parts: Uint8Array[] = [];
   let offset = 0;
@@ -79,6 +80,8 @@ export function zipBytes(entries: ZipEntry[]): Uint8Array<ArrayBuffer> {
   for (const { name, data } of entries) {
     const nameBytes = encoder.encode(name);
     const crc = crc32(data);
+    const packed = deflate?.(data) ?? data;
+    const method = deflate ? 8 : 0;
     const localOffset = offset;
 
     // Local file header.
@@ -87,17 +90,17 @@ export function zipBytes(entries: ZipEntry[]): Uint8Array<ArrayBuffer> {
     lv.setUint32(0, 0x04034b50, true);
     lv.setUint16(4, 20, true); // version needed
     lv.setUint16(6, FLAG_UTF8, true); // flags
-    lv.setUint16(8, 0, true); // method: store
+    lv.setUint16(8, method, true); // store, or deflate
     lv.setUint16(10, DOS_TIME, true);
     lv.setUint16(12, DOS_DATE, true);
     lv.setUint32(14, crc, true);
-    lv.setUint32(18, data.length, true); // compressed = uncompressed (store)
+    lv.setUint32(18, packed.length, true); // as stored
     lv.setUint32(22, data.length, true);
     lv.setUint16(26, nameBytes.length, true);
     lv.setUint16(28, 0, true); // extra length
     local.set(nameBytes, 30);
     push(local);
-    push(data);
+    push(packed);
 
     // Matching central-directory record, emitted after all the data.
     const record = new Uint8Array(46 + nameBytes.length);
@@ -106,11 +109,11 @@ export function zipBytes(entries: ZipEntry[]): Uint8Array<ArrayBuffer> {
     cv.setUint16(4, 20, true); // version made by
     cv.setUint16(6, 20, true); // version needed
     cv.setUint16(8, FLAG_UTF8, true); // flags
-    cv.setUint16(10, 0, true); // method: store
+    cv.setUint16(10, method, true);
     cv.setUint16(12, DOS_TIME, true);
     cv.setUint16(14, DOS_DATE, true);
     cv.setUint32(16, crc, true);
-    cv.setUint32(20, data.length, true);
+    cv.setUint32(20, packed.length, true);
     cv.setUint32(24, data.length, true);
     cv.setUint16(28, nameBytes.length, true);
     // Extra, comment, disk, internal attrs, external attrs: all zero.

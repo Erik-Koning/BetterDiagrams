@@ -1,6 +1,6 @@
 ---
 name: better-diagrams
-description: Draws and edits diagrams as JSON files the person can open, drag around and keep in git. Use when the user wants a diagram of code, a system, a database schema, a process, a plan or a sequence of calls (architecture, C4, ERD, flow chart, swimlanes, roadmap, UML, IDEF0, ArchiMate, threat model), or a change to an existing Better Diagrams .json file.
+description: Draws and edits diagrams as JSON files the person can open, drag around and keep in git. Use when the user wants a diagram of code, a system, a database schema, a process, a plan or a sequence of calls (architecture, C4, ERD, flow chart, swimlanes, roadmap, BPMN, UML, IDEF0, ArchiMate, threat model, journey map, service blueprint, two-by-two, Wardley map, mind map, fishbone), a change to an existing Better Diagrams .json file, or one turned into or out of Mermaid, PlantUML, BPMN, DBML, Prisma or SQL.
 ---
 
 # Better Diagrams
@@ -31,10 +31,18 @@ to respond with JSON, write that JSON to the diagram's file.
 - `bd prompt` covers architecture, C4, data models, processes and state machines; `bd prompt tasks`
   a plan of tasks; `bd prompt sequence` calls over time.
 - `--clouds aws,azure,gcp` adds those clouds' components.
-- `--methods idef0,archimate` adds a notation's elements. `--methods list` is refused with the names
+- `--methods bpmn,archimate` adds a notation's elements: use it whenever the person names one. `--methods list` is refused with the names
   there are.
 
 ## 2. Find out what is true
+
+**What is already written down in a format needs no reading by you.** Mermaid, PlantUML, BPMN, an ArchiMate
+model (its exchange file), DBML, a Prisma schema, SQL, a dbt manifest, a task list as CSV, or a Markdown page with any of them in it: import it, tell the person what the command
+says it couldn't bring, and go to step 4. Don't redraw it by hand.
+
+```bash
+bd import <file> --out docs/<name>.json
+```
 
 Read the code, schema or documents the diagram is about. Done when every box and every line you plan
 stands for something you found there, and you can say where. Ask about what the source can't settle.
@@ -66,6 +74,18 @@ orders billing .
 - The first rows are the top level, where a group or zone is one name. `[id]` starts the rows of what is
   inside that one: a zone's groups and loose boxes under the zone, a group's boxes under the group. Give
   every group its own, and name every box once.
+- An element drawn open (UML, SysML, ArchiMate, a BPMN subprocess: its kind ends in `-frame`) is a group here:
+  one name on the outside, and `[id]` rows for its parts. Ports and events on an edge take no cell.
+- A chart (`"kind": "chart"`: a journey map, service blueprint, two-by-two or Wardley map) is one name, with no
+  `[id]` rows: each box on it says its value in `at`, and stands there. `--methods chart` says how.
+- A mind map, a fishbone or an organisation chart lays itself out and takes no rows. Write its outline as an
+  indented list in `<tmp>/<name>.md` and run `bd import <tmp>/<name>.md --as mind-map --out docs/<name>.json` (or
+  `--as fishbone`, or `--as org-chart` with a person to a line: `Ana Ruiz, Head of Operations`), then go to step 4.
+  A CSV of people with who each reports to is an organisation chart: `bd import staff.csv`.
+- A use case diagram takes no rows either: `bd-layout best` stands the actors beside the system.
+- A plan with dates (`bd prompt tasks`) lays itself out by them: give its tasks a `startDate` and a `date`, set
+  `"settings": { "arrange": "roadmap" }`, and skip the rows. `bd check` then says when it ends, how late that is and
+  why: tell the person, since a plan is asked for to know that.
 - A lane (`"kind": "lane"`) takes no rows: its steps stand in the order of the process. The rows of the group
   round the lanes say the order the lanes stand in.
 - Put what is joined next to each other, side by side or one above the other. A line between two boxes
@@ -83,6 +103,9 @@ bd compare docs/<name>.json --rows <tmp>/<name>-rows.txt --out <tmp>/<name>-layo
 
 It also says what is plainly wrong with your rows, what they leave out, and how tall names come out in a
 window: under 7px nobody can read them, so go narrower, or give a box an inside of its own to open.
+Where it helps, one of the pictures is *Your rows, untangled*: what you put over what, with the boxes side by
+side in the order that crosses fewest lines. That order is a sum, so don't work it out yourself: say the rows,
+and start one with `>` where its order says something and must stay.
 Judge the rest by eye. The score finds faults; it doesn't know what the diagram is for. Write the one
 that reads best by its letter:
 
@@ -114,7 +137,8 @@ bd check docs/<name>.json        # what the editor would drop or change, and wha
 bd-layout lint docs/<name>.json  # what is wrong with the picture
 ```
 
-Fix the file and run both again until `check` says the editor keeps all of it and neither lists an `error`.
+A check that ends in `Fix:` is made for you by `bd check docs/<name>.json --fix`; where the fix isn't what the person
+meant, change the diagram instead. Fix the file and run both again until `check` says the editor keeps all of it and neither lists an `error`.
 A warning from the Checks may be meant: fix it where the source says it is a mistake, and tell the person
 about one that is true of what you drew. Of the rest of `lint`, mind a line through words, and words that
 could belong to another line; leave the others.
@@ -149,4 +173,5 @@ bd docs/<name>.json --vscode
 
 Tell the person the link it prints and the file's path, that they can drag, rename and connect boxes
 there and it saves to the file, and that the page's Export menu has PNG, SVG, PowerPoint and a web
-page. On a machine with no browser of theirs, give them the path and the command instead.
+page. Where they want it as Mermaid, BPMN, an ArchiMate model, SQL, DBML or a deck, `bd export docs/<name>.json --as mermaid` writes it beside
+the diagram; `--as help` is refused with the formats there are. On a machine with no browser of theirs, give them the path and the command instead.

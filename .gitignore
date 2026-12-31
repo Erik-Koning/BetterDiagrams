@@ -16,6 +16,9 @@ packages/better-diagrams/CHANGELOG.md
 # Copied in by the VS Code extension's `npm run package`, which also writes the .vsix
 packages/vscode/LICENSE
 *.vsix
+# The bundle for Claude Desktop (npm run build:mcpb)
+*.mcpb
+*.mcpb-unpacked/
 
 # Folder-format trees the example app imports (drop an export in to try it)
 templates/folders/*

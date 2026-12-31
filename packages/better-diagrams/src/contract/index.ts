@@ -51,6 +51,7 @@ export {
   BOUNDARY_VIEWS,
   NODE_LABEL_MODES,
   ASSIGNEE_DISPLAYS,
+  PARTS_TOGETHER,
   EDGE_COLOR_HEX,
   EDGE_DASH,
   KIND_DEFAULT_SIZE,
@@ -113,6 +114,10 @@ export type { NodeShape } from "./shapes";
 export { LANE_KINDS, PROCESS_KINDS, GATE_BUBBLE_ROOM, captionReach, hangAbove, hangBelow, hasOpenGate, isGlyphKind, processReads, type CaptionReach } from "./schema";
 export { CAPTION_WIDTH, ICON_SHAPE_FILL, LANE_BAND, captionLines, captionSize, isGlyphShape, isIconShape, isPointedShape, laneBandRect, laneRuns } from "./shapes";
 export { captionSides, type CaptionSide } from "./captions";
+// What a step wears: marks along its foot, and the events on its edge.
+export { NODE_MARKERS, markersShown, type NodeMarker } from "./markers";
+export { attachedPoint, attachedSide, type AttachedTo } from "./attached";
+export { canSitOn } from "./schema";
 export { CAPTION_SIDES, LEVEL_SIDES, type LevelSide } from "./schema";
 export { contextMapHub, contextMapLayout } from "./context-map";
 export { hasLanes, laneLayout, lanesRun, type LaneOptions } from "./lanes";
@@ -219,11 +224,27 @@ export {
   taskRollups,
   rollupLabel,
   rollupFraction,
-  criticalPath,
   taskDeadlocks,
   taskChanges,
 } from "./tasks";
-export type { TaskDocument, TaskAssignee, TaskWorkload, TaskRollup, TaskChanges } from "./tasks";
+export type { TaskDocument, TaskAssignee, TaskWorkload, TaskRollup, TaskChanges, TaskDependency, WorkBaseline, PlanBaseline } from "./tasks";
+export { TASK_DEPENDENCIES, TASK_DEPENDENCY_LABELS, dependencyOf, dependencyText, progressOf, isStarted } from "./tasks";
+// When a plan ends, what decides it, and how far it is from what was agreed.
+export {
+  criticalPath,
+  planSchedule,
+  planStatus,
+  planStatusWords,
+  isDatedPlan,
+  setBaseline,
+  clearBaseline,
+  hasBaseline,
+  dateSlip,
+  moveLaterWork,
+  planLine,
+  workStatusText,
+} from "./schedule";
+export type { CriticalPath, PlanSchedule, PlanStatus, PlanStatusWords, ScheduledWork, ScheduleOptions } from "./schedule";
 // The states a task can be in: the default pair, a document's own, one task's own.
 export {
   DEFAULT_TASK_STATES,
@@ -294,8 +315,14 @@ export type {
 } from "./style-rules";
 export { NOW_TOKEN, parseDuration } from "./conditions";
 export { badgeText, personOnlyKeys } from "./style-rules";
+export { LINEAGE_DISPLAYS } from "./lineage-lines";
+export type { LineageDisplay } from "./lineage-lines";
+export { linesLeftOut, leftOutWords, leftOutByLevel, levelsOf } from "./left-out";
+export { crowdedLevel, crowdedLevels, readsWhole, type CrowdedLevel, type CrowdedOptions } from "./crowded";
 export { openGates, gatedWork, gateWatch, MAX_GATES } from "./gates";
 export type { NodeGate, GatedNode } from "./gates";
+export { STRIDE_THREATS, THREAT_DISPLAYS, THREAT_SEVERITIES, THREAT_STATUSES, MAX_THREATS, threatsOf, threatMark, listThreats, hasThreats, threatName, threatState, threatsCsv } from "./threats";
+export type { Threat, ThreatDisplay, ThreatSeverity, ThreatStatus, ThreatEntry, ThreatMark, ThreatBearer, ThreatDocument } from "./threats";
 export { stateEvents, stateAt, guardPersonFields, MAX_EVENTS } from "./events";
 export type { StateEvent, StatefulNode, GuardedChange } from "./events";
 export { applyStatePatch, applyStatePatchToText } from "./state-patch";
@@ -508,6 +535,20 @@ export {
 } from "./arrange";
 // An arrangement said in rows of box ids, for whoever knows what belongs beside what.
 export { SketchError, parseSketch, sketchLayout, type LayoutSketch, type SketchResult, type SketchRows } from "./sketch";
+// Asking a model for those rows, through the host's own generator.
+export {
+  ARRANGE_PROMPT,
+  arrangeAsSaid,
+  arrangementBrief,
+  askForArrangement,
+  parseArrangement,
+  readArrangement,
+  type ArrangementAnswer,
+  type ArrangementBrief,
+  type ArrangementRequest,
+  type ArrangementScope,
+  type SaidArrangement,
+} from "./ask-arrange";
 export {
   buildScene,
   LAYOUT_LINT_RULES,
@@ -575,8 +616,17 @@ export {
 export type { ScopedViewOptions } from "./scope";
 export type { SurroundingFrame } from "./through";
 // Moving contents BETWEEN levels — the edit the views above only display.
-export { nestContents, inlineContents } from "./nesting";
-export type { NestOptions, InlineOptions } from "./nesting";
+export { nestContents, inlineContents, openInPlace, putInside, closeToCard } from "./nesting";
+export type { NestOptions, InlineOptions, OpenedOrClosed } from "./nesting";
+export { OPENING_KINDS, cardKindOf, frameKindOf } from "./open-frames";
+export { CHART_KIND, CHART_USES, isChartKind, valueProblem } from "./charts";
+export type { ChartAt, ChartAxes, ChartAxis, ChartBand, ChartUse } from "./charts";
+export { CHART_STARTERS, changeBands, chartFromLanes, putOnChart } from "./chart-edit";
+export type { BandChange } from "./chart-edit";
+export { isTopicKind, treesOf } from "./trees";
+export type { Tree, TreeSide, TreeStyle } from "./trees";
+export { TREE_STARTERS, addTopic, addTopics, balanceTree, foldTopics, moveTopics, newTree, outlineOf, restyleTree } from "./tree-edit";
+export type { AddTopicResult, AddTopicsResult, MoveTopicsResult, NewTreeOptions, TopicPlace, TreeEditOptions } from "./tree-edit";
 export {
   BOUNDARY_NODE_PREFIX,
   GHOST_NODE_PREFIX,
@@ -644,8 +694,12 @@ export { repairJsonText, parseLlmJsonReport } from "./json-repair";
 export type { JsonRepairResult, JsonRepairOptions, JsonApproximation } from "./json-repair";
 
 // ── Lint ─────────────────────────────────────────────────────────────────────
-export { BUILTIN_LINT_RULES, lintTemplate, LINT_IGNORE_TAG, lintIgnored } from "./lint";
-export type { LintSeverity, LintIssue, LintRuleDef, LintFinding, LintFix } from "./lint";
+export { BUILTIN_LINT_RULES, lintTemplate, LINT_IGNORE_TAG, lintIgnored, unknownWordRule } from "./lint";
+export type { KnownWords, LintSeverity, LintIssue, LintRuleDef, LintFinding, LintFix, LintEdit } from "./lint";
+export { applyLintFix, applyLintFixes } from "./lint-fix";
+export type { LintFixOptions } from "./lint-fix";
+export { SEQUENCE_LINT_RULES, applySequenceFix, applySequenceFixes, ignoreSequenceFinding, lintSequence } from "./sequence-lint";
+export type { SequenceFinding, SequenceFix, SequenceIssue, SequenceRuleDef } from "./sequence-lint";
 
 // C4: which level a canvas shows — `meta.level`, else what the canvas holds —
 // and the two kinds a context diagram is made of.
@@ -735,7 +789,12 @@ export {
   hotspotView,
   isHotspotNumberEditable,
   setHotspotValue,
+  setHotspotValues,
 } from "./hotspots";
+// The numbers themselves, a box's own or its parts' together; a spreadsheet of them read in; and the boxes shaded by one.
+export { documentNumbers, hasNumbers, type DocumentNumbers, type NumberDocument, type NumberKinds } from "./numbers";
+export { applyNumbers, isNumberTable, numbersAllRead, numbersNotes, readNumbers, type NumbersColumn, type NumbersRead } from "./import/numbers-csv";
+export { SHADE_COLOR, shadeLegend, shadeMarks, withShade, type ShadeMark, type ShadeMarks, type ShadeStep } from "./shade";
 export type { HotspotArrows, HotspotNumber, HotspotOptions, HotspotOrder, HotspotRow, HotspotView } from "./hotspots";
 // Building a level as a hierarchy, the view's own edits as pure functions: a
 // box out from another along the flow, a box beside one fed by what feeds

@@ -32,11 +32,15 @@ import {
 import { buildScene, lintLayout, titleRect, zoneTitleRect, type LayoutReport, type SceneBox } from "./layout-lint";
 import { pageArcs, type Arc } from "./directed/arcs";
 import { settleLines } from "./route-lines";
+import { reattach } from "./attached";
+import { besideHosts, carrying } from "./carried";
 import { resolveRouting } from "./schema";
 // A cycle with layout.ts, which is fine: each uses the other only when called.
-import { autoLayout, bestFit } from "./layout";
+import { autoLayout, bestFit, inLanes } from "./layout";
 import { hasFunctionModel } from "./function-model";
-import { hasLanes } from "./lanes";
+import { hasUseCases, standsAsUseCases } from "./use-case-layout";
+import { evenPool, holdLanes, isLane, levelsIn, poolRuns } from "./lane-fit";
+import { arrangeInLanes, lanesOnLevel } from "./lanes";
 import { withHeldSides } from "./relations";
 import { floatingSides } from "./geometry";
 import { isDiamondShape, isPointedShape, shapeInsets, type NodeShape } from "./shapes";
@@ -69,7 +73,8 @@ import { approxTextWidth, wrappedLineCount } from "./text";
 import type { DiagramZone } from "./zones";
 import { DEPENDENCY_RELATION, TASK_KIND } from "./tasks";
 import { cardParentIdsOf, frameResolver, variantGroups } from "./layout-frames";
-import { besideOutside } from "./outside";
+import { besideOutside, holdsTrees } from "./outside";
+import { placedNowhere, isTopicKind } from "./trees";
 
 export interface ArrangeOptions {
   containerKinds?: readonly string[];
@@ -154,7 +159,7 @@ export function layoutGaps(template: DiagramTemplate, options: ArrangeOptions = 
 
 // ─── Text that fits ──────────────────────────────────────────────────────────
 
-const FIXED_BOX_KINDS = new Set(["text", "point", "table", "enum", "group", "lane", TASK_KIND]);
+const FIXED_BOX_KINDS = /* @__PURE__ */ (() => new Set(["text", "point", "table", "enum", ...CONTAINER_KINDS, TASK_KIND]))();
 const DIAMOND_KINDS = new Set(["decision", "milestone"]);
 
 /**
@@ -262,6 +267,10 @@ export interface CanvasModel {
 }
 
 const ZONE_ITEM = "zone:";
+
+/** A canvas's lanes, as the one box a polish moves them by; and how far apart they are read. */
+const LANES = "lanes:";
+const FAR = 1e6;
 
 /** How far past what it goes round the innermost arc swings, and how much further each one outside it. */
 const ARC_CLEAR = 48;
@@ -1132,7 +1141,7 @@ function composeDocument(
   const boxAfter = boxOn(placedNodes);
   const stayed = (id: string) => boxBefore(id) === boxAfter(id);
   const keptRoutes = new Set<string>();
-  const kindsById = new Map(sized.nodes.map((n) => [n.id, n.kind as string]));
+  const boxesById = new Map(sized.nodes.map((n) => [n.id, n]));
   const edges = sized.edges.map((e) => {
     if (!touched(e.source) && !touched(e.target)) return e;
     if (!e.points && !e.start?.auto && !e.end?.auto) return e;
@@ -1143,7 +1152,7 @@ function composeDocument(
     const { points: _stale, ...rest } = e;
     if (rest.start?.auto) delete rest.start;
     if (rest.end?.auto) delete rest.end;
-    return withHeldSides(rest, kindsById);
+    return withHeldSides(rest, boxesById);
   });
 
   const placedDoc: DiagramTemplate = {
@@ -1764,7 +1773,9 @@ function pinFlowSides(
  * the cheapest wins.
  */
 export function autoPlace(template: DiagramTemplate, options: ArrangeOptions = {}): DiagramTemplate {
-  return besideOutside(template, options.frames, (doc, frames) => autoPlaceWith(doc, { ...options, frames }, {}));
+  const place = (doc: DiagramTemplate, frames: ArrangeOptions["frames"]) => autoPlaceWith(doc, { ...options, frames }, {});
+  // Lanes are only ever laid out as lanes, running the way asked for.
+  return besideOutside(template, options.frames, (doc, frames) => inLanes(doc, { ...options, frames }, place) ?? place(doc, frames), options.containerKinds);
 }
 
 /** What an arrangement from outside the families brings: how it places, and how it tells a good picture from a bad one. */
@@ -1882,7 +1893,7 @@ export interface PolishOptions extends ArrangeOptions {
  * takes past its edges (a gate's bubble, a task's tabs, a glyph's name on
  * whichever side it stands), a frame as its box alone.
  */
-function drawnBox(n: DiagramNode, leaf: boolean): { x: number; y: number; w: number; h: number } {
+export function drawnBox(n: DiagramNode, leaf: boolean): { x: number; y: number; w: number; h: number } {
   if (!leaf) return { x: n.x, y: n.y, w: n.w, h: n.h };
   const reach = captionReach(n);
   const above = hangAbove(n);
@@ -1898,7 +1909,8 @@ function drawnBox(n: DiagramNode, leaf: boolean): { x: number; y: number; w: num
  * it was given: an arrangement polish can't help comes back unchanged.
  */
 export function polishLayout(template: DiagramTemplate, options: PolishOptions = {}): DiagramTemplate {
-  if (template.nodes.some((n) => n.outside)) return besideOutside(template, options.frames, (doc, frames) => polishLayout(doc, { ...options, frames }));
+  // What is said about a box stays where it was put: only what is on its edge has no place of its own.
+  if (template.nodes.some((n) => n.outside || n.attached || n.at) || holdsTrees(template)) return besideOutside(template, options.frames, (doc, frames) => polishLayout(doc, { ...options, frames }), options.containerKinds, { marksOnly: true });
   const prefs = resolvePrefs(template, options);
   const containerKinds = options.containerKinds ?? CONTAINER_KINDS;
   const alignWithin = options.alignWithin ?? 12;
@@ -1922,10 +1934,29 @@ export function polishLayout(template: DiagramTemplate, options: PolishOptions =
     const walk = (cluster: Cluster) => {
       for (const m of cluster.members) if (m.cluster) walk(m.cluster);
 
+      // Lanes are one thing: evened round their steps, and moved, if at all, together.
+      const lanes = cluster.members.filter((m) => isLane(m.node));
+      if (lanes.length) evenLanes(lanes);
+      if (lanes.length === cluster.members.length && lanes.length) {
+        if (cluster.kind === "group" && !lanes.some((m) => m.pinned)) {
+          const held = lanes.map((m) => byId.get(m.id)!);
+          if (!cluster.node!.locked) holdLanes(byId.get(cluster.node!.id)!, held, held);
+        }
+        return;
+      }
+
       // Members in one coordinate system: a group's are relative to it, the rest absolute.
       const boxes: PlacedBox[] = [];
       const pinned = new Set<string>();
+      if (lanes.length) {
+        const held = lanes.map((m) => byId.get(m.id)!);
+        const x = Math.min(...held.map((n) => n.x));
+        const y = Math.min(...held.map((n) => n.y));
+        boxes.push({ id: LANES, x, y, w: Math.max(...held.map((n) => n.x + n.w)) - x, h: Math.max(...held.map((n) => n.y + n.h)) - y });
+        if (lanes.some((m) => m.pinned)) pinned.add(LANES);
+      }
       for (const m of cluster.members) {
+        if (isLane(m.node)) continue;
         if (m.node) {
           // Spaced with what hangs off it, above and below, as a full arrangement spaces it.
           boxes.push({ id: m.id, ...drawnBox(byId.get(m.node.id)!, !m.cluster) });
@@ -1940,7 +1971,7 @@ export function polishLayout(template: DiagramTemplate, options: PolishOptions =
       const before = new Map(boxes.map((b) => [b.id, { x: b.x, y: b.y }]));
       const leaves = boxes.filter((b) => {
         const m = cluster.members.find((x) => x.id === b.id);
-        return !m?.cluster;
+        return b.id !== LANES && !m?.cluster;
       });
       // A rough author lands within about a third of a box of the row they meant.
       // Notes and dots sit where they're put; they aren't in anyone's row.
@@ -1971,6 +2002,14 @@ export function polishLayout(template: DiagramTemplate, options: PolishOptions =
       }
 
       for (const b of boxes) {
+        if (b.id === LANES && !pinned.has(LANES)) {
+          const from = before.get(LANES)!;
+          for (const m of lanes) {
+            const n = byId.get(m.id)!;
+            n.x += b.x - from.x;
+            n.y += b.y - from.y;
+          }
+        }
         const m = cluster.members.find((x) => x.id === b.id);
         if (!m || m.pinned) continue;
         const from = before.get(b.id)!;
@@ -1990,9 +2029,34 @@ export function polishLayout(template: DiagramTemplate, options: PolishOptions =
         }
       }
 
-      // Fit the container around what it now holds.
+      // Fit the container around what it now holds. A lane is fitted with the lanes beside it.
+      if (isLane(cluster.node)) return;
       if (cluster.kind === "group") fitGroup(cluster);
       else if (cluster.kind === "zone") fitZone(cluster);
+    };
+
+    /** Steps nearly level with each other across the lanes set level, then the lanes evened round them. */
+    const evenLanes = (members: Member[]) => {
+      if (members.some((m) => m.pinned)) return;
+      const lanes = members.map((m) => byId.get(m.id)!);
+      const across = poolRuns(lanes) === "across";
+      const steps = members.flatMap((m, i) =>
+        (m.cluster?.members ?? []).flatMap((s) => (s.node && !s.cluster && s.node.kind !== "text" && s.node.kind !== "point" ? [{ step: byId.get(s.node.id)!, i }] : [])),
+      );
+      // Each lane far from the next, so that only the way along is read across them.
+      const boxes = steps.map(({ step, i }) => {
+        const b = drawnBox(step, true);
+        return { id: step.id, w: b.w, h: b.h, x: b.x + (across ? lanes[i]!.x : i * FAR), y: b.y + (across ? i * FAR : lanes[i]!.y) };
+      });
+      const was = boxes.map((b) => ({ x: b.x, y: b.y }));
+      if (boxes.length) alignNear(boxes, Math.max(alignWithin, Math.min(...boxes.map((b) => b.h)) * 0.4), gap);
+      steps.forEach(({ step }, i) => {
+        step.x = Math.round(step.x + boxes[i]!.x - was[i]!.x);
+        step.y = Math.round(step.y + boxes[i]!.y - was[i]!.y);
+      });
+      const inLane = new Map(members.map((m) => [m.id, (m.cluster?.members ?? []).map((s) => byId.get(s.id)!)]));
+      const framed = new Set(members.flatMap((m) => (m.cluster?.members ?? []).filter((s) => s.cluster).map((s) => s.id)));
+      evenPool(lanes, (id) => inLane.get(id) ?? [], (id) => framed.has(id));
     };
 
     const moveZoneContents = (cluster: Cluster, dx: number, dy: number) => {
@@ -2202,6 +2266,7 @@ function evenGaps(boxes: PlacedBox[], pinned: ReadonlySet<string>): void {
 /** Whether the author placed anything at all, or every box still sits where a default left it. */
 export function hasPlacement(template: DiagramTemplate): boolean {
   const roots = template.nodes.filter((n) => !n.parentId);
+  if (placedNowhere({ nodes: roots, edges: template.edges })) return false;
   if (roots.length < 2) return roots.length === 1 && (roots[0]!.x !== 0 || roots[0]!.y !== 0);
   const spots = new Set(roots.map((n) => `${n.x},${n.y}`));
   return spots.size >= Math.ceil(roots.length * 0.6);
@@ -2239,15 +2304,26 @@ const AUTHOR_MARGIN = 8;
 export function arrangeBest(template: DiagramTemplate, options: ArrangeOptions = {}): ArrangeResult {
   const lintOptions = { containerKinds: options.containerKinds, frames: options.frames ?? ("root" as const) };
   // The same documents `autoLayout` lays in lanes: not a roadmap, whose lanes are its dates'.
-  if ((template.settings?.arrange ?? "auto") !== "roadmap" && typeof options.frames !== "object" && hasLanes(template)) {
-    const lanes = autoLayout(template, options);
-    return { template: lanes, source: "placed", report: lintLayout(lanes, lintOptions) };
+  if ((template.settings?.arrange ?? "auto") !== "roadmap") {
+    const levels = levelsIn(template, options.frames, options.containerKinds);
+    const laned = levels.filter((level) => lanesOnLevel(template, level, options.containerKinds));
+    if (laned.length === levels.length) {
+      const lanes = autoLayout(template, options);
+      return { template: lanes, source: "placed", report: lintLayout(lanes, lintOptions) };
+    }
+    // Some levels in lanes and some not: each is asked for by itself.
+    if (laned.length) {
+      const doc = levels.reduce((d, level) => arrangeBest(d, { ...options, frames: level === null ? "root" : { drill: level } }).template, template);
+      return { template: doc, source: "placed", report: lintLayout(doc, lintOptions) };
+    }
   }
   // Where an IDEF0 function stands, and which side an arrow meets, is the diagram: placed by its own rules or not at all.
   if (
     (template.settings?.arrange ?? "auto") === "auto" &&
     (options.algorithm ?? template.settings?.layout?.algorithm ?? "auto") === "auto" &&
-    hasFunctionModel(template, options.frames, options.containerKinds)
+    (hasFunctionModel(template, options.frames, options.containerKinds) ||
+      // A use case diagram has its people beside the system. Written that way it is weighed as any other; any other way it is set right.
+      (hasUseCases(template, options.frames, options.containerKinds) && !standsAsUseCases(template, options.frames, options.containerKinds)))
   ) {
     const model = autoLayout(template, options);
     return { template: model, source: "placed", report: lintLayout(model, lintOptions) };
@@ -2290,6 +2366,22 @@ export interface LayoutCandidate {
  */
 export function layoutCandidates(template: DiagramTemplate, options: ArrangeOptions = {}): LayoutCandidate[] {
   const lintOptions = { containerKinds: options.containerKinds, frames: options.frames ?? ("root" as const) };
+  // Lanes are laid out as lanes: what there is to choose is which way they run.
+  if (levelsIn(template, options.frames, options.containerKinds).some((level) => lanesOnLevel(template, level, options.containerKinds))) {
+    const ways: Array<{ id: string; label: string; direction: LayoutDirection }> = [
+      { id: "auto", label: "Best fit", direction: "auto" },
+      { id: "lanes-right", label: "Lanes across", direction: "right" },
+      { id: "lanes-down", label: "Lanes down", direction: "down" },
+    ];
+    const seen = new Set<string>();
+    return ways.flatMap((way) => {
+      const doc = autoLayout(template, { ...options, mode: "auto", ...(way.direction === "auto" ? {} : { direction: way.direction }) });
+      const key = doc.nodes.map((n) => `${n.id}:${n.x},${n.y}`).join("|");
+      if (seen.has(key)) return [];
+      seen.add(key);
+      return [{ ...way, algorithm: "auto" as const, template: doc, report: lintLayout(doc, lintOptions) }];
+    });
+  }
   // The same documents Tidy only ever lays left to right: see `candidateFlows`.
   const sideways = candidateFlows(template).length === 1;
   const specs: Array<{ id: string; label: string; algorithm: LayoutAlgorithm; direction: LayoutDirection }> = [
@@ -2322,6 +2414,28 @@ export function layoutCandidates(template: DiagramTemplate, options: ArrangeOpti
 
 // ─── Part of a canvas ────────────────────────────────────────────────────────
 
+/** `arrangeInLanes`, with each chosen step taking its events and its notes along. */
+function stepsInLanes(template: DiagramTemplate, wanted: ReadonlySet<string>, options: ArrangeOptions): DiagramTemplate {
+  if (!template.nodes.some(isLane)) return template;
+  const byId = new Map(template.nodes.map((n) => [n.id, n]));
+  const chosen = (id: string) => wanted.has(id) || wanted.has(byId.get(id)?.parentId ?? "");
+  // A note whose step stays, stays.
+  const stays = [...besideHosts(template)].flatMap(([note, step]) => (chosen(step) ? [] : [note]));
+  // The way these lanes are drawn, whatever the document asks a fresh arrangement for.
+  const drawnIn = template.nodes.filter((n) => isLane(n) && (wanted.has(n.id) || template.nodes.some((m) => m.parentId === n.id && wanted.has(m.id))));
+  let moved = false;
+  const laid = carrying(
+    template,
+    (doc) => {
+      const done = arrangeInLanes(doc, wanted, options);
+      moved = done !== doc;
+      return done;
+    },
+    { own: stays, over: poolRuns(drawnIn) === "across" },
+  );
+  return moved ? laid : template;
+}
+
 /**
  * Arrange just the selected boxes, around where they already are, leaving
  * everything else alone. The set keeps its centre so it doesn't fly across the
@@ -2331,23 +2445,29 @@ export function layoutCandidates(template: DiagramTemplate, options: ArrangeOpti
  * or zone it's in, which grows down and to the right if it has to.
  */
 export function arrangeSelection(
-  template: DiagramTemplate,
+  whole: DiagramTemplate,
   ids: readonly string[],
   options: ArrangeOptions = {},
 ): DiagramTemplate {
-  const prefs = resolvePrefs(template, options);
   const wanted = new Set(ids);
+  // Steps in lanes are arranged in their lanes, and the lanes kept even round them.
+  const template = stepsInLanes(whole, wanted, options);
+  const prefs = resolvePrefs(template, options);
   const nodeById = new Map(template.nodes.map((n) => [n.id, n]));
   const zoneById = new Map((template.zones ?? []).map((z) => [z.id, z]));
   const cardParents = cardParentIdsOf(template, options.containerKinds ?? CONTAINER_KINDS);
   const byParent = new Map<string, DiagramNode[]>();
   for (const n of template.nodes) {
-    if (!wanted.has(n.id) || n.locked || n.outside) continue;
+    if (!wanted.has(n.id) || n.locked || n.outside || n.attached || n.at || isTopicKind(n.kind)) continue;
+    if (isLane(n) || (n.parentId && isLane(nodeById.get(n.parentId)))) continue;
     const key = n.parentId ? `group\u0000${n.parentId}` : n.zoneId && zoneById.has(n.zoneId) ? `zone\u0000${n.zoneId}` : "";
     const group = byParent.get(key);
     if (group) group.push(n);
     else byParent.set(key, [n]);
   }
+  const containers = options.containerKinds ?? CONTAINER_KINDS;
+  const frames = new Set(template.nodes.filter((n) => containers.includes(n.kind as string)).map((n) => n.id));
+  const touches = (a: PlacedBox, b: PlacedBox) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
   const positions = new Map<string, { x: number; y: number }>();
   /** Frames that had to grow to hold what was arranged in them. */
   const grownNodes = new Map<string, { w: number; h: number }>();
@@ -2383,8 +2503,27 @@ export function arrangeSelection(
       const top = zone ? zone.y : 0;
       originX = Math.max(originX, left + Math.max(0, Math.min(prefs.padding, minX - left)));
       originY = Math.max(originY, top + Math.max(0, Math.min(prefs.headerGap, minY - top)));
-      const right = originX + placement.width + prefs.padding;
-      const bottom = originY + placement.height + prefs.padding;
+    }
+
+    // What wasn't chosen stays, and what was keeps clear of it.
+    const boxOf = (n: DiagramNode, at: { x: number; y: number }) => ({ id: n.id, ...drawnBox({ ...n, ...at }, !frames.has(n.id)) });
+    const byId = new Map(members.map((n) => [n.id, n]));
+    const others = template.nodes.filter(
+      (n) => !memberIds.has(n.id) && !n.outside && !n.attached && !n.at && (n.parentId ?? null) === (first.parentId ?? null) && (n.zoneId ?? null) === (first.zoneId ?? null) && n.kind !== "text",
+    );
+    const boxes = [...placement.placed.map((p) => boxOf(byId.get(p.id)!, { x: originX + p.x, y: originY + p.y })), ...others.map((n) => boxOf(n, n))];
+    const from = new Map(boxes.map((b) => [b.id, { x: b.x, y: b.y }]));
+    const covered = placement.placed.some((p) => others.some((o) => touches(boxes.find((b) => b.id === p.id)!, boxes.find((b) => b.id === o.id)!)));
+    if (covered) separateBoxes(boxes, Math.round(prefs.nodeGap * 0.6), new Set(others.map((n) => n.id)));
+    for (const p of placement.placed) {
+      const b = boxes.find((x) => x.id === p.id)!;
+      const was = from.get(p.id)!;
+      positions.set(p.id, { x: originX + p.x + Math.round(b.x - was.x), y: originY + p.y + Math.round(b.y - was.y) });
+    }
+
+    if (group || zone) {
+      const right = Math.max(...members.map((n) => positions.get(n.id)!.x + n.w)) + prefs.padding;
+      const bottom = Math.max(...members.map((n) => positions.get(n.id)!.y + n.h)) + prefs.padding;
       if (zone && !zone.locked) {
         const was = grownZones.get(zone.id) ?? { w: zone.w, h: zone.h };
         grownZones.set(zone.id, { w: Math.max(was.w, right - zone.x), h: Math.max(was.h, bottom - zone.y) });
@@ -2412,9 +2551,8 @@ export function arrangeSelection(
         frame = outer;
       }
     }
-    for (const p of placement.placed) positions.set(p.id, { x: originX + p.x, y: originY + p.y });
   }
-  if (!positions.size) return template;
+  if (!positions.size && template === whole) return whole;
   const edges = template.edges.map((e) => {
     if (!e.points || (!positions.has(e.source) && !positions.has(e.target))) return e;
     const { points: _stale, ...rest } = e;
@@ -2430,7 +2568,7 @@ export function arrangeSelection(
     edges,
     ...(grownZones.size ? { zones: (template.zones ?? []).map((z) => (grownZones.has(z.id) ? { ...z, ...grownZones.get(z.id)! } : z)) } : {}),
   };
-  return settleLines(placed, { containerKinds: options.containerKinds, frames: options.frames, keepWords: false });
+  return settleLines(reattach(placed), { containerKinds: options.containerKinds, frames: options.frames, keepWords: false, ...(template === whole ? {} : { keepSides: true }) });
 }
 
 /**

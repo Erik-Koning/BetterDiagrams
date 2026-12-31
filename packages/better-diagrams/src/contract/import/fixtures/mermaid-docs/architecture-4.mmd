@@ -1,0 +1,17 @@
+---
+config:
+  architecture:
+    randomize: true
+    nodeSeparation: 90
+    idealEdgeLengthMultiplier: 2
+    edgeElasticity: 0.3
+    numIter: 1500
+    seed: 7
+---
+architecture-beta
+    group lib(logos:aws-lambda)[Library]
+    service catalog(logos:aws-aurora)[Catalog] in lib
+    service loans(logos:aws-s3)[Loans] in lib
+    service desk(server)[Desk]
+    catalog:L -- R:desk
+    loans:T -- B:desk

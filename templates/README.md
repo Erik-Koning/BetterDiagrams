@@ -24,11 +24,13 @@ A folder per use is welcome (`software-factory/`, `delivery/`, `architecture/`,
 `operations/`, `methods/`): the menu lists the examples at any depth, under a caption for
 each folder, and VS Code's **Settings → Examples** offers the ones in folders.
 
-Thirteen sit at the top:
+Fourteen sit at the top:
 
 - `multi-cloud-deployment`: zones and provider toggles.
 - `where-to-start`: incidents per service, for the Hotspots view: what to fix first.
-- `order-flow`: a sequence.
+- `numbers-inside`: numbers on the innermost boxes only. Each box round them shows their total, and the whole is
+  shaded by it.
+- `order-flow`: a sequence. `methods/uml-sequence` has a participant made and ended on the way, and a reference.
 - `bakery-data-model`: entities, fields, and key paths.
 - `context-map`: one domain and what is round it. Six sources stand on its
   left, its interfaces on its right and its store at its foot, with a badge at
@@ -91,6 +93,9 @@ nested: a card with ⊞ opens onto the level inside it.
 - `delivery-plan-states`: a plan dressed by what the editor works out rather
   than what is stored — blocked, ready, in review, building, overdue — and by
   priority and a custom risk score.
+- `opening-night`: a plan laid out by date that has slipped. A baseline over
+  the bars, percent complete, a lag and a finish-to-finish line, and one line
+  in the legend that says how late the end is and which task did it.
 - `release-train` (nested): epics that open onto their team's tasks and
   velocity, a code freeze, and a release gated on legal and an app-store
   review that opens by itself.
@@ -107,6 +112,9 @@ nested: a card with ⊞ opens onto the level inside it.
   onto their internals and their latency; calls into the monolith are red and
   dashed; the cutover waits on seven days of clean shadow traffic and a DBA.
 
+- `aws-network`: a booking service on AWS. The network, its public and private
+  subnets and the container cluster are frames round what runs in them.
+
 `operations/`
 
 - `nightly-data-pipeline`: jobs that run overnight, with a 30-minute
@@ -116,17 +124,28 @@ nested: a card with ⊞ opens onto the level inside it.
 `methods/`: one for each diagramming method that has its own kinds. The README's
 *Diagramming methods* section says what each method is for.
 
+- `bpmn-refund`: a refund, in two pools. A reminder that goes out after two days
+  while the task carries on, a payment the bank refuses, the policy the task
+  reads, and a note on it.
 - `idef0-order-fulfilment` (nested): the context diagram (A-0), opening onto
   four functions on the diagonal with feedback over and under them.
-- `dfd-threat-model`: a data flow diagram with two trust boundaries and STRIDE
-  tags.
+- `dfd-threat-model`: a data flow diagram with two trust boundaries, and the
+  threats on its boxes and lines, some settled and some still open.
+- `data-lineage`: three source tables, two staging tables and the report they
+  feed, with a line from each column to the one made from it.
 - `uml-class`, `uml-use-cases`, `sysml-requirements`, `archimate-layers`
+- `uml-deployment`, `archimate-nested`, `sysml-internal-block`: elements drawn
+  open, with their parts inside. Servers with the files that run on them, a
+  process with its steps and an "or" junction, a block with ports on its edge.
 - `ddd-context-map`: seven bounded contexts, with each integration pattern as
   badges. `event-storming`: commands, events, a policy and a hotspot.
 - `ai-agents`: an orchestrator, two agents, their tools and memory, a guardrail,
   an evaluator and the person it escalates to.
 - `gsn-assurance-case`, `attack-tree`, `causal-loop`
-- `wardley-map`, `team-topologies`, `opportunity-tree`
+- `quadrant`, `wardley-map`, `journey-map`, `service-blueprint`: charts, where a box's
+  place is its value. Written with values alone (`at`), the places follow.
+- `mind-map`, `fishbone`, `org-chart`: outlines, drawn. Written with topics and lines alone, they lay themselves out.
+- `team-topologies`, `opportunity-tree`
 
 Every architecture here is also a round-trip case in
 `folder/generic.test.ts` — it must survive export → import unchanged, so a file

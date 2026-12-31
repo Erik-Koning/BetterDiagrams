@@ -1,0 +1,18 @@
+architecture-beta
+    group front(cloud)[Front]
+    group back(server)[Back]
+    service web(internet)[Web] in front
+    service api(server)[API] in back
+    service cache(database)[Cache] in back
+    service cdn(cloud)[CDN] in front
+    junction jn1 in front
+    junction jn2
+    web:R --> L:api
+    api:B <--> T:cache
+    cdn:T -- B:web
+    web:L <-- R:cdn
+    api:T -- B:jn2
+    jn2:R -- L:cache
+    jn1:B --> T:web
+    jn1:T -- L:cdn
+    cdn{group}:B --> T:api{group}

@@ -21,6 +21,7 @@ import type { NodeShape } from "./registry-types";
 import { approxTextWidth, wrapText, type TextFont } from "../contract/text";
 import { runsVerticallyAt, type EdgeGeometry } from "../contract/geometry";
 import { alignedWords, type EndMarks, type LabelAlign } from "../contract/line-ends";
+import { ASSIGNEE_GAP, assigneeChipWidth } from "../contract/tasks";
 import {
   cubeDepth,
   cylinderLidRadius,
@@ -56,6 +57,8 @@ export interface Silhouette {
    * path rings, so an icon can be seen to be picked.
    */
   bare?: boolean;
+  /** The outline is this instead, over nothing: a remark's bracket. `body` is still the node's box. */
+  open?: string;
   /** Extra top inset the node content needs to clear the shape. */
   contentTop: number;
   /**
@@ -66,6 +69,32 @@ export interface Silhouette {
   contentBottom: number;
   /** Extra horizontal inset (the pipe's rounded ends eat into the box). */
   contentInlinePad: number;
+}
+
+/**
+ * A line along the foot of a rounded box, `fraction` of its width and cut to
+ * its corners: how far along a task is. Empty when there is nothing to show.
+ */
+export function footBarPath(box: { x: number; y: number; w: number; h: number }, radius: number, fraction: number, height = 4): string {
+  const r = Math.max(height, Math.min(radius, box.w / 2, box.h / 2));
+  const top = box.y + box.h - height;
+  const foot = box.y + box.h;
+  // Where the band's upper edge meets the corner's arc, and where a cut across the arc lands on it.
+  const inset = r - Math.sqrt(r * r - (r - height) ** 2);
+  const across = Math.min(1, Math.max(0, fraction)) * box.w;
+  const onArc = (fromSide: number) => foot - r + Math.sqrt(r * r - (r - fromSide) ** 2);
+  if (across <= inset) return "";
+  const left = box.x + inset;
+  const x = box.x + across;
+  const start = `M ${left} ${top}`;
+  if (across < r) return `${start} H ${x} V ${onArc(across)} A ${r} ${r} 0 0 1 ${left} ${top} Z`;
+  const back = `H ${box.x + r} A ${r} ${r} 0 0 1 ${left} ${top} Z`;
+  const rest = box.w - across;
+  if (rest >= r) return `${start} H ${x} V ${foot} ${back}`;
+  const right = box.x + box.w - r;
+  return rest <= inset
+    ? `${start} H ${box.x + box.w - inset} A ${r} ${r} 0 0 1 ${right} ${foot} ${back}`
+    : `${start} H ${x} V ${onArc(rest)} A ${r} ${r} 0 0 1 ${right} ${foot} ${back}`;
 }
 
 export function silhouettePath(
@@ -132,13 +161,29 @@ export function silhouettePath(
     }
     case "diamond-cross":
     case "diamond-plus":
-    case "diamond-ring": {
+    case "diamond-ring":
+    case "diamond-event":
+    case "diamond-star": {
       // A gateway: the diamond, and inside it the mark that says how many of
       // its paths are taken — one (a cross), all (a plus), any (a ring).
       const cx = x + w / 2;
       const cy = y + h / 2;
       const body = `M ${cx} ${y} L ${x + w} ${cy} L ${cx} ${y + h} L ${x} ${cy} Z`;
       const r = Math.min(w, h) * 0.2;
+      if (shape === "diamond-event") {
+        // Whichever comes first of the events after it: an event's two rings round a pentagon.
+        const five = [0, 1, 2, 3, 4].map((i) => {
+          const a = (i * 2 * Math.PI) / 5 - Math.PI / 2;
+          return `${i ? "L" : "M"} ${cx + Math.cos(a) * r * 0.62} ${cy + Math.sin(a) * r * 0.62}`;
+        });
+        const rings = `${circlePath(cx, cy, r * 1.3, r * 1.3)} ${circlePath(cx, cy, r * 1.05, r * 1.05)}`;
+        return { body, mark: { d: `${rings} ${five.join(" ")} Z`, fill: false, width: 1.2 }, ...room };
+      }
+      if (shape === "diamond-star") {
+        const k = r * 0.72;
+        const d = `M ${cx - r} ${cy} H ${cx + r} M ${cx} ${cy - r} V ${cy + r} M ${cx - k} ${cy - k} L ${cx + k} ${cy + k} M ${cx + k} ${cy - k} L ${cx - k} ${cy + k}`;
+        return { body, mark: { d, fill: false, width: Math.max(2, Math.min(w, h) * 0.05) }, ...room };
+      }
       const d =
         shape === "diamond-plus"
           ? `M ${cx - r} ${cy} H ${cx + r} M ${cx} ${cy - r} V ${cy + r}`
@@ -158,6 +203,7 @@ export function silhouettePath(
     }
     case "circle":
     case "circle-bold":
+    case "circle-heavy":
     case "circle-double": {
       const cx = x + w / 2;
       const cy = y + h / 2;
@@ -169,6 +215,10 @@ export function silhouettePath(
         const gap = Math.max(2.5, Math.min(rx, ry) * 0.16);
         return { body, detail: circlePath(cx, cy, rx - gap, ry - gap), ...room };
       }
+      if (shape === "circle-heavy") {
+        const heavy = Math.max(2.5, Math.min(rx, ry) * 0.16);
+        return { body: circlePath(cx, cy, rx - heavy / 2 + 0.75, ry - heavy / 2 + 0.75), weight: heavy, ...room };
+      }
       if (shape === "circle-bold") {
         // The end: a heavy ring round a dot, a state machine's final state
         // and a process model's end event at once.
@@ -179,6 +229,22 @@ export function silhouettePath(
         return { body: ring, mark: { d: dot, fill: true, width: 0 }, weight: heavy, ...room };
       }
       return { body, ...room };
+    }
+    case "dot": {
+      const [cx, cy] = [x + w / 2, y + h / 2];
+      return { body: circlePath(cx, cy, w / 2, h / 2), mark: { d: circlePath(cx, cy, w / 2 - 1, h / 2 - 1), fill: true, width: 0 }, ...room };
+    }
+    case "square":
+      return { body: `M ${x} ${y} H ${x + w} V ${y + h} H ${x} Z`, ...room };
+    case "heavy": {
+      const r = opts.radius ?? 8;
+      // Drawn inside its box, so the heavy border stays on the node.
+      const by = 1;
+      return { body: silhouettePath("card", x + by, y + by, w - 2 * by, h - 2 * by, { radius: r }).body, weight: 3, ...room };
+    }
+    case "bracket": {
+      const arm = Math.min(12, w * 0.12);
+      return { body: `M ${x} ${y} H ${x + w} V ${y + h} H ${x} Z`, open: `M ${x + arm} ${y} H ${x} V ${y + h} H ${x + arm}`, ...room };
     }
     case "rounded": {
       const r = roundedRadius(w, h);
@@ -559,18 +625,6 @@ export function swatchColor(swatch: AssigneeSwatch): string {
 /** "1 pt", "3 pts", "0.5 pts" — a task's estimate, on the card and in exports. */
 export function formatPoints(points: number): string {
   return `${points} ${points === 1 ? "pt" : "pts"}`;
-}
-
-/** Type size of an assignee tab, px — the canvas CSS and the exporter agree on it. */
-export const ASSIGNEE_FONT = 10;
-/** Horizontal padding inside a tab, both sides together, plus its border. */
-const ASSIGNEE_PAD = 16;
-/** Gap between tabs. */
-export const ASSIGNEE_GAP = 3;
-
-/** Drawn width of one assignee tab. */
-export function assigneeChipWidth(label: string): number {
-  return approxTextWidth(label, ASSIGNEE_FONT, "sans") + ASSIGNEE_PAD;
 }
 
 /**

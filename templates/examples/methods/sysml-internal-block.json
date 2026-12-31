@@ -1,0 +1,318 @@
+{
+  "version": 1,
+  "nodes": [
+    {
+      "id": "drive",
+      "label": "Drive unit",
+      "kind": "sysml-block-frame",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": 360,
+      "y": -125,
+      "w": 1020,
+      "h": 346,
+      "fontSize": 13
+    },
+    {
+      "id": "battery",
+      "label": "Battery pack",
+      "kind": "sysml-block",
+      "icon": "none",
+      "description": "14.4 V, 75 Wh",
+      "parentId": "drive",
+      "zoneId": null,
+      "x": 40,
+      "y": 66,
+      "w": 220,
+      "h": 96,
+      "fontSize": 13
+    },
+    {
+      "id": "controller",
+      "label": "Motor controller",
+      "kind": "sysml-block",
+      "icon": "none",
+      "description": "Stops the wheel on a bump",
+      "parentId": "drive",
+      "zoneId": null,
+      "x": 400,
+      "y": 138,
+      "w": 220,
+      "h": 96,
+      "fontSize": 13
+    },
+    {
+      "id": "motor",
+      "label": "Wheel motor",
+      "kind": "sysml-block",
+      "icon": "none",
+      "description": "",
+      "parentId": "drive",
+      "zoneId": null,
+      "x": 760,
+      "y": 138,
+      "w": 220,
+      "h": 96,
+      "fontSize": 13
+    },
+    {
+      "id": "sensor",
+      "label": "Bump sensor",
+      "kind": "sysml-block",
+      "icon": "none",
+      "description": "",
+      "parentId": "drive",
+      "zoneId": null,
+      "x": 40,
+      "y": 210,
+      "w": 220,
+      "h": 96,
+      "fontSize": 13
+    },
+    {
+      "id": "p-charge",
+      "label": "charge",
+      "kind": "sysml-port",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "attached": {
+        "to": "drive",
+        "side": "left",
+        "at": 0.35
+      },
+      "x": 350,
+      "y": -14,
+      "w": 20,
+      "h": 20,
+      "fontSize": 13
+    },
+    {
+      "id": "p-bump",
+      "label": "bump",
+      "kind": "sysml-port",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "attached": {
+        "to": "drive",
+        "side": "left",
+        "at": 0.8
+      },
+      "x": 350,
+      "y": 142,
+      "w": 20,
+      "h": 20,
+      "fontSize": 13
+    },
+    {
+      "id": "p-wheel",
+      "label": "wheel",
+      "kind": "sysml-port",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "attached": {
+        "to": "drive",
+        "side": "right",
+        "at": 0.5
+      },
+      "x": 1370,
+      "y": 38,
+      "w": 20,
+      "h": 20,
+      "fontSize": 13
+    },
+    {
+      "id": "dock",
+      "label": "Dock",
+      "kind": "sysml-block",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": 0,
+      "y": 0,
+      "w": 220,
+      "h": 96,
+      "fontSize": 13
+    },
+    {
+      "id": "bumper",
+      "label": "Bumper",
+      "kind": "sysml-block",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": 0,
+      "y": 144,
+      "w": 220,
+      "h": 96,
+      "fontSize": 13
+    },
+    {
+      "id": "wheel",
+      "label": "Left wheel",
+      "kind": "sysml-block",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": 1520,
+      "y": 72,
+      "w": 220,
+      "h": 96,
+      "fontSize": 13
+    }
+  ],
+  "edges": [
+    {
+      "id": "dock-p-charge",
+      "source": "dock",
+      "target": "p-charge",
+      "label": "19 V DC",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "relation": "sysml-connector",
+      "direction": "none",
+      "end": {
+        "side": "left",
+        "auto": true
+      }
+    },
+    {
+      "id": "p-charge-battery",
+      "source": "p-charge",
+      "target": "battery",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "relation": "sysml-connector",
+      "direction": "none",
+      "start": {
+        "side": "right",
+        "auto": true
+      }
+    },
+    {
+      "id": "battery-controller",
+      "source": "battery",
+      "target": "controller",
+      "label": "14.4 V DC",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "relation": "sysml-connector",
+      "direction": "none",
+      "end": {
+        "side": "left",
+        "t": 0.396,
+        "auto": true
+      }
+    },
+    {
+      "id": "controller-motor",
+      "source": "controller",
+      "target": "motor",
+      "label": "3-phase",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "relation": "sysml-connector",
+      "direction": "none"
+    },
+    {
+      "id": "bumper-p-bump",
+      "source": "bumper",
+      "target": "p-bump",
+      "label": "push",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "relation": "sysml-connector",
+      "direction": "none",
+      "end": {
+        "side": "left",
+        "auto": true
+      }
+    },
+    {
+      "id": "p-bump-sensor",
+      "source": "p-bump",
+      "target": "sensor",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "relation": "sysml-connector",
+      "direction": "none",
+      "start": {
+        "side": "right",
+        "auto": true
+      }
+    },
+    {
+      "id": "sensor-controller",
+      "source": "sensor",
+      "target": "controller",
+      "label": "signal",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "relation": "sysml-connector",
+      "direction": "none",
+      "end": {
+        "side": "left",
+        "t": 0.604,
+        "auto": true
+      }
+    },
+    {
+      "id": "motor-p-wheel",
+      "source": "motor",
+      "target": "p-wheel",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "relation": "sysml-connector",
+      "direction": "none",
+      "end": {
+        "side": "left",
+        "auto": true
+      }
+    },
+    {
+      "id": "p-wheel-wheel",
+      "source": "p-wheel",
+      "target": "wheel",
+      "label": "torque",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "relation": "sysml-connector",
+      "direction": "none",
+      "start": {
+        "side": "right",
+        "auto": true
+      }
+    }
+  ],
+  "meta": {
+    "title": "Robot vacuum: inside the drive"
+  },
+  "settings": {
+    "arrange": "directed",
+    "layout": {
+      "direction": "right"
+    }
+  }
+}

@@ -58,6 +58,26 @@ const node = (container: HTMLElement, id: string) =>
 
 beforeEach(() => clearWelcomeSuppression());
 
+describe("a name that outgrows its box", () => {
+  it("widens the box on the canvas as it does in the document, and moves its neighbour along", async () => {
+    const onChange = vi.fn();
+    const { container } = mount(
+      <ArchitectureStudio
+        defaultValue={doc({ nodes: [{ id: "a", label: "Shop", kind: "service", x: 0, y: 0, w: 170, h: 76 }, { id: "b", label: "Till", kind: "service", x: 230, y: 0, w: 170, h: 76 }], edges: [] })}
+        onChange={onChange}
+      />,
+    );
+    fireEvent.click(node(container, "a"));
+    fireEvent.change(await screen.findByLabelText("Node label"), { target: { value: "The shop's front of house" } });
+    await waitFor(() => expect(onChange).toHaveBeenCalled());
+    const [a, b] = ["a", "b"].map((id) => latest(onChange).nodes.find((n) => n.id === id)!);
+    expect(a!.w).toBeGreaterThan(200);
+    expect(b!.x).toBe(230 + a!.w - 170);
+    await waitFor(() => expect(node(container, "a").style.width).toBe(`${a!.w}px`));
+    expect(node(container, "b").style.transform).toContain(`translate(${b!.x}px`);
+  });
+});
+
 describe("deleting", () => {
   const FOLDED = doc({
     nodes: [

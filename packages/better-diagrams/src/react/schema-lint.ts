@@ -23,6 +23,9 @@
  * on one element, which may draw two overlapping-but-individually-true
  * warnings.
  */
+import { ATTACHED_SIDES } from "../contract/attached";
+import { CHART_AT_KEYS, CHART_AXES_KEYS, CHART_AXIS_KEYS, CHART_BAND_KEYS, CHART_USES } from "../contract/charts";
+import { NODE_MARKERS } from "../contract/markers";
 import {
   ARRANGE_MODES,
   LAYOUT_ALGORITHMS,
@@ -76,6 +79,8 @@ import {
 } from "../contract/sequence";
 import { ALL_CLOUD_KIND_IDS } from "../contract/cloud";
 import { ALL_METHOD_KIND_IDS } from "../contract/methods";
+import { nearestWord } from "../contract/nearest";
+import { TASK_DEPENDENCIES } from "../contract/tasks";
 
 /**
  * Allowed keys for the object at `path` (array indices normalised to "*"),
@@ -136,6 +141,18 @@ const architectureKeyLookup: KeyLookup = (path) => {
   switch (path.join(".")) {
     case "":
       return TEMPLATE_KEYS;
+    case "nodes.*.attached":
+      return ["to", "side", "at"];
+    case "nodes.*.axes":
+      return CHART_AXES_KEYS;
+    case "nodes.*.axes.x":
+    case "nodes.*.axes.y":
+      return CHART_AXIS_KEYS;
+    case "nodes.*.axes.x.bands.*":
+    case "nodes.*.axes.y.bands.*":
+      return CHART_BAND_KEYS;
+    case "nodes.*.at":
+      return CHART_AT_KEYS;
     case "nodes.*":
       return NODE_KEYS;
     case "nodes.*.fields.*":
@@ -150,6 +167,10 @@ const architectureKeyLookup: KeyLookup = (path) => {
       return SETTINGS_KEYS;
     case "settings.roadmap":
       return ROADMAP_AXIS_KEYS;
+    case "nodes.*.baseline":
+      return WORK_BASELINE_KEYS;
+    case "settings.baseline":
+      return PLAN_BASELINE_KEYS;
     case "edges.*.startBadge":
     case "edges.*.endBadge":
       return END_BADGE_KEYS;
@@ -159,6 +180,8 @@ const architectureKeyLookup: KeyLookup = (path) => {
 };
 
 const ROADMAP_AXIS_KEYS: readonly string[] = ["from", "dayWidth"];
+const WORK_BASELINE_KEYS: readonly string[] = ["startDate", "date"];
+const PLAN_BASELINE_KEYS: readonly string[] = ["set", "finish"];
 
 const sequenceKeyLookup: KeyLookup = (path) => {
   switch (path.join(".")) {
@@ -299,7 +322,11 @@ export function buildArchitectureLint(
         { path, key: "shape", allowed: setOf(END_BADGE_SHAPES), noun: "badge shape", describe: "a badge shape", consequence: "It will be ignored (the badge is a squircle)." },
         { path, key: "fill", allowed: setOf(END_BADGE_FILLS), noun: "badge fill", describe: "a badge fill", consequence: "It will be ignored (the badge is an outline)." },
       ]),
+      { path: "edges.*", key: "dependency", allowed: setOf(TASK_DEPENDENCIES), noun: "dependency", describe: "a way one task waits on another", consequence: "It will be ignored (the second task starts when the first finishes)." },
       { path: "edges.*", key: "labelAlign", allowed: setOf(LABEL_ALIGNS), noun: "label end", describe: "an end of the line", consequence: "It will be ignored (the label rides the line)." },
+      { path: "nodes.*", key: "markers", allowed: setOf(NODE_MARKERS), noun: "mark", describe: "a mark a step can have", consequence: "It will be ignored.", each: true },
+      { path: "nodes.*.attached", key: "side", allowed: setOf(ATTACHED_SIDES), noun: "side", describe: "a side of a box", consequence: "It will be ignored (it sits on the box's foot)." },
+      { path: "nodes.*.axes", key: "use", allowed: setOf(CHART_USES), noun: "chart", describe: "a ready-made chart", consequence: "It will be ignored (only what else the axes say is used)." },
       { path: "nodes.*", key: "outside", allowed: setOf(LEVEL_SIDES), noun: "side", describe: "a side of the box it is in", consequence: "It will be ignored (the node stands inside its parent)." },
       { path: "edges.*", key: "routing", allowed: setOf(EDGE_ROUTINGS), noun: "routing", describe: "a routing", consequence: "It will be ignored (the edge inherits the diagram default)." },
       { path: "zones.*", key: "shape", allowed: setOf(ZONE_SHAPES), noun: "zone shape", describe: "a zone shape", consequence: 'It will be inserted as "rounded".' },
@@ -329,6 +356,7 @@ export function buildArchitectureLint(
       { path: "edges.*", key: "target", pool: "node", noun: "node id", consequence: "The whole edge will be dropped on insert." },
       { path: "settings.contextMap", key: "hub", pool: "node", optional: true, noun: "node id", consequence: "It will be cleared on insert (the best-connected box is the middle)." },
       { path: "nodes.*", key: "parentId", pool: "node", optional: true, noun: "node id", consequence: "It will be cleared on insert." },
+      { path: "nodes.*.attached", key: "to", pool: "node", noun: "node id", consequence: "It will stand on its own on insert." },
       { path: "nodes.*", key: "zoneId", pool: "zone", optional: true, noun: "zone id", consequence: "It will be cleared on insert." },
       { path: "edges.*", key: "sourcePart", pool: "node", optional: true, noun: "node id", consequence: "It will be cleared on insert (the line goes to the box alone)." },
       { path: "edges.*", key: "targetPart", pool: "node", optional: true, noun: "node id", consequence: "It will be cleared on insert (the line goes to the box alone)." },
@@ -339,6 +367,10 @@ export function buildArchitectureLint(
     dates: [
       { path: "nodes.*", key: "date" },
       { path: "nodes.*", key: "startDate" },
+      { path: "nodes.*.baseline", key: "startDate" },
+      { path: "nodes.*.baseline", key: "date" },
+      { path: "settings.baseline", key: "set" },
+      { path: "settings.baseline", key: "finish" },
       { path: "edges.*", key: "date" },
       { path: "zones.*", key: "date" },
       { path: "settings.roadmap", key: "from" },
@@ -360,6 +392,8 @@ export const SEQUENCE_LINT: JsonDocLint = {
     { path: "notes.*", key: "side", allowed: setOf(NOTE_SIDES), noun: "note side", describe: "a note side", consequence: 'It will be inserted as "right".' },
   ],
   refs: [
+    { path: "participants.*", key: "from", pool: "message", optional: true, noun: "message id", consequence: "It will be ignored on insert (it is there from the start)." },
+    { path: "participants.*", key: "to", pool: "message", optional: true, noun: "message id", consequence: "It will be ignored on insert (it stays to the end)." },
     { path: "messages.*", key: "from", pool: "participant", optional: true, noun: "participant id", consequence: "The whole message will be dropped on insert." },
     { path: "messages.*", key: "to", pool: "participant", optional: true, noun: "participant id", consequence: "The whole message will be dropped on insert." },
     { path: "activations.*", key: "participant", pool: "participant", noun: "participant id", consequence: "The activation bar will be dropped on insert." },
@@ -381,40 +415,7 @@ export const SEQUENCE_LINT: JsonDocLint = {
 
 // ─── Suggestions ─────────────────────────────────────────────────────────────
 
-/** Small-edit distance, for "did you mean" on obvious typos. */
-function editDistance(a: string, b: string): number {
-  if (Math.abs(a.length - b.length) > 2) return 3;
-  const prev = Array.from({ length: b.length + 1 }, (_, i) => i);
-  for (let i = 1; i <= a.length; i++) {
-    let diagonal = prev[0];
-    prev[0] = i;
-    for (let j = 1; j <= b.length; j++) {
-      const next = Math.min(
-        prev[j] + 1,
-        prev[j - 1] + 1,
-        diagonal + (a[i - 1] === b[j - 1] ? 0 : 1),
-      );
-      diagonal = prev[j];
-      prev[j] = next;
-    }
-  }
-  return prev[b.length];
-}
-
-function nearest(value: string, known: Iterable<string>): string | null {
-  let best: string | null = null;
-  let bestDistance = 3;
-  for (const candidate of known) {
-    const distance = editDistance(value.toLowerCase(), candidate.toLowerCase());
-    if (distance < bestDistance) {
-      bestDistance = distance;
-      best = candidate;
-    }
-  }
-  return best;
-}
-
 export const suggest = (value: string, known: Iterable<string>): string => {
-  const hit = nearest(value, known);
+  const hit = nearestWord(value, known, 2);
   return hit ? ` (did you mean "${hit}"?)` : "";
 };

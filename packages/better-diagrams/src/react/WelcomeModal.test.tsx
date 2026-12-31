@@ -12,6 +12,9 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { WelcomeModal, type WelcomeModalProps } from "./WelcomeModal";
 
+/** What the editor calls when its text changes, as it does from its own events and not from one of React's. */
+const editor = vi.hoisted(() => ({ change: (_text: string): void => undefined }));
+
 vi.mock("./JsonCodeEditor", () => ({
   JsonCodeEditor: ({
     value,
@@ -23,14 +26,10 @@ vi.mock("./JsonCodeEditor", () => ({
     onChange: (text: string) => void;
     placeholder?: string;
     ariaLabel?: string;
-  }) => (
-    <textarea
-      aria-label={ariaLabel ?? "Diagram JSON"}
-      placeholder={placeholder}
-      value={value}
-      onChange={(event) => onChange(event.target.value)}
-    />
-  ),
+  }) => {
+    editor.change = onChange;
+    return <textarea aria-label={ariaLabel ?? "Diagram JSON"} placeholder={placeholder} value={value} onChange={(event) => onChange(event.target.value)} />;
+  },
 }));
 
 function mountModal(overrides: Partial<WelcomeModalProps> = {}) {
@@ -58,6 +57,25 @@ describe("WelcomeModal", () => {
       screen.getByRole("button", { name: /Copy Schema & System Prompt/ }),
     ).toBeInTheDocument();
     expect(screen.getByLabelText("File name")).toHaveValue("Untitled 1");
+  });
+
+  it("inserts what was pasted when Insert is pressed before the paste is drawn", async () => {
+    const { onInsert } = mountModal({ initialText: '{"old":true}' });
+    await screen.findByLabelText("Diagram JSON");
+    const insert = screen.getByRole("button", { name: "Insert diagram" });
+    // As a browser has it: nothing is drawn between the two.
+    const env = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+    const was = env.IS_REACT_ACT_ENVIRONMENT;
+    env.IS_REACT_ACT_ENVIRONMENT = false;
+    try {
+      editor.change('{"new":true}');
+      insert.click();
+      await vi.waitFor(() => expect(onInsert).toHaveBeenCalled());
+    } finally {
+      env.IS_REACT_ACT_ENVIRONMENT = was;
+    }
+    expect(onInsert).toHaveBeenCalledTimes(1);
+    expect(onInsert).toHaveBeenCalledWith({ new: true }, "Untitled 1");
   });
 
   it("hides the name field when the host can't use it", () => {

@@ -3,6 +3,7 @@ import { edgeLabelLayout } from "../react/shapes";
 import { edgeGeometryFor } from "./geometry";
 import { diffTemplates } from "./diff";
 import { insertOnLine } from "./insert-on-line";
+import { autoLayout } from "./layout";
 import { edgeWordsRect, lintLayout } from "./layout-lint";
 import { setLegendMeaning, symbolKey } from "./legend";
 import {
@@ -200,5 +201,22 @@ describe("badges in the legend", () => {
     // An editor is shown the rest too, to explain them. A ring with nothing in it has no word to explain.
     expect(symbolKey(t, settings, { unnamedColors: true }).badges.map((b) => b.text)).toEqual(["S", "ACL"]);
     expect(setLegendMeaning(explained, "badge", "S", "").settings?.legend?.badges).toBeUndefined();
+  });
+});
+
+describe("an end an arrangement places", () => {
+  it("is written as the editor writes it: one at the middle says no place", () => {
+    const line = (source: string, target: string) => ({ id: `${source}-${target}`, source, target });
+    const doc = validateTemplate({
+      version: 1,
+      nodes: ["a", "b", "c", "d", "e"].map((id) => ({ id, label: id, x: 0, y: 0, w: 170, h: 76 })),
+      edges: [line("a", "b"), line("a", "c"), line("a", "d"), line("c", "e")],
+    });
+    for (const mode of ["auto", "flow", "untangle"] as const) {
+      const { edges } = autoLayout(doc, { mode });
+      expect(edges.some((e) => e.start?.auto && e.start.t === undefined), mode).toBe(true);
+      expect(edges.some((e) => e.start?.t !== undefined), mode).toBe(true);
+      expect(edges, mode).toEqual(validateTemplate({ ...doc, edges }).edges);
+    }
   });
 });

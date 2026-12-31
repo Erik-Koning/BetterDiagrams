@@ -1,0 +1,32 @@
+classDiagram
+    class Shape <<interface>>
+    class Color
+    <<enumeration>> Color
+    Color : RED
+    Color : BLUE
+    class Service {
+        <<Service>>
+        +start()
+    }
+    class Animal:::someclass
+    class Mineral:::someclass {
+        -int sizeInFeet
+        -canEat()
+    }
+    class Plant:::styleClass
+    class Duck
+    class Fish
+    class Zebra
+    classDef someclass fill:#f96
+    classDef default fill:#f9f,stroke:#333,stroke-width:4px
+    classDef pink color:#f9f
+    style Animal fill:#f9f,stroke:#333,stroke-width:4px
+    style Mineral fill:#bbf,stroke:#f66,stroke-width:2px,color:#fff,stroke-dasharray: 5 5
+    cssClass "Duck,Fish" someclass
+    click Zebra call callback() "tooltip"
+    click Fish href "https://www.example.com" "This is a link"
+    link Zebra "https://www.github.com" "This is a link"
+    callback Duck "callback" "Tooltip"
+    note "line1\nline2"
+    note for Fish "Fish note"
+    Duck --> Fish

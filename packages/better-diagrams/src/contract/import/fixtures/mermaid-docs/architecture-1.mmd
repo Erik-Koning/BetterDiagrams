@@ -1,0 +1,9 @@
+architecture-beta
+    group shop(cloud)[Shop]
+    group kitchen(server)[Kitchen] in shop
+    group backroom(database)[Backroom] in kitchen
+    service oven(server)[Oven] in kitchen
+    service fridge(disk)[Fridge] in backroom
+    service pos(internet)[Register] in shop
+    service ledger(database)[Ledger] in shop
+    service pantry(disk)[Pantry] in backroom

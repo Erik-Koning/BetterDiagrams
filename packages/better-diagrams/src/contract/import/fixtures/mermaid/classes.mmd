@@ -1,0 +1,61 @@
+---
+title: Every form of a class diagram
+---
+classDiagram
+    direction LR
+    class Animal {
+      <<abstract>>
+      +String name
+      -int age
+      #weight : float
+      ~tag
+      +isMammal() bool
+      +mate(partner)* Animal
+      +count()$ int
+      String total$
+    }
+    class Shape["A shape with a name"]
+    class `Odd name!`
+    class Flyer <<interface>>
+    Animal <|-- Duck
+    Animal <|-- Fish : is a
+    Duck ..|> Flyer
+    Pond "1" *-- "many" Duck : holds
+    Flock o-- Duck
+    Vet --> Animal : treats
+    <<service>> Vet
+    Vet ..> Shape
+    Fish -- Pond
+    Fish .. Shape
+    Zoo --* Pond
+    Zoo --o Vet
+    Cage <-- Zoo
+    Duck <|--|> Fish
+    Walks ()-- Duck
+    Duck : +String beakColor
+    Duck : +swim()
+    class Square~Shape~ {
+      int id
+      List~int~ position
+      setPoints(List~int~ points)
+      getPoints() List~List~int~~
+    }
+    class Color {
+      <<enumeration>>
+      RED
+      BLUE
+    }
+    namespace Farm {
+      class Barn
+      class Field {
+        int size
+      }
+    }
+    Barn --> Field
+    note "A note on nothing"
+    note for Duck "It can fly<br>and swim"
+    classDef wet fill:#9cf
+    class Fish:::wet
+    cssClass "Duck,Pond" wet
+    style Animal fill:#f9f,stroke:#333
+    click Duck href "https://example.com/duck" "A duck"
