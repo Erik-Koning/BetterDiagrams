@@ -71,7 +71,7 @@ import { END_BADGE_FONT, endInset, endTextPlace, glyphPlace, lineEndMarks, place
 import { topDropTarget } from "./dangling";
 import { isBundleEdge } from "./studio-utils";
 import { formatDiagramDate } from "../contract/timeline";
-import { lineNote } from "../contract/tasks";
+import { lineNote, nameTagsReach } from "../contract/tasks";
 import { lineThreats, threatMark } from "../contract/threats";
 import { edgeRuleStroke } from "./rule-style";
 import { useStudio } from "./context";
@@ -183,6 +183,7 @@ function endSlotsOf(
       fields: data?.fields,
       description: data && descriptionOverRows(data),
       box: { x, y, width: node.measured?.width ?? 0, height: node.measured?.height ?? 0 },
+      tags: data && nameTagsReach(data),
     };
   };
   const slots = lineEndSlots(

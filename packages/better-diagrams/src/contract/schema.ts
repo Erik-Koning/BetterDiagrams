@@ -3509,6 +3509,8 @@ export interface UncrossNode {
   fields?: readonly NodeField[];
   description?: string;
   box: Box;
+  /** How far in from the left its name tags hang along the bottom (`nameTagsReach`). */
+  tags?: number;
 }
 
 /**
@@ -3686,7 +3688,7 @@ export function lineEndSlots(
     add("end", end, e.target, from, marks.end);
   }
   if (lanes.length) for (const [id, entry] of laneSlots(lanes, besideLanes(edges, nodeOf, framesOf!))) slots.set(id, { ...slots.get(id), ...entry });
-  for (const [id, entry] of bundleSideEnds(ends, (id) => nodeOf(id)?.box)) {
+  for (const [id, entry] of bundleSideEnds(ends, (id) => nodeOf(id)?.box, (id) => nodeOf(id)?.tags)) {
     slots.set(id, { ...slots.get(id), ...entry });
   }
   spreadSharedRows(edges, nodeOf, slots);

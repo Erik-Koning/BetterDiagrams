@@ -59,7 +59,7 @@ import { alignedWords, endRoom, endTextPlace, lineEndMarks, placeEndBadge, sideO
 import { approxTextWidth, wrapText, wrappedLineCount } from "./text";
 import { laneBandRect, laneRuns, shapeInsets } from "./shapes";
 import type { DiagramZone } from "./zones";
-import { DEPENDENCY_RELATION, lineNote } from "./tasks";
+import { DEPENDENCY_RELATION, lineNote, nameTagsReach } from "./tasks";
 import { captionRect, captionSides } from "./captions";
 import { frameKeyword } from "./open-frames";
 import { aimedOnChart, isChartKind } from "./charts";
@@ -356,7 +356,7 @@ export function buildScene(
     drawn.map(({ edge, source, target }) => ({ ...edge, source: source.id, target: target.id })),
     (id) => {
       const b = boxById.get(id);
-      return b && { fields: b.node.fields, description: descriptionOverRows(b.node), box: asBox(b) };
+      return b && { fields: b.node.fields, description: descriptionOverRows(b.node), box: asBox(b), tags: nameTagsReach(b.node) };
     },
     notation,
     drawnFrames(boxes.map((b) => b.node), (id) => {

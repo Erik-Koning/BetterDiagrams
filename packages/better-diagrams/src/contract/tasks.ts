@@ -18,6 +18,7 @@
 
 /** The node kind a work item is. */
 import { gatedWork, type NodeGate } from "./gates";
+import { approxTextWidth } from "./text";
 import { threatMark, type Threat } from "./threats";
 
 export const TASK_KIND = "task";
@@ -71,6 +72,26 @@ export const ASSIGNEE_STRIP_HEIGHT = 18;
 /** Whether a node draws assignee tabs under its card. */
 export function hasAssigneeStrip(n: { kind?: string; assignees?: readonly string[] }): boolean {
   return n.kind === TASK_KIND && !!n.assignees?.length;
+}
+
+/** Type size of an assignee tab, px: the canvas CSS and the exporter agree on it. */
+export const ASSIGNEE_FONT = 10;
+/** Horizontal padding inside a tab, both sides together, plus its border. */
+const ASSIGNEE_PAD = 16;
+/** Gap between tabs. */
+export const ASSIGNEE_GAP = 3;
+/** How far in from the card's left edge the first tab hangs. */
+export const ASSIGNEE_INSET = 10;
+
+/** Drawn width of one assignee tab. */
+export function assigneeChipWidth(label: string): number {
+  return approxTextWidth(label, ASSIGNEE_FONT, "sans") + ASSIGNEE_PAD;
+}
+
+/** How far in from its left edge a card's assignee tabs reach along its bottom, or nothing when it has none. */
+export function nameTagsReach(n: { kind?: string; assignees?: readonly string[] }): number | undefined {
+  if (!hasAssigneeStrip(n)) return undefined;
+  return ASSIGNEE_INSET - ASSIGNEE_GAP + n.assignees!.reduce((sum, name) => sum + assigneeChipWidth(name) + ASSIGNEE_GAP, 0);
 }
 
 /** The slice of a document the task queries read — structural, so a view doc serves too. */

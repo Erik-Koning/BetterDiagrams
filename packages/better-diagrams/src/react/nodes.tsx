@@ -43,7 +43,6 @@ import { dateSlip } from "../contract/schedule";
 import { kindDef, iconArt } from "./registry-types";
 import { ZoneNode } from "./ZoneNode";
 import {
-  ASSIGNEE_GAP,
   assigneeSwatch,
   fitChips,
   formatPoints,
@@ -51,7 +50,7 @@ import {
   swatchColor,
   teamColor,
 } from "./shapes";
-import { MILESTONE_KIND, TASK_KIND, hasAssigneeStrip, rollupFraction, rollupLabel, slipText, type TaskRollup } from "../contract/tasks";
+import { ASSIGNEE_GAP, MILESTONE_KIND, TASK_KIND, hasAssigneeStrip, rollupFraction, rollupLabel, slipText, type TaskRollup } from "../contract/tasks";
 import { CAPTION_WIDTH, ICON_SHAPE_FILL, isGlyphShape, isIconShape, laneRuns } from "../contract/shapes";
 
 import { TASK_DONE_INK, taskStateInk, taskStatePill } from "../contract/task-states";

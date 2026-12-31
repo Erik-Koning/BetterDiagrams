@@ -21,6 +21,7 @@ import type { NodeShape } from "./registry-types";
 import { approxTextWidth, wrapText, type TextFont } from "../contract/text";
 import { runsVerticallyAt, type EdgeGeometry } from "../contract/geometry";
 import { alignedWords, type EndMarks, type LabelAlign } from "../contract/line-ends";
+import { ASSIGNEE_GAP, assigneeChipWidth } from "../contract/tasks";
 import {
   cubeDepth,
   cylinderLidRadius,
@@ -624,18 +625,6 @@ export function swatchColor(swatch: AssigneeSwatch): string {
 /** "1 pt", "3 pts", "0.5 pts" — a task's estimate, on the card and in exports. */
 export function formatPoints(points: number): string {
   return `${points} ${points === 1 ? "pt" : "pts"}`;
-}
-
-/** Type size of an assignee tab, px — the canvas CSS and the exporter agree on it. */
-export const ASSIGNEE_FONT = 10;
-/** Horizontal padding inside a tab, both sides together, plus its border. */
-const ASSIGNEE_PAD = 16;
-/** Gap between tabs. */
-export const ASSIGNEE_GAP = 3;
-
-/** Drawn width of one assignee tab. */
-export function assigneeChipWidth(label: string): number {
-  return approxTextWidth(label, ASSIGNEE_FONT, "sans") + ASSIGNEE_PAD;
 }
 
 /**

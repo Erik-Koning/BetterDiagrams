@@ -1454,12 +1454,15 @@ export function endGlyphSpan(head: EdgeHeadSpec | undefined, marker: Cardinality
  *
  * Only sides two or more ends share are bundled; a lone end keeps floating.
  * A side too wide to be one place (`WIDE_SIDE`) is the exception: the ends
- * nobody has placed stand along it where their lines are heading.
+ * nobody has placed stand along it where their lines are heading, clear of
+ * what hangs from the left of a bottom side (`hangsOf`, how far in it reaches):
+ * an arrowhead behind a name tag can't be seen.
  * Returns each bundled end's fraction along its side, and the side.
  */
 export function bundleSideEnds(
   ends: readonly BundleEnd[],
   boxOf: (id: string) => Box | undefined,
+  hangsOf?: (id: string) => number | undefined,
 ): Map<string, EndSlots> {
   const groups = new Map<string, Array<{ end: BundleEnd; index: number }>>();
   ends.forEach((end, index) => {
@@ -1487,7 +1490,9 @@ export function bundleSideEnds(
       offsets.push(offsets[i - 1] + a.after + b.before + Math.max(a.gap, b.gap, wide ? WIDE_GAP : 0));
     }
     const total = offsets[offsets.length - 1];
-    const [lo, hi] = usableSpan(start, size);
+    const [first0, hi] = usableSpan(start, size);
+    const hangs = wide && side === "bottom" ? (hangsOf?.(node) ?? 0) : 0;
+    const lo = hangs && start + hangs + WIDE_GAP + total <= hi ? Math.max(first0, start + hangs + WIDE_GAP) : first0;
     const squeeze = total > hi - lo ? (hi - lo) / total : 1;
     const middle = start + size / 2 - (total * squeeze) / 2;
     const slid = wide ? isotonic(order.map(({ end }, i) => wish(end) - offsets[i] * squeeze), order.map(() => 1)) : [];

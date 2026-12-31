@@ -97,9 +97,6 @@ import {
 } from "../contract/line-ends";
 import { boundsOf, edgeWordsRect, sampleGeometry } from "../contract/layout-lint";
 import {
-  ASSIGNEE_FONT,
-  ASSIGNEE_GAP,
-  assigneeChipWidth,
   assigneeSwatch,
   assigneeSwatches,
   edgeLabelLayout,
@@ -110,13 +107,18 @@ import {
   teamColor,
 } from "./shapes";
 import {
+  ASSIGNEE_FONT,
+  ASSIGNEE_GAP,
+  ASSIGNEE_INSET,
   ASSIGNEE_STRIP_HEIGHT,
   MILESTONE_KIND,
   TASK_KIND,
+  assigneeChipWidth,
   blockedTasks,
   hasAssigneeStrip,
   isWorkItem,
   lineNote,
+  nameTagsReach,
   overdueWork,
   planProgress,
   readyTasks,
@@ -1116,7 +1118,7 @@ function routeEdges(
     laid.edges,
     (id) => {
       const p = laid.byId.get(id);
-      return p && { fields: p.node.fields, description: descriptionOverRows(p.node), box: p.box };
+      return p && { fields: p.node.fields, description: descriptionOverRows(p.node), box: p.box, tags: nameTagsReach(p.node) };
     },
     template.settings?.notation,
     drawnFrames(template.nodes, (id) => laid.byId.get(id)?.box),
@@ -3372,7 +3374,7 @@ export function emitTemplate(
       const stripY = Math.max(box.y + box.height, dateBottom + 2);
       const teamW = node.team ? teamPillW(node.team) + ASSIGNEE_GAP : 0;
       const { shown, more } = fitChips(node.assignees!, Math.max(0, box.width - 20 - teamW));
-      let tx = box.x + 10;
+      let tx = box.x + ASSIGNEE_INSET;
       const tab = (text: string, ink: string) => {
         const w = assigneeChipWidth(text);
         const d = roundedRectCorners(tx, stripY - 1, w, ASSIGNEE_STRIP_HEIGHT - 2, { bl: 6, br: 6 });

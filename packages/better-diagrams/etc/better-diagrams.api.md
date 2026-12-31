@@ -7811,6 +7811,7 @@ export interface UncrossNode {
     description?: string;
     // (undocumented)
     fields?: readonly NodeField[];
+    tags?: number;
 }
 
 // @public

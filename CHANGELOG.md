@@ -180,8 +180,8 @@ All notable changes to `@mosphere/better-diagrams`. The public API is pinned in
 - A box of a cloud's or a method's kind takes its kind's icon when the file names none. `"icon": "none"` keeps it bare.
 - The numbers at a line's ends stand 24 pixels in from the box on a curved line too; they stood up to twice as far in. The
   arranger leaves room for them beside the line's own words, and the layout check says when they touch.
-- Several lines meeting one wide side stand where each is heading, not bunched at its middle. `settings.layout.ends`
-  set to `bundled` keeps them together.
+- Several lines meeting one wide side stand where each is heading, not bunched at its middle, and clear of the name
+  tags under a task. `settings.layout.ends` set to `bundled` keeps them together.
 - A Markdown or text file opened or dropped on the editor is read as the diagrams in it, or as a mind map of its
   headings and bullets. It was refused before.
 - Clicking a finding shows everything it names, clear of the panel, where it went to the first box alone.
