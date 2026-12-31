@@ -16,12 +16,14 @@ export {
   OUTLINE_STYLES,
   exportDiagram,
   fileNameFor,
+  fileNamesFor,
   formatFor,
   formatsOf,
   importDiagrams,
   importOutline,
   importReport,
   importSource,
+  notForExport,
   planImport,
   type ExportFormat,
   type ExportRequest,
@@ -37,6 +39,7 @@ export { isNumberTable } from "../contract/import/numbers-csv";
 export { DIAGRAM_FORMATS, diagramFormatOf, type DiagramFormat } from "../contract/import/read";
 export { committedAt, standingOf, type DiagramHistory, type DiagramStanding } from "./history";
 export { formatDiagram } from "../disk/format";
+export { writeFileAtomic } from "../disk/files";
 export type { AgentDocuments, AgentHost } from "./host";
 export { createMcpServer, serveStdio, type McpAnswer, type McpContent, type McpPage, type McpServer, type McpServerOptions, type McpTool } from "./mcp";
 export { CLOUDS, DIAGRAM_KINDS, methodsOf, promptKindOf, schemaAnswer, schemaPrompt, type DiagramKind, type SchemaRequest } from "./prompt";

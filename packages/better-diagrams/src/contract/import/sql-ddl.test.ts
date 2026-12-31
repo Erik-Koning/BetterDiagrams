@@ -259,4 +259,25 @@ CREATE TABLE refund (reason text) INHERITS (payment);`;
     expect(parseSqlDdl(sql).tables.map((t) => t.name)).toEqual(["payment", "refund"]);
     expect(table(sql, "refund").columns.map((c) => c.name)).toEqual(["payment_id", "amount", "reason"]);
   });
+
+  it("goes past the rows of a full pg_dump, whatever is in them", () => {
+    const sql = `CREATE TABLE public.people (id integer NOT NULL, name text);
+CREATE TABLE public.orders (id integer NOT NULL, person_id integer);
+COPY public.people (id, name) FROM stdin;
+1\tO'Brien; or so
+2\tCREATE TABLE nothing (a int);
+\\.
+COPY public.orders (id, person_id) FROM stdin WITH (FORMAT text);
+\\.
+ALTER TABLE ONLY public.people ADD CONSTRAINT people_pkey PRIMARY KEY (id);
+ALTER TABLE ONLY public.orders ADD CONSTRAINT orders_person FOREIGN KEY (person_id) REFERENCES public.people(id);
+CREATE TABLE (id integer);`;
+    const parsed = parseSqlDdl(sql);
+    expect(parsed.tables.map((t) => t.name).slice(0, 2)).toEqual(["people", "orders"]);
+    expect(parsed.tables.map((t) => t.name)).not.toContain("nothing");
+    expect(table(sql, "people").primaryKey).toEqual(["id"]);
+    expect(table(sql, "orders").foreignKeys).toHaveLength(1);
+    // A line is still the line it is in the file.
+    expect(parsed.warnings.map((w) => w.line)).toEqual([11]);
+  });
 });

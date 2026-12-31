@@ -5,7 +5,9 @@
  * besides — to read a diagram, write one, and look at it.
  *
  * Nothing outside the folder is read or written, and nothing in it but
- * diagrams: `.json` files that are one, or that aren't there yet.
+ * diagrams: `.json` files that are one, or that aren't there yet. Importing
+ * reads other files too, and exporting writes them, in the formats they are
+ * in: never a hidden file, or one in a hidden folder (`.env`, `.git`).
  */
 import { CHART_USES } from "../contract/charts";
 import { TREE_STARTERS } from "../contract/tree-edit";
@@ -28,7 +30,7 @@ import { listed, type AgentDocuments, type AgentHost } from "./host";
 import type { McpContent, McpTool } from "./mcp";
 import { CLOUDS, DIAGRAM_KINDS, methodsOf, schemaAnswer } from "./prompt";
 import { NoRaster, fittedScale, svgToPng } from "./raster";
-import { EXPORT_FORMATS, IMPORT_FORMATS, OUTLINE_STYLES, exportDiagram, formatFor, importReport, importSource, planImport } from "./exchange";
+import { EXPORT_FORMATS, IMPORT_FORMATS, OUTLINE_STYLES, exportDiagram, formatFor, importReport, importSource, notForExport, planImport } from "./exchange";
 import { fileNumbers } from "./numbers-in";
 import { PICTURE_LOOKS, PICTURE_THEMES, drawDiagram } from "./render";
 
@@ -97,6 +99,12 @@ export function folderTools({ root: folder, home, documents, chat }: FolderTools
     const path = join(realOrResolved(there), ...missing);
     if (!isInside(path, root)) throw new Error(`${file} is outside ${displayOf(root)}, the folder these tools work in.`);
     return { path, name: relative(root, path).split(sep).join("/") };
+  };
+  /** The path of a file in another format. */
+  const foreign = (file: unknown, what?: string): { path: string; name: string } => {
+    const there = within(file, what);
+    if (there.name.split("/").some((part) => part.startsWith("."))) throw new Error(`${there.name} is hidden, or in a hidden folder: these tools leave those alone.`);
+    return there;
   };
   /** A diagram's path. */
   const locate = (file: unknown, what?: string): { path: string; name: string } => {
@@ -566,7 +574,7 @@ export function folderTools({ root: folder, home, documents, chat }: FolderTools
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
       async run(args) {
         const given = importSource(args);
-        const from = "file" in given ? within(given.file) : undefined;
+        const from = "file" in given ? foreign(given.file) : undefined;
         if (args.into !== undefined) {
           const { path, name } = locate(args.into, "into");
           const said = read(path, name);
@@ -614,12 +622,12 @@ export function folderTools({ root: folder, home, documents, chat }: FolderTools
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
       async run(args) {
         const { path, name } = locate(args.file);
-        const to = args.to === undefined ? undefined : within(args.to, "to");
+        const to = args.to === undefined ? undefined : foreign(args.to, "to");
         const as = oneOf(args.as, EXPORT_FORMATS, "as") ?? (to && formatFor(to.name));
         if (!as) throw new Error(`Say the format, as one of ${EXPORT_FORMATS.join(", ")}.${to && /\.(png|svg)$/i.test(to.name) ? " A picture is render_better_diagram's to make." : ""}`);
         if (args.level !== undefined && typeof args.level !== "string") throw new Error("level is a box's id.");
-        // A diagram, or anything else that is JSON, is never what an export writes.
-        if (to?.path.endsWith(".json")) throw new Error(`${to.name} is a .json: no format here is one.`);
+        const refused = to && notForExport(to.name, as);
+        if (refused) throw new Error(refused);
         const made = await exportDiagram(host, name, read(path, name), { as, level: args.level || undefined, theme: oneOf(args.theme, PICTURE_THEMES, "theme"), look: oneOf(args.look, PICTURE_LOOKS, "look") });
         if ("report" in made) throw new Error(made.report);
         const notes = made.notes.length ? text(made.notes.join("\n")) : [];
@@ -640,7 +648,9 @@ export function folderTools({ root: folder, home, documents, chat }: FolderTools
   let last: Promise<unknown> = Promise.resolve();
   return tools.map((tool) => ({
     ...tool,
-    run(args) {
+    run(given) {
+      // Some models write null for what they leave out.
+      const args = Object.fromEntries(Object.entries(given).filter(([, value]) => value !== null));
       const turn = last.then(() => tool.run(args));
       last = turn.catch(() => {});
       return turn;

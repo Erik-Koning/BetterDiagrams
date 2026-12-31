@@ -35,13 +35,15 @@ interface Token {
   line: number;
 }
 
-/** Split SQL into tokens, dropping comments and whitespace. */
+/** Split SQL into tokens, dropping comments, whitespace and the rows of a `COPY … FROM stdin`. */
 function tokenize(sql: string): Token[] {
   const out: Token[] = [];
   // A byte-order mark is not part of the first statement.
   let i = sql.charCodeAt(0) === 0xfeff ? 1 : 0;
   let line = 1;
   const n = sql.length;
+  /** Where in `out` the statement being read begins. */
+  let statement = 0;
   const push = (kind: Token["kind"], text: string, at: number) => out.push({ kind, text, line: at });
   while (i < n) {
     const c = sql[i]!;
@@ -152,6 +154,17 @@ function tokenize(sql: string): Token[] {
     }
     push("punct", c, at);
     i++;
+    if (c !== ";") continue;
+    const copied = out[statement]?.kind === "word" && /^copy$/i.test(out[statement]!.text) && out.slice(statement).some((t) => t.kind === "word" && /^stdin$/i.test(t.text));
+    statement = out.length;
+    if (!copied) continue;
+    // A full pg_dump has each table's rows here, as they are, up to a line of `\.`: an apostrophe in them opens no string.
+    const end = /\n\\\.(?=\r?\n|\r?$)/g;
+    end.lastIndex = i;
+    const stop = end.exec(sql);
+    if (!stop) continue;
+    for (let k = i; k < end.lastIndex; k++) if (sql[k] === "\n") line++;
+    i = end.lastIndex;
   }
   return out;
 }

@@ -161,7 +161,12 @@ export function startChatPage({ win, version, draw }: ChatPageOptions): void {
     const turn = ++drawing;
     if (!shown.diagram) {
       say("This diagram is too large to show here.");
-      if (can.serverTools) $("bd-wait")?.after(button("Open it in the editor", () => void edit()));
+      // Drawn again for a new theme or a new size, it has its button already.
+      if (can.serverTools && !$("bd-open")) {
+        const open = button("Open it in the editor", () => void edit());
+        open.id = "bd-open";
+        $("bd-wait")?.after(open);
+      }
       return;
     }
     let html: string;

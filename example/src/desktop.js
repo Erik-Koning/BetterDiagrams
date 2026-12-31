@@ -3,12 +3,12 @@
  * mcp` is, on the folder the person chose when they installed it. build-mcpb.mjs
  * makes it one file, which needs Node and nothing else.
  */
-import { spawn } from "node:child_process";
 import { mkdirSync } from "node:fs";
-import { homedir, platform } from "node:os";
+import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import * as documents from "./documents.js";
+import { openLink } from "../../packages/better-diagrams/bin/open-in-vscode.mjs";
 import { folderServer, servable, serveStdio } from "../../packages/better-diagrams/src/agent/index.ts";
 
 // stdout carries the protocol and nothing else.
@@ -27,16 +27,8 @@ if (!servable(root)) {
   process.exit(1);
 }
 
-const browse = (url) =>
-  new Promise((done) => {
-    const [command, args] = platform() === "darwin" ? ["open", [url]] : platform() === "win32" ? ["rundll32", ["url.dll,FileProtocolHandler", url]] : ["xdg-open", [url]];
-    const child = spawn(command, args, { stdio: "ignore" });
-    child.once("error", () => done(false));
-    child.once("exit", (code) => done(code === 0));
-  });
-
 const home = resolve(process.env.BD_HOME || join(homedir(), ".better-diagrams"));
-const server = folderServer({ root, home, documents, version: __BD_VERSION__, appDir: fileURLToPath(new URL("../app/", import.meta.url)), browse });
+const server = folderServer({ root, home, documents, version: __BD_VERSION__, appDir: fileURLToPath(new URL("../app/", import.meta.url)), browse: openLink });
 await serveStdio(server, process.stdin, process.stdout);
 // The editor, if it was opened, goes with the chat that opened it: once all that was said is written.
 process.stdout.write("", () => process.exit(0));

@@ -261,4 +261,60 @@ describe("the rest", () => {
     await Promise.all(["One", "Two", "Three"].map((label) => call("build_better_diagram", { file: "a.json", ops: [{ op: "add_below", id: "api", label }] })));
     expect(on("a.json").nodes.map((n: any) => n.label)).toEqual(["WEB", "API", "One", "Two", "Three"]);
   });
+
+  it("reads what is left out as null as left out", async () => {
+    put("a.json", placed());
+    const call = session();
+    expect(await call("export_better_diagram", { file: "a.json", as: "mermaid", to: null, level: null })).toContain("flowchart");
+    expect(await call("import_better_diagram", { text: "- One\n  - Two", file: null, to: "list.json" })).toContain("Wrote list.json");
+  });
+});
+
+describe("a box its file gives no position", () => {
+  // Somewhere a person put things, and one box nobody has placed.
+  const waiting = () => ({ ...placed(), nodes: [...placed().nodes, box("late")] });
+
+  it("has none still after a change that wasn't about it", async () => {
+    const call = session();
+    put("a.json", waiting());
+    await call("import_better_diagram", { text: "name,incidents\nWEB,3\nLATE,4", into: "a.json" });
+    expect(on("a.json").nodes[2].data.incidents).toBe(4);
+    expect(on("a.json").nodes[2]).not.toHaveProperty("x");
+    await call("build_better_diagram", { file: "a.json", ops: [{ op: "connect", from: "api", to: "late" }] });
+    expect(on("a.json").edges).toHaveLength(2);
+    expect(on("a.json").nodes[2]).not.toHaveProperty("x");
+    expect(await call("validate_better_diagram", { file: "a.json" })).toContain("late");
+    await call("arrange_better_diagram", { file: "a.json", scope: "new" });
+    expect(on("a.json").nodes[2].x).toEqual(expect.any(Number));
+    expect(spots("a.json").web).toEqual([40, 500]);
+  });
+});
+
+describe("other formats", () => {
+  it("become a file each, whatever they are called", async () => {
+    const long = "How a customer's request travels through the gateway and the order service";
+    const page = (names: string[]) => names.map((name, i) => `## ${name}\n\n\`\`\`mermaid\nflowchart LR\n  a[Box ${i + 1}] --> b\n\`\`\`\n`).join("\n");
+    put("notes.md", page(["C", "C++", "???", "!!!", `${long} today`, `${long} after the change`]));
+    const said = await session()("import_better_diagram", { file: "notes.md" });
+    const files = [...said.matchAll(/Wrote (\S+\.json)/g)].map((m) => m[1]!);
+    expect(files.slice(0, 4)).toEqual(["notes-c.json", "notes-c-2.json", "notes-diagram.json", "notes-diagram-2.json"]);
+    expect(new Set(files).size).toBe(6);
+    expect(files.map((file) => on(file).nodes[0].label)).toEqual([1, 2, 3, 4, 5, 6].map((n) => `Box ${n}`));
+  });
+
+  it("are neither read from hidden files nor written to them, or to anything an export isn't", async () => {
+    const call = session();
+    put("a.json", placed());
+    put(".env.demo", "KEY=value\nOTHER=value");
+    mkdirSync(join(root, ".git/hooks"), { recursive: true });
+    await expect(call("import_better_diagram", { file: ".env.demo", to: "b.json" })).rejects.toThrow("hidden");
+    await expect(call("export_better_diagram", { file: "a.json", as: "mermaid", to: ".git/hooks/a.mmd" })).rejects.toThrow("hidden");
+    for (const to of ["build.sh", "Makefile", "deck.md", "deck.pptx"]) {
+      await expect(call("export_better_diagram", { file: "a.json", as: to === "deck.md" ? "pptx" : "mermaid", to })).rejects.toThrow("isn't a name for");
+      expect(existsSync(join(root, to))).toBe(false);
+    }
+    // One file by two names, where the disk takes no notice of case.
+    await expect(call("export_better_diagram", { file: "a.json", as: "mermaid", to: "A.JSON", replace: true })).rejects.toThrow("no format here is one");
+    expect(on("a.json").nodes).toHaveLength(2);
+  });
 });

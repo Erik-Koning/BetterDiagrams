@@ -23,12 +23,13 @@ import {
   importReport,
   importSource,
   isNumberTable,
+  notForExport,
   planImport,
   type ExportFormat,
   type ImportArgs,
   type ImportedFile,
 } from "./agent";
-import { allowed, answer, askToReadOutside, exists, fixedUri, resolveFile, textOf, writeText } from "./agent-tools";
+import { allowed, answer, askToReadOutside, exists, fixedUri, leavesWorkspace, resolveFile, textOf, writeText } from "./agent-tools";
 import { VIEW_TYPE, readView } from "./editor";
 import { createDiagramFile, diagramText, fileName, folderNear } from "./files";
 
@@ -226,23 +227,23 @@ function placeFor(path: string, near?: vscode.Uri): vscode.Uri {
   return vscode.Uri.joinPath(folder.uri, path);
 }
 
-/** Outside the workspace's folders the person is asked, whether a file is read there or written. */
-function askOutside(read: unknown, written: unknown) {
-  const path = typeof written === "string" ? written : undefined;
-  const uri = path ? fixedUri(path) : undefined;
-  if (!uri || vscode.workspace.getWorkspaceFolder(uri)) return askToReadOutside(typeof read === "string" ? read : undefined);
-  return {
-    confirmationMessages: {
-      title: "Write a file outside the workspace?",
-      message: new vscode.MarkdownString(`Better Diagrams will write \`${path}\` for the agent.`),
-    },
-  };
+/** Outside the workspace's folders the person is asked, whether a file is read there or written. `beside`: written next to the one read, unless `written` says where. */
+function askOutside(read: unknown, written: unknown, beside = false) {
+  const from = typeof read === "string" ? read : undefined;
+  const to = typeof written === "string" ? written : undefined;
+  const message = leavesWorkspace(to)
+    ? `Better Diagrams will write \`${to}\` for the agent.`
+    : beside && to === undefined && leavesWorkspace(from)
+      ? `Better Diagrams will read \`${from}\` for the agent, and write what it makes of it beside it.`
+      : undefined;
+  if (!message) return askToReadOutside(from);
+  return { confirmationMessages: { title: "Write a file outside the workspace?", message: new vscode.MarkdownString(message) } };
 }
 
 class ImportTool implements vscode.LanguageModelTool<ImportArgs> {
   prepareInvocation({ input }: vscode.LanguageModelToolInvocationPrepareOptions<ImportArgs>) {
     const from = typeof input.file === "string" ? vscode.workspace.asRelativePath(input.file) : "a diagram";
-    return { invocationMessage: `Importing ${from}`, ...askOutside(input.file, input.into ?? input.to) };
+    return { invocationMessage: `Importing ${from}`, ...askOutside(input.file, input.into ?? input.to, true) };
   }
 
   async invoke({ input }: vscode.LanguageModelToolInvocationOptions<ImportArgs>) {
@@ -307,8 +308,8 @@ class ExportTool implements vscode.LanguageModelTool<ExportInput> {
     const to = input.to ? placeFor(input.to, uri) : undefined;
     const as = allowed(input.as, EXPORT_FORMATS, "as") ?? (to && formatFor(to.path));
     if (!as) throw new Error(`Say the format, as one of ${EXPORT_FORMATS.join(", ")}.`);
-    // A diagram, or anything else that is JSON, is never what an export writes.
-    if (to && /\.json$/i.test(to.path)) throw new Error(`${nameOf(to)} is a .json: no format here is one.`);
+    const refused = to && notForExport(nameOf(to), as);
+    if (refused) throw new Error(refused);
     const made = await exportDiagram(nameOf(uri), await textOf(uri), {
       as,
       ...(input.level ? { level: input.level } : {}),

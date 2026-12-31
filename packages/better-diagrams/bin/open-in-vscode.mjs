@@ -56,15 +56,28 @@ export function vscodeLink(path, { home = homedir(), env = process.env, app } = 
   return { error: `VS Code doesn't have the Better Diagrams extension: code --install-extension ${EXTENSION}` };
 }
 
-/** Hand the system a link to open. Resolves to whether it took it. */
+/** How long an opener has to say it can't, ms: one that is still there after that has it, or is the browser. */
+const OPENER_MS = 1500;
+
+/**
+ * Hand the system a link to open. Resolves to whether it took it. The opener
+ * is let go of: on some systems it is the browser itself, which outlives
+ * whoever asked for the page and isn't closed with them.
+ */
 export const openLink = (url) =>
   new Promise((done) => {
     // Not through cmd: it would read an & or a % in the link as its own.
     const [command, args] = platform() === "darwin" ? ["open", [url]] : platform() === "win32" ? ["rundll32", ["url.dll,FileProtocolHandler", url]] : ["xdg-open", [url]];
     try {
-      const child = spawn(command, args, { stdio: "ignore" });
-      child.once("error", () => done(false));
-      child.once("exit", (code) => done(code === 0));
+      const child = spawn(command, args, { stdio: "ignore", detached: true });
+      const slow = setTimeout(() => done(true), OPENER_MS);
+      const over = (took) => {
+        clearTimeout(slow);
+        done(took);
+      };
+      child.once("error", () => over(false));
+      child.once("exit", (code) => over(code === 0));
+      child.unref();
     } catch {
       done(false);
     }

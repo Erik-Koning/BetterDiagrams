@@ -195,6 +195,14 @@ writeFileSync(stray, count("5..2"));
 const mended = [agent("check", stray), agent("check", stray, "--fix"), agent("check", stray)];
 if (`${mended.map((run) => run.status)}` !== "0,0,0" || !mended[0].stdout.includes("Fix: make it 2..5") || !mended[1].stdout.includes("Fixed one thing") || mended[2].stdout.includes("uml-count") || JSON.parse(readFileSync(stray, "utf8")).edges[0].endLabel !== "2..5") fail("better-diagrams check --fix should make the change its checks offer", mended.map((run) => run.stdout + run.stderr).join("\n"));
 
+// Each command says how it is used itself, every way of it.
+for (const name of ["prompt", "check", "render", "compare", "import", "export", "mcp"]) {
+  const usage = agent(name, "--help").stderr.split("\n").filter((line) => line.includes("better-diagrams "));
+  if (!usage.length || !usage.every((line) => line.includes(`better-diagrams ${name} `))) fail(`better-diagrams ${name} --help should say how ${name} is used`, usage.join("\n"));
+}
+const over = agent("export", "smoke.json", "--as", "mermaid", "--out", "smoke.json", "--force");
+if (over.status !== 2 || !readFileSync(join(work, "smoke.json"), "utf8").includes('"nodes"')) fail("better-diagrams export should never write over a diagram", over.stdout + over.stderr);
+
 // A picture: an SVG needs nothing, a PNG a browser. A machine with none is told what to install.
 const svg = agent("render", "smoke.json", "--out", "smoke.svg");
 if (svg.status !== 0 || !readFileSync(join(work, "smoke.svg"), "utf8").includes("Smoke")) fail("better-diagrams render should draw an SVG", svg.stdout + svg.stderr);

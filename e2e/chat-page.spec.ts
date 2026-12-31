@@ -202,3 +202,13 @@ test("draws a sequence diagram, and says what is wrong when there is none to dra
   const kept = await openChat(page, { diagram: null, result: { content: [] }, answers: { better_diagram_for_page: { file: "docs/a.json", revision: "1", diagram: example("order-flow") } } });
   await expect(kept.picture).toBeVisible();
 });
+
+test("offers the editor once for a diagram too large to show, whatever the chat changes", async ({ page }) => {
+  const { view } = await openChat(page, { diagram: undefined });
+  const open = view.getByRole("button", { name: "Open it in the editor" });
+  await expect(open).toHaveCount(1);
+  for (const theme of ["dark", "light"]) await page.evaluate((theme) => (window as any).say({ method: "ui/notifications/host-context-changed", params: { theme } }), theme);
+  await expect(view.locator("body")).toContainText("too large to show here");
+  await page.waitForTimeout(300);
+  await expect(open).toHaveCount(1);
+});

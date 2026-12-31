@@ -29,6 +29,7 @@ export {
   formatFor,
   importReport,
   importSource,
+  notForExport,
   isNumberTable,
   optionLines,
   standingOf,

@@ -101,6 +101,9 @@ export const COMMAND_USAGE = [
   "better-diagrams mcp [folder]",
 ];
 
+/** How a command is used: a line for each way. */
+const usageOf = (command) => `usage: ${COMMAND_USAGE.filter((line) => line.startsWith(`better-diagrams ${command} `)).join("\n       ")}`;
+
 /** How many of a file's findings are printed: past this a file wants rewriting, not a list. `--json` has them all. */
 const MOST = 40;
 
@@ -151,6 +154,16 @@ function save(out, content) {
     writeFileSync(out, content);
   } catch (error) {
     throw new Misuse(`${out} can't be written: ${error.message}`);
+  }
+}
+
+/** A diagram that is there, changed: as its folder formats JSON, and in one step, for an editor may be reading it. */
+async function rewrite(file, doc) {
+  const { tools } = await agentTools();
+  try {
+    tools.writeFileAtomic(file, typeof doc === "string" ? doc : await tools.formatDiagram(resolve(file), doc));
+  } catch (error) {
+    throw new Misuse(`${file} can't be written: ${error.message}`);
   }
 }
 
@@ -207,7 +220,7 @@ async function look(contract, file, known, fix) {
     if (Array.isArray(raw?.participants)) {
       const { sequence: read, issues } = contract.validateSequenceReport(raw);
       const { doc: sequence, made } = fix && !issues.length ? contract.applySequenceFixes(read) : { doc: read, made: [] };
-      if (made.length) save(file, `${JSON.stringify(sequence, null, 2)}\n`);
+      if (made.length) await rewrite(file, sequence);
       return { file, type: "sequence", issues, unknown: { kinds: [], icons: [] }, checks: contract.lintSequence(sequence), ...(fix ? { fixed: made } : {}) };
     }
     if (!Array.isArray(raw?.nodes)) return { file, error: 'isn\'t a diagram: one has a "nodes" list, or a "participants" list for a sequence' };
@@ -217,9 +230,10 @@ async function look(contract, file, known, fix) {
     const frames = [...contract.CONTAINER_KINDS, ...(options.containerKinds ?? [])];
     const { doc, made } = fix && !issues.length ? contract.applyLintFixes(read, (now) => contract.lintTemplate(now, rules)) : { doc: read, made: [] };
     const template = made.length ? contract.settleRoadmap(doc) : read;
-    if (made.length) save(file, `${JSON.stringify(contract.keepUnplaced(template, raw), null, 2)}\n`);
+    if (made.length) await rewrite(file, contract.keepUnplaced(template, raw));
     return { file, type: "architecture", issues, unknown: { kinds, icons, notes }, checks: contract.lintTemplate(template, rules), plan: contract.planLine(template), start: startOf(contract, template, frames), leftOut: contract.leftOutByLevel(template, frames), ...(fix ? { fixed: made } : {}) };
   } catch (error) {
+    if (error instanceof Misuse) throw error;
     return { file, error: `can't be read as a diagram: ${error.message}` };
   }
 }
@@ -377,7 +391,7 @@ async function compare(words, flags) {
   if (flags.pick !== undefined) {
     const option = sheet.options.find((o) => o.letter === flags.pick.toUpperCase());
     if (!option) throw new Misuse(`--pick is ${sheet.options.map((o) => o.letter).join(", ")}, not ${flags.pick}`);
-    if (option.text !== text) save(file, option.text);
+    if (option.text !== text) await rewrite(file, option.text);
     return { code: 0, out: `${resolve(file)}\n`, note: `${option.text === text ? "Left as it is" : "Written as"}: ${option.name}, ${option.width} × ${option.height}, score ${option.score}` };
   }
   let drawn = sheet.svg;
@@ -412,7 +426,7 @@ async function bringIn(words, flags) {
     const { into } = flags;
     const said = await textOf(into);
     const result = await tools.fileNumbers(host, into, said, text, { source: file, partial: !!flags.partial, howPartial: "--partial" }, (doc) => tools.formatDiagram(resolve(into), doc));
-    if (result.text !== undefined) save(into, result.text);
+    if (result.text !== undefined) await rewrite(into, result.text);
     return { code: result.done ? 0 : result.some ? 1 : 2, out: result.done ? `${resolve(into)}\n` : "", note: result.report };
   }
   if (flags.partial) throw new Misuse("--partial goes with --into");
@@ -429,7 +443,7 @@ async function bringIn(words, flags) {
   if (several && flags.out !== undefined) throw new Misuse(`${file} has ${diagrams.length} diagrams, and --out is one file. Choose one with --pick:\n${found.join("\n")}`);
   // A manifest.json's own name is taken, by itself.
   const stem = file.replace(/\.[^./\\]*$/, "") + (/\.json$/i.test(file) ? "-diagram" : "");
-  const outs = diagrams.map((d) => flags.out ?? tools.fileNameFor(stem, d.name, several || flags.pick !== undefined));
+  const outs = flags.out !== undefined ? [flags.out] : tools.fileNamesFor(stem, diagrams.map((d) => d.name), several || flags.pick !== undefined);
   const there = outs.filter((out) => existsSync(out));
   // All of them or none: half of a file brought in is no use to anyone.
   if (there.length) throw new Misuse(`${there.join(", ")} ${there.length === 1 ? "is" : "are"} there already${flags.out === undefined && !several ? ": name another with --out" : ""}`);
@@ -453,6 +467,8 @@ async function sendOut(words, flags) {
   const theme = oneOf(flags, "theme", tools.PICTURE_THEMES);
   const look = oneOf(flags, "look", tools.PICTURE_LOOKS);
   if (/\.(png|svg)$/i.test(flags.out ?? "") || ["png", "svg"].includes(flags.as)) throw new Misuse(`a picture is render's to make: better-diagrams render ${file}${flags.out ? ` --out ${flags.out}` : ""}`);
+  // Not a .json: that is a diagram, and this would be written over it.
+  if (/\.json$/i.test(flags.out ?? "")) throw new Misuse(`${flags.out} is a .json: no format here is one`);
   const asked = { mmd: "mermaid", md: "markdown", puml: "plantuml", c4puml: "plantuml", csv: "tasks-csv", powerpoint: "pptx" }[flags.as] ?? flags.as;
   if (asked !== undefined && !tools.EXPORT_FORMATS.includes(asked)) throw new Misuse(`--as is one of ${tools.EXPORT_FORMATS.join(", ")}, not ${flags.as}`);
   const as = asked ?? (flags.out && flags.out !== "-" ? tools.formatFor(flags.out) : undefined);
@@ -501,7 +517,7 @@ export async function runCommand(command, argv) {
   try {
     const { words, flags } = parse(command, argv);
     if (flags.help) {
-      await write(process.stderr, `usage: ${COMMAND_USAGE[COMMANDS.indexOf(command)]}\n`);
+      await write(process.stderr, `${usageOf(command)}\n`);
       return 0;
     }
     const { code, out, note } = await { prompt, check, render, compare, import: bringIn, export: sendOut, mcp }[command](words, flags);
@@ -512,7 +528,7 @@ export async function runCommand(command, argv) {
     if (!(error instanceof Misuse)) throw error;
     // The command's name is a folder's too, perhaps: say how to open that.
     const folder = !argv.length && existsSync(command) ? `\nTo open the ${command} here in the editor: better-diagrams ./${command}` : "";
-    await write(process.stderr, `better-diagrams: ${error.message}${folder}\nusage: ${COMMAND_USAGE[COMMANDS.indexOf(command)]}\n`);
+    await write(process.stderr, `better-diagrams: ${error.message}${folder}\n${usageOf(command)}\n`);
     return 2;
   }
 }

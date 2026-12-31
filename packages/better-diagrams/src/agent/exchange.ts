@@ -108,15 +108,32 @@ export function importDiagrams(host: AgentHost, name: string, text: string, requ
   }
 }
 
+/** A name as part of a file's: "Login flow (new)" as "login-flow-new". */
+const slugOf = (name: string): string =>
+  name
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, "-")
+    .slice(0, 61)
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 60) || "diagram";
+
 /** A file's name for one of several diagrams: "docs/notes-login-flow.json". */
-export const fileNameFor = (stem: string, name: string, several: boolean): string =>
-  several
-    ? `${stem}-${name
-        .toLowerCase()
-        .replace(/[^\p{L}\p{N}]+/gu, "-")
-        .replace(/^-+|-+$/g, "")
-        .slice(0, 60)}.json`
-    : `${stem}.json`;
+export const fileNameFor = (stem: string, name: string, several: boolean): string => (several ? `${stem}-${slugOf(name)}.json` : `${stem}.json`);
+
+/**
+ * A file for each of the diagrams `names`, no two the same: "C" and "C++", or
+ * two long headings that begin alike, make one name between them, and the
+ * second would be written over the first.
+ */
+export function fileNamesFor(stem: string, names: readonly string[], several: boolean): string[] {
+  const taken = new Set<string>();
+  return names.map((name) => {
+    let file = fileNameFor(stem, name, several);
+    for (let n = 2; taken.has(file); n += 1) file = `${stem}-${slugOf(name)}-${n}.json`;
+    taken.add(file);
+    return file;
+  });
+}
 
 /** What an agent says to the import tool, whoever hands it over: see `importDiagrams` for `as` and `label`. */
 export interface ImportArgs {
@@ -162,9 +179,10 @@ export function planImport(host: AgentHost, { pick, as, label }: ImportArgs, tex
     if (!one) throw new Error(`pick is a number up to ${diagrams.length}:\n${diagrams.map((d, i) => `${i + 1}. ${d.name} (${d.said})`).join("\n")}`);
     diagrams = [one];
   }
-  const stem = to === undefined ? from!.replace(/\.[^./]*$/, "") + (from!.endsWith(".json") ? "-diagram" : "") : to.replace(/\.json$/, "");
+  const stem = to === undefined ? from!.replace(/\.[^./]*$/, "") + (from!.endsWith(".json") ? "-diagram" : "") : to.replace(/\.json$/i, "");
   const several = diagrams.length > 1 || (pick !== undefined && to === undefined);
-  return { planned: diagrams.map((d) => ({ ...d, to: fileNameFor(stem, d.name, several) })), notes: read.notes, source: from ?? "the text" };
+  const files = fileNamesFor(stem, diagrams.map((d) => d.name), several);
+  return { planned: diagrams.map((d, i) => ({ ...d, to: files[i]! })), notes: read.notes, source: from ?? "the text" };
 }
 
 /** What to tell the agent once they are written. */
@@ -186,10 +204,25 @@ export type ExportFormat = (typeof EXPORT_FORMATS)[number];
 
 /** The format a file's name asks for, or undefined: ".md" is the diagram, and not one of the reports. */
 export const formatFor = (file: string): ExportFormat | undefined => {
-  const ending = /\.[^./\\]+$/.exec(file)?.[0].toLowerCase();
-  const by: Readonly<Record<string, ExportFormat>> = { ".mmd": "mermaid", ".mermaid": "mermaid", ".md": "markdown", ".puml": "plantuml", ".plantuml": "plantuml", ".bpmn": "bpmn", ".xml": "archimate", ".sql": "sql", ".dbml": "dbml", ".csv": "tasks-csv", ".pptx": "pptx", ".html": "html", ".htm": "html" };
-  return ending ? by[ending] : undefined;
+  const ending = endingOf(file);
+  return ending ? BY_ENDING[ending] : undefined;
 };
+
+const BY_ENDING: Readonly<Record<string, ExportFormat>> = { ".mmd": "mermaid", ".mermaid": "mermaid", ".md": "markdown", ".puml": "plantuml", ".plantuml": "plantuml", ".bpmn": "bpmn", ".xml": "archimate", ".sql": "sql", ".dbml": "dbml", ".csv": "tasks-csv", ".pptx": "pptx", ".html": "html", ".htm": "html" };
+const endingOf = (file: string): string | undefined => /\.[^./\\]+$/.exec(file)?.[0].toLowerCase();
+
+/**
+ * Why an agent's export isn't written to `file`, or undefined when it may be:
+ * it goes to a file an export could be, so that no diagram, script or setting
+ * is ever one of its names, and a deck is only ever a deck.
+ */
+export function notForExport(file: string, as: ExportFormat): string | undefined {
+  const ending = endingOf(file);
+  if (ending === ".json") return `${file} is a .json: no format here is one.`;
+  if (as === "pptx" ? ending === ".pptx" : ending !== ".pptx" && ending !== undefined && (ending === ".txt" || ending in BY_ENDING)) return undefined;
+  const endings = as === "pptx" ? ".pptx" : [...Object.keys(BY_ENDING).filter((e) => e !== ".pptx"), ".txt"].join(", ");
+  return `${file} isn't a name for ${as}: end it in ${as === "pptx" ? endings : `one of ${endings}`}.`;
+}
 
 export interface ExportRequest extends Pick<PictureRequest, "theme" | "look"> {
   as: ExportFormat;

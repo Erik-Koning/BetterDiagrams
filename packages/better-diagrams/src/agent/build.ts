@@ -45,7 +45,7 @@ import { isDiagram } from "../disk/store";
 import { resolveRegistry } from "../react/registry";
 import { iconArt, kindDef, relationDef } from "../react/registry-types";
 import { modeLayoutOptions, type StudioMode } from "../react/theme";
-import { checkDiagram, planWords } from "./check";
+import { checkDiagram, planWords, unplacedIds } from "./check";
 import { count, errorsIn, listed, measure, type AgentHost } from "./host";
 
 /** What the build tool can do, each by box id. */
@@ -101,8 +101,35 @@ function kindsOf(host: AgentHost) {
   return { resolved, people: [...people], plain, known: new Set(Object.keys(resolved.nodeKinds)) };
 }
 
+/** A diagram read to be changed and written back. */
+interface BuildingRead {
+  doc: DiagramTemplate;
+  own: OwnVocabulary;
+  /** The boxes its file gives no position. */
+  unplaced: ReadonlySet<string>;
+}
+
+/**
+ * `doc` for its file again: a box that had no position there, and that nothing
+ * has placed since, has none still. Written out at the 0,0 it is read at, it
+ * couldn't be told from one somebody put there (`keepUnplaced`).
+ */
+export function withUnplaced(doc: DiagramTemplate, { doc: was, unplaced }: BuildingRead): unknown {
+  if (!unplaced.size) return doc;
+  const before = new Map(was.nodes.map((n) => [n.id, n]));
+  return {
+    ...doc,
+    nodes: doc.nodes.map((node) => {
+      const then = unplaced.has(node.id) ? before.get(node.id) : undefined;
+      if (!then || then.x !== node.x || then.y !== node.y) return node;
+      const { x: _x, y: _y, ...rest } = node;
+      return rest;
+    }),
+  };
+}
+
 /** The diagram in `text`, read as the editor reads it; a report instead when it can't be built on. */
-export function readForBuilding(host: AgentHost, name: string, text: string): { doc: DiagramTemplate; own: OwnVocabulary } | { report: string } {
+export function readForBuilding(host: AgentHost, name: string, text: string): BuildingRead | { report: string } {
   let raw: unknown;
   try {
     raw = JSON.parse(text);
@@ -132,7 +159,7 @@ export function readForBuilding(host: AgentHost, name: string, text: string): { 
       ].join("\n"),
     };
   }
-  return { doc, own };
+  return { doc, own, unplaced: new Set(unplacedIds(doc, raw)) };
 }
 
 const jsonOf = (text: string): unknown => {
@@ -802,7 +829,7 @@ export async function buildDiagram(
     if (left.length > 6) lines.push(`- …and ${left.length - 6} more`);
     lines.push('arrange_better_diagram with scope "polish" clears that by the smallest moves, keeping the arrangement.');
   }
-  const written = await format(result);
+  const written = await format(withUnplaced(result, read));
   if (written === text) return { report: lines.join("\n"), created, moved: movedIds, refused };
   if (host.says.undo) lines.push("The person can take it all back with one Undo.");
   return { text: written, report: lines.join("\n"), created, moved: movedIds, refused };

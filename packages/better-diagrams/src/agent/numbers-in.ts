@@ -10,7 +10,7 @@ import { applyNumbers, numbersAllRead, numbersNotes, readNumbers } from "../cont
 import { resolveRegistry } from "../react/registry";
 import { plainJson } from "../disk/format";
 import { isDiagram } from "../disk/store";
-import { readForBuilding } from "./build";
+import { readForBuilding, withUnplaced } from "./build";
 import { startWords } from "./check";
 import { count, type AgentHost } from "./host";
 
@@ -77,7 +77,7 @@ export async function fileNumbers(
   const start = startWords(host, doc, ids[0]);
   if (start) said.push(start);
   if (!read.doc.settings?.shade && ids.length) said.push(`settings.shade { "by": "${ids[0]}" } shades the boxes by it, with a key.`);
-  const written = await format(doc);
+  const written = await format(withUnplaced(doc, read));
   if (written !== text && host.says.undo) said.push("The person can take it all back with one Undo.");
   return { ...(written === text ? {} : { text: written }), report: said.join("\n"), done: true, columns: kept.length };
 }

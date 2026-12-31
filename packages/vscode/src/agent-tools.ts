@@ -134,16 +134,27 @@ export async function writeText(uri: vscode.Uri, text: string): Promise<void> {
 export const answer = (text: string) => new vscode.LanguageModelToolResult([new vscode.LanguageModelTextPart(text)]);
 
 /** A URI or an absolute path as one; undefined for a path relative to the workspace. */
-export const fixedUri = (path: string) =>
-  /^[a-z][a-z0-9+.-]+:\/\//i.test(path) ? vscode.Uri.parse(path) : isAbsolute(path) ? vscode.Uri.file(path) : undefined;
+export const fixedUri = (path: string) => {
+  const uri = /^[a-z][a-z0-9+.-]+:\/\//i.test(path) ? vscode.Uri.parse(path) : isAbsolute(path) ? vscode.Uri.file(path) : undefined;
+  // "/work/../elsewhere" isn't in /work, and only reads as if it were.
+  return uri && uri.with({ path: posix.normalize(uri.path) });
+};
+
+/** Every place an agent's path could mean: itself, or a path in each of the workspace's folders. */
+const candidatesFor = (path: string): vscode.Uri[] => {
+  const fixed = fixedUri(path);
+  return fixed ? [fixed] : (vscode.workspace.workspaceFolders ?? []).map((folder) => vscode.Uri.joinPath(folder.uri, path));
+};
+
+/** Whether an agent's path leaves the workspace: an absolute one, or one that climbs out of a folder with `..`. */
+export const leavesWorkspace = (path: string | undefined): boolean => !!path && candidatesFor(path).some((uri) => !vscode.workspace.getWorkspaceFolder(uri));
 
 /**
  * Before a tool reads a file outside the workspace's folders, the person is
  * asked: inside them it reads what the agent could read anyway.
  */
 export function askToReadOutside(path: string | undefined) {
-  const uri = path ? fixedUri(path) : undefined;
-  if (!uri || vscode.workspace.getWorkspaceFolder(uri)) return {};
+  if (!leavesWorkspace(path)) return {};
   return {
     confirmationMessages: {
       title: "Read a file outside the workspace?",
@@ -154,9 +165,7 @@ export function askToReadOutside(path: string | undefined) {
 
 /** A file an agent named: a URI, an absolute path, or a path in one of the workspace's folders. */
 export async function resolveFile(path: string): Promise<vscode.Uri> {
-  const fixed = fixedUri(path);
-  const candidates = fixed ? [fixed] : (vscode.workspace.workspaceFolders ?? []).map((folder) => vscode.Uri.joinPath(folder.uri, path));
-  for (const uri of candidates) {
+  for (const uri of candidatesFor(path)) {
     if (vscode.workspace.textDocuments.some((document) => document.uri.toString() === uri.toString())) return uri;
     try {
       await vscode.workspace.fs.stat(uri);
@@ -426,8 +435,7 @@ class ArrangeTool implements vscode.LanguageModelTool<ArrangeInput> {
     }
     const invocationMessage =
       plan?.scope === "new" ? `Placing what was added to ${name}` : plan?.scope === "polish" ? `Polishing the layout of ${name}` : `Arranging ${name}`;
-    const uri = path ? fixedUri(path) : undefined;
-    const outside = !!uri && !vscode.workspace.getWorkspaceFolder(uri);
+    const outside = leavesWorkspace(path);
     if (!plan?.ask && !outside) return { invocationMessage };
     const said = [
       outside ? `Better Diagrams will change \`${path}\`, outside the workspace, for the agent.` : "",
@@ -467,10 +475,9 @@ class StateTool implements vscode.LanguageModelTool<StateInput> {
   prepareInvocation(options: vscode.LanguageModelToolInvocationPrepareOptions<StateInput>) {
     const path = options.input.file;
     const name = path ? vscode.workspace.asRelativePath(path) : "the diagram";
-    const uri = path ? fixedUri(path) : undefined;
     return {
       invocationMessage: `Updating the state of ${name}`,
-      ...(uri && !vscode.workspace.getWorkspaceFolder(uri)
+      ...(leavesWorkspace(path)
         ? {
             confirmationMessages: {
               title: "Change a file outside the workspace?",
@@ -511,10 +518,9 @@ class BuildTool implements vscode.LanguageModelTool<BuildInput> {
   prepareInvocation(options: vscode.LanguageModelToolInvocationPrepareOptions<BuildInput>) {
     const path = options.input.file;
     const name = path ? vscode.workspace.asRelativePath(path) : "the diagram";
-    const uri = path ? fixedUri(path) : undefined;
     return {
       invocationMessage: `Building ${name}`,
-      ...(uri && !vscode.workspace.getWorkspaceFolder(uri)
+      ...(leavesWorkspace(path)
         ? {
             confirmationMessages: {
               title: "Change a file outside the workspace?",

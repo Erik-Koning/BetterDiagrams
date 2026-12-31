@@ -127,5 +127,6 @@ jobs:
           # This version's section of the changelog, if it has one.
           awk -v h="## $VERSION" '/^## /{p = ($0 == h || index($0, h " ") == 1); next} p' CHANGELOG.md > notes.md
           [ -s notes.md ] || echo "@mosphere/better-diagrams $VERSION on npm." > notes.md
-          case "$VERSION" in *-*) pre=--prerelease ;; *) pre= ;; esac
+          # The latest release is this one, where the README sends people for the .mcpb, and never the VS Code extension's.
+          case "$VERSION" in *-*) pre=--prerelease ;; *) pre=--latest ;; esac
           gh release create "v$VERSION" better-diagrams.mcpb --target "$GITHUB_SHA" --title "@mosphere/better-diagrams $VERSION" --notes-file notes.md $pre
