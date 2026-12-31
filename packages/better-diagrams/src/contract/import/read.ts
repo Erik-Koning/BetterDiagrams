@@ -89,8 +89,8 @@ export function titleFrom(name: string): string | undefined {
  * of the formats, or names one and doesn't hold together as it. `name` is the
  * file it came from: its extension helps, and it names what has no title.
  */
-export function readDiagrams(text: string, about: { name?: string } = {}): DiagramsRead {
-  const read = readAll(text, about);
+export function readDiagrams(text: string, { name = "" }: { name?: string } = {}): DiagramsRead {
+  const read = readAll(text, name);
   for (const d of read.diagrams) if (d.kind !== "sequence" && deepest(d.doc.nodes) > DEEPEST) throw new UnreadableDiagram(`it has boxes more than ${DEEPEST} deep in one another`);
   return read;
 }
@@ -117,7 +117,7 @@ function deepest(nodes: readonly { id: string; parentId?: string | null }[]): nu
   return most;
 }
 
-function readAll(text: string, { name = "" }: { name?: string }): DiagramsRead {
+function readAll(text: string, name: string): DiagramsRead {
   const format = diagramFormatOf(text, name);
   if (!format) {
     if (extensionOf(name).startsWith("m")) throw new UnreadableDiagram("there is no diagram in it: a block that starts with ```mermaid, for one");

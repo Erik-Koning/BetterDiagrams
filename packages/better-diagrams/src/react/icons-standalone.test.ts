@@ -14,7 +14,7 @@ import { diagramJsonSchema } from "../contract/json-schema";
 import { BUILTIN_ICON_PATHS } from "./icons";
 import { ICON_KEYWORDS, suggestIcons } from "./icon-suggest";
 import { createRegistry } from "./create-registry";
-import { iconArt, iconPaths, kindDef, registryValidateOptions } from "./registry-types";
+import { documentOptions, iconArt, iconPaths, kindDef, registryValidateOptions } from "./registry-types";
 import { renderTemplateToSvg, renderTemplateToC4Puml } from "./exporters";
 import { scopedView } from "../contract/scope";
 import { silhouettePath } from "./shapes";
@@ -320,12 +320,10 @@ describe("a host's own icons", () => {
     expect(registry.iconNames).not.toContain("broken");
     expect(registry.iconNames).not.toContain("flask");
     expect(registry.iconNames.filter((n) => n === "globe")).toHaveLength(1);
-    const doc = validateTemplate(
-      { version: 1, nodes: [{ id: "a", label: "A", kind: "service", icon: "crest", x: 0, y: 0 }, { id: "b", label: "B", kind: "service", icon: "broken", x: 300, y: 0 }], edges: [] },
-      registryValidateOptions(registry),
-    );
-    // A refused one is a word like any other the editor lacks: kept, and drawn as nothing.
-    expect(doc.nodes.map((n) => n.icon)).toEqual(["crest", "broken"]);
+    const raw = { version: 1, nodes: [{ id: "a", label: "A", kind: "service", icon: "crest", x: 0, y: 0 }, { id: "b", label: "B", kind: "service", icon: "broken", x: 300, y: 0 }], edges: [] };
+    expect(validateTemplate(raw, registryValidateOptions(registry)).nodes.map((n) => n.icon)).toEqual(["crest", "none"]);
+    // In an open document a refused one is a word like any other the editor lacks: kept, and drawn as nothing.
+    expect(validateTemplate(raw, documentOptions(registry)).nodes.map((n) => n.icon)).toEqual(["crest", "broken"]);
     expect(iconArt(registry, "broken")).toBeUndefined();
   });
 
