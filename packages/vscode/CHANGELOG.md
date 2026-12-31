@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.11.0 — 2026-12-31
 
 - **Export → Boundary maps (.xlsx)**, under **Data & specification**: an Excel sheet with a titled section for each
   box or group that has a boundary map, and its sources, APIs and technology as rows. Agents can write it too, and so
