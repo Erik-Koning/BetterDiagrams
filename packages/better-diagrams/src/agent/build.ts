@@ -285,11 +285,16 @@ function applyEdit(doc: DiagramTemplate, input: unknown, options: { kinds: Retur
   switch (name as BuildOpName) {
     case "fix_checks": {
       const { resolved: registry } = options.kinds;
-      const { doc: next, made } = applyLintFixes(doc, asked(op, (d: DiagramTemplate) => lintTemplate(d, registry.lintRules), registry.lintRules), {
+      const found = asked(op, (d: DiagramTemplate) => lintTemplate(d, registry.lintRules), registry.lintRules);
+      const { doc: next, made } = applyLintFixes(doc, found, {
         iconOf: (kind) => kindDef(registry, kind).icon,
         hasIcon: (icon) => !!iconArt(registry, icon),
         reference: relationDef(registry, "reference"),
+        // Asked for by name, what only changes the view is made too.
+        choices: op.rule !== undefined || op.id !== undefined,
       });
+      const offered = made.length ? undefined : found(doc).find((f) => f.fix);
+      if (offered) throw new Refused(`nothing here needs putting right. ${offered.rule} only offers a change of what is seen: with the person's yes, give fix_checks that rule`);
       if (!made.length) throw new Refused("no check here has a fix of its own to make");
       const placed = settleRoadmap(next, { containerKinds });
       return { doc: placed, said: fixesSaid(made), created: [], moved: placedOf(doc, placed) };

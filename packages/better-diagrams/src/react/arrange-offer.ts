@@ -7,7 +7,7 @@
  * picture is its author's business, and is never remarked on.
  */
 import { lintLayout, type LintLayoutOptions } from "../contract/layout-lint";
-import type { DiagramTemplate } from "../contract/schema";
+import { COLLAPSED_SIZE, type DiagramTemplate } from "../contract/schema";
 
 /** Under this the picture is wrong in many places, not one. */
 const POOR = 50;
@@ -40,6 +40,24 @@ export function arrangeOffer(template: DiagramTemplate, options: LintLayoutOptio
   return { piled: boxes > 0, why: boxes && said ? "Boxes and lines cover some names." : boxes ? "Some boxes cover others." : "Lines cover some names." };
 }
 
+/** Closer than this is touching, not covering. */
+const TOUCHING = 4;
+
+/** Of the groups that were closed and are open now, the first that lies over a box beside it: what stood there had moved up while it was closed. */
+export function openedOver(template: DiagramTemplate, wasClosed: ReadonlySet<string>): { id: string; label: string } | null {
+  if (template.settings?.arrange === "roadmap") return null;
+  for (const group of template.nodes) {
+    if (group.collapsed || !wasClosed.has(group.id)) continue;
+    const covers = template.nodes.some((n) => {
+      if (n.id === group.id || n.attached || n.outside || (n.parentId ?? null) !== (group.parentId ?? null)) return false;
+      const { w, h } = n.collapsed ? COLLAPSED_SIZE : n;
+      return n.x + w - group.x > TOUCHING && group.x + group.w - n.x > TOUCHING && n.y + h - group.y > TOUCHING && group.y + group.h - n.y > TOUCHING;
+    });
+    if (covers) return { id: group.id, label: group.label || group.id };
+  }
+  return null;
+}
+
 const ANSWERED_KEY = "better-diagrams:arranged";
 const answeredHere = new Set<string>();
 
@@ -61,15 +79,19 @@ const answered = (): string[] => {
   }
 };
 
-/** Whether someone has already said what they think of this arrangement, in this browser. */
-export function wasAnswered(template: DiagramTemplate): boolean {
-  const key = arrangementOf(template);
+/** A level of a diagram by what is in it, wherever it stands: what was said of how much it holds. */
+const levelKey = (template: DiagramTemplate, level: string | null): string =>
+  `${level ?? ""}#${arrangementOf({ ...template, nodes: template.nodes.filter((n) => level === null || n.parentId === level).map((n) => ({ ...n, x: 0, y: 0 })).sort((a, b) => (a.id < b.id ? -1 : 1)) })}`.replace(/\s/g, "_");
+
+/** Whether someone has already said what they think of this arrangement, or of how full one of its levels is, in this browser. */
+export function wasAnswered(template: DiagramTemplate, level?: string | null): boolean {
+  const key = level === undefined ? arrangementOf(template) : levelKey(template, level);
   return answeredHere.has(key) || answered().includes(key);
 }
 
-/** This arrangement was chosen, or left as it is: it isn't asked about again. */
-export function rememberAnswer(template: DiagramTemplate): void {
-  const key = arrangementOf(template);
+/** This arrangement was chosen, or left as it is: it isn't asked about again. Given a level, how full that is. */
+export function rememberAnswer(template: DiagramTemplate, level?: string | null): void {
+  const key = level === undefined ? arrangementOf(template) : levelKey(template, level);
   answeredHere.add(key);
   try {
     localStorage.setItem(ANSWERED_KEY, [...answered().filter((k) => k !== key), key].slice(-100).join(" "));

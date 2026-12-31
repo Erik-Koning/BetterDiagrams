@@ -8,6 +8,7 @@
  */
 import { arrangeBest } from "../contract/arrange";
 import { autoLayout } from "../contract/layout";
+import { crowdedLevel } from "../contract/crowded";
 import type { DiagramTemplate, ViewNode } from "../contract/schema";
 import { leftOutWords, levelsOf } from "../contract/left-out";
 import { scopedView } from "../contract/scope";
@@ -114,6 +115,11 @@ export function drawDiagram(host: AgentHost, name: string, text: string, request
       notes.push(`This is the top level. ${count(open.length, "box has an inside", "boxes have an inside")} of ${open.length === 1 ? "its" : "their"} own, drawn by giving its id as level: ${listed(open, 24)}.`);
     }
     for (const { label, more } of drawn.nodes as ViewNode[]) if (more?.names.length) notes.push(`"${label}" on the ${more.side} stands for ${listed(more.names, 40)}. Without settings.boundaryView the level is a map, which draws each as a box.`);
+    const crowd = crowdedLevel(whole, level ?? null, { containerKinds: kinds });
+    if (crowd) {
+      const busiest = crowd.fold && whole.nodes.find((n) => n.id === crowd.fold!.id);
+      notes.push(`${crowd.boxes} boxes and ${crowd.lines} lines are more than can be read in one picture.${busiest ? ` Folding ${busiest.id} ("${busiest.label}") leaves ${crowd.fold!.boxes} and ${crowd.fold!.lines}: ask the person first.` : ""}`);
+    }
     const inside = leftOutWords(whole, drawn, kinds);
     if (inside) notes.push(`${inside} Draw the level inside to see ${inside.startsWith("1 ") ? "it" : "them"}.`);
     // Style rules and the key are judged on the whole document, as on screen.

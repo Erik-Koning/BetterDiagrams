@@ -131,6 +131,8 @@ import {
   zoneAt,
   type DiagramZone,
 } from "../contract/zones";
+import { crowdedLevel, readsWhole, type CrowdedLevel } from "../contract/crowded";
+import { lintIgnored } from "../contract/lint-ignore";
 import { lintTemplate, type LintFinding } from "../contract/lint";
 import { applyLintFix } from "../contract/lint-fix";
 import { around, showBox } from "./show-box";
@@ -254,7 +256,7 @@ import { KeyUsagePanel } from "./KeyUsagePanel";
 import { AiModelSelect, pickedAiModel } from "./ai-model-select";
 import { useAnalysisSidebar, type AnalysisMask, type AnalysisState } from "./analysis-sidebar";
 import { ContextMapControls, DirectedControls, type LayoutPatch } from "./LayoutPanel";
-import { arrangeOffer, rememberAnswer, wasAnswered, type ArrangeOffer } from "./arrange-offer";
+import { arrangeOffer, openedOver, rememberAnswer, wasAnswered, type ArrangeOffer } from "./arrange-offer";
 import { routeSql } from "../contract/route-sql";
 import {
   DEPENDENCY_RELATION,
@@ -5441,6 +5443,67 @@ function StudioInner({
     setOffer(null);
     rememberAnswer(templateRef.current);
   }, []);
+
+  /**
+   * Said once of a level, as it is opened with more on it than can be read at
+   * once: its busiest group, to fold. Taking it offers the next, until there
+   * is little enough; what is folded leaves room behind, and closing that up
+   * (`gaps`) is what makes the names larger.
+   */
+  const [crowd, setCrowd] = useState<CrowdedLevel | null>(null);
+  const [gaps, setGaps] = useState(false);
+  /** A group opened again where others have closed in on it meanwhile. */
+  const [over, setOver] = useState<{ id: string; label: string } | null>(null);
+  const closedRef = useRef<ReadonlySet<string>>(new Set());
+  useEffect(() => {
+    const closed = new Set(template.nodes.filter((n) => n.collapsed).map((n) => n.id));
+    const before = closedRef.current;
+    closedRef.current = closed;
+    if (readOnly || focusId) return setOver(null);
+    // Up already, it goes once there is room, or the group is closed again.
+    setOver((was) => openedOver(template, was ? new Set([...before, was.id]) : before));
+  }, [template, readOnly, focusId]);
+  const crowdHere = useCallback((doc = templateRef.current) => {
+    const here = crowdedLevel(doc, focusId, { containerKinds: registry.containerKinds, settled: (n) => lintIgnored(n, "crowded-level") });
+    return here?.fold ? here : null;
+  }, [focusId, registry]);
+  const crowdChecked = !readOnly && ui.checks && !!registry.lintRules["crowded-level"];
+  useEffect(() => {
+    if (!crowdChecked) return;
+    const timer = window.setTimeout(() => {
+      if (!wasAnswered(templateRef.current, focusId)) setCrowd(crowdHere());
+    }, 700);
+    return () => {
+      window.clearTimeout(timer);
+      setCrowd(null);
+      setGaps(false);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the level as it was opened, not after each edit on it
+  }, [focusId, crowdChecked]);
+  // Up already, it keeps to what is there now.
+  useEffect(() => {
+    setCrowd((was) => (was ? crowdHere() : was));
+    setGaps((was) => was && !crowdHere() && !readsWhole(templateRef.current, focusId, { containerKinds: registry.containerKinds }));
+  }, [template, crowdHere, focusId, registry]);
+  const foldBusiest = useCallback(() => {
+    const id = crowd?.fold?.id;
+    if (!id) return;
+    const doc = templateRef.current;
+    const label = doc.nodes.find((n) => n.id === id)?.label || id;
+    flow.updateNodeData(id, { collapsed: true });
+    const after = { ...doc, nodes: doc.nodes.map((n) => (n.id === id ? { ...n, collapsed: true } : n)) };
+    if (!crowdHere(after)) setGaps(!readsWhole(after, focusId, { containerKinds: registry.containerKinds }));
+    showToast(`Folded “${label}” · ${isMac() ? "⌘" : "Ctrl+"}Z to undo`);
+  }, [crowd, crowdHere, flow, focusId, registry, showToast]);
+  const closeGaps = useCallback(() => {
+    setGaps(false);
+    setOver(null);
+    tidy();
+  }, [tidy]);
+  const leaveCrowd = useCallback(() => {
+    setCrowd(null);
+    rememberAnswer(templateRef.current, focusId);
+  }, [focusId]);
 
   /** Use an arrangement from the Layout panel's gallery, and remember how it was made. */
   const useLayoutCandidate = useCallback(
@@ -14352,6 +14415,42 @@ function StudioInner({
                 Arrange
               </button>
               <button type="button" className="as-btn as-btn--icon" onClick={leaveOffer} aria-label="Leave the arrangement as it is" title="Leave it">
+                <UiIcon name="close" size={13} />
+              </button>
+            </div>
+          ) : null}
+          {crowd?.fold && !offer && !hierarchyOn && !hotspotsOn && !importNotes.length && !activeDiffBase ? (
+            <div className="as-errorbar as-errorbar--notes as-errorbar--offer" role="status">
+              <span className="as-errorbar__text">
+                {crowd.boxes} boxes and {crowd.lines} lines: more than can be read at once. Fold “{template.nodes.find((n) => n.id === crowd.fold!.id)?.label || crowd.fold.id}”?
+              </span>
+              <button type="button" className="as-errorbar__do" onClick={foldBusiest} title={`Leaves ${crowd.fold.boxes} boxes and ${crowd.fold.lines} lines. Its ▸ opens it again`}>
+                Fold
+              </button>
+              <button type="button" className="as-btn as-btn--icon" onClick={leaveCrowd} aria-label="Leave this level as it is" title="Leave it">
+                <UiIcon name="close" size={13} />
+              </button>
+            </div>
+          ) : offers && (over || gaps) && !hierarchyOn && !hotspotsOn && !activeDiffBase ? (
+            <div className="as-errorbar as-errorbar--notes as-errorbar--offer" role="status">
+              <span className="as-errorbar__text">
+                {over ? `“${over.label}” opens over what is beside it. Arrange them again?` : "With the gaps closed, what is left can be drawn larger. Arrange it?"}
+              </span>
+              <button
+                type="button"
+                className="as-errorbar__do"
+                onClick={closeGaps}
+                title={`${over ? "Make room for it" : "Move the boxes closer together"}. One Undo takes it back`}
+              >
+                Arrange
+              </button>
+              <button
+                type="button"
+                className="as-btn as-btn--icon"
+                onClick={() => (over ? setOver(null) : setGaps(false))}
+                aria-label="Leave the boxes where they are"
+                title="Leave it"
+              >
                 <UiIcon name="close" size={13} />
               </button>
             </div>

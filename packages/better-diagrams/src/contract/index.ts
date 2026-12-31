@@ -318,6 +318,7 @@ export { badgeText, personOnlyKeys } from "./style-rules";
 export { LINEAGE_DISPLAYS } from "./lineage-lines";
 export type { LineageDisplay } from "./lineage-lines";
 export { linesLeftOut, leftOutWords, leftOutByLevel, levelsOf } from "./left-out";
+export { crowdedLevel, crowdedLevels, readsWhole, type CrowdedLevel, type CrowdedOptions } from "./crowded";
 export { openGates, gatedWork, gateWatch, MAX_GATES } from "./gates";
 export type { NodeGate, GatedNode } from "./gates";
 export { STRIDE_THREATS, THREAT_DISPLAYS, THREAT_SEVERITIES, THREAT_STATUSES, MAX_THREATS, threatsOf, threatMark, listThreats, hasThreats, threatName, threatState, threatsCsv } from "./threats";

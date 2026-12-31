@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { hierarchyView } from "@mosphere/better-diagrams";
-import { BUILD_OPS, buildDiagram } from "./agent";
+import { BUILD_OPS, buildDiagram, checkDiagram } from "./agent";
 
 const json = (doc: unknown) => `${JSON.stringify(doc, null, 2)}\n`;
 const box = (id: string, label: string, x: number, y: number, extra: Record<string, unknown> = {}) => ({ id, label, kind: "service", x, y, w: 170, h: 76, ...extra });
@@ -363,6 +363,20 @@ describe("buildDiagram: fix_checks", () => {
     const only = async (op: Record<string, unknown>) => (parsed((await buildDiagram("model.json", json(model), { ops: [{ op: "fix_checks", ...op }] })).text) as unknown as { edges: Array<Record<string, unknown>> }).edges.map((e) => [e.endLabel, e.relation]);
     expect(await only({ rule: "uml-count" })).toEqual([["2..5", undefined], [undefined, "uml-generalization"]]);
     expect(await only({ id: "i" })).toEqual([["5..2", undefined], [undefined, "uml-realization"]]);
+  });
+
+  it("folds nothing with the rest, and what is too much for one view when it is asked for by name", async () => {
+    const nodes = Array.from({ length: 5 }, (_, g) => [box(`g${g}`, `Group ${g}`, g * 1100, 0, { kind: "group", w: 960, h: 760 }), ...Array.from({ length: 6 }, (_, i) => box(`g${g}n${i}`, `Box ${g}.${i}`, 40 + (i % 3) * 300, 60 + Math.floor(i / 3) * 300, { parentId: `g${g}` }))]).flat();
+    const edges = Array.from({ length: 5 }, (_, g) => [1, 2].flatMap((k) => Array.from({ length: 6 }, (_, i) => ({ id: `e${g}-${i}-${k}`, source: `g${g}n${i}`, target: `g${g}n${(i + k) % 6}` })))).flat();
+    const doc = { version: 1, nodes, edges };
+    const check = checkDiagram("shop.json", json(doc));
+    expect(check).toContain('info crowded-level: 30 boxes and 60 lines on the top level: more than can be read at once (g0) Could: fold "Group 0", leaving 25 boxes and 48 lines.');
+    expect(check).toContain('What follows "Could:" changes only what is seen');
+    expect((await buildDiagram("shop.json", json(doc), { ops: [{ op: "fix_checks" }] })).refused[0]!.reason).toContain("crowded-level only offers a change of what is seen");
+    const { text } = await buildDiagram("shop.json", json(doc), { ops: [{ op: "fix_checks", rule: "crowded-level" }] });
+    const folded = (JSON.parse(text!) as { nodes: Array<{ id: string; collapsed?: boolean }> }).nodes.filter((n) => n.collapsed).map((n) => n.id);
+    // As many as it takes, and no more.
+    expect(folded).toEqual(["g0", "g1"]);
   });
 
   it("says why it changed nothing", async () => {

@@ -912,6 +912,29 @@ export default function App() {
     });
   };
 
+  /**
+   * Saves on their way, by file: where to and what they say, and `landed`,
+   * which settles once the answer is in. An edit made meanwhile starts a new
+   * auto-save pass and ends the old one, but the file holds what was sent all
+   * the same. Unless that is remembered, the next word about the file reads as
+   * somebody else's work, and "disk wins" throws the newer edit away.
+   */
+  const sendingRef = useRef(new Map());
+  const sendDoc = (file, path, json, madeFrom) => {
+    const before = writtenRef.current.get(file.id);
+    const sending = { ...path, json };
+    sending.landed = writeTemplate(path, file.doc, madeFrom).then((result) => {
+      // To the file it was synced with: a rename has the old one to clear away first. And nothing newer has been read from it since.
+      if (result.ok && (!before || boundTo({ disk: before }, path)) && writtenRef.current.get(file.id) === before) {
+        writtenRef.current.set(file.id, { ...path, json, revision: result.revision });
+      }
+      if (sendingRef.current.get(file.id) === sending) sendingRef.current.delete(file.id);
+      return result;
+    });
+    sendingRef.current.set(file.id, sending);
+    return sending.landed;
+  };
+
   const isHeld = (path) => holdsRef.current.has(`${path.folder}/`) || holdsRef.current.has(`${path.folder}/${path.file}`);
 
   /** Hold a file's saves while its disk copy can't be read (see `unreadableRef`), and say so once. */
@@ -1034,6 +1057,12 @@ export default function App() {
         const record = writtenRef.current.get(file.id);
         if (record && boundTo({ disk: record }, path) && record.json === json) {
           writtenRef.current.set(file.id, { ...record, revision });
+          continue;
+        }
+        // Or what this copy is saving to it this moment, heard of before the answer.
+        const sending = sendingRef.current.get(file.id);
+        if (sending && boundTo({ disk: sending }, path) && sending.json === json) {
+          writtenRef.current.set(file.id, { ...path, json, revision });
           continue;
         }
         adopted.push({ id: file.id, path, doc, revision });
@@ -1200,6 +1229,9 @@ export default function App() {
       for (const file of files) {
         const path = paths.get(file.id);
         const json = JSON.stringify(file.doc);
+        // What the file holds is known once an earlier save has landed.
+        await sendingRef.current.get(file.id)?.landed;
+        if (cancelled) return;
         const before = writtenRef.current.get(file.id);
         const moved = before && (before.folder !== path.folder || before.file !== path.file);
         if (before && !moved && before.json === json) continue;
@@ -1215,7 +1247,7 @@ export default function App() {
         }
         if (cancelled) return;
         const madeFrom = moved ? undefined : before?.revision;
-        let result = await writeTemplate(path, file.doc, madeFrom);
+        let result = await sendDoc(file, path, json, madeFrom);
         if (cancelled) return;
         if (result.changed) {
           // Another program got there first, and its word hasn't reached this
@@ -1235,7 +1267,7 @@ export default function App() {
           }
           // Only the way it is written had changed: this edit is still due.
           // Otherwise it couldn't be read again, which is said below.
-          if (now.revision !== madeFrom) result = await writeTemplate(path, file.doc, now.revision);
+          if (now.revision !== madeFrom) result = await sendDoc(file, path, json, now.revision);
           if (cancelled) return;
         }
         if (!result.ok) {
@@ -1295,7 +1327,8 @@ export default function App() {
         if (isHeld(path) || isUnreadable(file.id, path)) continue;
         const loss = lossRef.current.get(file.id);
         if (loss && !loss.acknowledged && loss.key === `${path.folder}/${path.file}`) continue;
-        flushTemplate(path, file.doc, before && boundTo({ disk: before }, path) ? before.revision : undefined);
+        // After a save still on its way, the file is what that made it: no version of it to name yet.
+        flushTemplate(path, file.doc, before && boundTo({ disk: before }, path) && !sendingRef.current.has(file.id) ? before.revision : undefined);
       }
     };
     window.addEventListener("pagehide", flush);

@@ -34,6 +34,7 @@ import { TASK_KIND } from "./tasks";
 import { methodLintRules } from "./method-lint";
 import { methodOfKind } from "./methods";
 import { ACTOR_KIND, ICON_KIND, c4LevelMismatches, type C4Options } from "./c4";
+import { crowdedLevels, type CrowdedOptions } from "./crowded";
 
 export type LintSeverity = "error" | "warning" | "info";
 
@@ -64,6 +65,12 @@ export interface LintEdit {
   edges?: Readonly<Record<string, Readonly<Record<string, unknown>>>>;
   /** Fields of the document's settings, put or (null) taken away. */
   settings?: Readonly<Record<string, unknown>>;
+  /**
+   * A change of what is seen rather than something put right, such as folding
+   * a group: offered to a person, and made with the rest (`applyLintFixes`)
+   * only where it is asked for.
+   */
+  choice?: true;
 }
 
 /** One problem a rule found. The rule id and default severity are stamped on by `lintTemplate`. */
@@ -408,6 +415,8 @@ const ARCHITECTURE_RULES: Record<string, LintRuleDef> = {
   },
 
   "c4-level": c4LevelRule(),
+
+  "crowded-level": crowdedLevelRule(),
 };
 
 /** What the `unknown-word` check takes for known, beyond the built-in vocabulary: a registry's own. */
@@ -466,6 +475,28 @@ export function c4LevelRule(opts: C4Options = {}): LintRuleDef {
           return node && !lintIgnored(node, "c4-level");
         })
         .map((m) => ({ message: m.message, nodeIds: [m.nodeId] }));
+    },
+  };
+}
+
+/**
+ * The `crowded-level` check, with a registry's own frames: a level with more
+ * on it than can be read at once, and its busiest group to fold.
+ */
+export function crowdedLevelRule(opts: Pick<CrowdedOptions, "containerKinds"> = {}): LintRuleDef {
+  return {
+    label: "Too much for one view",
+    description:
+      "Seen whole, the names on this level are too small to read, and its lines go round too many ways to follow in pieces. Folding a group leaves one box where its contents were, with its outside lines merged; opening it brings them back.",
+    severity: "info",
+    check(t) {
+      const byId = nodeMap(t);
+      const named = (id: string) => `"${byId.get(id)?.label.trim() || id}"`;
+      return crowdedLevels(t, { ...opts, settled: (n) => lintIgnored(n, "crowded-level") }).map(({ level, boxes, lines, fold, hub }): LintIssue => ({
+        message: `${boxes} boxes and ${lines} lines ${level === null ? "on the top level" : `inside ${named(level)}`}: more than can be read at once${fold ? "" : ". Put what belongs together in a group, or on a level inside a box"}`,
+        nodeIds: [fold?.id ?? hub],
+        ...(fold ? { fix: { kind: "edit" as const, label: `Fold ${named(fold.id)}, leaving ${fold.boxes} boxes and ${fold.lines} lines`, nodes: { [fold.id]: { collapsed: true } }, choice: true as const } } : {}),
+      }));
     },
   };
 }

@@ -31,6 +31,8 @@
   dependency; the critical path goes by dates; drag a bar's edge to change its dates, and move later work along in one
   step. Export a roadmap as a Mermaid Gantt chart. `#betterDiagramsBuild` can set the baseline and move work along, and
   `#betterDiagramsUpdateState` reports progress.
+- **Too much for one view.** A level that can't be read whole says so once when it is opened, and offers to fold its
+  busiest group until it can. `#betterDiagramsValidate` tells an agent, which folds nothing unasked.
 - **The editor wears VS Code's own colours**: its panels, text, borders and accent, in any theme, high contrast too, and
   changes with it. Pictures you export stay plain light or dark. Pin the plain look with **Light** or **Dark**.
 - **A crowded level can be read.** Inside a box seen **Compact**, more than a dozen neighbours on a side stand two abreast,

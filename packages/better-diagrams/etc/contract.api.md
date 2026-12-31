@@ -818,6 +818,33 @@ export interface CriticalPath {
 // @public
 export function criticalPath(doc: TaskDocument, opts?: ScheduleOptions): CriticalPath | null;
 
+// @public (undocumented)
+export interface CrowdedLevel {
+    boxes: number;
+    fold?: {
+        id: string;
+        boxes: number;
+        lines: number;
+    };
+    hub: string;
+    level: string | null;
+    // (undocumented)
+    lines: number;
+}
+
+// @public
+export function crowdedLevel(t: DiagramTemplate, level: string | null, input?: CrowdedOptions): CrowdedLevel | null;
+
+// @public
+export function crowdedLevels(t: DiagramTemplate, options?: CrowdedOptions): CrowdedLevel[];
+
+// @public (undocumented)
+export interface CrowdedOptions {
+    // (undocumented)
+    containerKinds?: readonly string[];
+    settled?: (node: DiagramNode) => boolean;
+}
+
 // @public
 export function csvText(header: readonly string[], rows: ReadonlyArray<readonly string[]>): string;
 
@@ -3483,6 +3510,7 @@ export const LINT_IGNORE_TAG = "lint-ignore";
 
 // @public
 export interface LintEdit {
+    choice?: true;
     // (undocumented)
     edges?: Readonly<Record<string, Readonly<Record<string, unknown>>>>;
     // (undocumented)
@@ -3522,6 +3550,7 @@ export type LintFix = {
 
 // @public (undocumented)
 export interface LintFixOptions {
+    choices?: boolean;
     hasIcon?: (icon: string | undefined) => boolean;
     iconOf?: (kind: string) => string | undefined;
     reference?: RelationKindDef;
@@ -4565,6 +4594,9 @@ export function readsAsPlan(doc: {
         kind?: string;
     }>;
 }): boolean;
+
+// @public
+export function readsWhole(t: DiagramTemplate, level: string | null, input?: CrowdedOptions): boolean;
 
 // @public
 export function readyTasks(doc: TaskDocument): Set<string>;

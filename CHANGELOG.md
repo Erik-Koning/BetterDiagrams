@@ -102,6 +102,16 @@ All notable changes to `@mosphere/better-diagrams`. The public API is pinned in
   list them. Added and settled in the inspector; **View → Threats** lists them all. `threats-csv` exports them,
   `settings.threats: "hide"` keeps them out of pictures, and two checks name what is still open. STRIDE types in
   `tags` still read, as open threats.
+- **Fixed: a group folded with its ▾ came back small.** Opened again, it was the size of its chip, with its boxes hanging out
+  of it, and was saved so. It opens at the size it had.
+- **Fixed: an edit made in the moment a linked file was being saved could be lost.** In the web app and `npx better-diagrams`,
+  an undo or a change made while a save was on its way was taken back by the news of that same save. The app now knows its
+  own saves for what they are, however soon the next edit comes.
+- **Too much for one view.** A level whose names are too small to read when it is seen whole, and whose lines go round and
+  round, says so once when it is opened, and offers to fold its busiest group, one undo step each, then to close the gaps; a
+  group opened again over what has moved up offers to make room. It
+  is a check too (`crowded-level`), `crowdedLevel(t, null)` measures one from code, and an agent is told but folds nothing
+  unasked. A fix that only changes what is seen is marked `choice`, and `applyLintFixes` leaves it alone unless told.
 - **Pictures can be plain while the editor isn't.** `exportTheme` is what PNG, SVG, pages and slides are drawn in when a host's
   editor wears colours of its own.
 - **A crowded level can be read.** Inside a box seen **Compact**, more than a dozen neighbours on a side stand two abreast,

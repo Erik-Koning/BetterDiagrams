@@ -1172,6 +1172,8 @@ describe("ArchitectureStudio", () => {
     const expanded = seen.at(-1)!;
     expect(expanded.nodes).toHaveLength(EXAMPLE_TEMPLATE.nodes.length);
     expect(expanded.edges).toHaveLength(EXAMPLE_TEMPLATE.edges.length);
+    // And as large as it was: the chip's size was never the group's.
+    expect(expanded.nodes.find((n) => n.id === "vpc")).toMatchObject({ w: vpcBox.w, h: vpcBox.h });
   });
 
   it("folds every group from settings.groupContents and offers the toolbar toggle", async () => {

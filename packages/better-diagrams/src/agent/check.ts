@@ -33,6 +33,8 @@ import { containerKinds, count, errorsIn, listed, measure, type AgentHost } from
  */
 export const MESSY_SCORE = 80;
 
+/** A fix that is a choice, not something put right (`LintEdit.choice`). */
+const isChoice = (fix: object) => (fix as { choice?: boolean }).choice === true;
 const isMessy = (report: LayoutReport) => report.score < MESSY_SCORE || errorsIn(report).length > 0;
 
 /**
@@ -197,9 +199,10 @@ export function checkDiagram(host: AgentHost, name: string, text: string, histor
     lines.push("", `Checks, as the editor's Checks menu lists them (fix errors; warnings may be deliberate):`);
     for (const finding of findings) {
       const ids = [...(finding.nodeIds ?? []), ...(finding.edgeIds ?? [])];
-      lines.push(`- ${finding.severity} ${finding.rule}: ${finding.message}${ids.length ? ` (${ids.join(", ")})` : ""}${finding.fix ? ` Fix: ${finding.fix.label.charAt(0).toLowerCase()}${finding.fix.label.slice(1)}.` : ""}`);
+      lines.push(`- ${finding.severity} ${finding.rule}: ${finding.message}${ids.length ? ` (${ids.join(", ")})` : ""}${finding.fix ? ` ${isChoice(finding.fix) ? "Could" : "Fix"}: ${finding.fix.label.charAt(0).toLowerCase()}${finding.fix.label.slice(1)}.` : ""}`);
     }
-    if (findings.some((f) => f.fix)) lines.push('build_better_diagram\'s {"op":"fix_checks"} makes each change that follows "Fix:", or with "rule" only that rule\'s.');
+    if (findings.some((f) => f.fix && !isChoice(f.fix))) lines.push('build_better_diagram\'s {"op":"fix_checks"} makes each change that follows "Fix:", or with "rule" only that rule\'s.');
+    if (findings.some((f) => f.fix && isChoice(f.fix))) lines.push('What follows "Could:" changes only what is seen, not what the diagram says. Offer it to the person, and with their yes give fix_checks that "rule".');
   } else {
     lines.push("", "Checks: none.");
   }

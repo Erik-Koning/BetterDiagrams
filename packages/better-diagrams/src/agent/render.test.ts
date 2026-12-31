@@ -33,6 +33,15 @@ describe("drawDiagram", () => {
     expect(notes.join("\n")).toContain('"and 3 more" on the left stands for Box s23, Box s24, Box s25.');
   });
 
+  it("says when there is more than one picture can hold, and what folding would leave", () => {
+    const nodes = Array.from({ length: 5 }, (_, g) => [box(`g${g}`, { kind: "group", x: g * 1100, y: 0, w: 960, h: 760 }), ...Array.from({ length: 6 }, (_, i) => box(`g${g}n${i}`, { parentId: `g${g}`, x: 40 + (i % 3) * 300, y: 60 + Math.floor(i / 3) * 300 }))]).flat();
+    const edges = Array.from({ length: 5 }, (_, g) => [1, 2].flatMap((k) => Array.from({ length: 6 }, (_, i) => ({ id: `e${g}-${i}-${k}`, source: `g${g}n${i}`, target: `g${g}n${(i + k) % 6}` })))).flat();
+    const { notes } = draw(doc(nodes, edges));
+    expect(notes.join("\n")).toContain('30 boxes and 60 lines are more than can be read in one picture. Folding g0 ("Box g0") leaves 25 and 48: ask the person first.');
+    // Folded, it says nothing.
+    expect(draw(doc(nodes.map((n) => (n.id === "g0" || n.id === "g1" || n.id === "g2" ? { ...n, collapsed: true } : n)), edges)).notes.join("\n")).not.toContain("more than can be read");
+  });
+
   it("lays out a file with no positions first, and says so", () => {
     const picture = draw(doc([box("a"), box("b")], [{ id: "e", source: "a", target: "b" }]));
     expect(nameAt(picture, "Box a")).not.toEqual(nameAt(picture, "Box b"));

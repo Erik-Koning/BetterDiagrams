@@ -14,6 +14,8 @@ export interface LintFixOptions {
   hasIcon?: (icon: string | undefined) => boolean;
   /** How the host draws a reference from one table to another. */
   reference?: RelationKindDef;
+  /** Whether `applyLintFixes` makes what is a choice (`LintEdit.choice`) too. It leaves them alone unless told. */
+  choices?: boolean;
 }
 
 /** Fields put in place of what a box or a line has; null takes one away. */
@@ -88,7 +90,7 @@ export function applyLintFix(doc: DiagramTemplate, fix: LintFix, options: LintFi
  * or comes back, is left.
  */
 export const applyLintFixes = (doc: DiagramTemplate, check: (doc: DiagramTemplate) => readonly LintFinding[], options: LintFixOptions = {}): { doc: DiagramTemplate; made: LintFinding[] } =>
-  fixInRounds(doc, check, (now, fix: LintFix) => applyLintFix(now, fix, options));
+  fixInRounds(doc, options.choices ? check : (now) => check(now).filter(({ fix }) => !(fix?.kind === "edit" && fix.choice)), (now, fix: LintFix) => applyLintFix(now, fix, options));
 
 /** The same for any kind of document: what `check` finds, put right by `apply` until nothing more changes. */
 export function fixInRounds<D, X, F extends { fix?: X }>(doc: D, check: (doc: D) => readonly F[], apply: (doc: D, fix: X) => D): { doc: D; made: F[] } {

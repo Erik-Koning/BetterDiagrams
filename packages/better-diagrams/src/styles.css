@@ -8351,6 +8351,10 @@ input.as-lane__name {
      and it is instructions, so it reads as instructions: 85% clears AA on
      both canvases and is still quieter than anything else in the strip. */
   color: color-mix(in srgb, var(--as-text-dim) 85%, transparent);
+  /* On a full canvas it stands over boxes: a wash of the page keeps the two apart. */
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--as-bg) 82%, transparent);
 }
 
 .as-sr-only {

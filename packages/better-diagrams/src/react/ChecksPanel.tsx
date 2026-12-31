@@ -42,7 +42,7 @@ export interface ChecksPanelProps<F extends CheckFinding = LintFinding> {
 /** Findings the Checks menu lists before it points at the panel. */
 export const CHECKS_MENU_CAP = 30;
 
-const DONE: Readonly<Record<string, string>> = { Change: "Changed", Draw: "Drew", End: "Ended", Make: "Made", Move: "Moved", Tag: "Tagged", Tick: "Ticked", Turn: "Turned" };
+const DONE: Readonly<Record<string, string>> = { Change: "Changed", Draw: "Drew", End: "Ended", Fold: "Folded", Make: "Made", Move: "Moved", Tag: "Tagged", Tick: "Ticked", Turn: "Turned" };
 
 /** What a fix's button says it will do, once it is done: "Turn it round" is "Turned it round". */
 export const fixDone = (label: string): string => label.replace(/^\w+/, (word) => DONE[word] ?? word);

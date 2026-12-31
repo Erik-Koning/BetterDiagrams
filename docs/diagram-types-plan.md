@@ -357,6 +357,17 @@ entry in the Explorer's menu, since most such files are something else: open it 
 2. **VS Code**: "Follow the window's theme" takes the panel, text, border and accent colours of the theme, not only light or dark.
 3. **A level with too much on it** says so once and offers to fold its busiest group.
 
+**How it came out.** A side with more than a dozen neighbours stands two abreast, and one with more than two dozen folds the
+least connected into *and 13 more*; pages, slides and pictures name the ones folded. VS Code's look takes the window's
+colours and moves only their lightness until they can be read, and what is exported stays in the usual colours
+(`exportTheme` gives a host the same). "Too much for one view" is a check (`crowded-level`), an offer in the editors and a
+note to agents, which fold nothing unasked; after the last fold it offers to close the gaps, and a group opened again over
+its neighbours offers to make room.
+
+Doing it by hand found two faults that were already out in 0.10.0, both fixed: a group folded with its ▾ came back the size
+of its chip and was saved so, and an edit made in the moment a linked file was being saved was taken back by the news of
+that save.
+
 ## 17. The diagram inside a chat
 
 A tool's own page (MCP Apps) for the clients that show one: the read-only explorer, with a button that opens the editor. A terminal keeps

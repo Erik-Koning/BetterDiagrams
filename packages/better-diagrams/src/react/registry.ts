@@ -26,7 +26,7 @@
 import { BUILTIN_ICON_PATHS } from "./icons";
 import { CLOUD_KIND_ORDER, CLOUD_NODE_KINDS } from "./cloud-kinds";
 import { METHOD_KIND_ORDER, METHOD_NODE_KINDS } from "./method-kinds";
-import { BUILTIN_LINT_RULES, c4LevelRule, unknownWordRule } from "../contract/lint";
+import { BUILTIN_LINT_RULES, c4LevelRule, crowdedLevelRule, unknownWordRule } from "../contract/lint";
 import type { LintRuleDef } from "../contract/lint";
 import { resolveRelationKinds } from "../contract/relations";
 import {
@@ -318,6 +318,7 @@ export function resolveRegistry(
   const lintRules: Record<string, LintRuleDef> = {
     ...BUILTIN_LINT_RULES,
     "unknown-word": unknownWordRule({ knownKinds: kindOrder, knownIcons: iconNames }),
+    "crowded-level": crowdedLevelRule({ containerKinds: kindOrder.filter((k) => nodeKinds[k]?.container) }),
     "c4-level": c4LevelRule({
       containerKinds: kindOrder.filter((k) => nodeKinds[k]?.container),
       annotationKinds: kindOrder.filter((k) => nodeKinds[k]?.annotation),

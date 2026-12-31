@@ -251,9 +251,9 @@ function checkLines(checks = [], fixed) {
     `  Checks found ${checks.length === 1 ? "one thing" : `${checks.length} things`} to look at (fix an error; a warning may be meant):`,
     ...checks.slice(0, MOST).map(({ severity, rule, message, nodeIds = [], edgeIds = [], fix }) => {
       const ids = [...nodeIds, ...edgeIds];
-      return `  ${severity} ${rule}: ${message}${ids.length ? ` (${ids.slice(0, 8).join(", ")}${ids.length > 8 ? ", …" : ""})` : ""}${fix ? ` Fix: ${low(fix.label)}.` : ""}`;
+      return `  ${severity} ${rule}: ${message}${ids.length ? ` (${ids.slice(0, 8).join(", ")}${ids.length > 8 ? ", …" : ""})` : ""}${fix ? (fix.choice ? ` The editor offers to ${low(fix.label)}.` : ` Fix: ${low(fix.label)}.`) : ""}`;
     }),
-    ...(!fixed && checks.some((c) => c.fix) ? ['  `check --fix` makes each change that follows "Fix:".'] : []),
+    ...(!fixed && checks.some((c) => c.fix && !c.fix.choice) ? ['  `check --fix` makes each change that follows "Fix:".'] : []),
     ...(checks.length > MOST ? [`  …and ${checks.length - MOST} more (--json lists them all)`] : []),
   ];
 }

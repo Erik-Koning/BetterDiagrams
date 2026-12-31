@@ -4072,7 +4072,8 @@ line's ends, a line having no position of its own; one naming nothing at all (a 
 whole document, like the example below) leaves the view where it is. Built-in rules: unconnected components,
 synchronous cycles, external systems reaching datastores directly (error), partially-missing
 team ownership, unlabeled cross-team edges, and active components depending on
-deprecated/retired ones, and shading by a number nothing has (`shade-number`, with a fix). Hosts add or remove rules through the registry:
+deprecated/retired ones, shading by a number nothing has (`shade-number`, with a fix), and a level with too much on it
+(`crowded-level`). Hosts add or remove rules through the registry:
 
 ```js
 registry={{ lintRules: {
@@ -4094,7 +4095,15 @@ Checks count is what it is.
 Where a finding has one right answer it carries a `fix`, which the panel's **Fix** button makes in one undoable
 edit. `applyLintFix(template, finding.fix)` makes it in code, and `applyLintFixes(template, check)` makes them all.
 A rule of your own offers one the same way: `fix: { kind: "edit", label: "Make it async", edges: { [id]: { style:
-"dashed" } } }`, with `null` to take a field away.
+"dashed" } } }`, with `null` to take a field away. Add `choice: true` when it only changes what is seen, as folding a group
+does: it is offered to people, and `applyLintFixes` leaves it alone without `{ choices: true }`.
+
+**Too much for one view.** When a level is opened whose names would be too small to read with all of it in sight (under half
+size on a laptop) and whose lines go round and round (a dozen more lines than boxes), the canvas says so once and offers to
+fold its busiest group: the one whose folding takes the most lines away. **Fold** is one undo step, and then the next group
+is offered, until there is little enough, and then arranging what is left, whose names get larger as the gaps close. Closing
+the notice is remembered. A group opened again where others have moved up offers to make room for itself. A long chain, a tree and a wall of notes are left
+in peace. `crowdedLevel(template, null)` measures the top level from code, and gives what folding would leave.
 
 A sequence diagram has checks of its own, in the same menu and panel:
 

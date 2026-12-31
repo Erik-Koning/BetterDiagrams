@@ -5902,8 +5902,14 @@ export function fromReactFlow(
     // expanding would restore a group shrunk to 180×44 with its layout gone.
     // `folded` is the same chip for the document's reason, with the same
     // stakes: unfolding a whole diagram must not hand back a row of 180×44
-    // frames.
-    const baseSize = collapsed || n.data?.folded === true ? baseNodeById.get(n.id) : undefined;
+    // frames. And one just opened is still the size of its chip until the
+    // canvas is drawn again: that is no more its size than it was before.
+    const before = baseNodeById.get(n.id);
+    const opening =
+      before?.collapsed === true &&
+      firstSize(n.width, n.style?.width, n.measured?.width) === COLLAPSED_SIZE.w &&
+      firstSize(n.height, n.style?.height, n.measured?.height) === COLLAPSED_SIZE.h;
+    const baseSize = collapsed || opening || n.data?.folded === true ? before : undefined;
     return {
       id: n.id,
       label: n.data?.label ?? n.id,
