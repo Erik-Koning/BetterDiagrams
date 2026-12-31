@@ -10,7 +10,7 @@
  * hierarchy's, the sequence's and the title slide all write their shapes
  * through it, so a card, a cell and a participant are the same DrawingML.
  */
-import { approxTextWidth } from "../contract/text";
+import { approxTextWidth, titleWidthBound } from "../contract/text";
 import type { DrawCmd, Gradient } from "../react/draw";
 import type { ConnectorGeometry } from "./connector";
 import { mapSegs, parsePath, primitiveOf, segsBounds, transformSegs, drawingPath, type Pt, type Rect, type Seg } from "./path";
@@ -81,6 +81,28 @@ export function boxWidth(text: string, size: number, font: "mono" | "sans", bold
   const em = caps * 0.7 + (text.length - caps) * 0.53;
   return em * size * (bold ? 1.12 : 1.04);
 }
+
+/** Whether the picture cut a text short to draw this. */
+export const isCut = (drawn: string, whole: string) => drawn !== whole && drawn.endsWith("…");
+
+/**
+ * A name for a place that holds one line of it: whole if it fits, else cut
+ * short, as the picture's is. PowerPoint wraps what doesn't fit, over whatever
+ * stands beneath. Judged by `titleWidthBound`, which the deck's bold Arial
+ * stays 6% inside of; the picture's own estimate is a mean, and runs under it.
+ */
+export function onOneLine(text: string, size: number, width: number, font: "mono" | "sans" = "sans"): string {
+  const fits = (t: string) => (font === "mono" ? approxTextWidth(t, size, "mono") : titleWidthBound(t, size) * 0.95) <= width;
+  if (fits(text)) return text;
+  // By characters, never through half of one.
+  const kept = [...text.replace(/…$/, "")];
+  while (kept.length > 1 && !fits(`${kept.join("").trimEnd()}…`)) kept.pop();
+  return `${kept.join("").trimEnd()}…`;
+}
+
+/** What a shape says of itself to whoever asks: its description, after its name where the slide has that cut short. */
+export const aboutCut = (said: string, name: string, descr: string | undefined): string | undefined =>
+  !isCut(said, name) ? descr : descr ? `${name}. ${descr}` : name;
 
 const norm = (s: string) => s.replace(/\s+/g, " ").trim();
 /** Is this drawn line a piece of `whole` — a wrapped line, or one cut short with an ellipsis? */

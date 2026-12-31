@@ -216,6 +216,10 @@ All notable changes to `@mosphere/better-diagrams`. The public API is pinned in
 
 ### Fixed
 
+- **In a PowerPoint deck**, a name too long for a dated bar, a milestone, a folded group, a lane or a participant is cut
+  short as it is in a picture; it wrapped over the dates under it. The whole name is in the shape's alternative text.
+  And a line's hollow triangle or diamond stays hollow: it was filled, so inheritance read as a plain arrow, and
+  aggregation as composition.
 - A name with a control character in it no longer makes a picture, a BPMN file or an ArchiMate model that opens nowhere,
   and one with a carriage return in it no longer starts a new line of PlantUML or Mermaid text. A column's tag with a
   quote in it is written into Mermaid as its description is.

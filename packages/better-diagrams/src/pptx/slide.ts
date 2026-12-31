@@ -32,7 +32,7 @@ import { zoneCornerRadius, zoneOutline } from "../contract/zones";
 import type { DrawCmd, Emitted } from "../react/draw";
 import { kindDef, type ResolvedRegistry } from "../react/registry-types";
 import { connectorFor } from "./connector";
-import { ASCENT, createKit, LINE, pieceOf, slideXml, titleEl, type CircleCmd, type El, type LevelTitle, type PathCmd, type SlideFit, type SlideLink, type TextCmd } from "./kit";
+import { aboutCut, ASCENT, createKit, isCut, LINE, onOneLine, pieceOf, slideXml, titleEl, type CircleCmd, type El, type LevelTitle, type PathCmd, type SlideFit, type SlideLink, type TextCmd } from "./kit";
 import { mapSegs, parsePath, segsBounds, type Pt, type Seg } from "./path";
 import { nearestSite, nodePreset, presetSites, presetTextRect, prstGeomXml, roundRectAdj, type Preset } from "./presets";
 import { txBody, type Para } from "./text";
@@ -212,7 +212,7 @@ export function buildSlide(input: SlideInput): BuiltSlide {
     const bodySp = (
       paint: { fill: string; line: string; effect?: string },
       text: { paras: Para[]; inset: { l: number; t: number; r: number; b: number }; anchor: "t" | "ctr" },
-      txBox = false,
+      { txBox = false, about = descr, wrap = true }: { txBox?: boolean; about?: string; wrap?: boolean } = {},
     ): El => {
       const rect = presetTextRect(preset, boxPx.width, boxPx.height);
       const inset = {
@@ -224,13 +224,13 @@ export function buildSlide(input: SlideInput): BuiltSlide {
       return sp({
         id,
         name,
-        descr,
+        descr: about,
         link,
         txBox,
         box,
         geom: outline ? custGeom([{ segs: mapSegs(parsePath(outline.d), P), fill: true }], box, true) : prstGeomXml(preset),
         ...paint,
-        text: txBody(text.paras, { wrap: true, inset, anchor: text.anchor, autofit: "norm" }),
+        text: txBody(text.paras, { wrap, inset, anchor: text.anchor, autofit: "norm" }),
       });
     };
 
@@ -275,7 +275,7 @@ export function buildSlide(input: SlideInput): BuiltSlide {
       const body = bodySp(
         { fill, line: outline ? lineOf(outline) : "<a:ln><a:noFill/></a:ln>", effect: shadowOf(coat ?? fills[0]) },
         { paras, inset: { l: pad, t: Math.max(0, top), r: pad, b: 2 }, anchor: "t" },
-        true,
+        { txBox: true },
       );
       return { body, extras: rest() };
     }
@@ -286,10 +286,13 @@ export function buildSlide(input: SlideInput): BuiltSlide {
       const paint = bodyPaint();
       const labelAt = cmds.findIndex((c, i) => !used.has(i) && c.op === "text" && c.weight === 600 && pieceOf(c.text.replace(/^▸\s*/, ""), node.label));
       const label = labelAt >= 0 ? (take(labelAt) as TextCmd) : null;
-      const paras: Para[] = label ? [{ runs: [runOf(label, `▸ ${node.label}`)] }] : [];
+      // One line, with a badge or a date after it: cut where the picture cut it.
+      const whole = `▸ ${node.label}`;
+      const said = label && isCut(label.text, whole) ? onOneLine(label.text, textPx(label.size), boxPx.width - 18, label.font) : whole;
       const body = bodySp(
         paint,
-        { paras, inset: { l: 10, t: 0, r: 8, b: 0 }, anchor: "ctr" },
+        { paras: label ? [{ runs: [runOf(label, said)] }] : [], inset: { l: 10, t: 0, r: 8, b: 0 }, anchor: "ctr" },
+        { about: aboutCut(said, whole, descr)?.replace(/^▸ /, "") },
       );
       return { body, extras: rest() };
     }
@@ -335,11 +338,24 @@ export function buildSlide(input: SlideInput): BuiltSlide {
     const chipRight = chipEl?.box ? fit.px0 + (chipEl.box.x + chipEl.box.w - fit.ox) / fit.k : null;
     const textLeft = chipRight !== null ? chipRight + (input.marketing ? 12 : 10) : boxPx.x + inline + 14;
     const textRight = boxPx.x + boxPx.width - 10 - inline;
+    const firstText = title ?? desc;
+    const align = firstText ? alignOf(firstText) : "l";
+    // Centred words have their middle where the picture has it, the same room either side.
+    const reach = firstText && align === "ctr" ? Math.min(firstText.x - textLeft, textRight - firstText.x) : 0;
+    const [from, to] = reach > 0 ? [firstText!.x - reach, firstText!.x + reach] : [textLeft, textRight];
+    // A name on one line with a date, a row or a pill right under it stays on that line.
+    const beneath = title ? cmds.flatMap((c, i) => (c.op === "text" && !titleAt.includes(i) && !descAt.includes(i) && c.y > title.y ? [c.y - c.size * ASCENT] : [])) : [];
+    const oneLine = !!title && titleCmds.length === 1 && Math.min(...beneath) < title.y + textPx(title.size) * LINE;
+    // A centred one, with no more text of its own, is told not to wrap, and says
+    // what the picture says: PowerPoint's diamond has half its width for words, and the picture's more.
+    const unwrapped = oneLine && align === "ctr" && !desc;
+    const own = presetTextRect(preset, boxPx.width, boxPx.height);
+    const column = Math.min(to, boxPx.x + boxPx.width - own.r) - Math.max(from, boxPx.x + own.l);
+    const said = unwrapped ? (isCut(title.text, node.label) ? title.text : node.label) : oneLine ? onOneLine(node.label, textPx(title.size), column) : node.label;
     const paras: Para[] = [];
-    const align = title ? alignOf(title) : desc ? alignOf(desc) : "l";
     if (node.label.trim()) {
       paras.push({
-        runs: [title ? runOf(title, node.label) : { text: node.label, size: pt(13), bold: true, color: parseColor(palette.text), font: "sans" }],
+        runs: [title ? runOf(title, said) : { text: node.label, size: pt(13), bold: true, color: parseColor(palette.text), font: "sans" }],
         align,
       });
     }
@@ -351,10 +367,6 @@ export function buildSlide(input: SlideInput): BuiltSlide {
       const natural = titlePx * (LINE - ASCENT) + textPx(desc.size) * ASCENT;
       paras.push({ runs: [runOf(desc, node.description)], align, spaceBefore: lastTitle ? len(Math.max(0, want - natural)) / EMU_PER_PT : 0 });
     }
-    const firstText = title ?? desc;
-    // Centred words have their middle where the picture has it, the same room either side.
-    const reach = firstText && align === "ctr" ? Math.min(firstText.x - textLeft, textRight - firstText.x) : 0;
-    const [from, to] = reach > 0 ? [firstText!.x - reach, firstText!.x + reach] : [textLeft, textRight];
     const lastText = desc ? (cmds[descAt[descAt.length - 1]!] as TextCmd) : lastTitle;
     const top = firstText ? firstText.y - textPx(firstText.size) * ASCENT - boxPx.y : 0;
     const upright = { t: Math.max(0, top), b: 2 };
@@ -374,6 +386,7 @@ export function buildSlide(input: SlideInput): BuiltSlide {
         inset: { l: from - boxPx.x, r: boxPx.x + boxPx.width - to, ...upright },
         anchor: alone || !firstText ? "ctr" : "t",
       },
+      { about: aboutCut(said, node.label, descr), wrap: !unwrapped },
     );
     return { body, extras: [...iconEls, ...rest()] };
   };
@@ -396,6 +409,7 @@ export function buildSlide(input: SlideInput): BuiltSlide {
       const labelAt = cmds.findIndex((c, i) => !used.has(i) && c.op === "text" && pieceOf(c.text, node.label));
       const label = labelAt >= 0 ? (used.add(labelAt), cmds[labelAt] as TextCmd) : null;
       const across = laneRuns({ w: boxPx.width, h: boxPx.height }) === "across";
+      const said = label && isCut(label.text, node.label) ? onOneLine(label.text, textPx(label.size), (across ? band.h : band.w) - 8) : node.label;
       out.push(
         sp({
           name: `${name}: name band`,
@@ -404,7 +418,7 @@ export function buildSlide(input: SlideInput): BuiltSlide {
           geom: prstGeomXml({ prst: "rect" }),
           fill: fillOf(bandCmd, bandBox),
           line: lineOf(bandCmd),
-          text: txBody(label ? [{ runs: [runOf(label, node.label)], align: "ctr" }] : [], {
+          text: txBody(label ? [{ runs: [runOf(label, said)], align: "ctr" }] : [], {
             wrap: true,
             inset: { l: len(2), t: len(2), r: len(2), b: len(2) },
             anchor: "ctr",
@@ -441,15 +455,12 @@ export function buildSlide(input: SlideInput): BuiltSlide {
   };
 
   // ── Connectors ──
-  const HEAD_TYPE: Record<string, { type: string; size: "med" | "lg" }> = {
-    arrow: { type: "triangle", size: "lg" },
-    open: { type: "arrow", size: "lg" },
-    triangle: { type: "triangle", size: "lg" },
-    diamond: { type: "diamond", size: "lg" },
-    "diamond-filled": { type: "diamond", size: "lg" },
-    circle: { type: "oval", size: "med" },
-    "circle-filled": { type: "oval", size: "med" },
-  };
+  // The ends PowerPoint has too. It has no hollow one, and a filled triangle or
+  // diamond says something else than a hollow one does; its diamond and its dot
+  // are centred on the end of the line, half of each behind the box.
+  const HEAD_TYPE: Record<string, string> = { arrow: "triangle", open: "arrow" };
+  /** Ends the line's own connector would show through, running on to the box: the page is painted inside them. */
+  const HOLLOW = ["triangle", "diamond", "circle"];
   const labelLayer: Array<El | null> = [];
   const edgeEl = (edge: DiagramEdge, geo: { path: string }): Array<El | null> => {
     const cmds = byTag.get(`edge:${edge.id}`) ?? [];
@@ -462,14 +473,16 @@ export function buildSlide(input: SlideInput): BuiltSlide {
     // The emitter draws the end's glyph first, then the start's; each one
     // PowerPoint can draw as a line end is taken, the rest stay as drawn.
     let cursor = strokeAt + 1;
+    const hollow = new Set<number>();
     const lineEnd = (tag: "headEnd" | "tailEnd", { head, badge }: EndMarks): string => {
       if (!head) return `<a:${tag} type="none"/>`;
       const at = cursor++;
       // Behind a badge the head stands off the box, where a line end can't be.
       const mapped = badge ? undefined : HEAD_TYPE[head];
+      if (HOLLOW.includes(head)) hollow.add(at);
       if (!mapped) return `<a:${tag} type="none"/>`;
       if (cmds[at]?.op === "path") used.add(at);
-      return `<a:${tag} type="${mapped.type}" w="${mapped.size}" len="${mapped.size}"/>`;
+      return `<a:${tag} type="${mapped}" w="lg" len="lg"/>`;
     };
     // PowerPoint's head is the line's START, its tail the end.
     const tailXml = lineEnd("tailEnd", marks.end);
@@ -527,7 +540,7 @@ export function buildSlide(input: SlideInput): BuiltSlide {
     labelLayer.push(textBox(sameRun.map((i) => cmds[i] as TextCmd), `Label: ${edge.label}`));
     cmds.forEach((c, i) => {
       if (used.has(i)) return;
-      const el = decor(c, c.op === "text" ? `Label: ${c.text}` : "Line end", undefined);
+      const el = decor(hollow.has(i) ? { ...(c as PathCmd), fill: palette.bg } : c, c.op === "text" ? `Label: ${c.text}` : "Line end", undefined);
       if (c.op === "text" || c.op === "circle") labelLayer.push(el);
       else els.push(el);
     });

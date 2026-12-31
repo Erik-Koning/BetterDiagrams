@@ -73,6 +73,8 @@
 - **Fixed:** the legend opens where no box is under it.
 - **Fixed:** in the marketing look a table's rows were half a row off the lines that meet them.
 - **Fixed:** PowerPoint reported some exported decks as damaged and lost the slide.
+- **Fixed:** in a PowerPoint deck a long name on a dated bar wrapped over its dates, and a line's hollow triangle or
+  diamond came out filled, which says something else.
 
 ## 0.10.0 — 2026-12-29
 

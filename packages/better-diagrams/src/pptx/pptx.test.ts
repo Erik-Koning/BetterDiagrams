@@ -562,6 +562,117 @@ describe("a box with only a boundary map", () => {
 const shapeNamed = (doc: Document, name: string) =>
   [...doc.getElementsByTagNameNS(NS_P, "cNvPr")].find((c) => c.getAttribute("name") === name)?.parentElement?.parentElement;
 
+describe("a name longer than its box", () => {
+  const nameOf = (shape: Element) => shape.getElementsByTagNameNS(NS_A, "p")[0]!.textContent!;
+  const namesCut = (doc: DiagramTemplate, file: string) => {
+    const { deck, slides } = checkContent(doc, LIGHT_EXPORT_PALETTE, { mode: "marketing" });
+    const cut: string[] = [];
+    for (const n of doc.nodes) {
+      const id = deck.slides[0]!.nodeShapes.get(n.id);
+      const [shape] = id === undefined ? [] : shapeById(slides[0]!, id);
+      if (!shape?.getElementsByTagNameNS(NS_A, "p").length) continue;
+      const said = nameOf(shape);
+      if (!said || said === n.label.trim() || said === `▸ ${n.label}`) continue;
+      expect(said, `${file}: ${n.label}`).toMatch(/…$/);
+      expect(n.label.startsWith(said.replace(/^▸ /, "").slice(0, -1).trimEnd()), said).toBe(true);
+      // What was cut is still said, to whoever asks the shape.
+      const about = shape.getElementsByTagNameNS(NS_P, "cNvPr")[0]!;
+      expect(about.getAttribute("name")).toBe(n.label);
+      expect(about.getAttribute("descr")).toContain(n.label);
+      cut.push(n.label);
+    }
+    return cut;
+  };
+
+  it("is cut on its one line, where its dates stand under it", () => {
+    expect(namesCut(example("delivery/opening-night.json"), "opening-night")).toEqual(["Hang and focus the lights", "Dress rehearsal", "Opening night"]);
+    expect(namesCut(example("roadmap.json"), "roadmap")).toEqual(["Public launch"]);
+  });
+
+  it("is whole wherever nothing is under it, and on every other diagram we ship", () => {
+    for (const file of readdirSync(EXAMPLES, { recursive: true }) as string[]) {
+      if (!file.endsWith(".json") || /opening-night|roadmap/.test(file) || !Array.isArray(read(file).nodes)) continue;
+      expect(namesCut(example(file), file), file).toEqual([]);
+    }
+    // PowerPoint's diamond has half its width for words, where the picture has more: the name is told not to wrap.
+    const plan = example("delivery/delivery-plan-states.json");
+    const { deck, slides } = checkContent(plan, LIGHT_EXPORT_PALETTE, { mode: "marketing" });
+    const [release] = shapeById(slides[0]!, deck.slides[0]!.nodeShapes.get(plan.nodes.find((n) => n.label === "Release 3.2")!.id)!);
+    expect(release!.getElementsByTagNameNS(NS_A, "bodyPr")[0]!.getAttribute("wrap")).toBe("none");
+    // On its own in a box too narrow for one line, it wraps, as PowerPoint's own shapes do.
+    const doc = validateTemplate({
+      version: 1,
+      settings: { nodeLabels: "truncate" },
+      nodes: [{ id: "a", label: "Reconcile every payment", kind: "service", icon: "none", x: 0, y: 0, w: 130, h: 90 }],
+      edges: [],
+    } as unknown as DiagramTemplate);
+    expect(namesCut(doc, "alone")).toEqual([]);
+  });
+
+  it("is cut on a folded group and along a lane, which have one line for it", () => {
+    const long = "Everything the warehouse does after closing time on a holiday";
+    const doc = validateTemplate({
+      version: 1,
+      settings: { nodeLabels: "truncate" },
+      nodes: [
+        { id: "g", label: long, kind: "group", x: 0, y: 0, w: 300, h: 200, collapsed: true },
+        { id: "in", label: "In", kind: "service", parentId: "g", x: 20, y: 50 },
+        { id: "lane", label: long, kind: "lane", x: 0, y: 300, w: 700, h: 120 },
+        { id: "step", label: "Step", kind: "process", parentId: "lane", x: 80, y: 30 },
+      ],
+      edges: [],
+    } as unknown as DiagramTemplate);
+    const { slides } = checkContent(doc);
+    const text = slides[0]!.documentElement.textContent!;
+    expect(text).not.toContain(long);
+    expect(text.match(/Everything[^…]*…/g)!.length).toBe(2);
+  });
+
+  it("is cut in a participant's box", () => {
+    const label = "Overnight reconciliation and settlement service";
+    const seq = validateSequence({ participants: [{ id: "a", label }, { id: "b", label: "Bank" }], messages: [{ from: "a", to: "b", label: "Pay" }] });
+    const deck = buildSequenceDeck(seq, {}, { titleSlide: false });
+    const slide = checkPackage(deck.bytes).slides[0]!;
+    const [shape] = shapeById(slide, deck.participantShapes.get("a")!);
+    expect([...shape!.getElementsByTagNameNS(NS_A, "p")].at(-1)!.textContent).toMatch(/^Overnight.*…$/);
+    expect(shape!.getElementsByTagNameNS(NS_P, "cNvPr")[0]!.getAttribute("name")).toBe(label);
+  });
+});
+
+describe("a line's ends", () => {
+  const ends = (relation: Record<string, unknown>) => {
+    const doc = validateTemplate({
+      version: 1,
+      nodes: [
+        { id: "a", label: "A", kind: "uml-class", x: 0, y: 0, w: 180, h: 76 },
+        { id: "b", label: "B", kind: "uml-class", x: 400, y: 0, w: 180, h: 76 },
+      ],
+      edges: [{ id: "e", source: "a", target: "b", ...relation }],
+    } as unknown as DiagramTemplate);
+    const { deck, slides } = checkContent(doc, LIGHT_EXPORT_PALETTE);
+    const [cxn] = shapeById(slides[0]!, deck.slides[0]!.edgeShapes.get("e")!);
+    const own = (tag: string) => cxn!.getElementsByTagNameNS(NS_A, tag)[0]!.getAttribute("type");
+    const drawn = [...slides[0]!.getElementsByTagNameNS(NS_P, "sp")].filter((s) => s.getElementsByTagNameNS(NS_P, "cNvPr")[0]!.getAttribute("name") === "Line end");
+    return { own: [own("headEnd"), own("tailEnd")], fills: drawn.map((s) => s.getElementsByTagNameNS(NS_P, "spPr")[0]!.querySelector(":scope > solidFill > srgbClr")?.getAttribute("val") ?? "none") };
+  };
+  const page = LIGHT_EXPORT_PALETTE.bg.replace("#", "").toUpperCase();
+
+  it("are PowerPoint's own where it has the same: a filled arrow, an open one", () => {
+    expect(ends({ relation: "uml-dependency" })).toEqual({ own: ["none", "arrow"], fills: [] });
+    expect(ends({}).own).toEqual(["none", "triangle"]);
+  });
+
+  it("are drawn where it has none: a hollow one isn't a filled one, which would say something else", () => {
+    expect(ends({ relation: "uml-generalization" })).toEqual({ own: ["none", "none"], fills: [page] });
+    const [part, whole] = [ends({ relation: "uml-aggregation" }), ends({ relation: "uml-composition" })];
+    expect(part.own).toEqual(["none", "none"]);
+    expect(whole.own).toEqual(["none", "none"]);
+    expect(part.fills).toEqual([page]);
+    expect(whole.fills).toHaveLength(1);
+    expect(whole.fills).not.toEqual(part.fills);
+  });
+});
+
 describe("the title slide", () => {
   it("comes first: the title, the description, the facts, and a contents list linking to every level", () => {
     const doc = example("architecture/platform-migration.json");

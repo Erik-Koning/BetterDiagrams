@@ -34,7 +34,7 @@ import { resolveStudioMode } from "../react/theme";
 import { deckSize, fitFor, levelNotes, metaDescription, packDeck, titleDeckSlide, type DeckSlide } from "./assemble";
 import { connectorFor, polylineVertices } from "./connector";
 import type { PptxOptions } from "./deck";
-import { ASCENT, createKit, LINE, pieceOf, slideXml, titleEl, type El, type PathCmd, type TextCmd } from "./kit";
+import { aboutCut, ASCENT, createKit, LINE, onOneLine, pieceOf, slideXml, titleEl, type El, type PathCmd, type TextCmd } from "./kit";
 import { mapSegs, parsePath, segsBounds, type Pt, type Seg } from "./path";
 import { prstGeomXml, roundRectAdj } from "./presets";
 import { txBody, type Para } from "./text";
@@ -126,6 +126,9 @@ export function buildSequenceDeck(template: SequenceTemplate, paletteOverride: P
     eyebrow.forEach((i) => used.add(i));
     const nameAt = header.findIndex((c, i) => !used.has(i) && c.op === "text" && (c.weight ?? 400) >= 600 && c.size >= 13 && pieceOf(c.text, p.label));
     const nameCmd = nameAt >= 0 ? (take(nameAt) as TextCmd) : undefined;
+    const shape = base ? boundsOf(base) : null;
+    // A header has one line for the name.
+    const said = nameCmd && shape ? onOneLine(p.label, textPx(nameCmd.size), shape.px.x + shape.px.w - 10 - nameCmd.x) : p.label;
     const paras: Para[] = [];
     const brow = eyebrow.map((i) => header[i] as TextCmd);
     if (brow.length) paras.push({ runs: brow.map((t) => runOf(t)) });
@@ -133,10 +136,9 @@ export function buildSequenceDeck(template: SequenceTemplate, paletteOverride: P
       const above = brow[0];
       const want = above ? nameCmd.y - above.y : 0;
       const natural = above ? textPx(above.size) * (LINE - ASCENT) + textPx(nameCmd.size) * ASCENT : 0;
-      paras.push({ runs: [runOf(nameCmd, p.label)], spaceBefore: above ? len(Math.max(0, want - natural)) / EMU_PER_PT : 0 });
+      paras.push({ runs: [runOf(nameCmd, said)], spaceBefore: above ? len(Math.max(0, want - natural)) / EMU_PER_PT : 0 });
     }
     const firstText = brow[0] ?? nameCmd;
-    const shape = base ? boundsOf(base) : null;
     if (shape) {
       const { px, box } = shape;
       const id = kit.newId();
@@ -146,7 +148,7 @@ export function buildSequenceDeck(template: SequenceTemplate, paletteOverride: P
           sp({
             id,
             name,
-            descr: p.description?.trim() || undefined,
+            descr: aboutCut(said, p.label, p.description?.trim() || undefined),
             box,
             geom: prstGeomXml({ prst: "roundRect", adj: { adj: roundRectAdj(skin.radius, px.w, px.h) } }),
             fill: paint ? fillOf(paint, box, opaqueOf(base!)) : fillOf(base, box),
