@@ -10,6 +10,7 @@
  */
 import { Suspense, lazy, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { otherFormat } from "./read-in";
+import { ArrangingMark } from "./Arranging";
 import { BrandMark, Modal } from "./chrome";
 import type { JsonCodeEditorProps } from "./JsonCodeEditor";
 import { CloudScopePicker, MethodPicker, scopeFor, type CloudScope } from "./CloudScopePicker";
@@ -739,9 +740,12 @@ export function WelcomeModal({
                 {opening ? "Opening…" : "Open file"}
               </button>
             ) : text.trim() ? (
-              <button type="button" className="as-btn as-btn--primary" disabled={opening} onClick={handleInsert}>
-                {opening ? "Reading…" : "Insert diagram"}
-              </button>
+              <>
+                {opening ? <ArrangingMark small /> : null}
+                <button type="button" className="as-btn as-btn--primary" disabled={opening} onClick={handleInsert}>
+                  {opening ? "Reading…" : "Insert diagram"}
+                </button>
+              </>
             ) : null}
           </div>
         ) : null}

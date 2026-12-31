@@ -606,15 +606,18 @@ describe("a level and the one above it", () => {
   it("offers a reader the sheet of the maps they see, by their own say on what those start from", async () => {
     const flat = validateTemplate({ version: 1, settings: { inferBoundary: true }, nodes: [{ id: "a", label: "A", kind: "service", x: 0, y: 0, w: 170, h: 76 }, { id: "b", label: "B", kind: "service", x: 400, y: 0, w: 170, h: 76 }], edges: [{ id: "ab", source: "a", target: "b", label: "asks", style: "solid", color: "slate" }] });
     open({ defaultValue: flat, readOnly: true });
-    const offered = () => {
+    const files = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:sheet");
+    const exportSheet = () => {
       fireEvent.click(screen.getByRole("button", { name: "Export" }));
-      const item = screen.queryByRole("menuitem", { name: /^Boundary maps/ });
-      fireEvent.click(screen.getByRole("button", { name: "Export" }));
-      return !!item;
+      fireEvent.click(screen.getByRole("menuitem", { name: /^Boundary maps/ }));
     };
-    expect(offered()).toBe(true);
+    exportSheet();
+    await waitFor(() => expect(files).toHaveBeenCalledTimes(1));
     fireEvent.click(await viewMenu());
-    expect(offered()).toBe(false);
+    exportSheet();
+    expect(await screen.findByText(/no boundary maps, so there is nothing to export/)).toBeTruthy();
+    expect(files).toHaveBeenCalledTimes(1);
+    files.mockRestore();
   });
 
   it("brings in one of those left out, by name, or all", async () => {

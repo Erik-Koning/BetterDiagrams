@@ -206,6 +206,7 @@
  *
  *    20  status strip, the empty-focus card
  *    25  the dismissible error strip (above the strip it sits on)
+ *    26  the veil over a diagram being arranged (.as-arranging)
  *    40  the AI panel
  *    41  the timeline bar and the drill breadcrumb bar
  *    30  the Select tool's rubber band (.as-marquee)
@@ -12412,3 +12413,124 @@ button.as-gatepanel__task:hover {
 .as-hotspots__row .as-btn {
   height: 26px;
 }
+
+/* ─── Arranging in the background (Arranging.tsx) ──────────────────────────── */
+
+/*
+ * Over the canvas from the first moment, so nothing on it is edited meanwhile,
+ * and seen only once arranging takes longer than a blink. Above the status
+ * strip, below menus, panels and dialogs.
+ */
+.as-arranging {
+  position: absolute;
+  inset: 0;
+  z-index: 26;
+  display: grid;
+  place-items: center;
+  background: color-mix(in srgb, var(--as-bg) 62%, transparent);
+  cursor: progress;
+  animation: as-arranging-in 200ms 250ms ease-out both;
+}
+.as-arranging__card {
+  display: grid;
+  justify-items: center;
+  gap: 14px;
+  padding: 24px 28px 18px;
+  border: 1px solid var(--as-border);
+  border-radius: var(--as-radius-lg);
+  background: var(--as-surface);
+  box-shadow: var(--as-elev-1);
+}
+.as-arranging__said {
+  color: var(--as-text);
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+}
+@keyframes as-arranging-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+/* The five boxes stand where they end up; `--from` is how far off each starts. */
+.as-arranging__mark {
+  --turn: 3.6s;
+  position: relative;
+  width: 168px;
+  height: 112px;
+}
+.as-arranging__mark--small { zoom: 0.6; }
+.as-arranging__box,
+.as-arranging__line {
+  position: absolute;
+  display: block;
+}
+.as-arranging__box {
+  --ink: var(--as-accent);
+  box-sizing: border-box;
+  width: 44px;
+  height: 24px;
+  border: 1.5px solid var(--ink);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--ink) 16%, var(--as-surface));
+  animation: as-arranging-box var(--turn) cubic-bezier(0.55, 0, 0.15, 1) infinite;
+}
+/* Its name. */
+.as-arranging__box::before {
+  content: "";
+  position: absolute;
+  inset: 8.5px 9px auto;
+  height: 4px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--ink) 70%, transparent);
+}
+.as-arranging__box--top { left: 62px; top: 0; --from: -48px, 34px; }
+.as-arranging__box--left { left: 14px; top: 44px; --ink: var(--as-edge-emerald); --from: 70px, -30px; }
+.as-arranging__box--right { left: 110px; top: 44px; --ink: var(--as-edge-violet); --from: -44px, 40px; }
+.as-arranging__box--low { left: 14px; top: 88px; --ink: var(--as-edge-amber); --from: 108px, -60px; }
+.as-arranging__box--end { left: 110px; top: 88px; --ink: var(--as-edge-rose); --from: -104px, -6px; }
+
+.as-arranging__line {
+  width: 2px;
+  border-radius: 1px;
+  background: var(--as-edge-slate);
+  transform-origin: top;
+  animation: as-arranging-down var(--turn) ease-out infinite;
+}
+.as-arranging__line--stem { left: 83px; top: 24px; height: 10px; }
+.as-arranging__line--bar { left: 35px; top: 33px; width: 98px; height: 2px; transform-origin: center; animation-name: as-arranging-across; animation-delay: 90ms; }
+.as-arranging__line--drop-left { left: 35px; top: 33px; height: 11px; animation-delay: 200ms; }
+.as-arranging__line--drop-right { left: 131px; top: 33px; height: 11px; animation-delay: 200ms; }
+.as-arranging__line--last-left { left: 35px; top: 68px; height: 20px; animation-delay: 300ms; }
+.as-arranging__line--last-right { left: 131px; top: 68px; height: 20px; animation-delay: 300ms; }
+
+@keyframes as-arranging-box {
+  0%, 6% { transform: translate(var(--from)); }
+  34%, 88% { transform: translate(0, 0); }
+  100% { transform: translate(var(--from)); }
+}
+@keyframes as-arranging-down {
+  0%, 32% { transform: scaleY(0); opacity: 1; }
+  40%, 72% { transform: scaleY(1); opacity: 1; }
+  78%, 100% { transform: scaleY(1); opacity: 0; }
+}
+@keyframes as-arranging-across {
+  0%, 32% { transform: scaleX(0); opacity: 1; }
+  40%, 72% { transform: scaleX(1); opacity: 1; }
+  78%, 100% { transform: scaleX(1); opacity: 0; }
+}
+/* The arranged diagram, standing still. */
+@media (prefers-reduced-motion: reduce) {
+  .as-arranging__box,
+  .as-arranging__line { animation: none; }
+}
+
+/* In a list of arrangements still being worked out. */
+.as-arranging-note {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 4px;
+  color: var(--as-text-dim);
+  font-size: 0.75rem;
+}
+.as-layout__gallery--pending { opacity: 0.55; }

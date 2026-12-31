@@ -12,7 +12,10 @@ import { lintLayout, type LintLayoutOptions } from "../contract/layout-lint";
 import type { AiModelOption, DiagramGenerator, GenerateTurn } from "../contract/llm";
 import type { DiagramTemplate } from "../contract/schema";
 import { AiModelSelect, pickedAiModel } from "./ai-model-select";
+import { ArrangingNote } from "./Arranging";
+import type { ArrangeJob } from "./arrange-jobs";
 import { Modal } from "./chrome";
+import { useArranged } from "./use-arranger";
 
 export type ArrangementPick = { by: "rows"; said: SaidArrangement; drawn: DiagramTemplate } | { by: "best-fit"; drawn: DiagramTemplate };
 
@@ -23,8 +26,8 @@ export interface AskArrangeModalProps {
   scope: ArrangementScope;
   /** Which canvas is on screen and how far apart things stand on it, as the Layout panel has them. */
   options: ArrangeOptions & LintLayoutOptions;
-  /** What choosing Best fit gives. */
-  bestFit: () => DiagramTemplate;
+  /** What it takes to arrange a document the way choosing Best fit does. */
+  bestFit: (template: DiagramTemplate) => ArrangeJob & { do: "tidy" };
   generate: DiagramGenerator;
   aiLabel?: string;
   aiModels?: AiModelOption[];
@@ -167,17 +170,19 @@ function Options({
   onPick,
 }: Pick<AskArrangeModalProps, "template" | "options" | "bestFit" | "picture" | "onPick"> & { answer: ArrangementAnswer }) {
   // Frozen with the answer: a file that changes underneath doesn't swap the pictures while someone compares them.
-  const [shown] = useState(() => {
-    const best = bestFit();
+  const [job] = useState(() => bestFit(template));
+  const { result: best, pending } = useArranged(job);
+  const shown = useMemo(() => {
     const card = (name: string, doc: DiagramTemplate, said: string, pick: ArrangementPick) => {
       const { score, metrics } = lintLayout(doc, options);
       return { name, said, pick, src: picture(doc), score, size: `${Math.round(metrics.width)} × ${Math.round(metrics.height)}` };
     };
-    return [
+    const drawn = [
       card("The AI's arrangement", answer.template, answer.idea, { by: "rows", said: { sketch: answer.sketch, ordered: answer.ordered }, drawn: answer.template }),
-      card("Best fit", best, "Placed by who is joined to whom.", { by: "best-fit", drawn: best }),
     ];
-  });
+    return best ? [...drawn, card("Best fit", best, "Placed by who is joined to whom.", { by: "best-fit", drawn: best })] : drawn;
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- frozen with the answer, as above
+  }, [best]);
   const named = (ids: readonly string[]) => ids.map((id) => template.nodes.find((n) => n.id === id)?.label || id).join(", ");
   return (
     <>
@@ -194,6 +199,7 @@ function Options({
             <span className="as-ask-arrange__said">{option.said}</span>
           </button>
         ))}
+        {pending ? <ArrangingNote>Arranging Best fit, to compare…</ArrangingNote> : null}
       </div>
       {answer.left.length ? <p className="as-paths__hint">It left out {named(answer.left)}: placed beside what they&apos;re wired to.</p> : null}
       {answer.locked.length ? <p className="as-paths__hint">Locked, so left where they are: {named(answer.locked)}.</p> : null}

@@ -16,10 +16,9 @@ import {
   type LintLayoutOptions,
   READABLE_ZOOM,
 } from "../contract/layout-lint";
-import { layoutCandidates, layoutGaps, type ArrangeOptions, type LayoutCandidate } from "../contract/arrange";
+import { layoutGaps, type ArrangeOptions, type LayoutCandidate } from "../contract/arrange";
 import { lanesOnLevel } from "../contract/lanes";
 import { contextMapHub } from "../contract/context-map";
-import { directedLayout } from "../contract/directed";
 import {
   ANNOTATION_KINDS,
   DIRECTED_METHODS,
@@ -43,7 +42,9 @@ import {
   type LayoutSpacing,
   DEFAULT_FONT_SIZE,
 } from "../contract/schema";
+import { ArrangingNote } from "./Arranging";
 import { UiIcon } from "./ui-icons";
+import { useArranged } from "./use-arranger";
 
 export interface LayoutState {
   kind: "layout";
@@ -289,6 +290,8 @@ export interface LayoutPanelProps {
   template: DiagramTemplate;
   /** Which canvas is on screen, and what the arrangements need to know about it. */
   options: ArrangeOptions & LintLayoutOptions;
+  /** The settings of the arrangement under way, which are the document's once it is done. */
+  asked?: DiagramTemplate["settings"];
   canEdit: boolean;
   /** How many boxes are selected, for Arrange selection. */
   selected: number;
@@ -331,8 +334,9 @@ function scoreWord(score: number): string {
 }
 
 export function LayoutPanel({
-  template,
+  template: drawn,
   options,
+  asked,
   canEdit,
   selected,
   selectedLines,
@@ -349,7 +353,9 @@ export function LayoutPanel({
   onPoint,
   onClose,
 }: LayoutPanelProps) {
-  const measured = useSettled(template);
+  // The choices show what was just picked, though a large diagram takes a moment to be arranged by it.
+  const template = useMemo(() => (asked ? { ...drawn, settings: asked } : drawn), [drawn, asked]);
+  const measured = useSettled(drawn);
   const report = useMemo(() => lintLayout(measured, options), [measured, options]);
   // The choices show what was just picked, not what was last measured.
   const prefs = template.settings?.layout ?? {};
@@ -611,15 +617,15 @@ function Gallery({
   const large = template.nodes.length > GALLERY_LIMIT;
   const [asked, setAsked] = useState(false);
   const show = !large || asked;
-  const candidates = useMemo(() => (show ? layoutCandidates(template, options) : []), [show, template, options]);
   const offerDirected = !!onDirected && template.edges.length > 0;
-  const directed = useMemo(() => {
-    if (!show || !offerDirected) return null;
+  const job = useMemo(() => {
+    if (!show) return null;
     // A swimlane is laid out as one whichever way it is asked for: that card is there already.
-    if (lanesOnLevel(template, typeof options.frames === "object" ? options.frames.drill : null, options.containerKinds)) return null;
-    const arranged = directedLayout(template, options);
-    return { template: arranged, score: lintLayout(arranged, options).score };
+    const lanes = offerDirected && lanesOnLevel(template, typeof options.frames === "object" ? options.frames.drill : null, options.containerKinds);
+    return { do: "compare" as const, template, options, directed: offerDirected && !lanes };
   }, [show, offerDirected, template, options]);
+  const { result, pending } = useArranged(job);
+  const { candidates = [], directed = null } = result ?? {};
   return (
     <div className="as-paths__section">
       <div className="as-paths__caption">Other arrangements</div>
@@ -627,8 +633,10 @@ function Gallery({
         <button type="button" className="as-btn" onClick={() => setAsked(true)}>
           Compare arrangements
         </button>
+      ) : pending && !result ? (
+        <ArrangingNote>Trying other arrangements…</ArrangingNote>
       ) : (
-        <div className="as-layout__gallery">
+        <div className={`as-layout__gallery${pending ? " as-layout__gallery--pending" : ""}`} aria-busy={pending || undefined}>
           {candidates.map((candidate) => (
             <button
               key={candidate.id}

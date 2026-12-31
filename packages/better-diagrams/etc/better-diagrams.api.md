@@ -4811,6 +4811,12 @@ export const NOTE_SIDES: readonly ["left", "right", "over"];
 export type NoteSide = (typeof NOTE_SIDES)[number];
 
 // @public
+export class NothingToExport extends Error {
+    // (undocumented)
+    name: string;
+}
+
+// @public
 export const NOW_TOKEN = "$now";
 
 // @public

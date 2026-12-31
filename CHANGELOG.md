@@ -175,6 +175,11 @@ All notable changes to `@mosphere/better-diagrams`. The public API is pinned in
 
 ### Changed
 
+- **A large diagram is arranged in the background.** Past about 40 boxes and lines, Arrange, the Layout panel, a paste,
+  an import and an AI reply no longer hold the page up while the best arrangement is looked for. A small diagram sorts
+  itself out over the canvas meanwhile, and Stop or Esc leaves everything as it was. The work is done in a Web Worker
+  that comes with the package; a page with a `Content-Security-Policy` needs `worker-src blob:`, and without it arranges
+  as before.
 - **Best fit sets out a system of groups in rows.** What comes in stands at the top, what it relies on below, and the
   boxes of each group on the side their lines leave by. Readers who weren't told which was which preferred it 29 times
   in 30. A diagram without groups is arranged as before, and so is one with next to nothing wrong with it.

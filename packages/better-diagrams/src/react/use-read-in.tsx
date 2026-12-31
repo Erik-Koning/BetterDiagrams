@@ -13,7 +13,7 @@ import type { ArrangeOptions } from "../contract/arrange";
 import type { ValidateOptions } from "../contract/schema";
 import { handOffImportReport, type ImportReport, type StudioFileInit } from "./chrome";
 import { PickDiagramsModal } from "./PickDiagramsModal";
-import { readIn, saidOf, type ReadIn, type TextRead } from "./read-in";
+import { readIn, saidOf, type ReadIn, type ReadInOptions, type TextRead } from "./read-in";
 
 type Land = (one: ReadIn, source: string, report: ImportReport) => void;
 
@@ -24,6 +24,7 @@ interface ReadInHost {
   setNotes: (notes: string[]) => void;
   arrange: () => ArrangeOptions;
   validate?: ValidateOptions;
+  place?: ReadInOptions["place"];
   /** Where one diagram of this editor's own kind goes. */
   land: Land;
 }
@@ -84,8 +85,8 @@ export function useReadIn(host: ReadInHost): {
     [put],
   );
   const read = useCallback((text: string, file = "") => {
-    const { arrange, validate } = hostRef.current;
-    return readIn(text, file, { arrange: arrange(), ...(validate ? { validate } : {}) });
+    const { arrange, validate, place } = hostRef.current;
+    return readIn(text, file, { arrange: arrange(), ...(validate ? { validate } : {}), ...(place ? { place } : {}) });
   }, []);
   const bringIn = useCallback(async (text: string, how: How) => offer(await read(text, how.file), how), [offer, read]);
 

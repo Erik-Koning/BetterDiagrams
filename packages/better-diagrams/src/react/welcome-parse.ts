@@ -46,22 +46,22 @@ export function layoutIfUnpositioned(
     : template;
 }
 
-export function parseArchitectureText(
-  text: string,
-  opts: ValidateOptions = {},
-  layout: DoorLayout = {},
-): DiagramTemplate {
-  const laidOut = (t: DiagramTemplate) => layoutIfUnpositioned(t, layout);
+export function parseArchitectureText(text: string, opts: ValidateOptions = {}, layout: DoorLayout = {}): DiagramTemplate {
+  return layoutIfUnpositioned(readArchitectureText(text, opts), layout);
+}
+
+/** The same with nothing arranged, for a caller that sees to that itself. */
+export function readArchitectureText(text: string, opts: ValidateOptions = {}): DiagramTemplate {
   // Validated here, not just downstream: on the zero-files path the result
   // goes straight to the host's onFileCreate, which is promised a validated
   // document.
   try {
     const raw = JSON.parse(text);
     if (Array.isArray(raw?.nodes) && raw.nodes[0] && "position" in raw.nodes[0]) {
-      return laidOut(validateTemplate(fromReactFlow(raw.nodes, raw.edges ?? [], opts), opts));
+      return validateTemplate(fromReactFlow(raw.nodes, raw.edges ?? [], opts), opts);
     }
   } catch {
     // Not plain JSON — parseLlmTemplate handles fences and better errors.
   }
-  return laidOut(parseLlmTemplate(text, opts));
+  return parseLlmTemplate(text, opts);
 }

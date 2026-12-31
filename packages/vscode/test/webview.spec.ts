@@ -643,3 +643,46 @@ test.describe("the VS Code webview", () => {
     await expect(webview.root.getByRole("button", { name: "Insert", exact: true })).toHaveCount(0);
   });
 });
+
+test.describe("arranging a large diagram", () => {
+  const nodes = Array.from({ length: 48 }, (_, i) => ({ id: `n${i}`, label: `Part ${i}`, kind: "service", x: (i * 137) % 900, y: (i * 89) % 500 }));
+  const edges = Array.from({ length: 60 }, (_, i) => ({ id: `e${i}`, source: `n${(i * 7) % 48}`, target: `n${(i * 11 + 5) % 48}` })).filter((e) => e.source !== e.target);
+  const large = { version: 1, meta: { title: "Large" }, nodes, edges };
+  const tidy = async (webview: Webview) => {
+    await webview.root.locator(".as-toolbar").getByRole("button", { name: "Arrange", exact: true }).click();
+    await webview.root.getByRole("menuitem", { name: /^Tidy/ }).click();
+  };
+
+  test("is done by a worker the page's policy lets start, and is one edit to the file", async ({ webview, page }, info) => {
+    const started = page.waitForEvent("worker");
+    await webview.open();
+    await webview.init(json(large));
+    await expect(webview.nodeTitled("Part 1")).toBeVisible();
+    await tidy(webview);
+    await expect(webview.page.getByText(`Arranging 48 boxes and ${edges.length} lines…`)).toBeVisible();
+    expect((await started).url()).toMatch(/^blob:/);
+    await info.attach("arranging", { body: await page.screenshot(), contentType: "image/png" });
+    await expect.poll(async () => (await webview.posted("edit")).length, { timeout: 25_000 }).toBe(1);
+    const [edit] = await webview.posted("edit");
+    const placed = (edit!.doc as typeof large).nodes;
+    expect(placed.map((n) => [n.x, n.y])).not.toEqual(nodes.map((n) => [n.x, n.y]));
+  });
+});
+
+base("a page whose policy lets no worker start arranges a large diagram itself", async ({ page }) => {
+  const webview = new Webview(page);
+  await webview.open({ policy: (csp) => csp.replace(/worker-src blob:;?\s*/, "") });
+  await webview.init(
+    json({
+      version: 1,
+      nodes: Array.from({ length: 30 }, (_, i) => ({ id: `n${i}`, label: `Part ${i}`, kind: "service", x: (i * 137) % 900, y: (i * 89) % 500 })),
+      edges: Array.from({ length: 29 }, (_, i) => ({ id: `e${i}`, source: `n${Math.floor(i / 3)}`, target: `n${i + 1}` })),
+    }),
+  );
+  await expect(webview.nodeTitled("Part 1")).toBeVisible();
+  await webview.root.locator(".as-toolbar").getByRole("button", { name: "Arrange", exact: true }).click();
+  await webview.root.getByRole("menuitem", { name: /^Tidy/ }).click();
+  await expect.poll(async () => (await webview.posted("edit")).length, { timeout: 25_000 }).toBe(1);
+  expect(page.workers()).toHaveLength(0);
+  expect(webview.errors.join()).toMatch(/worker/i);
+});

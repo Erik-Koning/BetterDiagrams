@@ -679,6 +679,7 @@ const REACT_EXPORTS = [
   "FieldGridModal",
   "DiffCanvas",
   "HierarchyCanvas",
+  "NothingToExport",
   // sequence
   "SequenceStudio",
   "BUILTIN_SEQUENCE_EXPORTERS",

@@ -5,6 +5,8 @@
 - **Export → Boundary maps (.xlsx)**, under **Data & specification**: an Excel sheet with a titled section for each
   box or group that has a boundary map, and its sources, APIs and technology as rows. Agents can write it too, and so
   can **Export Diagram…**. A diagram with no boundary map gets a notice that says so.
+- **A large diagram is arranged in the background**, with a small diagram sorting itself out over the canvas until it is
+  done. The tab no longer stands still meanwhile, and Stop or Esc leaves everything as it was.
 - **A diagram shown in the chat opens here.** With the `better-diagrams mcp` server added to VS Code, the agent can
   show a diagram in the chat itself. Its **Edit** button opens the file in a tab of this extension, and the chat
   follows what you save.

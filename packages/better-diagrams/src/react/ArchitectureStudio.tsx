@@ -299,7 +299,7 @@ import {
   usedCloudResources,
   type PromptScopeOptions,
 } from "./template-prompt";
-import { autoLayout, hasOverlaps, type LayoutOptions } from "../contract/layout";
+import { hasOverlaps, type LayoutOptions } from "../contract/layout";
 import { arrangeAsSaid } from "../contract/ask-arrange";
 import { SketchError } from "../contract/sketch";
 import { AskArrangeModal, type ArrangementPick } from "./AskArrangeModal";
@@ -307,12 +307,11 @@ import { contextMapHub } from "../contract/context-map";
 import { isFunctionLevel } from "../contract/function-model";
 import { methodNumbers } from "../contract/method-numbers";
 import { rerouteAfterMove, restyleLines } from "../contract/route-lines";
-import { arrangeBest, arrangeSelection, autoPlace, polishLayout, straightenLines, type LayoutCandidate } from "../contract/arrange";
-import { lintLayout } from "../contract/layout-lint";
+import { arrangeSelection, straightenLines, type LayoutCandidate } from "../contract/arrange";
 import { baselineMarks, besideDates, dependencySidesPatch, hasRoadmapWork, isRoadmap, roadmapAxisOf, roadmapDragPatch, roadmapStretchPatch, settleRoadmap, unscheduledEdge } from "../contract/roadmap";
 import { clearBaseline, criticalPath, hasBaseline, moveLaterWork, planSchedule, planStatus, planStatusWords, setBaseline, workStatusText, type CriticalPath } from "../contract/schedule";
 import { chartSize, hasCharts, isBanded, isChartKind, type ChartAt, type ChartAxes } from "../contract/charts";
-import { isBranch, isTopicKind, teamKey, topicsOf, treeStyleOf } from "../contract/trees";
+import { isBranch, isTopicKind, placedNowhere, teamKey, topicsOf, treeStyleOf } from "../contract/trees";
 import { TREE_STARTERS, TREE_STYLE_NAMES, foldTopics, treeHolding, treeWords } from "../contract/tree-edit";
 import { roomForTrees } from "../contract/tree-room";
 import { CHART_STARTERS, changeBands, chartFromLanes, roomForCharts, wardleyLanes, type BandChange } from "../contract/chart-edit";
@@ -327,7 +326,10 @@ import { buildSequencePrompt, parseLlmSequence } from "../contract/sequence";
 import { OPENS, OPENS_SAID, otherFormat } from "./read-in";
 import { NUMBER_FILES, useNumbersIn } from "./use-numbers-in";
 import { useReadIn } from "./use-read-in";
-import { layoutIfUnpositioned, parseArchitectureText } from "./welcome-parse";
+import { layoutIfUnpositioned, readArchitectureText } from "./welcome-parse";
+import { ArrangingVeil } from "./Arranging";
+import { placeQuickly, type ArrangeJob, type ArrangeResult } from "./arrange-jobs";
+import { useArranger } from "./use-arranger";
 import {
   copyFragment,
   duplicateWithConnections,
@@ -1474,6 +1476,9 @@ export const ArchitectureStudio = forwardRef<StudioHandle, ArchitectureStudioPro
     );
   },
 );
+
+/** Said of a diagram that was still being placed when what it was for was gone. */
+const LEFT_OUT = "It wasn't brought in: something else was started before it was arranged. Try again";
 
 /** What one list of nodes or edges holds that the other doesn't, by id: [added, removed]. */
 function addedAndRemoved<T extends { id: string }>(before: readonly T[], after: readonly T[]): [T[], T[]] {
@@ -3710,6 +3715,11 @@ function StudioInner({
     askArrange: () => {},
   });
   const layoutFocus = focusId ?? null;
+  const { underWay: arranging, run: runArrange, stop: stopArranging, drop: dropArranging } = useArranger();
+  // What was being arranged isn't here any more.
+  useEffect(() => dropArranging, [activeFileId, dropArranging]);
+  /** The document as the arrangement under way was asked of it: a choice made meanwhile adds to the one before. */
+  const askedRef = useRef<DiagramTemplate | null>(null);
   const layoutPanelOptions = useMemo(
     () => ({
       containerKinds: registry.containerKinds,
@@ -3743,6 +3753,7 @@ function StudioInner({
     ...(readOnly ? {} : { onSave: () => saveAnalysisRef.current(analysisStateKindRef.current === "neighbourhood" ? "neighbourhood" : "impact") }),
     layout: {
       options: layoutPanelOptions,
+      ...(arranging && arranging.template === askedRef.current ? { asked: arranging.template.settings ?? {} } : {}),
       canEdit: !readOnly,
       selected: selectedNodeIds.filter((id) => !isZoneNodeId(id)).length,
       selectedLines: selectedEdgeIds.length,
@@ -5226,11 +5237,64 @@ function StudioInner({
    */
   const unplaced = useCallback((doc: DiagramTemplate) => (rfFocusRef.current && (doc.settings?.boundaryView ?? "map") === "map" ? clearLevelPlaces(doc, rfFocusRef.current, { containerKinds: registry.containerKinds }) : doc), []);
 
-  const tidy = useCallback(() => {
-    if (readOnly) return;
-    applyTemplate(autoLayout(unplaced(templateRef.current), levelLayoutOptions()), { fit: true });
-    showToast(rfFocusRef.current ? "Tidied this level" : "Tidied");
-  }, [readOnly, applyTemplate, showToast, levelLayoutOptions, unplaced]);
+  const asArranged = useCallback(() => askedRef.current ?? templateRef.current, []);
+  /** Arrange this document and hand over the result: in the click that asked for a small one, later for a larger. */
+  const arrange = useCallback(
+    <J extends ArrangeJob>(job: J, then: (result: ArrangeResult<J>) => void) => {
+      const from = templateRef.current;
+      askedRef.current = job.template;
+      const over = () => {
+        if (askedRef.current === job.template) askedRef.current = null;
+      };
+      runArrange(
+        job,
+        (result) => {
+          over();
+          // A linked file, or the host, can change it meanwhile.
+          if (templateRef.current !== from && JSON.stringify(templateRef.current) !== JSON.stringify(from)) {
+            showToast("The diagram changed while it was being arranged, so it was left as it is", undefined, 5000);
+            return;
+          }
+          then(result);
+        },
+        {
+          stopped: over,
+          failed: (message) => {
+            over();
+            showToast(`This diagram couldn't be arranged: ${message}`, undefined, 6000);
+          },
+        },
+      );
+    },
+    [runArrange, showToast],
+  );
+  /** Put everything in a new document in its place, if it says nothing of where that is. Called off, it is placed the quick way. */
+  const placeNew = useCallback(
+    (doc: DiagramTemplate, then: (placed: DiagramTemplate) => void) => {
+      if (!placedNowhere(doc)) return then(doc);
+      const options = { ...modeLayoutOptions(studioModeRef.current), frames: "all" as const };
+      const quickly = () => then(placeQuickly(doc, options));
+      runArrange({ do: "tidy", template: doc, options }, then, {
+        failed: quickly,
+        stopped: (asked) => (asked ? quickly() : setError(LEFT_OUT)),
+      });
+    },
+    [runArrange],
+  );
+
+  const tidyThen = useCallback(
+    (then?: () => void) => {
+      if (readOnly) return;
+      const said = rfFocusRef.current ? "Tidied this level" : "Tidied";
+      arrange({ do: "tidy", template: unplaced(asArranged()), options: levelLayoutOptions() }, (next) => {
+        applyTemplate(next, { fit: true });
+        showToast(said);
+        then?.();
+      });
+    },
+    [readOnly, arrange, asArranged, applyTemplate, showToast, levelLayoutOptions, unplaced],
+  );
+  const tidy = useCallback(() => tidyThen(), [tidyThen]);
 
   /** What Tidy optimises for, read off the live document. Absent means "auto". */
   const arrangeMode: ArrangeMode = template.settings?.arrange ?? "auto";
@@ -5264,7 +5328,7 @@ function StudioInner({
   const setArrangeMode = useCallback(
     (next: ArrangeMode, hub?: string | null) => {
       if (readOnly) return;
-      const current = templateRef.current;
+      const current = asArranged();
       // Leaving a roadmap, a task's width stops meaning how long it runs:
       // every task goes back to a standard card, and the axis is forgotten.
       const from = next === "roadmap" ? current : offRoadmap(current);
@@ -5272,13 +5336,12 @@ function StudioInner({
       // `hub` names the box a context map goes round, and null forgets it.
       const contextMap = hub === undefined ? from.settings?.contextMap : hub === null ? undefined : { hub };
       const arranged: DiagramTemplate = { ...from, settings: { ...settings, arrange: next, ...(contextMap ? { contextMap } : {}) } };
-      applyTemplate(autoLayout(unplaced(arranged), levelLayoutOptions()), { fit: true });
       const mod = isMac() ? "⌘" : "Ctrl+";
       // Drilled in, only the level on screen was arranged (levelLayoutOptions),
       // though the choice is the document's: say so, as Tidy does, so the
       // levels left as they were don't read as a choice that didn't take.
       const level = rfFocusRef.current ? " this level" : "";
-      showToast(
+      const said =
         next === "auto"
           ? `Arranged${level} · ${mod}Z to undo`
           : next === "directed"
@@ -5289,10 +5352,13 @@ function StudioInner({
               ? `${contextMapNote(arranged, rfFocusRef.current, registry.containerKinds, level)} · ${mod}Z to undo`
             : next === "roadmap"
               ? `Laid out${level} by date · ${mod}Z to undo`
-              : `Arranged${level} left to right · ${mod}Z to undo`,
-      );
+              : `Arranged${level} left to right · ${mod}Z to undo`;
+      arrange({ do: "tidy", template: unplaced(arranged), options: levelLayoutOptions() }, (done) => {
+        applyTemplate(done, { fit: true });
+        showToast(said);
+      });
     },
-    [readOnly, applyTemplate, showToast, levelLayoutOptions, registry, unplaced],
+    [readOnly, arrange, asArranged, applyTemplate, showToast, levelLayoutOptions, registry, unplaced],
   );
 
   /**
@@ -5303,7 +5369,7 @@ function StudioInner({
   const setLayoutPrefs = useCallback(
     (patch: LayoutPatch) => {
       if (readOnly) return;
-      const current = templateRef.current;
+      const current = asArranged();
       const merged: LayoutPreferences = { ...current.settings?.layout };
       for (const [key, value] of Object.entries(patch)) {
         if (value === undefined) delete merged[key as keyof LayoutPreferences];
@@ -5328,18 +5394,10 @@ function StudioInner({
           : current.settings?.arrange === "context-map" && spacingOnly
             ? "context-map"
             : "auto";
-      applyTemplate(
-        autoLayout(
-          unplaced({
-            ...from,
-            settings: { ...settings, arrange: mode, ...(Object.keys(merged).length ? { layout: merged } : {}) },
-          }),
-          { ...levelLayoutOptions(), mode },
-        ),
-        { fit: true },
-      );
+      const arranged = unplaced({ ...from, settings: { ...settings, arrange: mode, ...(Object.keys(merged).length ? { layout: merged } : {}) } });
+      arrange({ do: "tidy", template: arranged, options: { ...levelLayoutOptions(), mode } }, (next) => applyTemplate(next, { fit: true }));
     },
-    [readOnly, applyTemplate, levelLayoutOptions],
+    [readOnly, arrange, asArranged, unplaced, applyTemplate, levelLayoutOptions],
   );
 
   /**
@@ -5350,23 +5408,15 @@ function StudioInner({
   const setDirectedPrefs = useCallback(
     (patch: DirectedPreferences) => {
       if (readOnly) return;
-      const from = offRoadmap(templateRef.current);
+      const from = offRoadmap(asArranged());
       const merged: DirectedPreferences = { ...from.settings?.directed, ...patch };
       if (merged.priority === "mostly-crossings") delete merged.priority;
       if (merged.method === "best") delete merged.method;
       const { directed: _directed, ...settings } = from.settings ?? {};
-      applyTemplate(
-        autoLayout(
-          {
-            ...from,
-            settings: { ...settings, arrange: "directed", ...(Object.keys(merged).length ? { directed: merged } : {}) },
-          },
-          { ...levelLayoutOptions(), mode: "directed" },
-        ),
-        { fit: true },
-      );
+      const arranged: DiagramTemplate = { ...from, settings: { ...settings, arrange: "directed", ...(Object.keys(merged).length ? { directed: merged } : {}) } };
+      arrange({ do: "tidy", template: arranged, options: { ...levelLayoutOptions(), mode: "directed" } }, (next) => applyTemplate(next, { fit: true }));
     },
-    [readOnly, applyTemplate, levelLayoutOptions],
+    [readOnly, arrange, asArranged, applyTemplate, levelLayoutOptions],
   );
 
   /**
@@ -5377,34 +5427,28 @@ function StudioInner({
    */
   const resetLayoutPrefs = useCallback(() => {
     if (readOnly) return;
-    const current = templateRef.current;
+    const current = asArranged();
     if (!current.settings?.layout && !current.settings?.directed) return;
     const { layout: _layout, directed: _directed, ...settings } = current.settings;
     const { settings: _settings, ...rest } = current;
-    applyTemplate(
-      autoLayout({ ...rest, ...(Object.keys(settings).length ? { settings } : {}) }, levelLayoutOptions()),
-      { fit: true },
-    );
     const mod = isMac() ? "⌘" : "Ctrl+";
-    showToast(`Layout choices back to their defaults${rfFocusRef.current ? ", this level arranged again" : ""} · ${mod}Z to undo`);
-  }, [readOnly, applyTemplate, showToast, levelLayoutOptions]);
+    const said = `Layout choices back to their defaults${rfFocusRef.current ? ", this level arranged again" : ""} · ${mod}Z to undo`;
+    arrange({ do: "tidy", template: { ...rest, ...(Object.keys(settings).length ? { settings } : {}) }, options: levelLayoutOptions() }, (next) => {
+      applyTemplate(next, { fit: true });
+      showToast(said);
+    });
+  }, [readOnly, arrange, asArranged, applyTemplate, showToast, levelLayoutOptions]);
 
   /** Keep the arrangement and fix what lint finds. Never makes it measure worse. */
   const polishNow = useCallback(() => {
     if (readOnly) return;
-    const current = templateRef.current;
-    const options = levelLayoutOptions();
-    const next = polishLayout(current, options);
     const mod = isMac() ? "⌘" : "Ctrl+";
-    if (next === current) {
-      showToast("Nothing a polish could improve");
-      return;
-    }
-    applyTemplate(next, { fit: false });
-    const before = lintLayout(current, options).score;
-    const after = lintLayout(next, options).score;
-    showToast(`Polished · score ${before} → ${after} · ${mod}Z to undo`);
-  }, [readOnly, applyTemplate, showToast, levelLayoutOptions]);
+    arrange({ do: "polish", template: templateRef.current, options: levelLayoutOptions() }, (polished) => {
+      if (!polished) return showToast("Nothing a polish could improve");
+      applyTemplate(polished.template, { fit: false });
+      showToast(`Polished · score ${polished.before} → ${polished.after} · ${mod}Z to undo`);
+    });
+  }, [readOnly, arrange, applyTemplate, showToast, levelLayoutOptions]);
 
   /**
    * Said once, as a diagram opens with names covered: an offer, never an
@@ -5425,20 +5469,17 @@ function StudioInner({
   const takeOffer = useCallback(() => {
     setOffer(null);
     if (offer?.piled) {
-      tidy();
-      rememberAnswer(templateRef.current);
+      tidyThen(() => rememberAnswer(templateRef.current));
       return;
     }
     // Lines over names in an arrangement somebody made: keep it if clearing them is enough.
-    const { template: next, source } = arrangeBest(templateRef.current, { ...levelLayoutOptions(), frames: "all" });
-    rememberAnswer(next);
-    if (source === "kept") {
-      showToast("No arrangement found that reads better than this one");
-      return;
-    }
-    applyTemplate(next, { fit: true });
-    showToast(source === "polished" ? "Kept the arrangement and cleared what covered it" : "Arranged");
-  }, [offer, tidy, applyTemplate, showToast, levelLayoutOptions]);
+    arrange({ do: "best", template: templateRef.current, options: { ...levelLayoutOptions(), frames: "all" } }, (best) => {
+      rememberAnswer(best?.template ?? templateRef.current);
+      if (!best) return showToast("No arrangement found that reads better than this one");
+      applyTemplate(best.template, { fit: true });
+      showToast(best.polished ? "Kept the arrangement and cleared what covered it" : "Arranged");
+    });
+  }, [offer, tidyThen, arrange, applyTemplate, showToast, levelLayoutOptions]);
 
   const leaveOffer = useCallback(() => {
     setOffer(null);
@@ -5515,36 +5556,39 @@ function StudioInner({
       // older than what's on the canvas: arrange what's there now the same way,
       // which gives the card's picture when nothing has changed since.
       // Best fit's card is what Tidy draws, which is more than the auto-placer's own choice.
-      const placed =
+      const from = offRoadmap(templateRef.current);
+      const job: ArrangeJob =
         algorithm === "auto" && direction === "auto"
-          ? autoLayout(offRoadmap(templateRef.current), { ...levelLayoutOptions(), mode: "auto" })
-          : autoPlace(offRoadmap(templateRef.current), { ...levelLayoutOptions(), algorithm, direction });
-      const layout: LayoutPreferences = { ...placed.settings?.layout };
-      if (algorithm === "auto") delete layout.algorithm;
-      else layout.algorithm = algorithm;
-      // A ring, a mesh and a grid read no particular way: the direction someone chose stays theirs.
-      if (algorithm === "auto" || algorithm === "layered" || algorithm === "tree") {
-        if (direction === "auto") delete layout.direction;
-        else layout.direction = direction;
-      }
-      const { layout: _layout, ...settings } = placed.settings ?? {};
-      applyTemplate(
-        {
-          ...placed,
-          settings: { ...settings, arrange: "auto", ...(Object.keys(layout).length ? { layout } : {}) },
-        },
-        { fit: true },
-      );
+          ? { do: "tidy", template: from, options: { ...levelLayoutOptions(), mode: "auto" } }
+          : { do: "place", template: from, options: { ...levelLayoutOptions(), algorithm, direction } };
+      arrange(job, (placed) => {
+        const layout: LayoutPreferences = { ...placed.settings?.layout };
+        if (algorithm === "auto") delete layout.algorithm;
+        else layout.algorithm = algorithm;
+        // A ring, a mesh and a grid read no particular way: the direction someone chose stays theirs.
+        if (algorithm === "auto" || algorithm === "layered" || algorithm === "tree") {
+          if (direction === "auto") delete layout.direction;
+          else layout.direction = direction;
+        }
+        const { layout: _layout, ...settings } = placed.settings ?? {};
+        applyTemplate(
+          {
+            ...placed,
+            settings: { ...settings, arrange: "auto", ...(Object.keys(layout).length ? { layout } : {}) },
+          },
+          { fit: true },
+        );
+      });
     },
-    [readOnly, applyTemplate, levelLayoutOptions],
+    [readOnly, arrange, applyTemplate, levelLayoutOptions],
   );
 
   /** What Arrange → Ask the AI starts from: this level with nothing on it held to a date or a side. */
   const readyToArrange = useCallback(() => unplaced(offRoadmap(templateRef.current)), [unplaced]);
-  const bestFitNow = useCallback(() => {
-    const from = readyToArrange();
-    return autoLayout({ ...from, settings: { ...from.settings, arrange: "auto" } }, { ...levelLayoutOptions(), mode: "auto" });
-  }, [readyToArrange, levelLayoutOptions]);
+  const bestFitOf = useCallback(
+    (from: DiagramTemplate) => ({ do: "tidy" as const, template: { ...from, settings: { ...from.settings, arrange: "auto" as const } }, options: { ...levelLayoutOptions(), mode: "auto" as const } }),
+    [levelLayoutOptions],
+  );
   const askArrange = useCallback(() => {
     if (!readOnly && generate) setAskingArrange({ on: templateRef.current, from: readyToArrange() });
   }, [readOnly, generate, readyToArrange]);
@@ -5557,8 +5601,12 @@ function StudioInner({
       if (readOnly) return;
       const mod = isMac() ? "⌘" : "Ctrl+";
       if (pick.by === "best-fit") {
-        applyTemplate(same ? pick.drawn : bestFitNow(), { fit: true });
-        showToast(`Arranged with Best fit · ${mod}Z to undo`);
+        const use = (next: DiagramTemplate) => {
+          applyTemplate(next, { fit: true });
+          showToast(`Arranged with Best fit · ${mod}Z to undo`);
+        };
+        if (same) use(pick.drawn);
+        else arrange(bestFitOf(readyToArrange()), use);
         return;
       }
       try {
@@ -5574,7 +5622,7 @@ function StudioInner({
         showToast("The diagram changed while you were choosing, so that arrangement no longer fits it. Ask again");
       }
     },
-    [readOnly, applyTemplate, showToast, bestFitNow, readyToArrange, levelLayoutOptions, askingArrange, registry],
+    [readOnly, arrange, applyTemplate, showToast, bestFitOf, readyToArrange, levelLayoutOptions, askingArrange, registry],
   );
 
   /** Arrange only the selected boxes, around where they are now. */
@@ -8648,14 +8696,16 @@ function StudioInner({
       }
       const notes = result.warnings.map((w) => (w.line ? `line ${w.line}: ${w.message}` : w.message));
       if (result.stats.skipped) notes.push(`${result.stats.skipped} other statement${result.stats.skipped === 1 ? "" : "s"} (settings, grants, sequences, functions…) skipped`);
-      landImport(layoutIfUnpositioned(result.template, modeLayoutOptions(studioMode)), into, source.replace(/\.[^./]+$/, ""), {
-        message:
-          `Imported ${result.stats.tables} table${result.stats.tables === 1 ? "" : "s"} · ${result.stats.foreignKeys} key${result.stats.foreignKeys === 1 ? "" : "s"} from ${source}` +
-          (result.warnings.length ? ` · ${result.warnings.length} note${result.warnings.length === 1 ? "" : "s"}` : ""),
-        notes,
-      });
+      placeNew(result.template, (doc) =>
+        landImport(doc, into, source.replace(/\.[^./]+$/, ""), {
+          message:
+            `Imported ${result.stats.tables} table${result.stats.tables === 1 ? "" : "s"} · ${result.stats.foreignKeys} key${result.stats.foreignKeys === 1 ? "" : "s"} from ${source}` +
+            (result.warnings.length ? ` · ${result.warnings.length} note${result.warnings.length === 1 ? "" : "s"}` : ""),
+          notes,
+        }),
+      );
     },
-    [landImport, studioMode],
+    [landImport, placeNew],
   );
 
   const loadFile = useCallback(
@@ -8705,22 +8755,21 @@ function StudioInner({
           : raw;
         // A content doc (or any never-placed JSON) lays itself out, exactly
         // like the welcome modal's paste path.
-        landImport(
-          layoutIfUnpositioned(
-            validateTemplate(incoming, registryValidateOptions(registry)),
-            modeLayoutOptions(studioMode),
+        placeNew(validateTemplate(incoming, registryValidateOptions(registry)), (doc) =>
+          landImport(
+            doc,
+            into,
+            file.name.replace(/\.json$/i, ""),
+            // With a way to edit the file itself on offer, say this isn't it.
+            { message: `Loaded ${file.name}`, ...(onLinkFile ? { notes: [copyNote(file.name)] } : {}) },
           ),
-          into,
-          file.name.replace(/\.json$/i, ""),
-          // With a way to edit the file itself on offer, say this isn't it.
-          { message: `Loaded ${file.name}`, ...(onLinkFile ? { notes: [copyNote(file.name)] } : {}) },
         );
       } catch (err) {
         setError(`Could not load ${file.name}: ${(err as Error).message}`);
         setPanelOpen(true);
       }
     },
-    [registry, applyTemplate, showToast, landImport, studioMode, onLinkFile, onFileCreate],
+    [registry, applyTemplate, showToast, landImport, placeNew, onLinkFile, onFileCreate],
   );
 
   /**
@@ -8841,6 +8890,12 @@ function StudioInner({
     setNotes: setImportNotes,
     arrange: () => modeLayoutOptions(studioModeRef.current),
     validate: registryValidateOptions(registry),
+    place: (doc, options) =>
+      new Promise((resolve, reject) => {
+        if (!placedNowhere(doc)) return resolve(doc);
+        const quickly = () => resolve(placeQuickly(doc, options));
+        runArrange({ do: "import", template: doc, options }, resolve, { failed: quickly, stopped: (asked) => (asked ? quickly() : reject(new Error(LEFT_OUT))) });
+      }),
     land: (one, source, report) => runImport(source, (into) => landImport(one.doc as DiagramTemplate, into, one.name, report)),
   });
   readingRef.current = reading;
@@ -9139,8 +9194,8 @@ function StudioInner({
   );
 
   const parseWelcomeJson = useCallback(
-    (text: string) => parseArchitectureText(text, registryValidateOptions(registry), modeLayoutOptions(studioMode)),
-    [registry, studioMode],
+    (text: string) => readArchitectureText(text, registryValidateOptions(registry)),
+    [registry],
   );
 
   const handleWelcomeInsert = useCallback(
@@ -9148,18 +9203,19 @@ function StudioInner({
       // The chosen name becomes the document's own title too — otherwise an
       // example doc's baked-in meta.title would win the title↔name sync and
       // stomp the name the user just typed.
-      const incoming = withMetaTitle(doc as DiagramTemplate, name);
-      if (zeroFiles && onFileCreate) {
-        onFileCreate({ name, kind: "architecture", doc: incoming });
-      } else {
-        applyTemplate(incoming);
-        if (activeFile && onFileRename && name !== activeFile.name) {
-          onFileRename(activeFile.id, name);
+      placeNew(withMetaTitle(doc as DiagramTemplate, name), (incoming) => {
+        if (zeroFiles && onFileCreate) {
+          onFileCreate({ name, kind: "architecture", doc: incoming });
+        } else {
+          applyTemplate(incoming);
+          if (activeFile && onFileRename && name !== activeFile.name) {
+            onFileRename(activeFile.id, name);
+          }
         }
-      }
+      });
       setWelcomeOpen(false);
     },
-    [zeroFiles, onFileCreate, applyTemplate, activeFile, onFileRename],
+    [zeroFiles, onFileCreate, applyTemplate, placeNew, activeFile, onFileRename],
   );
 
   /** The start screen's box held another format: read, it goes where a document typed there would. */
@@ -9392,6 +9448,25 @@ function StudioInner({
         };
         if (Object.keys(levels).length) next = { ...next, settings: { ...next.settings, ...levels } };
       }
+      const everywhere = { containerKinds: registry.containerKinds, ...modeLayoutOptions(studioMode), frames: "all" as const };
+      /** The reply arranged; or as the model placed it, when that is called off. */
+      const arranged = (job: ArrangeJob & { do: "tidy" | "best" }) =>
+        new Promise<DiagramTemplate>((resolve, reject) => {
+          signal.addEventListener("abort", dropArranging, { once: true });
+          const over = () => signal.removeEventListener("abort", dropArranging);
+          const settle = (doc: DiagramTemplate) => {
+            over();
+            resolve(doc);
+          };
+          const gone = () => {
+            over();
+            reject(new DOMException("Stopped", "AbortError"));
+          };
+          const asPlaced = () => settle(job.template);
+          const on = { failed: asPlaced, stopped: (asked: boolean) => (asked ? asPlaced() : gone()) };
+          if (job.do === "best") runArrange(job, (best) => settle(best?.template ?? job.template), on);
+          else runArrange(job, settle, on);
+        });
       if (split) {
         // Whatever geometry the model emitted anyway is stripped by the
         // split; the document's own presentation is the only layout source —
@@ -9405,39 +9480,23 @@ function StudioInner({
       } else if (next.settings?.arrange === "context-map" && templateRef.current.settings?.arrange !== "context-map") {
         // A context map is read by which side of the middle box things stand
         // on, and its lines run level: that is worked out, not guessed at.
-        next = autoLayout(next, {
-          containerKinds: registry.containerKinds,
-          ...modeLayoutOptions(studioMode),
-          frames: "all",
-        });
+        next = await arranged({ do: "tidy", template: next, options: everywhere });
       } else if (keptArrangement && ((next.settings?.arrange ?? "auto") !== "auto" || next.settings?.layout)) {
         // Chosen before there was a diagram to arrange, so it is used as
         // chosen: the model's own placement doesn't get a say over a
         // directed flow, or a direction somebody picked.
-        next = autoLayout(next, {
-          containerKinds: registry.containerKinds,
-          ...modeLayoutOptions(studioMode),
-          frames: "all",
-        });
+        next = await arranged({ do: "tidy", template: next, options: everywhere });
       } else if ((next.settings?.arrange ?? "auto") === "auto") {
         // A generated diagram keeps the arrangement it arrived with unless the
         // auto-placer's is clearly better, so a model that places boxes well
         // keeps its choices and one that doesn't is no worse off.
-        next = arrangeBest(next, {
-          containerKinds: registry.containerKinds,
-          ...modeLayoutOptions(studioMode),
-          frames: "all",
-        }).template;
+        next = await arranged({ do: "best", template: next, options: everywhere });
       } else if (hasOverlaps(next, { containerKinds: registry.containerKinds })) {
         // Models are good at topology and bad at coordinates. Tidy only when
         // the output is actually a mess, so a well-placed generated diagram
         // keeps the arrangement it was given. A fresh generation has no
         // arrangement to protect on ANY level, so every frame is fair game.
-        next = autoLayout(next, {
-          containerKinds: registry.containerKinds,
-          ...modeLayoutOptions(studioMode),
-          frames: "all",
-        });
+        next = await arranged({ do: "tidy", template: next, options: everywhere });
       }
       // Count what the reply touched OUTSIDE the focused subtree before the
       // canvas re-materializes — a scoped refine that spilled over should
@@ -9476,7 +9535,7 @@ function StudioInner({
       const focusRemoved = !!focusScope && !next.nodes.some((n) => n.id === focusScope.id);
       return { next, note, lost, outsideChanges, focusRemoved };
     },
-    [generate, systemPrompt, refineSystemPrompt, promptForClouds, referencedClouds, usedMethods, registry, studioMode, pickedModelId],
+    [generate, systemPrompt, refineSystemPrompt, promptForClouds, referencedClouds, usedMethods, registry, studioMode, pickedModelId, runArrange, dropArranging],
   );
 
   const say = useCallback((entry: Omit<ChatEntry, "id">) => setChat((list) => [...list, { ...entry, id: ++chatSeq.current }]), []);
@@ -10462,7 +10521,7 @@ function StudioInner({
   // they could not, and why, are commented at the point of divergence.
 
   /** Any dialog is up, so the canvas is not what the keyboard is aimed at. */
-  const modalOpen = welcomeOpen || reading.asking || numbersIn.asking || !!pendingReplace || !!pendingExport || !!pendingNest || !!fieldGrid || capacityOpen || htmlSettingsOpen || !!askingArrange || shortcutsOpen || !!linksFor;
+  const modalOpen = welcomeOpen || reading.asking || numbersIn.asking || !!pendingReplace || !!pendingExport || !!pendingNest || !!fieldGrid || capacityOpen || htmlSettingsOpen || !!askingArrange || shortcutsOpen || !!linksFor || !!arranging;
 
   /** Whether a keystroke on `window` was meant for THIS editor — see keys.ts. */
   const ownsKeyboard = useCallback((): boolean => ownsKeyboardOf(rootRef.current, studioId), [studioId]);
@@ -14489,6 +14548,10 @@ function StudioInner({
             </div>
           ) : null}
 
+          {arranging ? (
+            <ArrangingVeil template={arranging.template} fresh={arranging.template !== askedRef.current} onStop={stopArranging} />
+          ) : null}
+
           <div className="as-status">
             {toast ? (
               <div
@@ -15074,7 +15137,7 @@ function StudioInner({
             template={askingArrange.from}
             scope={{ frame: focusId ?? null, containerKinds: registry.containerKinds }}
             options={layoutPanelOptions}
-            bestFit={bestFitNow}
+            bestFit={bestFitOf}
             generate={generate}
             {...(aiLabel ? { aiLabel } : {})}
             {...(aiModels ? { aiModels } : {})}

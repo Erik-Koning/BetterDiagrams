@@ -4301,9 +4301,23 @@ render "the architecture as of 2026-06-15" without React.
 
 ## Layout, clipboard, ghosts
 
+### In the background
+
+Finding the best arrangement of a large diagram takes a few seconds. Past about 40 boxes and lines the editor does it in
+a Web Worker, so the page keeps moving: a small diagram sorts itself out over the canvas until the real one is done.
+**Stop**, or Esc, leaves everything where it was. The Layout panel's other arrangements, a pasted or imported diagram,
+an AI reply and the Best fit beside the AI's arrangement are worked out the same way. A smaller diagram is arranged in
+the click, as before, and a document your app hands the editor with no positions in it is placed as it opens.
+
+There is nothing to set up, and nothing for your bundler to do: the worker's code is inside the package, and is loaded
+the first time a large diagram is arranged. A page with a `Content-Security-Policy` needs `worker-src blob:` for it.
+Without that the arranging is done on the page, which stands still for as long as it takes.
+
+### Arranging
+
 **Tidy** places the document the way that measures best, whatever shape that comes out: see
 [Auto-placement and layout lint](#auto-placement-and-layout-lint). That's *Best fit* (`"auto"`), the
-default. A system of groups it sets out in rows: what comes in at the top, what it goes to under that, what is kept
+default. See [In the background](#in-the-background) for what a large diagram does meanwhile. A system of groups it sets out in rows: what comes in at the top, what it goes to under that, what is kept
 at the bottom, each group with rows of its own, and the boxes in one standing on the side their lines leave by. The **arrange modes** live in the Arrange menu and are stored in the document as
 `settings.arrange`, so every later Tidy keeps arranging the same way. The others arrange nodes within
 each zone and group using a layered (Sugiyama-style) layout, growing containers to fit but never
@@ -4847,8 +4861,9 @@ Three commands come with it: `better-diagrams` (the editor for a repo's diagrams
 from a shell). Each entry is ESM and CommonJS with its own types (in Node, `require` of the editors takes 22.12
 or later: React Flow is an ES module). The build keeps one file per source module, so a
 host's bundler drops what it never imports — a host using only the architecture editor doesn't
-ship the sequence editor — and two heavy, occasional pieces load on first use: the interactive
-HTML page builder and the JSON code editor (CodeMirror, which the welcome modal uses). React,
+ship the sequence editor — and three heavy, occasional pieces load on first use: the interactive
+HTML page builder, the JSON code editor (CodeMirror, which the welcome modal uses) and the worker
+that arranges a large diagram. React,
 React Flow and CodeMirror are dependencies the host's bundler dedupes, never bundled copies.
 
 ## Versioning

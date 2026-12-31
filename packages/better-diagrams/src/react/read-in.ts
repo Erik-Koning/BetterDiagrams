@@ -50,8 +50,15 @@ export function otherFormat(text: string, file = ""): OtherFormat | null {
   return id ? { id, label: DIAGRAM_FORMATS.find((f) => f.id === id)!.label, kind: kindOfText(text, id) } : null;
 }
 
+export interface ReadInOptions {
+  arrange?: ArrangeOptions;
+  validate?: ValidateOptions;
+  /** Puts everything in its place, as `placeImported` does; for a caller that doesn't do it on the page's own thread. */
+  place?: (doc: DiagramTemplate, options: ArrangeOptions) => Promise<DiagramTemplate>;
+}
+
 /** Read everything a text has to draw. Rejects, with why, when nothing could be. */
-export async function readIn(text: string, file: string, { arrange, validate }: { arrange?: ArrangeOptions; validate?: ValidateOptions } = {}): Promise<TextRead> {
+export async function readIn(text: string, file: string, { arrange, validate, place }: ReadInOptions = {}): Promise<TextRead> {
   const [{ readDiagrams, noteText, titleFrom }, { placeImported }, { readList }] = await Promise.all([import("../contract/import/read"), import("../contract/import/place"), import("../contract/import/list")]);
   if (!otherFormat(text, file) && isNumberTable(text)) throw new Error("it is a table of numbers, not a diagram. Open the diagram they are about, then choose Hotspots → From a CSV…");
   // A file in none of the formats may still be a list, or a page of headings: a mind map, as `better-diagrams import` has it.
@@ -59,7 +66,8 @@ export async function readIn(text: string, file: string, { arrange, validate }: 
   const list = file && !otherFormat(text, file) ? readList(text, { ...(title ? { title } : {}), ...(validate?.containerKinds ? { containerKinds: validate.containerKinds } : {}) }) : null;
   const read = list && list.items > 1 ? { diagrams: [list], unread: [] } : readDiagrams(text, { name: file });
   const several = read.diagrams.length > 1;
-  const diagrams = read.diagrams.map((d): ReadIn => {
+  const diagrams: ReadIn[] = [];
+  for (const d of read.diagrams) {
     const own = typeof d.doc.meta?.title === "string" ? d.doc.meta.title.trim() : "";
     // Of several, each goes by the heading it is under, numbered where that has two: a file and its title are one name.
     const called = several && d.name ? d.name : own;
@@ -70,8 +78,14 @@ export async function readIn(text: string, file: string, { arrange, validate }: 
       said: d.said.replace(/, | and /g, " · "),
       notes: d.notes.map(noteText),
     };
-    return d.kind === "sequence" ? { ...about, kind: d.kind, doc: d.doc } : { ...about, kind: d.kind, doc: placeImported(validateTemplate(d.doc, validate), arrange) };
-  });
+    if (d.kind === "sequence") {
+      diagrams.push({ ...about, kind: d.kind, doc: d.doc });
+      continue;
+    }
+    const doc = validateTemplate(d.doc, validate);
+    // One at a time: each may be a wait of its own.
+    diagrams.push({ ...about, kind: d.kind, doc: place ? await place(doc, arrange ?? {}) : placeImported(doc, arrange) });
+  }
   return { diagrams, unread: read.unread.map((n) => `Not read, ${noteText(n)}`) };
 }
 
