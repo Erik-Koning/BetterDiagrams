@@ -24,7 +24,8 @@ afterEach(() => rmSync(base, { recursive: true, force: true }));
 function session() {
   const tools = folderTools({ root, home, documents: DOCUMENTS });
   return async (name: string, args: Record<string, unknown> = {}): Promise<string> => {
-    const said = await tools.find((tool) => tool.name === name)!.run(args);
+    const answer = await tools.find((tool) => tool.name === name)!.run(args);
+    const said = Array.isArray(answer) ? answer : answer.content;
     return said.map((part) => (part.type === "text" ? part.text : `[${part.mimeType}]`)).join("\n");
   };
 }

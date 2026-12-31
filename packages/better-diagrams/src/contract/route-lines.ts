@@ -936,7 +936,9 @@ function spreadEnds(doc: DiagramTemplate, frame: string | null, opts: SettleOpti
 
   if (!placed.size) return doc;
   const change = new Map<string, (edge: DiagramEdge) => DiagramEdge>();
-  for (const [id, anchors] of placed) change.set(id, (e) => ({ ...e, ...anchors }));
+  // The middle is where an end is when nothing is said, so nothing is: the file a tool writes is the one the editor would.
+  const said = ({ t, ...end }: EdgeAnchor): EdgeAnchor => (t === undefined || t === 0.5 ? end : { ...end, t });
+  for (const [id, { start, end }] of placed) change.set(id, (e) => ({ ...e, ...(start ? { start: said(start) } : {}), ...(end ? { end: said(end) } : {}) }));
   return withEdges(doc, change);
 }
 

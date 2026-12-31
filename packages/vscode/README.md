@@ -156,8 +156,8 @@ plus the diagram's **Checks**.
     `rows` first, as given and untangled, for it to choose by eye. It changes nothing.
   - `#betterDiagramsBuild`: builds up a `file`'s hierarchy by box id, the way the hierarchy view
     does: add a box beside another or below it, move a box under another, reorder siblings,
-    connect two boxes, group some, add an indented outline under a box, draw a box open with what
-    is inside it or closed again, or put boxes inside another. Each new or moved box is placed
+    connect two boxes, set a new box into a line, group some, add an indented outline under a box,
+    draw a box open with what is inside it or closed again, or put boxes inside another. Each new or moved box is placed
     beside what it hangs from and nothing else moves. The steps apply as one edit, all
     or none, and a step that can't be done says why.
 
@@ -184,6 +184,24 @@ plus the diagram's **Checks**.
   refresh the file, once; a file a newer version wrote, or a formatter has been over, is left alone.
   A script can skip the questions:
   `executeCommand("betterDiagrams.addAgentInstructions", { clouds, methods, target, pointers })`.
+
+To have the diagram in the chat itself, add the server to the workspace, in `.vscode/mcp.json`:
+
+```json
+{
+  "servers": {
+    "better-diagrams": {
+      "type": "stdio",
+      "command": "npx",
+      "args": ["-y", "@mosphere/better-diagrams", "mcp", "${workspaceFolder}"]
+    }
+  }
+}
+```
+
+The agent then shows you a diagram inside the chat, to search and open level by level. **Edit** there opens the file in
+a tab of this extension, and the chat follows what you save. The server's tools are the same as the ones above under
+other names: switch one of the two sets off in the chat's tool picker.
 
 ## Settings
 

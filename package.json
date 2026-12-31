@@ -9,6 +9,7 @@
   "scripts": {
     "build": "npm run build -w @mosphere/better-diagrams",
     "build:app": "npm run build:app -w example",
+    "build:mcpb": "node example/build-mcpb.mjs",
     "build:vscode": "npm run build -w better-diagrams-vscode",
     "package:vscode": "npm run package -w better-diagrams-vscode",
     "dev": "npm run dev -w example",

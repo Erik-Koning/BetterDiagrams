@@ -82,6 +82,14 @@ jobs:
       # The editor the better-diagrams command serves (app/).
       - run: npm run build:app
 
+      # better-diagrams.mcpb, for Claude Desktop: the release carries it. Before
+      # npm has the version, so that one whose bundle doesn't start isn't published.
+      - run: npm run build && npm run build:mcpb
+      - uses: actions/upload-artifact@v7
+        with:
+          name: mcpb
+          path: packages/better-diagrams/better-diagrams.mcpb
+
       # prepublishOnly checks it all again first: types, tests, build, API reports, app/.
       # A version npm already has (a run whose tagging failed, run again) isn't published twice,
       # and npm refuses even a dry run over it: a rehearsal then runs the same checks and packs.
@@ -108,6 +116,9 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v8
+        with:
+          name: mcpb
       - name: Tag the commit v<version>, with a GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -117,4 +128,4 @@ jobs:
           awk -v h="## $VERSION" '/^## /{p = ($0 == h || index($0, h " ") == 1); next} p' CHANGELOG.md > notes.md
           [ -s notes.md ] || echo "@mosphere/better-diagrams $VERSION on npm." > notes.md
           case "$VERSION" in *-*) pre=--prerelease ;; *) pre= ;; esac
-          gh release create "v$VERSION" --target "$GITHUB_SHA" --title "@mosphere/better-diagrams $VERSION" --notes-file notes.md $pre
+          gh release create "v$VERSION" better-diagrams.mcpb --target "$GITHUB_SHA" --title "@mosphere/better-diagrams $VERSION" --notes-file notes.md $pre

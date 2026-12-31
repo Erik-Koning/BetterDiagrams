@@ -489,13 +489,16 @@ const TASK_JS = `
     });
   }
   parts.forEach(function (p) {
-    if (!isCheck(p.part)) return;
+    if (!isCheck(p.part) || document.body.hasAttribute("data-still")) return;
     p.g.setAttribute("tabindex", "0");
     p.g.setAttribute("role", "checkbox");
     p.g.setAttribute("aria-label", TASKS[p.id].label + " — done");
     if (p.part === "check-blocked") p.g.setAttribute("aria-disabled", "true");
   });
+  // Shown, not kept: a page that says so of itself (the one in a chat) has nowhere to keep a tick.
+  var still = document.body.hasAttribute("data-still");
   function toggle(id, from) {
+    if (still) return;
     // A task waiting on unfinished work can't be checked yet.
     if (!done[id] && blocked(id)) return;
     if (done[id]) delete done[id]; else done[id] = true;

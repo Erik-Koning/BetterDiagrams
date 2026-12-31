@@ -7,6 +7,15 @@ All notable changes to `@mosphere/better-diagrams`. The public API is pinned in
 
 ### Added
 
+- **The diagram in the chat.** `better-diagrams mcp` shows a diagram as a page inside the chat, in the apps that show
+  a tool's page (MCP Apps, 2026-01-26): search, levels, hierarchy, timeline, legend and Checks, in the chat's light or
+  dark. **Edit** opens the editor on the file, or a tab beside the chat in VS Code with the extension, and the page
+  follows what is changed there. The agent hears which level is open and what is picked. Clients that show no pages
+  are answered as before.
+- **An agent sets a box into a line**, as a right-click on the line does: `insert_on_line` in the build tool. The line
+  runs through the new box, and what is past it moves along where there was no room.
+- **`better-diagrams.mcpb`**, on each release: the server, the editor and that page in one file, which Claude Desktop
+  installs when it is opened.
 - **Sequence diagrams: made and ended on the way, and told elsewhere.** `from` and `to` on a participant name the
   messages that make and end it: its box stands level with the first, and its lifeline stops at a cross at the last.
   A message with `style: "ref"` is a box across lifelines that names another sequence, and opens it with
@@ -186,6 +195,14 @@ All notable changes to `@mosphere/better-diagrams`. The public API is pinned in
 
 ### Fixed
 
+- A plan's legend in a picture, a deck or a page is as wide as its line of what is ready, blocked and overdue, which
+  used to run out of it.
+- In an interactive page, going to another level after a search found something shows that level whole again, not
+  close up at its corner.
+- **Arranging a file writes what the editor would.** The command line and the agents' tools wrote where a line meets the
+  middle of a side, which is where it meets it unsaid, and the editor took that out again at the next save.
+- A `.json` that can't be read says so when it is dropped or opened, instead of asking first whether to replace the diagram.
+- A picture's subtitle counts one line as "1 connection".
 - A short curved line to a very wide box no longer runs past its arrowhead and back.
 - ⌘S while a box is being named on the canvas saves the name with the rest. The key was swallowed.
 - A double-click on a box near the foot of the canvas no longer lands its second click in the inspector that opens there.

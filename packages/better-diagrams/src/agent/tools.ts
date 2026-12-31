@@ -20,6 +20,7 @@ import { isDiagram } from "../disk/store";
 import { ARRANGE_MODES, LAYOUT_DIRECTIONS } from "../contract/schema";
 import { ARRANGE_SCOPES, arrangeDiagram, arrangePlan, type ArrangeRequest } from "./arrange";
 import { BUILD_OPS, buildDiagram } from "./build";
+import { chatTools, type ChatOptions } from "./chat";
 import { checkDiagram, fixDiagram, updateDiagramState } from "./check";
 import { compareLayouts, optionLines, type LayoutOption } from "./compare";
 import { committedAt, type DiagramHistory } from "./history";
@@ -38,6 +39,8 @@ export interface FolderToolsOptions {
   home: string;
   /** How the app reads a document: example/src/documents.js. */
   documents: AgentDocuments;
+  /** What a client that shows a tool's page needs; without it the tools for one are left out. */
+  chat?: ChatOptions;
 }
 
 /** The longer side of a picture handed to a model, in pixels: past it, one is scaled down before the model sees it. */
@@ -69,7 +72,7 @@ export const IMPORT_DESCRIPTION = `Makes a new diagram from a file or a text in 
 export const EXPORT_DESCRIPTION =
   "Writes a diagram in another format: mermaid (the type that suits the diagram: flow chart, ER, class, state, Gantt, mind map, quadrant, journey or sequence), markdown (a page with a Mermaid diagram for each level), plantuml (likewise the type that suits it: classes, entities, states, use cases, components, a mind map, a WBS for an organisation chart, a sequence, and C4 for a system), bpmn (a process, with its drawing), archimate (an ArchiMate model in The Open Group's exchange file, for Archi and other tools that keep models), sql or dbml (a data model's tables and keys), tasks-csv, tasks-md, people-csv (who reports to whom), threats-csv (what threatens each box and line, and what was decided), hotspots-csv (every box by the number it has, the worst first, with what relies on it), dictionary-md, dictionary-csv, pptx (a deck with a slide per level) or html (an interactive page). Without to, answers with the text, to paste into a README or a pull request. Mermaid, PlantUML, BPMN and the ArchiMate file carry, in comments, attributes or a property, what the format has no words for, so import_better_diagram gives the same diagram back: leave those lines in.";
 
-export function folderTools({ root: folder, home, documents }: FolderToolsOptions): McpTool[] {
+export function folderTools({ root: folder, home, documents, chat }: FolderToolsOptions): McpTool[] {
   const root = realOrResolved(folder);
   const host: AgentHost = {
     ...documents,
@@ -452,7 +455,7 @@ export function folderTools({ root: folder, home, documents }: FolderToolsOption
       name: "build_better_diagram",
       title: "Add to a diagram",
       description:
-        "Adds to or reshapes an existing architecture diagram or task flow by box id, places each new or moved box beside what it hangs from, and leaves the rest of the person's arrangement alone. Prefer it to rewriting the file. A line runs from what uses to what is used, so a box hangs under the boxes that lead to it. Operations: add_beside (a sibling, fed by what feeds id), add_below (a new box id leads to), move_under (hang id under parent, its branch with it), reorder (sibling boxes in the order of ids), connect (a line from from to to), group (frame ids in a new group), add_outline (an indented list, one box per line, each under the one it's indented under), open (draw a box open, with what is inside it on this canvas), close (draw it as one box again, what is inside it a level down), put_inside (move the boxes ids into the box frame, drawn open or closed), add_chart (a frame whose boxes stand on values: a quadrant, a Wardley map, a journey map, a service blueprint, or axes of its own), put_on_chart (a new box, or the one with id, worth at on a chart), change_bands (add, rename, move or remove a chart's columns or rows, its boxes going along), add_map (a mind map, a fishbone or an organisation chart from an indented list, which places itself), change_map (draw a map in another style, move its branches to one side, or fold it to a number of levels). In a map, add_below, add_beside, move_under, reorder and add_outline grow and change its branches, and open and close unfold and fold what is under a topic. In an organisation chart a line or a label is \"Name, Job\", and \"Vacant, Job\" is a post nobody is in. fix_checks makes the change each check offers (what validate_better_diagram ends with \"Fix:\"), all of them, or one rule's, or one box's; it alone works on a sequence diagram too. In a plan with dates, move_along gives each task that starts before what it waits on is done the first dates that work, set_baseline keeps the dates as they are to measure slips against, and connect takes how one task waits on another (dependency, lag). They apply all together or not at all: when one can't be done nothing is written, and the answer says which and why. A later one may name a box an earlier one made: give it newId.",
+        "Adds to or reshapes an existing architecture diagram or task flow by box id, places each new or moved box beside what it hangs from, and leaves the rest of the person's arrangement alone. Prefer it to rewriting the file. A line runs from what uses to what is used, so a box hangs under the boxes that lead to it. Operations: add_beside (a sibling, fed by what feeds id), add_below (a new box id leads to), move_under (hang id under parent, its branch with it), reorder (sibling boxes in the order of ids), connect (a line from from to to), insert_on_line (a new box set into the line from from to to, which then runs through it), group (frame ids in a new group), add_outline (an indented list, one box per line, each under the one it's indented under), open (draw a box open, with what is inside it on this canvas), close (draw it as one box again, what is inside it a level down), put_inside (move the boxes ids into the box frame, drawn open or closed), add_chart (a frame whose boxes stand on values: a quadrant, a Wardley map, a journey map, a service blueprint, or axes of its own), put_on_chart (a new box, or the one with id, worth at on a chart), change_bands (add, rename, move or remove a chart's columns or rows, its boxes going along), add_map (a mind map, a fishbone or an organisation chart from an indented list, which places itself), change_map (draw a map in another style, move its branches to one side, or fold it to a number of levels). In a map, add_below, add_beside, move_under, reorder and add_outline grow and change its branches, and open and close unfold and fold what is under a topic. In an organisation chart a line or a label is \"Name, Job\", and \"Vacant, Job\" is a post nobody is in. fix_checks makes the change each check offers (what validate_better_diagram ends with \"Fix:\"), all of them, or one rule's, or one box's; it alone works on a sequence diagram too. In a plan with dates, move_along gives each task that starts before what it waits on is done the first dates that work, set_baseline keeps the dates as they are to measure slips against, and connect takes how one task waits on another (dependency, lag). They apply all together or not at all: when one can't be done nothing is written, and the answer says which and why. A later one may name a box an earlier one made: give it newId.",
       inputSchema: {
         type: "object",
         properties: {
@@ -464,15 +467,15 @@ export function folderTools({ root: folder, home, documents }: FolderToolsOption
               type: "object",
               properties: {
                 op: { type: "string", enum: BUILD_OPS },
-                id: { type: "string", description: "add_beside, add_below: the box to add beside or below. move_under: the box to move. open, close: the box to draw open or closed, or the topic to unfold or fold. change_map: any topic of the map. fix_checks: only what is found about this box or line." },
-                label: { type: "string", description: "add_beside, add_below: the new box's name (required). connect: the line's words. group: the group's name. add_chart: its title. put_on_chart: the new box's name. add_map: what is in the middle (a fishbone's problem, who heads an organisation chart); without it, the list's one top line is." },
-                kind: { type: "string", description: "add_beside, add_below, add_outline: the new boxes' kind (see get_better_diagrams_schema). Default: the kind of the box they're added at, or most of the diagram's. close: what a plain group becomes, such as system; an element drawn open goes back to its own kind." },
-                newId: { type: "string", description: "add_beside, add_below, group, add_chart, put_on_chart, add_map (its middle): the new box's id, for a later operation to name. Default: made from its label." },
+                id: { type: "string", description: "add_beside, add_below: the box to add beside or below. move_under: the box to move. open, close: the box to draw open or closed, or the topic to unfold or fold. change_map: any topic of the map. insert_on_line: the line's id, where from and to have more than one between them. fix_checks: only what is found about this box or line." },
+                label: { type: "string", description: "add_beside, add_below, insert_on_line: the new box's name (required). connect: the line's words. group: the group's name. add_chart: its title. put_on_chart: the new box's name. add_map: what is in the middle (a fishbone's problem, who heads an organisation chart); without it, the list's one top line is." },
+                kind: { type: "string", description: "add_beside, add_below, insert_on_line, add_outline: the new boxes' kind (see get_better_diagrams_schema). Default: the kind of the box they're added at (the line's end), or most of the diagram's. close: what a plain group becomes, such as system; an element drawn open goes back to its own kind." },
+                newId: { type: "string", description: "add_beside, add_below, insert_on_line, group, add_chart, put_on_chart, add_map (its middle): the new box's id, for a later operation to name. Default: made from its label." },
                 side: { type: "string", enum: ["before", "after"], description: "add_beside: before or after the box. Default after." },
                 parent: { type: "string", description: "move_under: the box to hang it under." },
                 ids: { type: "array", items: { type: "string" }, description: "reorder: sibling boxes in their new order. group: the boxes to frame, all in one frame. put_inside: the boxes to move." },
-                from: { type: "string", description: "connect: the box the line leads from (the one that uses)." },
-                to: { type: "string", description: "connect: the box the line leads to (the one used)." },
+                from: { type: "string", description: "connect, insert_on_line: the box the line leads from (the one that uses)." },
+                to: { type: "string", description: "connect, insert_on_line: the box the line leads to (the one used)." },
                 text: { type: "string", description: "add_outline: the indented list, one box per line. add_map: the map as an indented list, one topic per line (\"Ana Ruiz, Head of Operations\" in an organisation chart); a fishbone without one starts with its style's usual categories." },
                 under: { type: "string", description: "add_outline: the box its top lines hang under. Default: they're new top boxes." },
                 frame: { type: "string", description: "add_outline without under: the group or box whose inside the new top boxes go in. Default: the top of the diagram. put_inside: the box to move them into. Default: the top canvas. add_chart, add_map: the box to put it in. Default: the top canvas." },
@@ -630,6 +633,7 @@ export function folderTools({ root: folder, home, documents }: FolderToolsOption
         return [...text(`Wrote ${to.name}: ${name} as ${made.label}.`), ...notes];
       },
     },
+    ...(chat ? chatTools({ locate, read }, host, chat) : []),
   ];
 
   // One at a time: two changes to a file at once would each be worked out from the file without the other.

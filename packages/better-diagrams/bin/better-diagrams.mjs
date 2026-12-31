@@ -26,9 +26,8 @@
  * scratch live in ~/.better-diagrams (BD_HOME moves them). No checkout of
  * Better Diagrams needed — `npx @mosphere/better-diagrams` runs it.
  */
-import { spawn } from "node:child_process";
 import { existsSync, statSync } from "node:fs";
-import { homedir, platform } from "node:os";
+import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { COMMANDS, COMMAND_USAGE, runCommand } from "./agent-commands.mjs";
@@ -146,14 +145,7 @@ for (const file of files) console.error(`  file    ${shown(file)}`);
 console.error("  Ctrl+C to stop");
 
 if (!flags["no-open"]) {
-  const [command, args] =
-    platform() === "darwin" ? ["open", [url]] : platform() === "win32" ? ["cmd", ["/c", "start", "", url]] : ["xdg-open", [url]];
-  const unopened = () => console.error("  No browser opened — open the link above.");
-  try {
-    spawn(command, args, { stdio: "ignore", detached: true }).on("error", unopened).unref();
-  } catch {
-    unopened();
-  }
+  void openLink(url).then((opened) => opened || console.error("  No browser opened — open the link above."));
 }
 
 const stop = () => {

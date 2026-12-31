@@ -50,6 +50,17 @@ describe("the architecture editor", () => {
     expect(await screen.findByText(/Could not load notes\.md: there is no diagram in it/)).toBeInTheDocument();
   });
 
+  it("says a broken file can't be read, and doesn't ask to replace anything for it", async () => {
+    const one = { ...two, nodes: two.nodes.slice(0, 1) };
+    const { container } = mount(<ArchitectureStudio defaultValue={one} welcome={false} />);
+    pick(container, '{"nodes": [', "half.json");
+    expect(await screen.findByText(/^Could not load half\.json: /)).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    // One that can be read still asks first.
+    pick(container, JSON.stringify(two), "whole.json");
+    expect(await screen.findByRole("dialog", { name: "Replace this diagram with “whole.json”?" })).toBeInTheDocument();
+  });
+
   it("makes a mind map of a page with only headings and bullets", async () => {
     const onChange = vi.fn();
     const { container } = mount(<ArchitectureStudio defaultValue={EMPTY_TEMPLATE} welcome={false} onChange={onChange} />);

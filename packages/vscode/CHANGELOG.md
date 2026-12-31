@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- **A diagram shown in the chat opens here.** With the `better-diagrams mcp` server added to VS Code, the agent can
+  show a diagram in the chat itself. Its **Edit** button opens the file in a tab of this extension, and the chat
+  follows what you save.
 - **A diagram drawn with another app's own kinds is kept whole.** Editing one here used to turn those boxes into
   plain services in the file. They are now drawn as plain cards or frames under their own names, and Checks lists
   them, with a fix for a misspelt one.

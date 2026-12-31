@@ -91,8 +91,12 @@ arrangements, look at a picture of it, and open it in your browser, or in a tab 
 move is saved to the file. The skill is one file, `plugins/better-diagrams/skills/better-diagrams/SKILL.md`,
 for any agent that reads skills: `npx skills add Erik-Koning/BetterDiagrams` installs it in the others.
 
-**In Claude Desktop, Cursor and other apps that take MCP servers**, where the agent has no terminal, add
-`better-diagrams mcp` with the folder your diagrams are in:
+**In Claude Desktop**, download `better-diagrams.mcpb` from the
+[latest release](https://github.com/Erik-Koning/BetterDiagrams/releases) and open it (or drag it into Settings >
+Extensions). It asks for one folder, where your diagrams are kept, and needs nothing else installed.
+
+**In Cursor and other apps that take MCP servers**, where the agent has no terminal, add `better-diagrams mcp`
+with the folder your diagrams are in:
 
 ```json
 {
@@ -104,6 +108,13 @@ for any agent that reads skills: `npx skills add Erik-Koning/BetterDiagrams` ins
   }
 }
 ```
+
+**The diagram is in the chat**, in the apps that show a tool's own page (MCP Apps: Claude, VS Code and others).
+Claude shows you a diagram when it is ready, and you search it, open its levels, follow its timeline and read its
+Checks right there. **Edit** opens the editor on that file, in your browser, or in a tab beside the chat in VS Code
+with the extension; what you change shows in the chat when you come back to it. If anyone else has changed the file
+since, the page says so. Where the app passes it on, Claude knows which level you have open and what you
+have picked, so "what does this one do?" has an answer.
 
 **In VS Code**, the extension gives its chat the same tools: see [VS Code](#vs-code).
 
@@ -4036,8 +4047,10 @@ couldn't. `export` writes one in any of the [text formats](#exports), as a deck 
 extension isn't installed, or is too old to answer, it says so and exits 1.
 
 `mcp` speaks the Model Context Protocol on stdin and stdout. Its tools read, write, check, draw, arrange
-and build on the diagrams in the folder it is given, and refuse anything outside it. It opens no port and
-sends nothing anywhere. A diagram is written over only as the agent last read it, so a change you make in
+and build on the diagrams in the folder it is given, and refuse anything outside it. It sends nothing anywhere, and
+opens no port, unless someone presses **Edit** on a diagram [shown in the chat](#with-claude-or-another-agent): then
+it serves the editor, on 127.0.0.1 only, until the chat ends. An app that doesn't show pages hears nothing of
+that. A diagram is written over only as the agent last read it, so a change you make in
 the editor meanwhile isn't lost, and one that you have arranged or committed isn't laid out again until
 the agent says you agreed. For that, the editor notes under `~/.better-diagrams` when you last changed a
 file.
@@ -4768,6 +4781,23 @@ the same format into the repo and points `AGENTS.md`, `CLAUDE.md` or
 `.github/copilot-instructions.md` at it, and the extension offers to refresh that file when a later
 version's format differs.
 
+To have the diagram in the chat itself, add the server to the workspace, in `.vscode/mcp.json`:
+
+```json
+{
+  "servers": {
+    "better-diagrams": {
+      "type": "stdio",
+      "command": "npx",
+      "args": ["-y", "@mosphere/better-diagrams", "mcp", "${workspaceFolder}"]
+    }
+  }
+}
+```
+
+Its **Edit** opens the file in a tab of the extension, and the chat follows what you save. The server's tools are the
+extension's own under other names: switch one of the two sets off in the chat's tool picker.
+
 ```bash
 npm run build:vscode     # packages/vscode/dist
 npm run package:vscode   # packages/vscode/better-diagrams.vsix
@@ -4810,8 +4840,8 @@ shape — every signature, prop and type — in the API reports under `packages/
 change to the public API therefore arrives as a diff someone reviews. Releases are listed in
 `CHANGELOG.md`. CI (`.github/workflows/ci.yml`) typechecks and tests the library on React 18 and
 19, checks the API reports, lints the packed tarball with publint and arethetypeswrong, runs the
-`better-diagrams` command from it, `render` and `mcp` included (`scripts/smoke-cli.mjs`), and runs the
-end-to-end suite.
+`better-diagrams` command from it, `render` and `mcp` included (`scripts/smoke-cli.mjs`), builds the Claude Desktop
+bundle, which starts what it packed before it is written, and runs the end-to-end suite.
 
 **Documents.** Documents carry a `version`, and `migrateTemplate` runs them up to `CURRENT_VERSION` through a
 registered migration chain. A document from a **newer** build throws rather than being coerced —
@@ -4828,7 +4858,8 @@ tagged publishes nothing, so every other push to `main` leaves the stores alone.
 
 - **The library**: the version in `packages/better-diagrams/package.json`.
   `.github/workflows/release-npm.yml` publishes it to npm by trusted publishing (OIDC — there is
-  no npm token anywhere), with provenance, and tags it `v<version>`. A prerelease
+  no npm token anywhere), with provenance, and tags it `v<version>`. That release carries
+  `better-diagrams.mcpb`, the bundle for Claude Desktop, which `npm run build:mcpb` makes locally. A prerelease
   (`0.2.0-beta.1`) goes out under `beta`, never `latest`.
 - **The VS Code extension**: the version in `packages/vscode/package.json`.
   `.github/workflows/release-vscode.yml` packages the `.vsix` once and publishes that file to the

@@ -78,11 +78,15 @@
  *   better-diagrams mcp [folder]
  *       A Model Context Protocol server on stdin and stdout, whose tools read,
  *       write, check, arrange and draw the diagrams in that folder (this one).
+ *       In a chat that shows a tool's page, it shows a diagram there too, and
+ *       the page's Edit opens the editor on the file.
  */
 import { existsSync, statSync, writeFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { extname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { openLink, vscodeLink } from "./open-in-vscode.mjs";
 
 export const COMMANDS = ["prompt", "check", "render", "compare", "import", "export", "mcp"];
 
@@ -479,7 +483,7 @@ async function mcp(words) {
   if (process.stdin.isTTY) console.error(`better-diagrams mcp is a server for an agent to start, on the diagrams in ${root}. In Claude Code:\n  claude mcp add better-diagrams -- npx -y @mosphere/better-diagrams mcp ${words[0] ?? "."}`);
   const { version } = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8"));
   const home = resolve(process.env.BD_HOME ?? join(homedir(), ".better-diagrams"));
-  const server = tools.createMcpServer({ name: "better-diagrams", title: "Better Diagrams", version, instructions: tools.MCP_INSTRUCTIONS, tools: tools.folderTools({ root, home, documents }) });
+  const server = tools.folderServer({ root, home, documents, version, appDir: fileURLToPath(new URL("../app/", import.meta.url)), browse: openLink, tab: (app, path) => vscodeLink(path, { app }).url });
   await tools.serveStdio(server, process.stdin, process.stdout);
   return { code: 0, out: "" };
 }

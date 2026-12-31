@@ -54,6 +54,40 @@ describe("buildDiagram", () => {
     noOverlaps(doc);
   });
 
+  it("sets a box into a line, which then runs through it", async () => {
+    const { text, report, created, moved, refused } = await buildDiagram("shop.json", json(shop), {
+      ops: [
+        { op: "insert_on_line", from: "api", to: "orders", label: "Gateway" },
+        { op: "insert_on_line", id: "orders-db", label: "Cache", kind: "cache", newId: "hot" },
+      ],
+    });
+    expect(refused).toEqual([]);
+    const doc = parsed(text);
+    expect(created).toEqual(["gateway", "hot"]);
+    expect(ends(doc)).toEqual(["api>bill", "api>gateway", "api>ship", "gateway>orders", "hot>db", "orders>hot"]);
+    // The line's words stay with the half that leaves where it left.
+    expect(doc.edges.find((e) => e.source === "api" && e.target === "gateway")).toMatchObject({ id: "api-orders", label: "calls" });
+    expect([at(doc, "gateway").kind, at(doc, "hot").kind]).toEqual(["service", "cache"]);
+    // The line went up and across: the box stands in its corner, level with Orders.
+    expect(at(doc, "gateway").y).toBe(at(doc, "orders").y);
+    expect(at(doc, "gateway").x + at(doc, "gateway").w).toBeLessThan(at(doc, "orders").x);
+    // Orders → its database had no room for a box: the database moved along.
+    expect(moved).toEqual(["db"]);
+    expect(report).toContain("1. insert_on_line api → orders: set gateway between api and orders");
+    expect(report).toContain("2. insert_on_line orders-db: set hot between orders and db");
+    noOverlaps(doc);
+  });
+
+  it("asks which line, where there is none or more than one", async () => {
+    const two = { ...shop, edges: [...shop.edges, { id: "again", source: "api", target: "orders" }, { id: "loop", source: "ship", target: "ship" }] };
+    const why = async (op: Record<string, unknown>) => (await buildDiagram("shop.json", json(two), { ops: [{ op: "insert_on_line", label: "X", ...op }] })).refused[0]?.reason;
+    expect(await why({ from: "orders", to: "api" })).toBe("no line runs from orders to api");
+    expect(await why({ from: "api", to: "orders" })).toBe("2 lines run from api to orders: give one's id, api-orders, again");
+    expect(await why({ id: "nope" })).toBe('no line has the id "nope"');
+    expect(await why({ id: "loop" })).toBe("line loop runs from a box to itself");
+    expect(await why({ id: "again", label: "" })).toBe("give label");
+  });
+
   it("places a moved box and its branch beside its new parent's children, and an outline in the outline's order", async () => {
     const { text } = await buildDiagram("shop.json", json(shop), {
       ops: [

@@ -1575,11 +1575,16 @@ export function emitTemplate(
   // rule's name: those are the document's own words, and cut short they say
   // nothing. Bounded, so a long name ellipsises rather than eats the page.
   const numbers = methodNumbers(template, registry.containerKinds);
+  // What is ready, blocked and overdue, as long as an interactive page's ticks can make it.
+  const most = template.nodes.filter((n) => n.kind === TASK_KIND).length;
+  const statesAtMost = opts.taskHits && hasPlan ? [`${most} READY`, `${most} BLOCKED`, ...(template.nodes.some((n) => n.kind === TASK_KIND && n.date) ? [`${most} OVERDUE`] : [])].join(" · ") : planStates;
   const legendW = Math.ceil(Math.min(
     240,
     Math.max(
       LEGEND_W,
       statusRows ? LEGEND_PAD * 2 + approxTextWidth(statusRows.short, 11, "sans") * 1.1 + 12 + approxTextWidth(statusRows.end, 10, skin.chipFont) : 0,
+      // Capitals, and heavier than what is measured.
+      statesAtMost ? LEGEND_PAD * 2 + approxTextWidth(statesAtMost, 9, skin.chipFont) * 1.12 : 0,
       ...ruleRows.map(
         (row) =>
           LEGEND_PAD * 2 + (row.target === "edge" ? 30 : 20) + approxTextWidth(row.label, 11, "sans") + approxTextWidth(String(row.count), 10, skin.chipFont) + 18,
@@ -3794,6 +3799,8 @@ export function emitTemplate(
     const foldedLines = folded.size ? template.edges.filter((e) => folded.has(e.source) || folded.has(e.target)).length - edges.filter((e) => levelMoreSide(e.source) || levelMoreSide(e.target)).length : 0;
     const arrowCount = cardCount ? edges.filter((e) => levelCardSide(e.source) || levelCardSide(e.target)).length : 0;
     const keptBack = cardCount && !opts.viewerHooks ? template.edges.filter((e) => (e as ViewEdge).hush === "line" && byId.has(e.source) && byId.has(e.target)).length : 0;
+    const elementCount = placed.length - cardCount - moreCount + folded.size;
+    const lineCount = edges.length - arrowCount + keptBack + foldedLines;
     // Lines the drawn ones stand for: the detail of them, a level further in.
     const inside = linesLeftOut(template, registry.containerKinds).length;
     cmds.push({ op: "text", x: b.minX - PAD + 10, y: b.minY - padTop + 24, text: String(template.meta.title), size: skin.marketing ? 17 : 15, font: "sans", weight: 700, color: palette.text });
@@ -3801,7 +3808,7 @@ export function emitTemplate(
       op: "text",
       x: b.minX - PAD + 10,
       y: b.minY - padTop + 40,
-      text: `${placed.length - cardCount - moreCount + folded.size} elements · ${edges.length - arrowCount + keptBack + foldedLines} connections${inside ? ` · ${inside} more inside` : ""}`,
+      text: `${elementCount} element${elementCount === 1 ? "" : "s"} · ${lineCount} connection${lineCount === 1 ? "" : "s"}${inside ? ` · ${inside} more inside` : ""}`,
       size: 10,
       font: "mono",
       color: palette.textFaint,

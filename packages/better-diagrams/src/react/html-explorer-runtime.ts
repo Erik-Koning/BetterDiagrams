@@ -275,6 +275,8 @@ export function mountExplorer(doc: Document, data: HtmlExplorerData): void {
     doc.dispatchEvent(new CustomEvent("bd:show", { detail: key }));
     return state.view === key;
   }
+  /** The level a jump left close up, out of fit-to-window. */
+  let closeUpAt: string | null = null;
   doc.addEventListener("bd:view", (event) => {
     const key = (event as CustomEvent<string>).detail;
     if (key === state.view) return;
@@ -282,6 +284,13 @@ export function mountExplorer(doc: Document, data: HtmlExplorerData): void {
     // A drill clears the selection on the way — never the marks or the pins.
     state.selection = [];
     closeContext();
+    // A jump on the last level left it close up; this one is seen whole, until the next jump.
+    const fit = $("bd-fit") as HTMLInputElement | null;
+    if (closeUpAt !== null && fit && !fit.checked) {
+      fit.checked = true;
+      fit.dispatchEvent(new Event("change"));
+    }
+    closeUpAt = null;
     paint();
   });
 
@@ -411,7 +420,14 @@ export function mountExplorer(doc: Document, data: HtmlExplorerData): void {
     }
   }
 
+  let said = "";
   function paint(): void {
+    // For a page inside something else (src/chat) to follow, as it follows `bd:view`.
+    const picks = state.selection.join("\u0000");
+    if (picks !== said) {
+      said = picks;
+      doc.dispatchEvent(new CustomEvent("bd:picked", { detail: [...state.selection] }));
+    }
     for (const el of added) el.remove();
     for (const [el, cls] of classed) el.classList.remove(cls);
     added = [];
@@ -616,6 +632,7 @@ export function mountExplorer(doc: Document, data: HtmlExplorerData): void {
       if (drawnW > 0 && ownW > 0 && drawnW / ownW < 0.9) {
         fit.checked = false;
         fit.dispatchEvent(new Event("change"));
+        closeUpAt = state.view;
       }
     }
     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;

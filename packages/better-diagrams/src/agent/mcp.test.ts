@@ -66,6 +66,76 @@ describe("a client that says its version in each request", () => {
   });
 });
 
+describe("a client that shows a tool's page", () => {
+  const PAGES = { extensions: { "io.modelcontextprotocol/ui": { mimeTypes: ["text/html;profile=mcp-app"] } } };
+  const show: McpTool = {
+    ...echo,
+    name: "show",
+    ui: { resourceUri: "ui://test/page.html" },
+    run: async () => ({ content: [{ type: "text", text: "Shown." }], _meta: { doc: { a: 1 } } }),
+  };
+  const latest: McpTool = { ...echo, name: "latest", ui: { resourceUri: "ui://test/page.html", visibility: ["app"] }, run: async () => ({ content: [], structuredContent: { b: 2 } }) };
+  const paged = () =>
+    createMcpServer({
+      name: "test",
+      title: "Test",
+      version: "1.2.3",
+      instructions: "Echo things.",
+      tools: [echo, show, latest],
+      pages: [{ uri: "ui://test/page.html", name: "page", title: "Page", description: "A page.", ui: { prefersBorder: true }, read: async () => "<!DOCTYPE html><p>Page" }],
+      pageInstructions: "Show them too.",
+    });
+  const page = { uri: "ui://test/page.html", mimeType: "text/html;profile=mcp-app" };
+  const names = (result: any) => result.tools.map((tool: any) => tool.name);
+
+  it("is offered the page, and the tools that use it, after it said so in initialize", async () => {
+    const it = paged();
+    const rpc = async (method: string, params: unknown = {}) => (await it.handle({ jsonrpc: "2.0", id: 1, method, params })) as any;
+    const { result } = await rpc("initialize", { protocolVersion: "2025-06-18", capabilities: PAGES });
+    expect(result.capabilities).toEqual({ tools: {}, resources: {}, extensions: { "io.modelcontextprotocol/ui": {} } });
+    expect(result.instructions).toBe("Echo things.\n\nShow them too.");
+    const { tools } = (await rpc("tools/list")).result;
+    expect(tools.map((tool: any) => [tool.name, tool._meta?.ui])).toEqual([
+      ["echo", undefined],
+      ["show", { resourceUri: "ui://test/page.html" }],
+      ["latest", { resourceUri: "ui://test/page.html", visibility: ["app"] }],
+    ]);
+    expect((await rpc("resources/list")).result).toEqual({ resources: [{ ...page, name: "page", title: "Page", description: "A page.", _meta: { ui: { prefersBorder: true } } }] });
+    expect((await rpc("resources/templates/list")).result).toEqual({ resourceTemplates: [] });
+    expect((await rpc("resources/read", { uri: page.uri })).result).toEqual({ contents: [{ ...page, text: "<!DOCTYPE html><p>Page", _meta: { ui: { prefersBorder: true } } }] });
+    expect((await rpc("resources/read", { uri: "ui://test/other.html" })).error).toMatchObject({ code: -32002, data: { uri: "ui://test/other.html" } });
+    // What is the page's alone comes apart from what the model reads.
+    expect((await rpc("tools/call", { name: "show" })).result).toEqual({ content: [{ type: "text", text: "Shown." }], _meta: { doc: { a: 1 } }, isError: false });
+    expect((await rpc("tools/call", { name: "latest" })).result.structuredContent).toEqual({ b: 2 });
+  });
+
+  it("may say so in each request instead, and only that request is answered so", async () => {
+    const it = paged();
+    const rpc = async (method: string, params: Record<string, unknown> = {}, capabilities: unknown = PAGES) =>
+      (await it.handle({ jsonrpc: "2.0", id: 1, method, params: { ...params, _meta: { ...META, "io.modelcontextprotocol/clientCapabilities": capabilities } } })) as any;
+    expect((await rpc("server/discover")).result).toMatchObject({ capabilities: { resources: {} }, instructions: "Echo things.\n\nShow them too.", cacheScope: "private" });
+    const { result } = await rpc("tools/list");
+    expect(names(result)).toEqual(["echo", "show", "latest"]);
+    expect(result.cacheScope).toBe("private");
+    expect((await rpc("resources/read", { uri: page.uri })).result).toMatchObject({ resultType: "complete", contents: [page] });
+    expect((await rpc("resources/read", { uri: "ui://no" })).error.code).toBe(-32602);
+    expect((await rpc("tools/call", { name: "show" })).result._meta).toMatchObject({ doc: { a: 1 }, "io.modelcontextprotocol/serverInfo": { name: "test" } });
+    expect(names((await rpc("tools/list", {}, {})).result)).toEqual(["echo"]);
+    expect((await rpc("resources/list", {}, {})).error.code).toBe(-32601);
+  });
+
+  it("is the only one that hears of pages", async () => {
+    const it = paged();
+    const rpc = async (method: string, params: unknown = {}) => (await it.handle({ jsonrpc: "2.0", id: 1, method, params })) as any;
+    const others = { extensions: { "io.modelcontextprotocol/ui": { mimeTypes: ["text/html;profile=another"] } } };
+    const { result } = await rpc("initialize", { protocolVersion: "2025-06-18", capabilities: others });
+    expect(result).toMatchObject({ capabilities: { tools: {} }, instructions: "Echo things." });
+    expect(result.capabilities).toEqual({ tools: {} });
+    expect(names((await rpc("tools/list")).result)).toEqual(["echo"]);
+    expect((await rpc("resources/list")).error.code).toBe(-32601);
+  });
+});
+
 describe("what can't be answered", () => {
   it("is an error of the call when the tool fails, and of the protocol when there's no such tool or method", async () => {
     expect((await ask("tools/call", { name: "echo", arguments: { said: "no" } })).result).toEqual({ content: [{ type: "text", text: "It won't." }], isError: true });

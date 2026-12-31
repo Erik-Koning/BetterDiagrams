@@ -8,6 +8,7 @@
 export { ARRANGE_SCOPES, arrangeDiagram, arrangePlan, type ArrangePlan, type ArrangeRequest, type ArrangeScope } from "./arrange";
 export { BUILD_OPS, buildDiagram, type BuildRefusal, type BuildRequest, type BuildResult } from "./build";
 export { checkDiagram, fixDiagram, unplacedIds, updateDiagramState } from "./check";
+export type { ChatOptions } from "./chat";
 export { compareLayouts, optionLines, type LayoutComparison, type LayoutOption, type LayoutPick } from "./compare";
 export {
   EXPORT_FORMATS,
@@ -37,9 +38,10 @@ export { DIAGRAM_FORMATS, diagramFormatOf, type DiagramFormat } from "../contrac
 export { committedAt, standingOf, type DiagramHistory, type DiagramStanding } from "./history";
 export { formatDiagram } from "../disk/format";
 export type { AgentDocuments, AgentHost } from "./host";
-export { createMcpServer, serveStdio, type McpContent, type McpServer, type McpServerOptions, type McpTool } from "./mcp";
+export { createMcpServer, serveStdio, type McpAnswer, type McpContent, type McpPage, type McpServer, type McpServerOptions, type McpTool } from "./mcp";
 export { CLOUDS, DIAGRAM_KINDS, methodsOf, promptKindOf, schemaAnswer, schemaPrompt, type DiagramKind, type SchemaRequest } from "./prompt";
 export { NoRaster, fittedScale, svgToPng } from "./raster";
 export { PICTURE_LOOKS, PICTURE_THEMES, drawDiagram, type Picture, type PictureRequest } from "./render";
+export { folderServer, type FolderServerOptions } from "./serve";
 export { fileNumbers, type NumbersRequest, type NumbersResult } from "./numbers-in";
 export { MCP_INSTRUCTIONS, folderTools, servable, type FolderToolsOptions } from "./tools";

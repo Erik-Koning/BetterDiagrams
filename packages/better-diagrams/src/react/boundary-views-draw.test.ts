@@ -37,6 +37,12 @@ describe("the picture of a boundary map", () => {
     for (const view of ["map", "focus", "summary"] as const) expect(svg(view)).toContain("4 elements · 2 connections");
   });
 
+  it("counts one as one", () => {
+    const pair = validateTemplate({ version: 1, meta: { title: "Pair" }, nodes: [{ id: "a", label: "A" }, { id: "b", label: "B", x: 300 }], edges: [{ id: "e", source: "a", target: "b" }] });
+    expect(drawToSvg(emitTemplate(pair, registry, {}).cmds)).toContain("2 elements · 1 connection<");
+    expect(drawToSvg(emitTemplate({ ...pair, nodes: pair.nodes.slice(0, 1), edges: [] }, registry, {}).cmds)).toContain("1 element · 0 connections");
+  });
+
   it("puts what a line says under the name, once", () => {
     expect(times(svg("focus"), ">customers<")).toBe(1);
     expect(svg("focus")).toContain(">ACL<");

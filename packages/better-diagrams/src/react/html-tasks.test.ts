@@ -72,6 +72,18 @@ async function openPage(html: string, before?: (win: Window & typeof globalThis)
   return { win, doc, groups, part, body, on, row, click, pointer, muted, mutedEdge, status };
 }
 
+describe("a page that says it can keep nothing", () => {
+  it("shows its checks, and none of them can be pressed", async () => {
+    const p = await openPage((await exportHtml()).replace("<body>", "<body data-still>"));
+    const check = p.part("build", "check-open");
+    p.click(check);
+    expect(p.on(check)).toBe(true);
+    expect(p.on(p.part("design", "check-done"))).toBe(true);
+    expect([check.getAttribute("role"), check.getAttribute("tabindex")]).toEqual([null, null]);
+    expect(p.doc.getElementById("bd-task-save")!.hidden).toBe(true);
+  });
+});
+
 describe("the exported SVG", () => {
   it("draws every state a task can take as parts under the node's own id, stamped with the export's state", async () => {
     const html = await exportHtml();

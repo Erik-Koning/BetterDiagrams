@@ -740,10 +740,11 @@ describe("settings.layout", () => {
   it("line ends spread by default, and bundle when asked", () => {
     const edges = [line("hub", "a"), line("hub", "b"), line("hub", "c")];
     const nodes = [service("hub"), service("a"), service("b"), service("c")];
-    const fractions = (d: DiagramTemplate) => d.edges.map((e) => e.start?.t).filter((t) => t !== undefined);
-    expect(fractions(autoPlace(doc(nodes, edges), { direction: "right", algorithm: "layered" })).length).toBe(3);
+    // One in the middle says no place.
+    const places = (d: DiagramTemplate) => new Set(d.edges.map((e) => e.start?.t ?? 0.5));
+    expect(places(autoPlace(doc(nodes, edges), { direction: "right", algorithm: "layered" })).size).toBe(3);
     const bundled = autoPlace(doc(nodes, edges, { settings: { layout: { ends: "bundled" } } }), { direction: "right", algorithm: "layered" });
-    expect(fractions(bundled)).toEqual([]);
+    expect([...places(bundled)]).toEqual([0.5]);
   });
 
   it("drops what it doesn't", () => {

@@ -141,6 +141,15 @@ describe("better-diagrams <file> --vscode", () => {
     expect(link({ ".vscode-insiders": ["onUri"] }).url).toMatch(/^vscode-insiders:/);
   });
 
+  it("links to the editor that was named, and to no other", () => {
+    const both = home({ ".vscode": ["onUri"], ".cursor": ["onUri"] });
+    const inApp = (app: string) => vscodeLink("/a.json", { home: both, env: {}, app });
+    expect(inApp("Visual Studio Code").url).toMatch(/^vscode:/);
+    expect(inApp("Cursor").url).toMatch(/^cursor:/);
+    expect(inApp("Visual Studio Code - Insiders").url).toBeUndefined();
+    expect(inApp("Claude").url).toBeUndefined();
+  });
+
   it("says what is missing where there is no extension to answer", () => {
     expect(link({}).error).toContain("code --install-extension mosphere.better-diagrams-vscode");
     expect(link({ ".vscode": ["onLanguage:json"] }).error).toContain("update it");

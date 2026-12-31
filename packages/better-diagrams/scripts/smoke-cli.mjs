@@ -235,5 +235,24 @@ if (mcp.status !== 0 || answers[1]?.serverInfo?.name !== "better-diagrams" || !a
   fail("better-diagrams mcp should answer initialize, tools/list, a call and server/discover", mcp.stdout.slice(0, 2000) + mcp.stderr);
 }
 
+// The same to a client that shows pages: the page is in the package, Edit serves the editor, and both end with the client.
+const chat = spawnSync("npx", [...command, "mcp", "."], {
+  cwd: work,
+  env,
+  encoding: "utf8",
+  maxBuffer: 2 ** 26,
+  timeout: 60_000,
+  input: lines([
+    { id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: { extensions: { "io.modelcontextprotocol/ui": { mimeTypes: ["text/html;profile=mcp-app"] } } } } },
+    { id: 2, method: "resources/read", params: { uri: "ui://better-diagrams/diagram.html" } },
+    { id: 3, method: "tools/call", params: { name: "show_better_diagram", arguments: { file: "smoke.json" } } },
+    { id: 4, method: "tools/call", params: { name: "open_better_diagram_editor", arguments: { file: "smoke.json" } } },
+  ]),
+});
+const paged = Object.fromEntries(chat.stdout.split("\n").filter(Boolean).map((line) => JSON.parse(line)).map((message) => [message.id, message.result]));
+if (chat.status !== 0 || !paged[2]?.contents?.[0]?.text.startsWith("<!DOCTYPE html>") || !paged[3]?._meta?.["better-diagrams/diagram"]?.diagram || !/^http:\/\/127\.0\.0\.1:\d+\/\?open=/.test(paged[4]?.structuredContent?.url)) {
+  fail("better-diagrams mcp should show a diagram where a chat shows pages, and serve the editor on it", chat.stdout.slice(-2000) + chat.stderr);
+}
+
 console.log(`smoke-cli: ok — ${link}`);
 stop();

@@ -8852,8 +8852,13 @@ function StudioInner({
         if (templateRef.current.nodes.length && !otherFormat(text, file.name) && isNumberTable(text) && offerNumbers(text, file.name)) return;
         // A .json is one of ours, broken or not; anything else is read as what it looks like.
         const other = otherFormat(text, file.name) !== null || (!/\.json$/i.test(file.name) && !/^\s*[[{]/.test(text));
-        if (other) await bringIn(text, { source: file.name, file: file.name });
-        else runImport(file.name, (into) => void loadFile(file, into));
+        if (other) {
+          await bringIn(text, { source: file.name, file: file.name });
+          return;
+        }
+        // One that can't be read says so now, not after "Replace this diagram?".
+        JSON.parse(text);
+        runImport(file.name, (into) => void loadFile(file, into));
       } catch (err) {
         setError(`Could not load ${file.name}: ${(err as Error).message}`);
         setPanelOpen(true);

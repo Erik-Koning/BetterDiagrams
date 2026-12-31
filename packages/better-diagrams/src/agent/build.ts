@@ -19,6 +19,7 @@
 import { addConnected } from "../contract/add-connected";
 import { addSibling } from "../contract/add-sibling";
 import { connectBoxes, groupBoxes, moveUnder, reorderSiblings } from "../contract/hierarchy-edit";
+import { insertOnLine } from "../contract/insert-on-line";
 import { LAYOUT_RULES } from "../contract/layout-lint";
 import { lintTemplate } from "../contract/lint";
 import { applyLintFixes } from "../contract/lint-fix";
@@ -48,7 +49,7 @@ import { checkDiagram, planWords } from "./check";
 import { count, errorsIn, listed, measure, type AgentHost } from "./host";
 
 /** What the build tool can do, each by box id. */
-export const BUILD_OPS = ["add_beside", "add_below", "move_under", "reorder", "connect", "group", "add_outline", "open", "close", "put_inside", "add_chart", "put_on_chart", "change_bands", "add_map", "change_map", "move_along", "set_baseline", "fix_checks"] as const;
+export const BUILD_OPS = ["add_beside", "add_below", "move_under", "reorder", "connect", "insert_on_line", "group", "add_outline", "open", "close", "put_inside", "add_chart", "put_on_chart", "change_bands", "add_map", "change_map", "move_along", "set_baseline", "fix_checks"] as const;
 export type BuildOpName = (typeof BUILD_OPS)[number];
 
 export interface BuildRequest {
@@ -390,6 +391,22 @@ function applyEdit(doc: DiagramTemplate, input: unknown, options: { kinds: Retur
       const how = waits ? `, ${dependencyText({ ...waits }) ?? "finish to start"}` : "";
       return { doc: { ...next, edges }, said: result ? `connected ${from} → ${to} (line ${id})${how}` : `line ${id} from ${from} to ${to} now waits${how.replace(",", "")}`, created: [], moved: [] };
     }
+    case "insert_on_line": {
+      const lineId = text("id");
+      const [from, to] = lineId === undefined ? [box("from"), box("to")] : [];
+      const lines = doc.edges.filter((e) => (lineId === undefined ? e.source === from && e.target === to : e.id === lineId));
+      if (!lines.length) throw new Refused(lineId === undefined ? `no line runs from ${from} to ${to}` : `no line has the id ${JSON.stringify(lineId)}`);
+      if (lines.length > 1) throw new Refused(`${count(lines.length, "line")} run from ${from} to ${to}: give one's id, ${listed(lines.map((e) => e.id))}`);
+      const line = lines[0]!;
+      const kind = kindFor(byId.get(line.target)?.kind as string | undefined);
+      // A junction is a dot, with no name.
+      const dot = options.kinds.resolved.pointKinds.includes(kind);
+      const label = text("label", !dot) ?? "";
+      const id = freshId();
+      const result = insertOnLine(doc, line.id, { node: { label, kind, ...(dot ? { icon: "none" } : {}), ...(id ? { id } : {}) }, containerKinds, pointKinds: options.kinds.resolved.pointKinds, ...gaps });
+      if (!result) throw new Refused(line.source === line.target ? `line ${line.id} runs from a box to itself` : `the ends of line ${line.id} are drawn on different levels, with no place between them`);
+      return { doc: result.template, said: `set ${result.nodeId} between ${line.source} and ${line.target}${along(result.moved)}`, created: [result.nodeId], moved: result.moved };
+    }
     case "group": {
       const ids = boxes("ids", 1);
       const label = text("label");
@@ -672,6 +689,8 @@ function opName(input: unknown): string {
       return `move_under ${s("id")} → ${s("parent")}`;
     case "connect":
       return `connect ${s("from")} → ${s("to")}`;
+    case "insert_on_line":
+      return `insert_on_line ${typeof op.id === "string" && op.id ? op.id : `${s("from")} → ${s("to")}`}`;
     case "open":
     case "close":
       return `${op.op} ${s("id")}`;

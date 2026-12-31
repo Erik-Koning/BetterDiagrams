@@ -370,7 +370,39 @@ that save.
 
 ## 17. The diagram inside a chat
 
-A tool's own page (MCP Apps) for the clients that show one: the read-only explorer, with a button that opens the editor. A terminal keeps
-the picture and the link. The server as a `.mcpb` file, which Claude Desktop installs when it is opened.
+A tool's own page (MCP Apps, the 2026-01-26 specification) for the clients that show one: the read-only explorer, with a button that opens
+the editor. A terminal keeps the picture and the link. The server as a `.mcpb` file, which Claude Desktop installs when it is opened.
+
+**Who gets it.** A client says that it shows pages (`extensions["io.modelcontextprotocol/ui"]`, in `initialize` or in each request). Only
+then does the server list what follows; any other client sees the tools, the capabilities and the answers it saw before.
+
+1. **`show_better_diagram`** (`file`, `level`): the agent shows a finished diagram to the person. Its answer to the model is a sentence;
+   the diagram itself goes to the page, in `_meta`, which no model reads. `render_better_diagram` stays the agent's own look at its work.
+2. **The page** (`ui://better-diagrams/diagram.html`, built into `app/chat.html`) carries the drawing code and is handed the document:
+   the answers stay small, and it draws in the chat's light or dark, and again when that changes. It is the interactive page: search,
+   levels, hierarchy, timeline, legend, checks, threats. It asks for the height its picture needs, and goes full screen where the chat can.
+3. **Edit** opens the editor on that file in the browser, served by the same program; an edit made there shows in the page.
+4. **What changed since**: the page looks at the file again when the pointer comes back to it, and says so if it is another by now.
+5. **What the person is looking at** (the level that is open, the boxes that are picked) is told to the agent, where the client takes it:
+   "what does this one do?" then has an answer.
+6. What a chat's frame can't do is left out or done its way: links and files go through the chat, there is no link to copy.
+
+**`better-diagrams.mcpb`**: a ZIP of the server with everything it needs, its editor and an icon, and a `manifest.json` (0.3) that asks for
+one folder. `npm run build:mcpb` makes it, the release attaches it, and nothing has to be installed beside it.
+
+**Parity.** npm: `npx @mosphere/better-diagrams mcp` in any client. Claude Code and other terminals: as before. VS Code: the extension's own
+tools open the editor beside the chat, which is more than a page in it; the server, added to VS Code by hand, shows the page, and Edit in
+it opens the extension's tab. Web app: Export → Interactive HTML is the same page.
+
+**Tests.** The protocol by unit tests, for both eras; the page in a real browser inside a host written to the specification, with its
+sandbox and content security policy; a VS Code window; the `.mcpb` unpacked and started with nothing but Node.
+
+**How it came out.** As planned, in VS Code 1.148's own chat as well: shown, opened as a tab, renamed there, and right in the chat again.
+What only trying it showed: VS Code opens web links for a page and no other, so the server opens the extension's tab itself; a chat beside
+the editor is 230 pixels wide, so the bar keeps search, Edit, full screen and the menu there, and full screen has the rest; a frame that was
+covered never hears the pointer leave, so "came back" is a movement after a pause; and in a small frame the legend folds its sections until it
+covers nothing. A plan's ticks are shown and can't be pressed: there is nowhere for a page in a chat to keep them, and the agent has a tool for
+it. Two faults of every exported page came out on the way (the plan's line of states ran out of the legend; a level opened after a search
+came up close at its corner). Not tried: Claude Desktop itself, which would change the person's own set-up.
 
 **Done when:** asking for a diagram in a client that shows pages shows it there, and nothing changes in one that doesn't.
