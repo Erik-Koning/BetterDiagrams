@@ -1088,13 +1088,17 @@ export function bestFit(template: DiagramTemplate, options: ArrangeOptions = {})
     const kept = best === own ? own : { ...best, ...(template.settings ? { settings: template.settings } : {}) };
     return options.draft || !drafts ? kept : finishLines(kept, options);
   };
+  // Past this size rows are all it could be measured against, and measuring it is slow: only where there are any.
+  const rowsOnly = template.nodes.length + template.edges.length > COMPARE_ANYWAY;
+  const found = rowsOnly ? tiersLayout(own, drafting) : null;
+  if (rowsOnly && !found) return finished(own);
   const mine = measured(own);
   // A system of groups reads best in rows of them (see tiers.ts), which are found
   // by trying and not by ranking: where there are any, that is what the
   // auto-placer's own picture is measured against, and nothing else.
-  const rows = mine.cost < NOTHING_AGAINST ? null : tiersLayout(own, drafting);
+  const rows = mine.cost < NOTHING_AGAINST ? null : (found ?? tiersLayout(own, drafting));
   if (rows) return finished(measured(rows).cost < mine.cost * PLAINLY_BETTER_ROWS ? rows : own);
-  if (template.nodes.length + template.edges.length > COMPARE_ANYWAY) return finished(own);
+  if (rowsOnly) return finished(own);
   const large = template.nodes.length + template.edges.length > COMPARE_PAST;
   const others: Array<() => DiagramTemplate> = [
     () => directedLayout(template, drafting),
