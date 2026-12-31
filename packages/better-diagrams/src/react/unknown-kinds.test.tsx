@@ -10,8 +10,9 @@ import userEvent from "@testing-library/user-event";
 import { ArchitectureStudio, type StudioHandle } from "./ArchitectureStudio";
 import { createRegistry } from "./create-registry";
 import { renderTemplateToSvg } from "./exporters";
-import { kindDef, knowsKind, learnKinds, registryValidateOptions } from "./registry-types";
+import { documentOptions, kindDef, knowsKind, learnKinds, registryValidateOptions } from "./registry-types";
 import { ownVocabulary, validateTemplate, type DiagramTemplate } from "../contract/schema";
+import { validateTemplateReport } from "../contract/validation-report";
 
 const FOREIGN = {
   version: 1,
@@ -50,17 +51,23 @@ describe("a registry", () => {
   });
 
   it("reads a document with its unknown words kept", () => {
-    const doc = validateTemplate(FOREIGN, registryValidateOptions(createRegistry()));
+    const doc = validateTemplate(FOREIGN, documentOptions(createRegistry()));
     expect(doc.nodes.map((n) => n.kind)).toEqual(["robot-arm", "work-cell", "service", "databse"]);
     expect(doc.nodes[0]!.icon).toBe("gripper");
     expect(doc.nodes[1]).toMatchObject({ outline: "solid" });
+  });
+
+  it("has them reported and replaced where a host checks a document with its registry", () => {
+    const { template, issues } = validateTemplateReport(FOREIGN, registryValidateOptions(createRegistry()));
+    expect(new Set(template.nodes.map((n) => n.kind))).toEqual(new Set(["service"]));
+    expect(issues.filter((issue) => issue.code === "unknown-value").map((issue) => issue.message).join(" ")).toMatch(/databse/);
   });
 });
 
 describe("a picture", () => {
   it("draws an unknown frame as a frame, whoever hands over the registry", () => {
     const registry = createRegistry();
-    const doc = validateTemplate(FOREIGN, registryValidateOptions(registry));
+    const doc = validateTemplate(FOREIGN, documentOptions(registry));
     const learned = { ...createRegistry() };
     learnKinds(learned, ownVocabulary(FOREIGN));
     expect(renderTemplateToSvg(doc, registry)).toBe(renderTemplateToSvg(doc, learned));

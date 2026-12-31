@@ -472,8 +472,8 @@ export function zoneFill(
  * document anywhere but the editor — a server, a pipeline, a test — with
  * these, or a custom kind is "repaired" into a service, its frame styling
  * dropped, and a wrapped one sized as a card rather than its shape. A kind or
- * an icon the registry doesn't have either is kept as it is written
- * (`keepUnknown`), as the editor keeps it:
+ * an icon the registry doesn't have either is reported and replaced; the
+ * editor keeps those, which `keepUnknown: true` beside these does too:
  *
  *   const opts = registryValidateOptions(createRegistry(myExtensions));
  *   validateTemplateReport(doc, opts);
@@ -484,7 +484,6 @@ export function registryValidateOptions(registry: ResolvedRegistry): ValidateOpt
   return {
     knownKinds: learned.length ? [...registry.kindOrder, ...learned] : registry.kindOrder,
     knownIcons: registry.iconNames,
-    keepUnknown: registry.learns ? (own) => learnKinds(registry, own) : true,
     containerKinds: registry.containerKinds,
     annotationKinds: registry.annotationKinds,
     knownProviders: registry.providerOrder,
@@ -495,3 +494,9 @@ export function registryValidateOptions(registry: ResolvedRegistry): ValidateOpt
     ),
   };
 }
+
+/** The same for a document that is open or on its way to a file, whose unknown words are its own: they are kept, and an open editor's registry learns them. */
+export const documentOptions = (registry: ResolvedRegistry): ValidateOptions => ({
+  ...registryValidateOptions(registry),
+  keepUnknown: registry.learns ? (own) => learnKinds(registry, own) : true,
+});

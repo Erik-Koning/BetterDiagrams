@@ -2529,6 +2529,8 @@ export function ownVocabulary(raw: unknown, opts: ValidateOptions = {}): OwnVoca
     if (!n || typeof n !== "object" || idOf(n.id) === null) continue;
     if (typeof n.icon === "string" && n.icon && !knownIcons.has(n.icon)) icons.add(n.icon);
     if (typeof n.kind !== "string" || !n.kind || builtIn.has(n.kind)) continue;
+    // "constructor", "toString": what every table here has by that name isn't what it has for a kind.
+    if (n.kind in Object.prototype) continue;
     const own = !known.has(n.kind);
     if (own) kinds.add(n.kind);
     if ((own || !opts.annotationKinds) && n.plain === true) notes.add(n.kind);

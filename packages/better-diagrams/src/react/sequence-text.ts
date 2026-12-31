@@ -91,7 +91,7 @@ export function renderSequenceToMermaid(template: SequenceTemplate): string {
   const t = plainlyNamed(template, /^\w+(?:-(?!x)\w+)*$/i);
   // A semicolon ends the line it is in.
   // A backslash and an n are a new line to whoever reads this: "C:\new" is written with its code.
-  const q = (s: string) => s.trim().replace(/;/g, "#59;").replace(/\\(?=n)/g, "#92;").replace(/\s*\n\s*/g, "<br/>");
+  const q = (s: string) => s.trim().replace(/;/g, "#59;").replace(/\\(?=n)/g, "#92;").replace(/\s*[\r\n]\s*/g, "<br/>");
   const said = (words: unknown) => (typeof words === "string" ? oneLine(words) : "");
   const lines: string[] = ["sequenceDiagram"];
   // Where Mermaid keeps them for a screen reader, as in its other forms: the picture doesn't change.
@@ -195,7 +195,7 @@ export function renderSequenceToMermaid(template: SequenceTemplate): string {
 /** PlantUML sequence text — full fidelity, including lost/found messages. */
 export function renderSequenceToPlantUml(template: SequenceTemplate): string {
   const t = plainlyNamed(template, /^[\w.@]+$/);
-  const q = (s: string) => slashed(s.trim()).replace(/\n/g, "\\n");
+  const q = (s: string) => slashed(s.trim()).replace(/\r\n?|\n/g, "\\n");
   const lines: string[] = ["@startuml"];
   if (t.meta?.title) lines.push(`title ${q(String(t.meta.title))}`);
   if (t.meta?.autonumber) lines.push("autonumber");

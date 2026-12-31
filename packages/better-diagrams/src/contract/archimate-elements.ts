@@ -7,6 +7,7 @@
  * writing one says which layer it is in, by what is round it.
  */
 import { archimateAllows } from "./archimate-lint";
+import { lookup } from "./lookup";
 import { ALL_METHOD_KIND_IDS, METHOD_PACKS, METHOD_RELATION_KINDS } from "./methods";
 import { cardKindOf } from "./open-frames";
 import { relationDressing } from "./relations";
@@ -130,7 +131,7 @@ export interface RelationSays {
 
 /** A relationship of the file as a line here. Which way an access goes is in its arrows, as the notation has it: at the object for a write, at the other end for a read. */
 export function lineOf(type: string, name: string, { accessType, modifier, isDirected }: RelationSays): Partial<DiagramEdge> {
-  const relation = ARCHIMATE_RELATIONS[type];
+  const relation = lookup(ARCHIMATE_RELATIONS, type);
   if (!relation) return { label: name };
   // Said whole: a line that leaves something out is given its kind's own arrows.
   const { startHead: _start, endHead: _end, direction: _way, ...dress } = relationDressing(METHOD_RELATION_KINDS[relation]!);

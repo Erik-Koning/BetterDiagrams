@@ -17,7 +17,7 @@ import { buildZip, type ZipEntry } from "./zip";
 // Imports `./registry-types`, not `./registry` — registry.ts imports
 // BUILTIN_EXPORTERS from here, so depending on it directly would be a cycle.
 import type { ExportContext, ExporterDef, ResolvedRegistry } from "./registry-types";
-import { NothingToExport, closedKindsOf, registryFor, registryValidateOptions } from "./registry-types";
+import { NothingToExport, closedKindsOf, registryFor, documentOptions } from "./registry-types";
 import { emitOptions, emitTemplate, type ExportPalette, type PictureOptions } from "./draw";
 import { storesFields } from "../contract/coverage";
 import { schemaDiff } from "../contract/schema-diff";
@@ -252,7 +252,7 @@ export const BUILTIN_EXPORTERS: Record<string, ExporterDef> = {
     // Document-shaped: the whole point is that every element is in it.
     fullDocument: true,
     run({ template, registry, filename }: ExportContext) {
-      const { content } = splitTemplate(template, registryValidateOptions(registry));
+      const { content } = splitTemplate(template, documentOptions(registry));
       return { blob: json(content), filename: `${filename}.content.json` };
     },
   },
@@ -261,7 +261,7 @@ export const BUILTIN_EXPORTERS: Record<string, ExporterDef> = {
     hint: "Positions & routes — pairs with Content",
     fullDocument: true,
     run({ template, registry, filename }: ExportContext) {
-      const { presentation } = splitTemplate(template, registryValidateOptions(registry));
+      const { presentation } = splitTemplate(template, documentOptions(registry));
       return { blob: json(presentation), filename: `${filename}.layout.json` };
     },
   },

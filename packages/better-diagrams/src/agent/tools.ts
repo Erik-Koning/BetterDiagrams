@@ -100,17 +100,17 @@ export function folderTools({ root: folder, home, documents, chat }: FolderTools
     if (!isInside(path, root)) throw new Error(`${file} is outside ${displayOf(root)}, the folder these tools work in.`);
     return { path, name: relative(root, path).split(sep).join("/") };
   };
-  /** The path of a file in another format. */
-  const foreign = (file: unknown, what?: string): { path: string; name: string } => {
-    const there = within(file, what);
+  const notHidden = (there: { path: string; name: string }) => {
     if (there.name.split("/").some((part) => part.startsWith("."))) throw new Error(`${there.name} is hidden, or in a hidden folder: these tools leave those alone.`);
     return there;
   };
-  /** A diagram's path. */
+  /** The path of a file in another format. */
+  const foreign = (file: unknown, what?: string): { path: string; name: string } => notHidden(within(file, what));
+  /** A diagram's path. One that is there may be anywhere in the folder; a new one isn't put where programs keep their settings. */
   const locate = (file: unknown, what?: string): { path: string; name: string } => {
     const there = within(file, what);
     if (!there.path.endsWith(".json")) throw new Error(`${String(file)} isn't a .json file: a diagram is one.`);
-    return there;
+    return isFile(there.path) ? there : notHidden(there);
   };
 
   const read = (path: string, name: string, most = MAX_BYTES): string => {

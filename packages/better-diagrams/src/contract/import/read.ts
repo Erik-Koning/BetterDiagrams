@@ -89,7 +89,35 @@ export function titleFrom(name: string): string | undefined {
  * of the formats, or names one and doesn't hold together as it. `name` is the
  * file it came from: its extension helps, and it names what has no title.
  */
-export function readDiagrams(text: string, { name = "" }: { name?: string } = {}): DiagramsRead {
+export function readDiagrams(text: string, about: { name?: string } = {}): DiagramsRead {
+  const read = readAll(text, about);
+  for (const d of read.diagrams) if (d.kind !== "sequence" && deepest(d.doc.nodes) > DEEPEST) throw new UnreadableDiagram(`it has boxes more than ${DEEPEST} deep in one another`);
+  return read;
+}
+
+/** Boxes in boxes past which arranging them runs out of room. Nobody draws a tenth of it. */
+const DEEPEST = 300;
+function deepest(nodes: readonly { id: string; parentId?: string | null }[]): number {
+  const parent = new Map(nodes.map((n) => [n.id, n.parentId ?? undefined]));
+  const depth = new Map<string, number>();
+  let most = 0;
+  for (const { id } of nodes) {
+    const path: string[] = [];
+    let at: string | undefined = id;
+    // Each is counted once; one that is its own ancestor ends where it began.
+    while (at !== undefined && parent.has(at) && !depth.has(at)) {
+      depth.set(at, 0);
+      path.push(at);
+      at = parent.get(at);
+    }
+    let d = at === undefined ? 0 : (depth.get(at) ?? 0);
+    while (path.length) depth.set(path.pop()!, (d += 1));
+    most = Math.max(most, d);
+  }
+  return most;
+}
+
+function readAll(text: string, { name = "" }: { name?: string }): DiagramsRead {
   const format = diagramFormatOf(text, name);
   if (!format) {
     if (extensionOf(name).startsWith("m")) throw new UnreadableDiagram("there is no diagram in it: a block that starts with ```mermaid, for one");

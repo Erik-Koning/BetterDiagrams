@@ -201,12 +201,24 @@ All notable changes to `@mosphere/better-diagrams`. The public API is pinned in
   when a file is read. They were put right without a word.
 - `criticalPath` goes by a plan's dates where it has them, and says which (`by`); its `weight` is then days. Give it
   `{ today }` for a fixed day. A plan without dates goes by points as before.
+- **`chart`, `chart-point`, `chart-note`, `state-frame`, `mind-topic`, `fish-cause` and `org-person` are built-in kinds
+  now.** A kind of your own by one of these names takes on what the built-in one is (a `chart` is a frame with axes):
+  give yours another name.
+- **Layout scores moved.** Lines are judged as they are drawn, and words that touch are found in more places, so
+  `bd-layout lint` can score a drawing that hasn't changed lower, or higher, than 0.10.0 did. Look again at a
+  `--min-score` that a build goes by.
+- An agent's tools make no new file with a hidden name or in a hidden folder, where programs keep their settings. A
+  diagram that is in one already is read and edited as before.
+- Frames of a sequence that end on the same row stand a little apart, so such a picture is 8 pixels taller.
 - Right-angled lines of a method pack keep a long straight run only at an end that has a marker to show, so they
   turn nearer a box where they end in a plain arrow or in nothing.
 - The layout check no longer calls a name cut off for want of room for an icon the box doesn't have.
 
 ### Fixed
 
+- A name with a control character in it no longer makes a picture, a BPMN file or an ArchiMate model that opens nowhere,
+  and one with a carriage return in it no longer starts a new line of PlantUML or Mermaid text. A column's tag with a
+  quote in it is written into Mermaid as its description is.
 - **A name that begins with `=` is no formula in a spreadsheet.** Text that begins with `=`, `+`, `-` or `@` has an
   apostrophe before it in every `.csv` (`csvText` included) and in what a table of fields copies, and importing the file
   takes it off again. Plain numbers are as they were.

@@ -39,34 +39,37 @@ export const MERMAID_OTHERS: Readonly<Record<string, string>> = {
 const TYPE = /^(?:---[ \t]*\n[\s\S]*?\n[ \t]*---[ \t]*\n)?(?:[^\S\n]*(?:%%[^\n]*)?\n)*[^\S\n]*([A-Za-z][\w-]*)/;
 export const mermaidTypeOf = (text: string) => TYPE.exec(text.replace(/^\uFEFF?\s*/, "").replace(/\r\n?/g, "\n").replace(/%%\{[\s\S]*?\}%%/g, "%%"))?.[1]?.toLowerCase() ?? "";
 
+// Here and below, `[^\S\n]*` for a line's indent and not `\s*`: that would also take the empty lines
+// before it, over again from each of them, and a text with a long gap in it would take minutes.
+
 /** Whether a text starts as a Mermaid diagram does. "graph" alone is a word: it has to say which way. */
 export function looksLikeMermaid(text: string): boolean {
   const type = mermaidTypeOf(text);
-  if (type === "graph") return /^\s*graph\s*(?:(?:TB|TD|BT|RL|LR)\b|;|$)/m.test(text);
+  if (type === "graph") return /^[^\S\n]*graph\s*(?:(?:TB|TD|BT|RL|LR)\b|;|$)/m.test(text);
   // "journey", "block", "pie" may open a sentence; a diagram has a line of its own for it.
-  if (/^(?:journey|architecture|wardley|ishikawa|pie|timeline|block|packet|kanban|radar|venn|treemap|sankey|gantt|mindmap)$/.test(type)) return new RegExp(`^\\s*${type}\\s*(?:$|;|title\\b|showData\\b)`, "im").test(text);
+  if (/^(?:journey|architecture|wardley|ishikawa|pie|timeline|block|packet|kanban|radar|venn|treemap|sankey|gantt|mindmap)$/.test(type)) return new RegExp(`^[^\\S\\n]*${type}\\s*(?:$|;|title\\b|showData\\b)`, "im").test(text);
   return MERMAID_READ.has(type) || lookup(MERMAID_OTHERS, type.replace(/-beta$/, "")) !== undefined;
 }
 
-export const looksLikePlantUml = (text: string): boolean => /^\s*@start(?:uml|c4|mindmap|wbs)\b/m.test(text);
+export const looksLikePlantUml = (text: string): boolean => /^[^\S\n]*@start(?:uml|c4|mindmap|wbs)\b/m.test(text);
 
 /** What PlantUML draws a text as: it goes by what is in it, and has no word for it at the top but for a few. */
 export type PlantUmlType = "sequence" | "c4" | "classes" | "tables" | "states" | "boxes" | "mindmap" | "wbs";
 export function plantUmlTypeOf(text: string): PlantUmlType {
-  const start = /^\s*@start(\w+)/m.exec(text);
+  const start = /^[^\S\n]*@start(\w+)/m.exec(text);
   if (start?.[1] === "mindmap" || start?.[1] === "wbs") return start[1];
-  const said = text.slice(start?.index ?? 0).replace(/\n\s*@end[\s\S]*$/, "").replace(/\/'[\s\S]*?'\//g, "").replace(/^\s*'.*$/gm, "");
-  if (/^\s*(?:!include\s.*C4|(?:Person|System|Container|Component|Rel|Boundary|Deployment)\w*\s*\()/im.test(said)) return "c4";
+  const said = text.slice(start?.index ?? 0).replace(/\n[^\S\n]*@end[\s\S]*$/, "").replace(/\/'[\s\S]*?'\//g, "").replace(/^[^\S\n]*'.*$/gm, "");
+  if (/^[^\S\n]*(?:!include\s.*C4|(?:Person|System|Container|Component|Rel|Boundary|Deployment)\w*\s*\()/im.test(said)) return "c4";
   // What is said in a line isn't what the line is.
-  const bare = said.replace(/"[^"\n]*"/g, '""').replace(/^([^:\n]*[-.][^:\n]*):.*$/gm, "$1");
+  const bare = said.replace(/"[^"\n]*"/g, '""').replace(/^([^:\n]*):.*$/gm, (line, before: string) => (/[-.]/.test(before) ? before : line));
   // Words that only a sequence has: they settle it, whatever its participants are called.
-  if (/^\s*(?:participant\s|activate\s|deactivate\b|autonumber\b|ref\s+over\s)/im.test(bare)) return "sequence";
+  if (/^[^\S\n]*(?:participant\s|activate\s|deactivate\b|autonumber\b|ref\s+over\s)/im.test(bare)) return "sequence";
   // A line that starts with who it is from isn't a box, though somebody be called "file" or "state".
   const has = (re: RegExp) => re.test(bare.replace(/^[ \t]*[\w.]+[ \t]*[<o*x|\\/]*[-.]+[^\n]*$/gm, (line) => line.replace(/^[ \t]*[\w.]+/, "_")));
-  if (has(/^\s*(?:entity|table)\b[^\n]*\{\s*$/im) || has(/[}|][o|](?:--|\.\.)|(?:--|\.\.)[o|][{|]/)) return "tables";
-  if (has(/^\s*state\s+\S/im) || has(/\[\*\]\s*-+|-+>\s*\[\*\]/)) return "states";
-  if (has(/^\s*(?:abstract\s+class|abstract|class|enum|annotation|object)\s+\S/im) || has(/^\s*interface\s[^\n]*\{\s*$/im)) return "classes";
-  if (has(/^\s*(?:usecase|component|node|artifact|package|folder|cloud|storage|rectangle|frame|card|agent|file|interface)\b[^\n]*/im) || has(/^\s*(?:\([^()\n]+\)|\[[^\]\n]+\]\s*(?:as\b|[-.<*o]|$)|\(\)\s*\S)/m) || has(/[-.]+>?\s*(?:\([^()\n]+\)|\[[^\]\n]+\])\s*$/m)) return "boxes";
+  if (has(/^[^\S\n]*(?:entity|table)\b[^\n]*\{\s*$/im) || has(/[}|][o|](?:--|\.\.)|(?:--|\.\.)[o|][{|]/)) return "tables";
+  if (has(/^[^\S\n]*state\s+\S/im) || has(/\[\*\]\s*-|->\s*\[\*\]/)) return "states";
+  if (has(/^[^\S\n]*(?:abstract\s+class|abstract|class|enum|annotation|object)\s+\S/im) || has(/^[^\S\n]*interface\s[^\n]*\{\s*$/im)) return "classes";
+  if (has(/^[^\S\n]*(?:usecase|component|node|artifact|package|folder|cloud|storage|rectangle|frame|card|agent|file|interface)\b[^\n]*/im) || has(/^[^\S\n]*(?:\([^()\n]+\)|\[[^\]\n]+\]\s*(?:as\b|[-.<*o]|$)|\(\)\s*\S)/m) || has(/[-.]>?[^\S\n]*(?:\([^()\n]+\)|\[[^\]\n]+\])[^\S\n]*$/m)) return "boxes";
   if (has(/<\|[-.]|[-.]\|>|\*--|--\*|\so--|--o\s/)) return "classes";
   return "sequence";
 }
@@ -78,9 +81,9 @@ export const looksLikeArchimateXml = (text: string): boolean => /<(?:[\w-]+:)?mo
 
 /** Whether a text is DBML: a table or a reference as only it writes one. */
 export const looksLikeDbml = (text: string): boolean =>
-  /^\s*Table\s+(?:"[^"\n]+"|[\p{L}\p{N}_]+)(?:\.(?:"[^"\n]+"|[\p{L}\p{N}_]+))?(?:\s+as\s+\S+)?\s*(?:\[[^\]]*\])?\s*\{/imu.test(text) && !/\bCREATE\s+TABLE\b/i.test(text);
+  /^[^\S\n]*Table\s+(?:"[^"\n]+"|[\p{L}\p{N}_]+)(?:\.(?:"[^"\n]+"|[\p{L}\p{N}_]+))?(?:\s+as\s+\S+)?\s*(?:\[[^\]]*\])?\s*\{/imu.test(text) && !/\bCREATE\s+TABLE\b/i.test(text);
 
-export const looksLikePrisma = (text: string): boolean => /^\s*(?:model|view)\s+\w+\s*\{\s*$/m.test(text) && /^\s*\w+\s+(?:String|Int|BigInt|Float|Decimal|Boolean|DateTime|Json|Bytes)\b/m.test(text);
+export const looksLikePrisma = (text: string): boolean => /^[^\S\n]*(?:model|view)\s+\w+\s*\{\s*$/m.test(text) && /^[^\S\n]*\w+\s+(?:String|Int|BigInt|Float|Decimal|Boolean|DateTime|Json|Bytes)\b/m.test(text);
 
 /** Whether text reads as a DDL script: it creates or alters a table somewhere. */
 export function looksLikeSqlDdl(text: string): boolean {
@@ -132,7 +135,7 @@ export function blocksOf(markdown: string): Block[] {
     const said = /^#{1,6}\s+(\S.*)$/.exec(row)?.[1]!.trimEnd();
     // A heading may be closed as it is opened, a space after its words.
     const words = said?.replace(/#+$/, "") ?? "";
-    if (said) heading = (/\s$/.test(words) ? words : said).trim().replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/[*_`]+/g, "").trim();
+    if (said) heading = (/\s$/.test(words) ? words : said).trim().replace(/!?\[([^\][]*)\]\([^()]*\)/g, "$1").replace(/[*_`]+/g, "").trim();
   });
   return out;
 }

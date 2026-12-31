@@ -28,7 +28,7 @@ import type { DiagramNodeData, DiagramTemplate } from "../contract/schema";
 import { isGlyphShape } from "../contract/shapes";
 import { actorKindsOf, hierarchyRowSiblings, type HierarchyAddPlace, type HierarchyNameKey, type HierarchyNextBox, type HierarchyNextEvent } from "./HierarchyCanvas";
 import { isMac } from "./keys";
-import { kindDef, registryValidateOptions, type ResolvedRegistry } from "./registry-types";
+import { kindDef, documentOptions, type ResolvedRegistry } from "./registry-types";
 import { modeLayoutOptions, type StudioMode } from "./theme";
 
 /** What the editor lends the hierarchy's building. */
@@ -593,10 +593,10 @@ export function useHierarchyBuilding(host: HierarchyBuildingHost) {
       if (readOnly) return;
       const current = templateRef.current;
       const under = underId && current.nodes.some((n) => n.id === underId) ? underId : null;
-      const fragment = text ? parseFragment(text, registryValidateOptions(registry)) : hostRef.current.localClipboard.current;
+      const fragment = text ? parseFragment(text, documentOptions(registry)) : hostRef.current.localClipboard.current;
       const level = under ? (current.nodes.find((n) => n.id === under)?.parentId ?? null) : focus();
       if (fragment?.nodes.length) {
-        const pasted = pasteFragment(current, fragment, { ...registryValidateOptions(registry), offset: 0 });
+        const pasted = pasteFragment(current, fragment, { ...documentOptions(registry), offset: 0 });
         const fresh = new Set(pasted.newNodeIds);
         const roots = pasted.newNodeIds.filter((id) => {
           const parent = pasted.template.nodes.find((n) => n.id === id)?.parentId;

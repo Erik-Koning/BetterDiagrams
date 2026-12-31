@@ -97,6 +97,16 @@ describe("write_better_diagram", () => {
     expect(on("docs/new/shop.json").nodes).toHaveLength(2);
   });
 
+  it("puts no new file where programs keep their settings, and goes on with a diagram that is in such a place", async () => {
+    const call = session();
+    for (const file of [".claude/settings.json", ".mcp.json", "docs/.vscode/tasks.json"]) {
+      await expect(call("write_better_diagram", { file, diagram: { ...shop(), hooks: {} } })).rejects.toThrow("hidden");
+    }
+    mkdirSync(join(root, ".github"));
+    put(".github/shop.json", placed());
+    expect(await call("read_better_diagram", { file: ".github/shop.json" })).toContain("api");
+  });
+
   it("writes over a diagram only as it was last read", async () => {
     put("docs/shop.json", placed());
     const call = session();

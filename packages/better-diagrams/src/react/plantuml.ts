@@ -25,12 +25,12 @@ type Seen = ReturnType<typeof visibleElements>;
 const KEYWORDS: ReadonlySet<string> = /* @__PURE__ */ new Set(["end", "start", "stop", "if", "else", "note", "title", "legend", "header", "footer", "class", "interface", "enum", "abstract", "object", "entity", "state", "actor", "usecase", "component", "node", "database", "queue", "package", "rectangle", "folder", "frame", "cloud", "artifact", "together", "hide", "show", "skinparam", "left", "right", "top", "bottom", "as", "scale", "remove", "set", "extends", "implements"]);
 
 /** A name in quotes: the lines of one are kept, and it has no quote in it. */
-const named = (text: string) => `"${slashed(String(text).trim()).replace(/"/g, "'").replace(/\s*\n\s*/g, "\\n")}"`;
+const named = (text: string) => `"${slashed(String(text).trim()).replace(/"/g, "'").replace(/\s*[\r\n]\s*/g, "\\n")}"`;
 /** What follows a colon runs to the end of the line. */
 const said = (text: string) => slashed(oneLine(text));
 const titled = (template: DiagramTemplate) => (typeof template.meta?.title === "string" && oneLine(template.meta.title) ? [`title ${said(template.meta.title)}`] : []);
 const noteText = (n: DiagramNode) => [n.label, n.description].filter((s) => s?.trim()).join("\n");
-const noteWords = (n: DiagramNode) => slashed(noteText(n).trim()).replace(/\s*\n\s*/g, "\\n");
+const noteWords = (n: DiagramNode) => slashed(noteText(n).trim()).replace(/\s*[\r\n]\s*/g, "\\n");
 
 /** Each note, beside what it is tied to; one that is tied to nothing stands on its own. */
 function notesOf(boxes: readonly DiagramNode[], edges: readonly DiagramEdge[], alias: (id: string) => string): string[] {

@@ -24,11 +24,11 @@ export { registry };
  * Registry-aware, like the folder import in App.jsx: a plain
  * `validateTemplate` knows only the built-in kinds and rewrites every other
  * one to "service", so a data model read back from localStorage or a
- * template file would lose its entities before the studio ever saw it. The
- * studio's own options, so nothing it keeps (an icon of the app's, a region
- * folded away) is lost on the way to it.
+ * template file would lose its entities before the studio ever saw it. With
+ * `keepUnknown`, as the studio has it, so nothing it keeps (another app's
+ * kind, a region folded away) is lost on the way to it.
  */
-export const VALIDATE = registryValidateOptions(createRegistry(registry));
+export const VALIDATE = { ...registryValidateOptions(createRegistry(registry)), keepUnknown: true };
 
 /** Which editor a document read from a file belongs in — as the disk store's listing says. */
 export const kindOf = (doc) => (Array.isArray(doc?.participants) ? "sequence" : "architecture");

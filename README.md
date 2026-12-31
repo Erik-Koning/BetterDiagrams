@@ -2553,14 +2553,14 @@ the model can emit it too. `example/src/extensions.js` demonstrates all of it.
 
 Validating the same documents anywhere else — a server, a pipeline, a test — needs the same
 vocabulary, or a custom kind is "repaired" into a `service` and a custom container loses its frame
-styling. `registryValidateOptions(createRegistry(extensions))` is the options object the editor
-itself validates with; pass it to `validateTemplate`, `validateTemplateReport` or
-`diagramJsonSchema`.
+styling. `registryValidateOptions(createRegistry(extensions))` is the options object with all of it;
+pass it to `validateTemplate`, `validateTemplateReport` or `diagramJsonSchema`. A kind it doesn't have
+is reported and becomes a `service`.
 
 **A kind nobody registered is kept.** The editor draws it as a plain card under its own name (a
 frame, where the document uses it as one) and saves it as it was written; Checks lists it, with a
-fix when it is a known kind misspelt. `validateTemplate(doc, { keepUnknown: true })` reads the same
-way, and `ownVocabulary(doc)` says which words those are. Without `keepUnknown`, as for a model's
+fix when it is a known kind misspelt. `validateTemplate(doc, { ...options, keepUnknown: true })` reads
+the same way, for a program that opens and saves such documents, and `ownVocabulary(doc)` says which words those are. Without `keepUnknown`, as for a model's
 reply, an unknown kind still becomes a `service`.
 
 ### Host hooks: rules, menus, marks and fields

@@ -9,6 +9,7 @@
  * attribute order or namespace prefixes behind our back, which is what keeps
  * the same document exporting the same file.
  */
+import { sayable } from "../contract/xml-text";
 import { parseColorText } from "../react/color-format";
 
 // ─── Units ───────────────────────────────────────────────────────────────────
@@ -42,8 +43,7 @@ export function angle(degrees: number): number {
  * node's name would make PowerPoint refuse the whole slide.
  */
 export function esc(text: string): string {
-  return String(text)
-    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f￾￿]|[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g, "")
+  return sayable(String(text))
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")

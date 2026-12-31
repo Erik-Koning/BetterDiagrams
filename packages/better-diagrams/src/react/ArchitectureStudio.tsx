@@ -342,7 +342,7 @@ import { exportMenuRows } from "./export-menu";
 import { ExportStatesModal, type ExportStatesChoice } from "./ExportStatesModal";
 import { runStateExport, type StateExportFormat } from "./state-export";
 import type { ExportResult, RegistryExtensions, ResolvedRegistry } from "./registry-types";
-import { NothingToExport, everyRelation, iconArt, kindDef, knowsKind, providerDef, registryValidateOptions, relationDef, zoneInk } from "./registry-types";
+import { NothingToExport, everyRelation, iconArt, kindDef, knowsKind, providerDef, documentOptions, relationDef, zoneInk } from "./registry-types";
 import { loadIconImages } from "./svg-icon";
 import { relationDressing, relationTurned, sidesMeant } from "../contract/relations";
 import { methodRelationFor, methodsNamedIn, referencedMethods } from "../contract/methods";
@@ -1601,7 +1601,7 @@ function StudioInner({
     () =>
       settleRoadmap(
         layoutIfUnpositioned(
-          validateTemplate(value ?? defaultValue ?? EMPTY_TEMPLATE, registryValidateOptions(registry)),
+          validateTemplate(value ?? defaultValue ?? EMPTY_TEMPLATE, documentOptions(registry)),
           modeLayoutOptions(studioMode),
         ),
         { containerKinds: registry.containerKinds },
@@ -2414,13 +2414,13 @@ function StudioInner({
       if (focus && drawnForReader(n)) return assignZonesByGeometry(shownFrom(n) ?? baseRef.current, { containerKinds: registry.containerKinds });
       const lifted = focus
         ? liftScopedReactFlow(n, e, focus, {
-            ...registryValidateOptions(registry),
+            ...documentOptions(registry),
             meta: meta.current,
             base: shownFrom(n) ?? baseRef.current,
             includeHidden: rfIncludesHiddenRef.current,
           })
         : fromReactFlow(n, e, {
-            ...registryValidateOptions(registry),
+            ...documentOptions(registry),
             meta: meta.current,
             base: baseRef.current,
             allNodesPresent: rfIncludesHiddenRef.current,
@@ -2673,7 +2673,7 @@ function StudioInner({
         return null;
       }
       if (!answer || answer === true || answer === next) return next;
-      return settleRoadmap(validateTemplate(answer, registryValidateOptions(registry)), {
+      return settleRoadmap(validateTemplate(answer, documentOptions(registry)), {
         containerKinds: registry.containerKinds,
       });
     },
@@ -2773,7 +2773,7 @@ function StudioInner({
             ...(focus ? { frames: { drill: focus } } : {}),
           });
           if (rerouted !== lifted) {
-            const next = validateTemplate(rerouted, registryValidateOptions(registry));
+            const next = validateTemplate(rerouted, documentOptions(registry));
             const rf = materializeTemplate(next);
             commit(rf.nodes, rf.edges, next, coalesce);
             return;
@@ -2829,7 +2829,7 @@ function StudioInner({
     // a no-op on what this editor emitted, a re-lay of an edit made elsewhere.
     const validated = settleRoadmap(
       layoutIfUnpositioned(
-        validateTemplate(value, registryValidateOptions(registry)),
+        validateTemplate(value, documentOptions(registry)),
         modeLayoutOptions(studioModeRef.current),
       ),
       { containerKinds: registry.containerKinds },
@@ -2925,7 +2925,7 @@ function StudioInner({
     const doc = newlyFolded
       ? validateTemplate(
           { ...template, settings: { ...template.settings, groupContents: "show" } },
-          registryValidateOptions(registry),
+          documentOptions(registry),
         )
       : template;
     const next = materializeTemplate(doc);
@@ -3009,7 +3009,7 @@ function StudioInner({
       // membership right and coordinates approximately right, so move the node
       // to match its declared zone rather than dropping the membership.
       const opts = { containerKinds: registry.containerKinds };
-      const inZones = snapNodesIntoZones(validateTemplate(incoming, registryValidateOptions(registry)), opts);
+      const inZones = snapNodesIntoZones(validateTemplate(incoming, documentOptions(registry)), opts);
       const validated = askHost(settleRoadmap(roomForTrees(baseRef.current, inZones, opts), opts));
       if (validated === null) return false;
       const next = materializeTemplate(validated, select);
@@ -3304,7 +3304,7 @@ function StudioInner({
         if (text) {
           // With the registry, or an extension kind pasted from another tab
           // is coerced back to a plain "service".
-          source = parseFragment(text, registryValidateOptions(registry));
+          source = parseFragment(text, documentOptions(registry));
           // Mermaid, a schema, a page with diagrams in it: asked before a list, which much of that would read as.
           const other = source ? null : otherFormat(text);
           if (other) return void (await pasteOther(text, other.label));
@@ -3337,7 +3337,7 @@ function StudioInner({
       // Pasting while drilled in pastes INTO the level: fragment roots become
       // children of the focus (their nested structure comes along untouched).
       const { template: next, newNodeIds, newZoneIds } = pasteFragment(templateRef.current, source, {
-        ...registryValidateOptions(registry),
+        ...documentOptions(registry),
         offset: PASTE_OFFSET * ++pasteStep.current,
         into: rfFocusRef.current,
         under,
@@ -3372,7 +3372,7 @@ function StudioInner({
     // selected zone duplicates as a subject: the region, its members, and
     // their connections.
     const { template: next, newNodeIds } = duplicateWithConnections(templateRef.current, ids, {
-      ...registryValidateOptions(registry),
+      ...documentOptions(registry),
       offset: PASTE_OFFSET,
       zones: zoneIds,
       into: rfFocusRef.current,
@@ -4555,7 +4555,7 @@ function StudioInner({
         // render in the diff overlay, and the origin pile-up is not a layout.
         setCompareTemplate(
           layoutIfUnpositioned(
-            validateTemplate(raw, registryValidateOptions(registry)),
+            validateTemplate(raw, documentOptions(registry)),
             modeLayoutOptions(studioMode),
           ),
         );
@@ -6166,7 +6166,7 @@ function StudioInner({
           { nodes: nodeIds, edges: edgeIds, zones: zoneIds },
           { pointKinds: registry.pointKinds },
         ),
-        registryValidateOptions(registry),
+        documentOptions(registry),
       );
       const was = templateRef.current;
       const rf = materializeTemplate(next);
@@ -6510,7 +6510,7 @@ function StudioInner({
     if (!ids.length) return false;
     // offset 0 — the clone is placed by its recorded origin, not nudged.
     const { template: next, idMap } = duplicateWithConnections(templateRef.current, ids, {
-      ...registryValidateOptions(registry),
+      ...documentOptions(registry),
       offset: 0,
       into: rfFocusRef.current,
     });
@@ -6992,7 +6992,7 @@ function StudioInner({
         queueMicrotask(() => {
           const lifted = deriveTemplate(flow.getNodes() as Node[], flow.getEdges() as Edge[]);
           const put = [...besideMoves].reduce((doc, [id, box]) => dropOnLevel(doc, focus, id, box, { containerKinds: registry.containerKinds, includeHidden: rfIncludesHiddenRef.current }), lifted);
-          const next = validateTemplate(put, registryValidateOptions(registry));
+          const next = validateTemplate(put, documentOptions(registry));
           const rf = materializeTemplate(next);
           commit(rf.nodes, rf.edges, next, dragKey);
         });
@@ -8060,7 +8060,7 @@ function StudioInner({
       options: StudioUpdateOptions = {},
     ): { applied: boolean; report: ValidationReport } => {
       const next = typeof edit === "function" ? edit(templateRef.current) : edit;
-      const report = validateTemplateReport(next, registryValidateOptions(registry));
+      const report = validateTemplateReport(next, documentOptions(registry));
       const applied = applyTemplate(layoutIfUnpositioned(report.template, modeLayoutOptions(studioModeRef.current)), {
         fit: options.fit ?? false,
       });
@@ -8536,7 +8536,7 @@ function StudioInner({
               edges: fragment.edges,
               meta: subject.meta,
             },
-            registryValidateOptions(registry),
+            documentOptions(registry),
           );
         }
       }
@@ -8769,7 +8769,7 @@ function StudioInner({
           ];
           const applied = records.filter(Boolean).length;
           const unmatched = records.length - applied;
-          applyTemplate(mergeTemplate(current, pres, registryValidateOptions(registry)), { fit: false });
+          applyTemplate(mergeTemplate(current, pres, documentOptions(registry)), { fit: false });
           setError("");
           // A layout exported from a DIFFERENT diagram merges nothing; the
           // counts are what stop that reading as success.
@@ -8782,12 +8782,12 @@ function StudioInner({
         // Accept both our template shape and a raw React Flow export.
         const isReactFlow = Array.isArray(raw?.nodes) && raw.nodes[0] && "position" in raw.nodes[0];
         const incoming: DiagramTemplate = isReactFlow
-          ? fromReactFlow(raw.nodes, raw.edges ?? [], registryValidateOptions(registry))
+          ? fromReactFlow(raw.nodes, raw.edges ?? [], documentOptions(registry))
           : raw;
         // A content doc (or any never-placed JSON) lays itself out, exactly
         // like the welcome modal's paste path.
         placeNew(
-          validateTemplate(incoming, registryValidateOptions(registry)),
+          validateTemplate(incoming, documentOptions(registry)),
           (doc) =>
             landRef.current(
               doc,
@@ -8857,7 +8857,7 @@ function StudioInner({
         return;
       }
       try {
-        const result = importFolder(files, { validate: registryValidateOptions(registry) });
+        const result = importFolder(files, { validate: documentOptions(registry) });
         // An empty result is a wrong folder, not an empty diagram: replacing
         // the canvas with nothing would be the loudest possible answer to
         // the quietest mistake.
@@ -8923,7 +8923,7 @@ function StudioInner({
     showToast,
     setNotes: setImportNotes,
     arrange: () => modeLayoutOptions(studioModeRef.current),
-    validate: registryValidateOptions(registry),
+    validate: documentOptions(registry),
     place: (doc, options) =>
       new Promise((resolve, reject) => {
         if (!placedNowhere(doc)) return resolve(doc);
@@ -9228,7 +9228,7 @@ function StudioInner({
   );
 
   const parseWelcomeJson = useCallback(
-    (text: string) => readArchitectureText(text, registryValidateOptions(registry)),
+    (text: string) => readArchitectureText(text, documentOptions(registry)),
     [registry],
   );
 
@@ -9382,7 +9382,7 @@ function StudioInner({
                     nodes: [{ id: "task-1", label: "First task", kind: TASK_KIND, x: 80, y: 80 }],
                     edges: [],
                   },
-                  registryValidateOptions(registry),
+                  documentOptions(registry),
                 ),
               }
             : {}),
@@ -9414,7 +9414,7 @@ function StudioInner({
       signal: AbortSignal,
     ) => {
       if (!generate) throw new Error("No generator");
-      const rOpts = registryValidateOptions(registry);
+      const rOpts = documentOptions(registry);
       const split = mode === "refine" ? splitTemplate(templateRef.current, rOpts) : null;
       // While drilled in, refine works INSIDE the focused component — the
       // whole content doc still travels (ids stay stable), the model is

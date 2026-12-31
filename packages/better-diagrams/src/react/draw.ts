@@ -763,6 +763,7 @@ import { BRIEF_ICON, BRIEF_NAME_SIZE, BRIEF_NOTE_SIZE, briefParts } from "../con
 import { gatedWork } from "../contract/gates";
 import { metricText } from "../contract/metric";
 import { defaultFrameOutline, frameKeyword } from "../contract/open-frames";
+import { sayable } from "../contract/xml-text";
 import { CAPTION_FONT, CAPTION_GAP, CAPTION_PITCH, CAPTION_SIDE_GAP, ICON_SHAPE_FILL, captionLines, cubeDepth, documentWave, isDiamondShape, isGlyphShape, isIconShape, laneBandRect, laneRuns, octagonCut, parallelogramSkew, pipeEndRadius } from "../contract/shapes";
 import { captionSides } from "../contract/captions";
 
@@ -4019,7 +4020,7 @@ export function drawToCanvas(ctx: CanvasRenderingContext2D, cmds: DrawCmd[]): vo
  * into an HTML page other people open.
  */
 const esc = (s: string) =>
-  s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  sayable(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 export function drawToSvg(cmds: DrawCmd[], opts: { gridId?: string } = {}): string {
   // Several SVGs inlined into ONE page (the multi-view HTML export) must not

@@ -108,7 +108,7 @@ function renderTemplateToMermaidEr(template: DiagramTemplate, safe: (id: string)
         ...(field.unique ? ["UK"] : []),
       ];
       const key = roles.length ? ` ${roles.join(", ")}` : "";
-      const notes = [...(field.required ? ["required"] : []), ...(field.derived ? ["derived"] : []), ...(field.tags ?? []), ...(field.description ? [oneLine(field.description).replace(/"/g, "'")] : [])];
+      const notes = [...(field.required ? ["required"] : []), ...(field.derived ? ["derived"] : []), ...[...(field.tags ?? []), ...(field.description ? [field.description] : [])].map((said) => oneLine(said).replace(/"/g, "'"))];
       const note = notes.length ? ` "${notes.join(", ")}"` : "";
       lines.push(`    ${token(field.type || "string")} ${token(field.name) || "column"}${key}${note}`);
     }
