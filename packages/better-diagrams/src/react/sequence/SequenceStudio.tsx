@@ -284,6 +284,8 @@ export interface SequenceStudioProps {
   readOnly?: boolean;
   /** Design tokens: one theme, or one per scheme — same contract as the architecture editor. */
   theme?: ThemeInput;
+  /** What pictures are drawn in, when that isn't what the editor wears — same contract as the architecture editor. */
+  exportTheme?: ThemeInput;
   /** The host's light or dark, or `"system"` — same contract as the architecture editor. */
   colorScheme?: ColorSchemeSetting;
   /**
@@ -457,6 +459,7 @@ function SequenceInner({
   onAiModelChange,
   readOnly = false,
   theme: themeInput,
+  exportTheme: exportThemeInput,
   colorScheme,
   controls,
   mode,
@@ -490,6 +493,7 @@ function SequenceInner({
   // The theme to draw with, and which controls this host shows — as in the
   // architecture editor.
   const theme = useResolvedTheme(themeInput, colorScheme);
+  const pictureTheme = useResolvedTheme(exportThemeInput ?? themeInput, colorScheme);
   const decidedControls = resolveControls(controls);
   const controlsKey = STUDIO_CONTROLS.map((key) => (decidedControls[key] ? "1" : "0")).join("");
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -2027,7 +2031,7 @@ function SequenceInner({
 
   // Worked out when a picture is made, inside the editor: a host's `var()`
   // follows its own container, as it stands at that moment.
-  const exportPalette = useCallback(() => paletteFromTheme(theme, rootRef.current ?? undefined), [theme]);
+  const exportPalette = useCallback(() => paletteFromTheme(pictureTheme, rootRef.current ?? undefined), [pictureTheme]);
   /**
    * Run one exporter on what the screen shows and hand back what it made —
    * the menu's export and the `ref`'s `exportAs` are both this. Throws what

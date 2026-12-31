@@ -21,9 +21,9 @@
  * never exports a deck never ships it.
  */
 import { boundaryMapIds, scopedView } from "../contract/scope";
-import { levelCardSide } from "../contract/boundary-views";
+import { levelScenerySide } from "../contract/boundary-views";
 import { cardParentIdsOf, levelResolver } from "../contract/layout-frames";
-import { GHOST_NODE_PREFIX, BOUNDARY_NODE_PREFIX, type DiagramTemplate } from "../contract/schema";
+import { GHOST_NODE_PREFIX, BOUNDARY_NODE_PREFIX, type DiagramTemplate, type ViewNode } from "../contract/schema";
 import type { SequenceTemplate } from "../contract/sequence";
 import type { StyleRule } from "../contract/style-rules";
 import { listThreats, threatName, threatState, THREAT_OPEN_COLOR, THREAT_SETTLED_COLOR, type ThreatEntry } from "../contract/threats";
@@ -250,7 +250,7 @@ export function buildDeck(
     const links = new Map<string, SlideLink>();
     for (const { node } of picture.geometry.nodes) {
       const id = node.id;
-      if (levelCardSide(id)) continue;
+      if (levelScenerySide(id)) continue;
       if (id.startsWith(BOUNDARY_NODE_PREFIX)) {
         // The frame of a drill level: back to the level it sits on.
         const parentSlide = slideOf.get(level.path.length ? level.path[level.path.length - 1]! : null);
@@ -289,6 +289,11 @@ export function buildDeck(
     const boxes = picture.geometry.nodes
       .filter(({ node }) => !node.id.startsWith(GHOST_NODE_PREFIX) && !node.id.startsWith(BOUNDARY_NODE_PREFIX))
       .map(({ node }) => ({ name: node.label.trim() || node.id, description: node.description }));
+    // A crowded side's name for the rest says there how many, and here who.
+    for (const { node } of picture.geometry.nodes) {
+      const { more } = node as ViewNode;
+      if (more?.names.length) boxes.push({ name: `${node.label.charAt(0).toUpperCase()}${node.label.slice(1)}`, description: more.names.join(", ") });
+    }
     return { ...slide, focus: level.focus, number: i + first, notes: levelNotes(own, boxes) };
   });
 

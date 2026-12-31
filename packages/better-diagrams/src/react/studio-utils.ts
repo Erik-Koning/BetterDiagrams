@@ -22,7 +22,7 @@ import {
   type DiagramTemplate,
   type GroupContents,
 } from "../contract/schema";
-import { levelCardSide } from "../contract/boundary-views";
+import { levelCardSide, levelMoreSide, levelScenerySide } from "../contract/boundary-views";
 import { isChartKind } from "../contract/charts";
 import { hasTrees, isBranch, isTopicKind, topicsOf, treesOf } from "../contract/trees";
 import { topTopics } from "../contract/tree-edit";
@@ -174,7 +174,7 @@ export function pruneFocusStack(doc: DiagramTemplate, stack: readonly string[]):
  * later it is read (`shownFrom`).
  *
  * A side's card (`levelCardSide`) is a backdrop: a press on it lands on the
- * canvas, as one beside it would.
+ * canvas, as one beside it would. The name for the rest of a side is a button.
  *
  * A line that stands for several says so (`bundle`): the rest are lines of the
  * document, `own`, and are edited here as themselves. Each derived line is read
@@ -194,7 +194,9 @@ export function decorateLevel(
         ? n
         : levelCardSide(n.id)
           ? { ...n, selectable: false, draggable: false, connectable: false, focusable: false, style: { ...n.style, pointerEvents: "none" } }
-          : { ...n, selectable: false, draggable: false, data: { ...n.data, shownFrom: doc, ...(viewed ? { viewed } : {}) } },
+          : levelMoreSide(n.id)
+            ? { ...n, selectable: false, draggable: false, connectable: false, focusable: false, style: { ...n.style, pointerEvents: "all" } }
+            : { ...n, selectable: false, draggable: false, data: { ...n.data, shownFrom: doc, ...(viewed ? { viewed } : {}) } },
     ),
     edges: canvas.edges.map((line) => {
       if (!isGhostEdgeId(line.id)) return line;
@@ -202,7 +204,7 @@ export function decorateLevel(
       if (own.has(e.id)) return e;
       const bundle = { ...e, data: { ...e.data, bundle: true } };
       // A card's arrow is a side's, and no line of the document's at all.
-      return levelCardSide(e.source) || levelCardSide(e.target) ? { ...bundle, selectable: false, focusable: false, className: "as-edge--side" } : bundle;
+      return levelScenerySide(e.source) || levelScenerySide(e.target) ? { ...bundle, selectable: false, focusable: false, className: "as-edge--side" } : bundle;
     }),
   };
 }

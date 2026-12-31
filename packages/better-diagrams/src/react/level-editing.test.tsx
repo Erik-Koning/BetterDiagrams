@@ -361,6 +361,34 @@ describe("the ways to see a boundary map", () => {
     expect(latest().meta?.views).toBeUndefined();
   });
 
+  it("folds the rest of a crowded side, and opens it when it is pressed or something in it is wanted", async () => {
+    const feeds = Array.from({ length: 30 }, (_, i) => node(`f${i}`, "service", `Feed ${i}`, 0, 0, { parentId: "orders", outside: "left" }));
+    const doc = validateTemplate({ ...DOC, settings: { ...DOC.settings, boundaryView: "focus" }, nodes: [...DOC.nodes, ...feeds], edges: [...DOC.edges, ...feeds.map((f, i) => ({ id: `fe${i}`, source: f.id, target: "cart", label: "" }))] });
+    const { into, side, container, shown, onChange, latest } = open({ defaultValue: doc });
+    await into("orders");
+    const rest = () => container.querySelector<HTMLButtonElement>(".as-brief--more")!;
+    await waitFor(() => expect(rest()?.textContent).toContain("and 8 more"));
+    expect(shown("f29")).toBeNull();
+    fireEvent.click(rest());
+    await waitFor(() => expect(shown("f29")).toBeTruthy());
+    expect(rest().textContent).toBe("show fewer");
+    fireEvent.click(rest());
+    await waitFor(() => expect(shown("f29")).toBeNull());
+    expect(onChange).not.toHaveBeenCalled();
+    // ⌘A takes nothing that can't be seen.
+    fireEvent.keyDown(window, { key: "a", metaKey: true });
+    fireEvent.keyDown(window, { key: "Delete" });
+    await waitFor(() => expect(latest()?.nodes.some((n) => n.id === "f0")).toBe(false));
+    // Seven of the thirty; the eighth of the rest is a neighbour from the level above.
+    expect(latest().nodes.filter((n) => n.outside)).toHaveLength(7);
+    fireEvent.keyDown(window, { key: "z", metaKey: true });
+    await waitFor(() => expect(latest().nodes.filter((n) => n.outside)).toHaveLength(30));
+    await waitFor(() => expect(rest()?.textContent).toContain("and 8 more"));
+    await side("Add a source", "New source");
+    await waitFor(() => expect(shown(latest().nodes.at(-1)!.id)).toBeTruthy());
+    expect(rest().textContent).toBe("show fewer");
+  });
+
   it("never selects a side's card or its arrow", async () => {
     const { into, container, shown } = open({ defaultValue: validateTemplate({ ...DOC, settings: { ...DOC.settings, boundaryView: "summary" } }) });
     await into("orders");

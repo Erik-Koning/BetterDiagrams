@@ -26,6 +26,13 @@ describe("drawDiagram", () => {
     expect(picture.notes).toEqual([]);
   });
 
+  it("says who a crowded side of a level stands for", () => {
+    const sources = Array.from({ length: 26 }, (_, i) => box(`s${i}`, { x: 0, y: i * 100 }));
+    const text = doc([box("a", { x: 500, y: 0 }), box("in", { parentId: "a" }), ...sources], sources.map((s, i) => ({ id: `e${i}`, source: s.id, target: "in" })), { settings: { boundaryView: "focus" } });
+    const { notes } = draw(text, { level: "a" });
+    expect(notes.join("\n")).toContain('"and 3 more" on the left stands for Box s23, Box s24, Box s25.');
+  });
+
   it("lays out a file with no positions first, and says so", () => {
     const picture = draw(doc([box("a"), box("b")], [{ id: "e", source: "a", target: "b" }]));
     expect(nameAt(picture, "Box a")).not.toEqual(nameAt(picture, "Box b"));

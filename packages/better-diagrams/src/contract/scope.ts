@@ -91,6 +91,8 @@ export interface ScopedViewOptions {
   view?: ViewRecord;
   /** How to show what is round the frame. Defaults to `template.settings.boundaryView`. */
   boundaryView?: BoundaryView;
+  /** Seen compact, the sides on which everything is shown, however much there is. A crowded one folds what is least joined. */
+  opened?: readonly LevelSide[];
   /** Whether what the box is joined to on the level above stands round it here. Defaults to `template.settings.inferBoundary`. */
   inferBoundary?: boolean;
   /**
@@ -594,13 +596,13 @@ export function scopedView(
   // the frame goes and how it is drawn. ──
   const seen = opts.boundaryView ?? t.settings?.boundaryView ?? "map";
   if (seen !== "map" && beside.length) {
-    const other = seen === "focus" ? focusView(round, { containerKinds: opts.containerKinds }) : summaryView(round);
+    const other = seen === "focus" ? focusView(round, { containerKinds: opts.containerKinds, opened: opts.opened }) : summaryView(round);
     frame = other.frame;
     const put = <T extends ViewNode>(n: T): T => {
       const place = other.at.get(n.id);
       if (!place) return n;
       const { collapsed: _collapsed, ...rest } = n;
-      return { ...rest, x: Math.round(place.x), y: Math.round(place.y), w: Math.round(place.w), h: Math.round(place.h), brief: place.brief } as T;
+      return { ...rest, x: Math.round(place.x), y: Math.round(place.y), w: Math.round(place.w), h: Math.round(place.h), brief: place.brief, ...(place.folded ? { folded: true } : {}) } as T;
     };
     return level([...other.cards, ...emittedChildren.map(put), ...ghostNodes.map(put)], other.edges);
   }

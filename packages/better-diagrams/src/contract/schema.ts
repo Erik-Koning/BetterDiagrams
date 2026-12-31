@@ -4244,15 +4244,21 @@ export const isGhostEdgeId = (id: string) => id.startsWith(GHOST_EDGE_PREFIX);
 
 /**
  * What a level's view says of how to draw a node, beyond the node itself: as an
- * icon and a name (`brief`), or as the card a side's neighbours are listed on
- * (`card`). Worked out with the view and never part of a document: validation
- * drops it.
+ * icon and a name (`brief`), as the card a side's neighbours are listed on
+ * (`card`), or not at all, one name standing for it and others (`folded`, `more`).
+ * Worked out with the view and never part of a document: validation drops it.
  */
-export type ViewNode = DiagramNode & { brief?: NodeBrief; card?: LevelCard; /** What a method numbers it: see `methodNumbers`. */ number?: string; /** Its place in a mind map or a fishbone. */ topic?: TopicLook };
+export type ViewNode = DiagramNode & { brief?: NodeBrief; card?: LevelCard; folded?: true; more?: LevelMore; /** What a method numbers it: see `methodNumbers`. */ number?: string; /** Its place in a mind map or a fishbone. */ topic?: TopicLook };
 /** A card listing what stands on one side of a level's frame. */
 export interface LevelCard {
   /** How many it lists. */
   count: number;
+}
+/** What one name at the end of a crowded side stands for. */
+export interface LevelMore {
+  side: LevelSide;
+  /** The names of the ones it stands for. None where the side has been opened, and this shuts it again. */
+  names: string[];
 }
 /**
  * What a level's view keeps quiet about a line: "words", which its neighbour
@@ -4288,12 +4294,15 @@ export interface Visibility {
  * excludes that zone's active provider. Hiding cascades through `parentId` —
  * hiding a group must hide everything nested inside it, or orphaned children
  * would float over the canvas. Edges hide with either endpoint.
+ *
+ * On a level's view, what a crowded side folds (`ViewNode.folded`) isn't drawn either.
  */
 export function visibleElements(template: DiagramTemplate): Visibility {
   const zoneById = new Map((template.zones ?? []).map((z) => [z.id, z]));
 
   const hidden = new Set<string>();
   for (const node of template.nodes) {
+    if ((node as ViewNode).folded) hidden.add(node.id);
     if (!node.zoneId || !node.providers?.length) continue;
     const zone = zoneById.get(node.zoneId);
     if (!zone) continue;
@@ -5064,6 +5073,7 @@ export type DiagramNodeData = {
   /** Drawn as an icon and a name, or as a side's card, by a level's view: see `ViewNode`. */
   brief?: NodeBrief;
   card?: LevelCard;
+  more?: LevelMore;
   providers?: string[];
   tags?: string[];
   url?: string;
@@ -5230,6 +5240,8 @@ export type DiagramEdgeData = {
 };
 
 export type RFNode = {
+  /** On the canvas and not drawn: what a level's view folds. */
+  hidden?: boolean;
   id: string;
   type: string;
   data: DiagramNodeData;
@@ -5244,6 +5256,8 @@ export type RFNode = {
 };
 
 export type RFEdge = {
+  /** On the canvas and not drawn: what a level's view folds. */
+  hidden?: boolean;
   id: string;
   source: string;
   target: string;
@@ -5509,8 +5523,12 @@ export function toReactFlow(
   const chipped = (n: DiagramNode) => (n.collapsed === true && !isTopicKind(n.kind)) || folded.has(n.id);
   const looks = treeLooks(t.nodes, t.edges);
 
+  // What a crowded side of a level folds is on the canvas and not drawn there,
+  // or an edit of the level would read as having deleted it.
+  const away = new Set(t.nodes.filter((n) => (n as ViewNode).folded).map((n) => n.id));
+
   const rendered = [...t.nodes]
-    .filter((n) => !collapseHidden.has(n.id) && (!visible || showHidden || visible.nodes.has(n.id)))
+    .filter((n) => !collapseHidden.has(n.id) && (!visible || showHidden || visible.nodes.has(n.id) || away.has(n.id)))
     .sort((a, b) => depthOf(a, byId) - depthOf(b, byId));
 
   // The overlap stack, over the leaf band only: a card dropped on another card
@@ -5533,8 +5551,8 @@ export function toReactFlow(
   const diagramNodes: RFNode[] = rendered
     .map((n) => {
       const depth = depthOf(n, byId);
-      const ghost = !!visible && !visible.nodes.has(n.id);
-      const { brief, card } = n as ViewNode;
+      const ghost = !!visible && !visible.nodes.has(n.id) && !away.has(n.id);
+      const { brief, card, more } = n as ViewNode;
       // An icon and a name is drawn the same whatever it is of.
       const isContainer = !brief && containers.has(n.kind as string);
       const type = isContainer
@@ -5542,7 +5560,9 @@ export function toReactFlow(
           ? "levelcard"
           : "group"
         : brief
-          ? "brief"
+          ? more
+            ? "levelmore"
+            : "brief"
           : annotations.has(n.kind as string)
             ? "annotation"
             : points.has(n.kind as string)
@@ -5567,6 +5587,7 @@ export function toReactFlow(
           ...(n.outside ? { outside: n.outside } : {}),
           ...(brief ? { brief } : {}),
           ...(card ? { card } : {}),
+          ...(more ? { more } : {}),
           ...(n.providers?.length ? { providers: n.providers } : {}),
           ...(n.tags?.length ? { tags: n.tags } : {}),
           ...(n.url ? { url: n.url } : {}),
@@ -5621,6 +5642,7 @@ export function toReactFlow(
             : // What sits on a box's edge is drawn over the box, whichever of the two is written first.
               LEAF_Z_INDEX + (levels.get(n.id) ?? 0) * STACK_BAND + depth + (n.attached ? 1 : 0),
         ...(n.locked ? { draggable: false } : {}),
+        ...(away.has(n.id) ? { hidden: true } : {}),
         // An OPEN container is dragged by its label bar, exactly as a zone is.
         // With the whole frame as the drag surface there was no empty canvas
         // inside a group to start a rubber band from, so its children could
@@ -5651,7 +5673,7 @@ export function toReactFlow(
       : showHidden
         ? renderedNodeIds.has(visibleAnchor(e.source, byId, collapseHidden)) &&
           renderedNodeIds.has(visibleAnchor(e.target, byId, collapseHidden))
-        : visible.edges.has(e.id),
+        : visible.edges.has(e.id) || away.has(e.source) || away.has(e.target),
   );
   // Edges into a collapsed group attach to its chip instead of vanishing —
   // the chip must still show what the hidden contents talk to. Asked of the
@@ -5681,6 +5703,7 @@ export function toReactFlow(
             strokeDasharray: EDGE_DASH[e.style].join(" ") || undefined,
             strokeWidth: 1.8,
           },
+          ...(away.has(source) || away.has(target) ? { hidden: true } : {}),
         },
       ];
     });

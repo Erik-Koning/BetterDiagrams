@@ -466,6 +466,16 @@ describe("what is on the slides", () => {
     expect(summary.named("CRM: name")!.textContent).toBe("CRM");
   });
 
+  it("names in a slide's notes who a crowded side folds, and links that name to nothing", () => {
+    const box = (id: string, label: string, more = {}) => ({ id, label, kind: "service", x: 0, y: 0, w: 170, h: 76, ...more });
+    const sources = Array.from({ length: 26 }, (_, i) => box(`s${i}`, `Source ${i}`));
+    const { deck, slides, parts } = checkContent(validateTemplate({ version: 1, settings: { boundaryView: "focus" }, nodes: [box("orders", "Orders"), box("in", "Intake", { parentId: "orders" }), ...sources], edges: sources.map((s, i) => ({ id: `e${i}`, source: s.id, target: "in" })) }));
+    const at = deck.slides.findIndex((s) => s.focus === "orders");
+    expect(notesOf(parts, deck.slides[at]!.number)).toContain("And 3 more — Source 23, Source 24, Source 25");
+    const more = [...slides[at]!.getElementsByTagNameNS(NS_P, "cNvPr")].find((c) => c.getAttribute("name")?.startsWith("and 3 more"))!;
+    expect(more.getElementsByTagNameNS(NS_A, "hlinkClick")).toHaveLength(0);
+  });
+
   it("is offered for architecture documents — as the diagram and as its hierarchy — and for sequence diagrams", async () => {
     const PPTX = "application/vnd.openxmlformats-officedocument.presentationml.presentation";
     expect(BUILTIN_EXPORTERS.pptx?.label).toBe("PowerPoint (.pptx)");

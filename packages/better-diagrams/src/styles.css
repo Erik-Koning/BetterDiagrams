@@ -8600,6 +8600,26 @@ input.as-brief__name {
   background: color-mix(in srgb, var(--as-node-accent) 24%, var(--as-surface));
 }
 
+/* A button where the others are boxes, and quieter than they are. */
+.as-brief--more {
+  --as-node-accent: var(--as-text-dim);
+  appearance: none;
+  border: 0;
+  background: none;
+  font: inherit;
+}
+
+.as-brief--more .as-brief__text,
+.as-brief--more .as-brief__name,
+.as-brief--more .as-brief__note {
+  display: block;
+}
+
+.as-brief--more:focus-visible {
+  outline: 2px solid var(--as-accent);
+  outline-offset: 1px;
+}
+
 .as-brief--selected {
   box-shadow: 0 0 0 1.5px var(--as-accent);
 }

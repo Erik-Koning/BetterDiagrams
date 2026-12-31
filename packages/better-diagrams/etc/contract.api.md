@@ -1208,6 +1208,7 @@ export type DiagramNodeData = {
     outside?: LevelSide;
     brief?: NodeBrief;
     card?: LevelCard;
+    more?: LevelMore;
     providers?: string[];
     tags?: string[];
     url?: string;
@@ -4732,6 +4733,7 @@ export function restyleTree(template: DiagramTemplate, id: string, style: TreeSt
 
 // @public (undocumented)
 export type RFEdge = {
+    hidden?: boolean;
     id: string;
     source: string;
     target: string;
@@ -4755,6 +4757,7 @@ export type RFEdgeLike = {
 
 // @public (undocumented)
 export type RFNode = {
+    hidden?: boolean;
     id: string;
     type: string;
     data: DiagramNodeData;
@@ -5071,6 +5074,7 @@ export interface ScopedViewOptions {
     containerKinds?: readonly string[];
     includeHidden?: boolean;
     inferBoundary?: boolean;
+    opened?: readonly LevelSide[];
     view?: ViewRecord;
 }
 

@@ -251,6 +251,7 @@ export interface ArchitectureStudioProps {
     defaultView?: StudioView;
     diffBase?: DiagramTemplate;
     edgesOnHover?: boolean | "structure";
+    exportTheme?: ThemeInput;
     filename?: string;
     files?: StudioFile[];
     generate?: DiagramGenerator;
@@ -1417,6 +1418,7 @@ export type DiagramNodeData = {
     outside?: LevelSide;
     brief?: NodeBrief;
     card?: LevelCard;
+    more?: LevelMore;
     providers?: string[];
     tags?: string[];
     url?: string;
@@ -1773,6 +1775,7 @@ export interface DrawTag {
     day?: number;
     // (undocumented)
     id: string;
+    title?: string;
 }
 
 // @public
@@ -5479,6 +5482,7 @@ export function restyleTree(template: DiagramTemplate, id: string, style: TreeSt
 
 // @public (undocumented)
 export type RFEdge = {
+    hidden?: boolean;
     id: string;
     source: string;
     target: string;
@@ -5502,6 +5506,7 @@ export type RFEdgeLike = {
 
 // @public (undocumented)
 export type RFNode = {
+    hidden?: boolean;
     id: string;
     type: string;
     data: DiagramNodeData;
@@ -5851,6 +5856,7 @@ export interface ScopedViewOptions {
     containerKinds?: readonly string[];
     includeHidden?: boolean;
     inferBoundary?: boolean;
+    opened?: readonly LevelSide[];
     view?: ViewRecord;
 }
 
@@ -6150,6 +6156,7 @@ export interface SequenceStudioProps {
     colorScheme?: ColorSchemeSetting;
     controls?: StudioControlsInput;
     defaultValue?: SequenceTemplate;
+    exportTheme?: ThemeInput;
     filename?: string;
     files?: StudioFile[];
     generate?: DiagramGenerator;

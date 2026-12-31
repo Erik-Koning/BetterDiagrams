@@ -32,12 +32,14 @@ import {
   type HostHistory,
   type SequenceTemplate,
   type StudioFileInit,
+  type Theme,
 } from "@mosphere/better-diagrams";
 import "@mosphere/better-diagrams/styles.css";
 import { completeTheme, kindOf, lossOf, registry, studioTheme, validateDoc, type DocumentKind, type ViewMode } from "@app/documents.js";
 import { VIEW_DEFAULTS, type AiChoice, type HostMessage, type TextRead, type ViewSettings, type WebviewMessage } from "../protocol";
 import { HostTools } from "./host-tools";
 import { isTextField, leaveHistoryToVsCode, removeVsCodeDefaultStyles, sendDownloadsToHost, sendLinksToHost, watchForInput } from "./shims";
+import { vsCodeTheme } from "./vscode-theme";
 import "./webview.css";
 
 declare function acquireVsCodeApi(): { postMessage(message: unknown): void };
@@ -239,6 +241,12 @@ function read(text: string, state: TextRead): { shown: Shown } | { problem: stri
   }
 }
 
+/** What VS Code's colour theme makes of the editor: light or dark, and its colours. */
+interface WindowLook {
+  mode: ViewMode;
+  colours: Theme | null;
+}
+
 /** Light or dark, from the class VS Code puts on the body for its colour theme. */
 function vsCodeMode(): ViewMode {
   const classes = document.body.classList;
@@ -247,14 +255,24 @@ function vsCodeMode(): ViewMode {
   return "light";
 }
 
-function useVsCodeMode(): ViewMode {
-  const [mode, setMode] = useState(vsCodeMode);
+function vsCodeLook(): WindowLook {
+  const style = getComputedStyle(document.documentElement);
+  return { mode: vsCodeMode(), colours: vsCodeTheme((name) => style.getPropertyValue(`--vscode-${name}`)) };
+}
+
+/** Kept up with: a change of theme rewrites the body's class and the root's variables. */
+function useVsCodeLook(): WindowLook {
+  const [look, setLook] = useState(vsCodeLook);
   useEffect(() => {
-    const observer = new MutationObserver(() => setMode(vsCodeMode()));
+    const observer = new MutationObserver(() => {
+      const now = vsCodeLook();
+      setLook((was) => (JSON.stringify(was) === JSON.stringify(now) ? was : now));
+    });
     observer.observe(document.body, { attributes: true, attributeFilter: ["class"] });
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ["style"] });
     return () => observer.disconnect();
   }, []);
-  return mode;
+  return look;
 }
 
 /** How long the accent's colour well rests before the setting is written: it fires while dragging. */
@@ -274,8 +292,9 @@ function Editor() {
   const [aiModel, setAiModel] = useState<string | undefined>(undefined);
   const [schemaOpen, setSchemaOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
-  const vsCode = useVsCodeMode();
-  const mode = view.theme === "auto" ? vsCode : view.theme;
+  const vsCode = useVsCodeLook();
+  const mode = view.theme === "auto" ? vsCode.mode : view.theme;
+  const colours = view.theme === "auto" ? vsCode.colours : null;
   const accentTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   useEffect(() => {
@@ -389,10 +408,13 @@ function Editor() {
 
   const accent = view.accent || undefined;
   // Memoised, as App.jsx does: the studio derives its export palette and more from it.
-  const theme = useMemo(() => studioTheme(mode, accent), [mode, accent]);
+  const own = useMemo(() => (accent ? { ...colours, accent, accentInk: completeTheme(mode, undefined).accentInk } : colours), [mode, accent, colours]);
+  const theme = useMemo(() => ({ ...studioTheme(mode, accent), ...own }), [mode, accent, own]);
+  // A picture goes to other people: plain light or dark, whatever this window wears.
+  const exportTheme = useMemo(() => completeTheme(mode, accent), [mode, accent]);
   // A complete token set for what sits outside the studio — our two lines, the
   // modals. Not on an ancestor of the studio: there it would reach into its tokens.
-  const chrome = useMemo(() => themeToStyle(completeTheme(mode, accent)), [mode, accent]);
+  const chrome = useMemo(() => themeToStyle({ ...completeTheme(mode, accent), ...own }), [mode, accent, own]);
   const canEdit = !fileReadOnly && problem === null;
   const readOnly = !canEdit || ownReadOnly;
   const title = (shown?.doc.meta?.title as string | undefined)?.trim() || filename;
@@ -424,8 +446,8 @@ function Editor() {
     <HostTools
       kind={shown.kind}
       view={view}
-      vsCodeMode={vsCode}
-      themeAccent={(mode === "light" ? LIGHT_THEME.accent : DARK_THEME.accent) ?? "#3b82f6"}
+      vsCodeMode={vsCode.mode}
+      themeAccent={colours?.accent ?? (mode === "light" ? LIGHT_THEME.accent : DARK_THEME.accent) ?? "#3b82f6"}
       onView={changeView}
       readOnly={ownReadOnly}
       onReadOnly={setOwnReadOnly}
@@ -452,6 +474,7 @@ function Editor() {
     currentUser: user,
     readOnly,
     theme,
+    exportTheme,
     mode: view.presentation,
     gradients: view.gradients,
     filename,

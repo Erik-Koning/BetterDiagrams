@@ -101,6 +101,7 @@ import {
   type DirectedPreferences,
   type LayoutPreferences,
   type LevelSide,
+  type ViewNode,
   type Notation,
   type GroupContents,
   BOUNDARY_VIEWS,
@@ -854,6 +855,12 @@ export interface ArchitectureStudioProps {
    */
   theme?: ThemeInput;
   /**
+   * What pictures are drawn in, when that isn't what the editor wears: PNG,
+   * SVG, a web page, slides. A host whose own theme is brown sends out a plain
+   * diagram this way. Absent, a picture looks as the editor does.
+   */
+  exportTheme?: ThemeInput;
+  /**
    * The host's light or dark. With it, the editor is that scheme's complete
    * look (`LIGHT_THEME` or `DARK_THEME`, image exports included) with `theme`
    * laid over it, so a host passes its own mode and nothing else:
@@ -1501,6 +1508,7 @@ function StudioInner({
   readOnly = false,
   registry: registryExtensions,
   theme: themeInput,
+  exportTheme: exportThemeInput,
   colorScheme,
   controls,
   mode,
@@ -1562,6 +1570,7 @@ function StudioInner({
   const flow = useReactFlow();
   // The theme to draw with: the host's scheme, if it gave one, under its tokens.
   const theme = useResolvedTheme(themeInput, colorScheme);
+  const pictureTheme = useResolvedTheme(exportThemeInput ?? themeInput, colorScheme);
   // Which controls this host shows. Keyed by what was decided, so an object
   // written inline on every render doesn't make a new one of these each time.
   const decidedControls = resolveControls(controls);
@@ -1851,9 +1860,25 @@ function StudioInner({
         : null,
     [readOnly, boundaryOverride, inferOverride],
   );
-  const viewLevelKey = viewLevel ? JSON.stringify(viewLevel) : null;
+  /** The crowded sides opened on a level seen compact: this view's own, and of the last level one was opened on. */
+  const [openedOn, setOpenedOn] = useState<{ focus: string | null; sides: readonly LevelSide[] }>({ focus: null, sides: [] });
+  const viewLevelKey = viewLevel || openedOn.sides.length ? JSON.stringify([viewLevel, openedOn]) : null;
   /** What decides what a level draws, besides the document: for everything that asks what is on it. */
   const levelOptions = useMemo(() => ({ containerKinds: registry.containerKinds, includeHidden: showHidden, ...viewLevel }), [registry, showHidden, viewLevel]);
+  const openLevelSide = useCallback((side: LevelSide, open: boolean, focus = focusStackRef.current.at(-1) ?? null) => {
+    setOpenedOn((was) => {
+      const others = was.focus === focus ? was.sides.filter((s) => s !== side) : [];
+      return { focus, sides: open ? [...others, side] : others };
+    });
+  }, []);
+  /** The level inside a box, as this canvas shows it. */
+  const levelShown = useCallback(
+    (doc: DiagramTemplate, focus: string): DiagramTemplate => {
+      const opened = openedOn.focus === focus ? openedOn.sides : [];
+      return viewLevel || opened.length ? scopedView(doc, focus, { ...levelOptions, opened }) : levelView(doc, focus, registry.containerKinds, showHidden);
+    },
+    [viewLevel, openedOn, levelOptions, registry, showHidden],
+  );
   useEffect(() => {
     if (!readOnly) setAssigneesOverride(null);
   }, [readOnly]);
@@ -2440,7 +2465,7 @@ function StudioInner({
   const canvasOf = useCallback(
     (whole: DiagramTemplate, focus: string | null): { nodes: Node[]; edges: Edge[] } => {
       const doc = asFolded(whole);
-      const scoped = !focus ? doc : viewLevel ? scopedView(doc, focus, levelOptions) : levelView(doc, focus, registry.containerKinds, showHidden);
+      const scoped = focus ? levelShown(doc, focus) : doc;
       // A viewer's fold override is applied to the VIEW document only — the
       // base the canvas is judged against stays the document as written.
       const viewDoc = viewFold
@@ -2449,7 +2474,7 @@ function StudioInner({
       const rf = toReactFlow(viewDoc, registryKinds(registry, showHidden)) as { nodes: Node[]; edges: Edge[] };
       return focus ? decorateLevel(rf, doc, levelOwnLines(doc, focus, levelOptions), !!viewLevel) : rf;
     },
-    [registry, showHidden, viewFold, viewLevel, levelOptions, asFolded],
+    [registry, showHidden, viewFold, viewLevel, levelOptions, levelShown, asFolded],
   );
 
   const materializeTemplate = useCallback(
@@ -3404,9 +3429,9 @@ function StudioInner({
         }
       };
       const internal = hierarchyOnRef.current || hotspotsOnRef.current ? undefined : flow.getInternalNode(match.id);
-      if (!internal) {
-        // The match lives on another level (or is hidden), or the hierarchy
-        // is up — drill to it.
+      if (!internal || internal.hidden) {
+        // The match lives on another level (or is hidden, or folded with the
+        // rest of a crowded side), or the hierarchy is up — go to it.
         navigateToNodeRef.current(match.id);
         land();
         return;
@@ -7134,7 +7159,12 @@ function StudioInner({
         setShowHidden(true);
         showToast(`Showing nodes hidden by the current provider — "${label}" is one`);
       }
-      drillTo(focusPath(doc, id));
+      const path = focusPath(doc, id);
+      const level = path.at(-1);
+      // Folded with the rest of a crowded side, it is brought out first.
+      const there = level === undefined ? undefined : (levelShown(doc, level).nodes.find((n) => n.id === id) as ViewNode | undefined);
+      if (there?.folded && there.outside) openLevelSide(there.outside, true, level);
+      drillTo(path);
       // Post-materialize timer, the applyTemplate precedent: the rebuild
       // effect must run before the node exists to select.
       window.setTimeout(() => {
@@ -7156,7 +7186,7 @@ function StudioInner({
         // The canvas is mounted again as well as filled, so it needs a little longer.
       }, fromHotspots ? 160 : 80);
     },
-    [drillTo, flow, setNodes, setEdges, readOnly, showToast, revealInHierarchy, setStudioView],
+    [drillTo, flow, setNodes, setEdges, readOnly, showToast, revealInHierarchy, setStudioView, levelShown, openLevelSide],
   );
 
   useEffect(() => {
@@ -8267,7 +8297,7 @@ function StudioInner({
   // Derived in the theme workstream; dark until a light theme is passed.
   // Worked out when a picture is made, inside the editor: a host's `var()`
   // follows its own container, as it stands at that moment.
-  const exportPalette = useCallback(() => paletteFromTheme(theme, rootRef.current ?? undefined), [theme]);
+  const exportPalette = useCallback(() => paletteFromTheme(pictureTheme, rootRef.current ?? undefined), [pictureTheme]);
 
   /**
    * Run one exporter on what the screen shows and hand back what it made —
@@ -9856,8 +9886,9 @@ function StudioInner({
     // what stands round it from other levels can be picked, but deleting all of
     // this one is not a wish to take the box's lines off the level above.
     const elsewhere = (id: string) => isGhostNodeId(id) || isBoundaryNodeId(id);
-    setNodes((current) => current.map((n) => ({ ...n, selected: n.selectable !== false && !elsewhere(n.id) })));
-    setEdges((current) => current.map((e) => ({ ...e, selected: e.selectable !== false && !elsewhere(e.source) && !elsewhere(e.target) })));
+    // What a crowded side folds is not in sight, and nothing is taken that can't be seen.
+    setNodes((current) => current.map((n) => ({ ...n, selected: n.selectable !== false && !n.hidden && !elsewhere(n.id) })));
+    setEdges((current) => current.map((e) => ({ ...e, selected: e.selectable !== false && !e.hidden && !elsewhere(e.source) && !elsewhere(e.target) })));
   }, [setNodes, setEdges]);
 
   /**
@@ -9929,6 +9960,23 @@ function StudioInner({
   });
   addMoreRef.current = levelAdd.addMore;
   /** What a name typed beside a level's frame asks for besides itself (InlineName's `onMore`). */
+  // Something picked that a crowded side folds, found or just added, opens the side: it can't be worked on unseen.
+  useEffect(() => {
+    if (!focusId || !selectedNodeIds.length) return;
+    const picked = new Set(selectedNodeIds);
+    const folded = nodes.filter((n) => n.hidden && picked.has(n.id)).map((n) => n.id);
+    if (!folded.length) return;
+    const sides = levelSides(template, focusId, levelOptions);
+    for (const id of folded) {
+      const side = sides.get(id);
+      if (side) openLevelSide(side, true);
+    }
+    // The canvas was set before the side grew: go to it once it has its place.
+    window.setTimeout(() => {
+      const put = flow.getInternalNode(folded[0]!);
+      if (put && !put.hidden) showBox(flow, canvasRef.current, { ...put.internals.positionAbsolute, width: put.measured?.width ?? 170, height: put.measured?.height ?? 40 });
+    }, 160);
+  }, [nodes, selectedNodeIds, focusId, template, levelOptions, openLevelSide, flow]);
   const addMoreLike = useCallback((id: string, name: string, names: string[]) => {
     const data = flow.getNode(id)?.data as DiagramNodeData | undefined;
     addMoreRef.current(id, names.length ? names : [data?.outside ? levelSideText(data.outside, functionLevelRef.current).fresh : name], { open: !names.length, renamed: name });
@@ -10844,13 +10892,9 @@ function StudioInner({
   // box they are the level's own lines, and the marks round it are on it too.
   const captionSig = useMemo(() => {
     if (!template.nodes.some((n) => isGlyphKind(n.kind as string))) return "";
-    const shown = !focusId
-      ? template
-      : viewLevel
-        ? scopedView(template, focusId, levelOptions)
-        : levelView(template, focusId, registry.containerKinds, showHidden);
+    const shown = focusId ? levelShown(template, focusId) : template;
     return [...captionSides(shown)].map(([id, side]) => `${side}:${id}`).join("|");
-  }, [template, focusId, viewLevel, levelOptions, registry, showHidden]);
+  }, [template, focusId, levelShown]);
   const captionSideOf = useMemo(() => {
     const sides = new Map<string, CaptionSide>();
     for (const part of captionSig ? captionSig.split("|") : []) {
@@ -10983,6 +11027,7 @@ function StudioInner({
       renamingId,
       setRenamingId,
       addMoreLike: focusId && !readOnly ? addMoreLike : undefined,
+      openLevelSide,
       topics: readOnly ? undefined : trees,
       foldTopic: trees.fold,
       showToast,
@@ -11013,7 +11058,7 @@ function StudioInner({
       ruleEdgeStyles: ruleMatches.edges,
       resizeIcons,
     }),
-    [resizeIcons, registry, readOnly, studioMode, tagFilter, showTeams, assigneesShown, threatsShown, fitNames, showLinks, commitLater, beginZoneResize, endZoneResize, onNavigateFile, focusContext, drillInto, navigateToNode, childCounts, captionSideOf, numbers, renamingId, addMoreLike, trees, focusId, showToast, openFieldMenu, pinnedFields, shownHighlights, dimmedIds, pickDims, analysis.tint, blockedIds, sharedTaskStates, nodeDecorations, taskLabelOf, assigneeColorOf, personPreview, personFocus, taskGraph, stretchDates, ruledByDate, taskFilterIds, today, notation, sharedEnds, ruleMatches, currentUser, fieldLabelOf],
+    [resizeIcons, registry, readOnly, studioMode, tagFilter, showTeams, assigneesShown, threatsShown, fitNames, showLinks, commitLater, beginZoneResize, endZoneResize, onNavigateFile, focusContext, drillInto, navigateToNode, childCounts, captionSideOf, numbers, renamingId, addMoreLike, openLevelSide, trees, focusId, showToast, openFieldMenu, pinnedFields, shownHighlights, dimmedIds, pickDims, analysis.tint, blockedIds, sharedTaskStates, nodeDecorations, taskLabelOf, assigneeColorOf, personPreview, personFocus, taskGraph, stretchDates, ruledByDate, taskFilterIds, today, notation, sharedEnds, ruleMatches, currentUser, fieldLabelOf],
   );
   /** Right-clicked: a level's own frame alone, or nothing but elements from elsewhere. */
   const onlyFrame = selectedNodeIds.length === 1 && isBoundaryNodeId(selectedNodeIds[0]!);

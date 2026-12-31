@@ -2,8 +2,8 @@
 
 Open a Better Diagrams architecture or sequence diagram — the JSON a repo keeps beside its
 code — in the same editor as the web app and the `better-diagrams` command: the same studio,
-the same styling, the same default view (marketing cards, no minimap). Light or dark follows
-VS Code's colour theme, or pick one (see **The Settings menu**). The AI panel draws and edits
+the same styling, the same default view (marketing cards, no minimap). It wears
+VS Code's own colours, or plain light or dark (see **The Settings menu**). The AI panel draws and edits
 with VS Code's own language models, and agents get the format and a check of what they wrote
 (see **AI** and **Agents**).
 
@@ -189,7 +189,7 @@ plus the diagram's **Checks**.
 
 | Setting | Default | |
 |---|---|---|
-| `betterDiagrams.theme` | `auto` | `auto` follows VS Code's light or dark; `light` or `dark` pins one. |
+| `betterDiagrams.theme` | `auto` | `auto` wears VS Code's own colours: its panels, text, borders and accent, moved only where they couldn't be read. `light` or `dark` pins a plain one. Exported pictures are plain light or dark either way. |
 | `betterDiagrams.presentation` | `marketing` | `marketing` (bigger type and icons, tucked-away labels) or `technical`. |
 | `betterDiagrams.gradients` | `false` | Marketing's gradients, or one flat coat per card, on screen and in picture exports. |
 | `betterDiagrams.minimap` | `false` | The overview in the canvas corner. |

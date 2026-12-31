@@ -298,6 +298,7 @@ shadow.
 | `readOnly` | `boolean` | Hides editing affordances; pan/zoom/export still work. |
 | `registry` | `RegistryExtensions` | Add node kinds, icons, exporters. See below. |
 | `theme` | `Theme \| { light?, dark? }` | Overrides `--as-*` design tokens: one theme, or one per scheme for `colorScheme` to choose between. `LIGHT_THEME` / `DARK_THEME` are complete presets — `theme={LIGHT_THEME}` flips the whole editor **and** its image exports (the export palette derives from the theme). `parseTheme` reads one from JSON. See [In a host product](#in-a-host-product). |
+| `exportTheme` | `Theme \| { light?, dark? }` | What pictures, pages and slides are drawn in, when that isn't what the editor wears: a host whose own theme is brown sends out a plain diagram with `exportTheme={LIGHT_THEME}`. Absent, they look as the editor does. Both editors take it. |
 | `colorScheme` | `"light" \| "dark" \| "system"` | The host's light or dark. With it the editor is that scheme's complete look, exports included, with `theme` laid over it — so a host passes its own mode and nothing else. `"system"` follows the operating system's setting, live; the editor never reads that setting otherwise. Absent, nothing changes. Both editors take it. |
 | `controls` | `boolean \| StudioControls` | Which of the editor's own controls to show: `false` for none (the canvas alone, driven through the `ref`), or each by name, on unless it says `false` — `{ import: false, export: false }`. Both editors take it. See [In a host product](#in-a-host-product). |
 | `mode` | `"technical" \| "marketing"` | Presentation mode. Default `"technical"`. `"marketing"` restyles the same document for a slide or a landing page — see **Marketing mode** below. Both editors take it; unknown values fall back to technical. |
@@ -1205,7 +1206,9 @@ that one; *Tidy* lets it all go again.
 - **Map** (the default): every neighbour a box, with what each line says on it. *How does this relate
   to what is round it?*
 - **Compact** (`"focus"` in a document): every neighbour an icon and a name, close to the frame, with what its line says underneath.
-  The room goes to the middle. *What is in here?*
+  The room goes to the middle. Past a dozen on a side they stand two abreast, and past two dozen the ones with the fewest
+  lines fold into one name, *and 13 more*: press it to see them all, and *show fewer* to fold them again. Searching for one of
+  them, or adding to a full side, opens it. A page names them when you point at it, and a slide in its notes. *What is in here?*
 - **Summary**: one card a side, listing what stands there, and one arrow for all of its lines. Point at a
   name, or at a box inside, to see its own lines, and press the arrow for all of that side's. *What does
   this depend on, and what depends on it?*

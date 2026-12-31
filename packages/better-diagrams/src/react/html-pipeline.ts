@@ -17,7 +17,7 @@ import {
 } from "../contract/schema";
 import { templateTimeline } from "../contract/timeline";
 import { boundaryMapIds, drillableIds, focusPath, scopedView } from "../contract/scope";
-import { levelCardSide } from "../contract/boundary-views";
+import { levelScenerySide } from "../contract/boundary-views";
 // Imports `./registry-types`, not `./registry` — registry.ts imports
 // BUILTIN_EXPORTERS from here, so depending on it directly would be a cycle.
 import { closedKindsOf, registryFor, type ExportContext, type ExportResult, type ResolvedRegistry } from "./registry-types";
@@ -262,7 +262,7 @@ function buildDrillViews(
     const view = scopedView(template, focusId, { containerKinds: registry.containerKinds });
     const drills: Record<string, string> = {};
     for (const n of view.nodes) {
-      if (levelCardSide(n.id)) continue;
+      if (levelScenerySide(n.id)) continue;
       if (isBoundaryNodeId(n.id)) {
         drills[`node:${n.id}`] = homeViewOf(focusId);
       } else if (isGhostNodeId(n.id)) {

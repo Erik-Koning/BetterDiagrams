@@ -223,22 +223,23 @@ export function levelDrift(
   for (const n of now.nodes) {
     const to = nodeById.get(n.id)!;
     if (!derived.node(to) || n.dragging || n.resizing) continue;
-    const drawn = settled({ brief: n.data.brief, card: n.data.card }) === settled({ brief: to.data.brief, card: to.data.card });
-    if (drawn && n.position.x === to.position.x && n.position.y === to.position.y && (n.width ?? n.measured?.width) === to.width && (n.height ?? n.measured?.height) === to.height) continue;
+    const drawn = settled({ brief: n.data.brief, card: n.data.card, more: n.data.more }) === settled({ brief: to.data.brief, card: to.data.card, more: to.data.more });
+    if (drawn && !!n.hidden === !!to.hidden && n.position.x === to.position.x && n.position.y === to.position.y && (n.width ?? n.measured?.width) === to.width && (n.height ?? n.measured?.height) === to.height) continue;
     nodes.set(n.id, {
       position: to.position,
       width: to.width,
       height: to.height,
       style: { ...n.style, width: to.width, height: to.height },
       // What is written under a neighbour is said by its lines, and a card counts what it lists.
-      ...(drawn ? {} : { data: { ...n.data, brief: to.data.brief, card: to.data.card } }),
+      ...(drawn ? {} : { data: { ...n.data, label: to.data.more ? to.data.label : n.data.label, brief: to.data.brief, card: to.data.card, more: to.data.more } }),
+      ...(!!n.hidden === !!to.hidden ? {} : { hidden: !!to.hidden }),
     });
   }
   const edges = new Map<string, Partial<Edge>>();
   for (const e of now.edges) {
     const to = edgeById.get(e.id)!;
-    if (!derived.edge(to) || (e.source === to.source && e.target === to.target && settled(e.data) === settled(to.data))) continue;
-    edges.set(e.id, { source: to.source, target: to.target, data: to.data, style: to.style });
+    if (!derived.edge(to) || (e.source === to.source && e.target === to.target && !!e.hidden === !!to.hidden && settled(e.data) === settled(to.data))) continue;
+    edges.set(e.id, { source: to.source, target: to.target, data: to.data, style: to.style, ...(!!e.hidden === !!to.hidden ? {} : { hidden: !!to.hidden }) });
   }
   return nodes.size || edges.size ? { nodes, edges } : null;
 }

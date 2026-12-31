@@ -644,6 +644,8 @@ export interface DrawTag {
    * else, which keeps every other picture byte-identical.
    */
   attrs?: Readonly<Record<string, string>>;
+  /** What a page says of it when it is pointed at: more than there is room to write. */
+  title?: string;
 }
 
 export type DrawCmd = RawDrawCmd & { tag?: DrawTag };
@@ -753,7 +755,7 @@ type RawDrawCmd =
 // here so the drawing code keeps reading as one module.
 import { approxTextWidth, ellipsise, wrapText, wrappedLineCount } from "../contract/text";
 import { CHART_TITLE, CHART_WASH, aimedOnChart, chartArrow, chartMarks, chartPlan, isChartKind, shiftPath, validateAxes } from "../contract/charts";
-import { levelCardSide } from "../contract/boundary-views";
+import { levelCardSide, levelMoreSide, levelScenerySide } from "../contract/boundary-views";
 import { methodNumbers } from "../contract/method-numbers";
 import { BRIEF_ICON, BRIEF_NAME_SIZE, BRIEF_NOTE_SIZE, briefParts } from "../contract/brief";
 import { gatedWork } from "../contract/gates";
@@ -978,7 +980,7 @@ function layout(template: DiagramTemplate, containerKinds?: readonly string[], o
   // say less, or draw more, than the screen it was exported from.
   const edges = rollUpLines(shown, (id) => visibleAnchor(id, nodeById, collapseHidden)).flatMap(({ edge: e, source, target, rerouted, summarising, label, under }) => {
       if (!placedIds.has(source) || !placedIds.has(target)) return [];
-      if (levelCardSide(source) || levelCardSide(target)) bundles.add(e.id);
+      if (levelScenerySide(source) || levelScenerySide(target)) bundles.add(e.id);
       if (rerouted) {
         if (summarising) bundles.add(e.id);
         // Anchors/waypoints describe the ORIGINAL endpoints' boxes — the
@@ -2492,6 +2494,8 @@ export function emitTemplate(
       const aligned = { x: parts.x, font: "sans" as const, ...(parts.anchor === "start" ? {} : { anchor: parts.anchor }) };
       for (const { text, y } of parts.lines) cmds.push({ op: "text", ...aligned, y, text, size: BRIEF_NAME_SIZE, weight: 600, color: rule?.text ?? palette.text });
       if (parts.note) cmds.push({ op: "text", ...aligned, y: parts.note.y, text: parts.note.text, size: BRIEF_NOTE_SIZE, color: palette.textDim });
+      const rest = (node as ViewNode).more;
+      if (rest) for (const cmd of cmds.slice(leafStart)) cmd.tag = { id: `node:${node.id}`, title: rest.names.join(", ") };
       endLeaf(leafStart, node);
       continue;
     }
@@ -3783,8 +3787,11 @@ export function emitTemplate(
 
   // Title block — top-left, in the headroom reserved above the content.
   if (template.meta?.title) {
-    // A side's card and its arrow are how a level is drawn, and the lines they stand for are still on it.
+    // A side's card, a name for the rest and their arrows are how a level is drawn, and what they stand for is still on it.
     const cardCount = placed.filter(({ node }) => (node as ViewNode).card).length;
+    const moreCount = placed.filter(({ node }) => (node as ViewNode).more).length;
+    const folded = new Set(moreCount ? template.nodes.filter((n) => (n as ViewNode).folded).map((n) => n.id) : []);
+    const foldedLines = folded.size ? template.edges.filter((e) => folded.has(e.source) || folded.has(e.target)).length - edges.filter((e) => levelMoreSide(e.source) || levelMoreSide(e.target)).length : 0;
     const arrowCount = cardCount ? edges.filter((e) => levelCardSide(e.source) || levelCardSide(e.target)).length : 0;
     const keptBack = cardCount && !opts.viewerHooks ? template.edges.filter((e) => (e as ViewEdge).hush === "line" && byId.has(e.source) && byId.has(e.target)).length : 0;
     // Lines the drawn ones stand for: the detail of them, a level further in.
@@ -3794,7 +3801,7 @@ export function emitTemplate(
       op: "text",
       x: b.minX - PAD + 10,
       y: b.minY - padTop + 40,
-      text: `${placed.length - cardCount} elements · ${edges.length - arrowCount + keptBack} connections${inside ? ` · ${inside} more inside` : ""}`,
+      text: `${placed.length - cardCount - moreCount + folded.size} elements · ${edges.length - arrowCount + keptBack + foldedLines} connections${inside ? ` · ${inside} more inside` : ""}`,
       size: 10,
       font: "mono",
       color: palette.textFaint,
@@ -4055,7 +4062,7 @@ export function drawToSvg(cmds: DrawCmd[], opts: { gridId?: string } = {}): stri
       if (key !== null) {
         const tag = cmd.tag!;
         out.push(
-          `<g class="bd-el" data-el="${esc(tag.id)}"${tag.day !== undefined ? ` data-day="${tag.day}"` : ""}${attrsOf(tag)}>`,
+          `<g class="bd-el" data-el="${esc(tag.id)}"${tag.day !== undefined ? ` data-day="${tag.day}"` : ""}${attrsOf(tag)}>${tag.title ? `<title>${esc(tag.title)}</title>` : ""}`,
         );
       }
       openTag = key;

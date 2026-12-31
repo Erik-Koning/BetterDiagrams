@@ -8,7 +8,7 @@
 import type { BandChange } from "../contract/chart-edit";
 import type { ChartAt } from "../contract/charts";
 import type { NodeGate } from "../contract/gates";
-import type { LayoutEnds, Notation } from "../contract/schema";
+import type { LayoutEnds, Notation, LevelSide } from "../contract/schema";
 import type { CaptionSide } from "../contract/captions";
 import { createContext, useContext, type ReactNode } from "react";
 import { createRegistry } from "./create-registry";
@@ -163,6 +163,8 @@ export interface StudioContextValue {
    * of `names`, or one still to be named when there are none.
    */
   addMoreLike?: ((id: string, name: string, names: string[]) => void) | undefined;
+  /** Show everything on a crowded side of a level seen compact, or only what is joined most again. */
+  openLevelSide?: ((side: LevelSide, open: boolean) => void) | undefined;
   /**
    * What a topic of a mind map or a fishbone does for itself: takes a name, a
    * key pressed while it is typed, and more like it. Absent where the canvas

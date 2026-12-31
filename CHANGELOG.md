@@ -102,6 +102,11 @@ All notable changes to `@mosphere/better-diagrams`. The public API is pinned in
   list them. Added and settled in the inspector; **View → Threats** lists them all. `threats-csv` exports them,
   `settings.threats: "hide"` keeps them out of pictures, and two checks name what is still open. STRIDE types in
   `tags` still read, as open threats.
+- **Pictures can be plain while the editor isn't.** `exportTheme` is what PNG, SVG, pages and slides are drawn in when a host's
+  editor wears colours of its own.
+- **A crowded level can be read.** Inside a box seen **Compact**, more than a dozen neighbours on a side stand two abreast,
+  with the outer ones' lines running between the inner names, and past two dozen the ones with the fewest lines fold into
+  *and 13 more*, which opens when it is pressed. `scopedView(t, id, { opened: ["left"] })` opens a side from code.
 - **ArchiMate models, in and out.** The Open Group's exchange file (3.1), which Archi and other modelling tools write:
   each view opens as a diagram, with its elements, relationships, properties, notes and places, and a diagram goes out as
   a model with a view for each level. `better-diagrams import model.xml`, `export --as archimate`, the editors' menus and

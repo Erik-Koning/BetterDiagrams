@@ -943,7 +943,7 @@
             "dark"
           ],
           "enumDescriptions": [
-            "Light or dark, following VS Code's colour theme.",
+            "VS Code's own colours: its panels, text, borders and accent. Exported pictures stay plain light or dark.",
             "Always the light theme.",
             "Always the dark theme."
           ],

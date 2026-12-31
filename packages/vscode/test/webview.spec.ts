@@ -442,6 +442,33 @@ test.describe("the VS Code webview", () => {
     await expect(shell).toHaveAttribute("data-theme", "light");
   });
 
+  test("wears VS Code's own colours while it follows them, and keeps a picture plain", async ({ webview, page }) => {
+    await webview.open({ bodyClass: "vscode-light" });
+    await webview.init(json(ARCHITECTURE));
+    const wear = (colours: Record<string, string>, bodyClass: string) =>
+      page.evaluate(([vars, name]) => {
+        document.documentElement.setAttribute("style", Object.entries(vars).map(([k, v]) => `--vscode-${k}: ${v}`).join("; "));
+        document.body.className = name;
+      }, [colours, bodyClass] as const);
+    const token = (name: string) => webview.root.evaluate((el, n) => getComputedStyle(el).getPropertyValue(n).trim(), name);
+    await wear({ "editor-background": "#fdf6e3", "editorWidget-background": "#eee8d5", "editor-foreground": "#354044", "button-background": "#605831" }, "vscode-light");
+    await expect.poll(() => token("--as-bg")).toBe("#fdf6e3");
+    expect(await token("--as-surface")).toBe("#eee8d5");
+    await expect(page.locator(".as-toolbar").first()).toHaveCSS("background-color", "rgb(238, 232, 213)");
+    // Another theme, while the diagram is open.
+    await wear({ "editor-background": "#272822", "editorWidget-background": "#1e1f1c", "editor-foreground": "#f8f8f2" }, "vscode-dark");
+    await expect.poll(() => token("--as-bg")).toBe("#272822");
+    expect(await token("--as-text")).toBe("#f8f8f2");
+    await expect(page.locator(".bd-vscode")).toHaveAttribute("data-theme", "dark");
+    // Pinned, it is the editor's own light.
+    await webview.send({ type: "view", view: { ...VIEW_DEFAULTS, theme: "light" } });
+    await expect.poll(() => token("--as-surface")).toBe("#ffffff");
+    // An accent of the reader's own goes over the theme's.
+    await webview.send({ type: "view", view: { ...VIEW_DEFAULTS, accent: "#ff5500" } });
+    await expect.poll(() => token("--as-accent")).toBe("#ff5500");
+    expect(await token("--as-bg")).toBe("#272822");
+  });
+
   test("the Settings menu switches light and dark, here at once and in VS Code's settings", async ({ webview, page }) => {
     await webview.open({ bodyClass: "vscode-light" });
     await webview.init(json(ARCHITECTURE));
