@@ -7,6 +7,7 @@
  * reader and the writer (`react/exporters.ts`) both go by this table, so a kind
  * the shape would lose is written as a class, and one it says isn't.
  */
+import { lookup } from "../lookup";
 
 /** What a box is drawn as, by the names this file gives the shapes. */
 export type MermaidLook =
@@ -68,7 +69,7 @@ const NAMED: Readonly<Record<string, MermaidLook>> = /* @__PURE__ */ (() => {
   return Object.fromEntries(Object.entries(looks).flatMap(([look, names]) => names.split(" ").map((name) => [name, look as MermaidLook])));
 })();
 
-export const lookNamed = (name: string): MermaidLook | undefined => NAMED[name.trim().toLowerCase()];
+export const lookNamed = (name: string): MermaidLook | undefined => lookup(NAMED, name.trim().toLowerCase());
 
 /** What a box in a flow chart is about, as far as its kind goes. */
 export interface Drawn {
@@ -111,7 +112,7 @@ export function kindsOf(all: readonly Drawn[]): (drawn: Drawn) => { kind: string
       case "lying-cylinder":
         return { kind: "queue" };
       case "diamond":
-        return MARKS[said] ? { kind: MARKS[said]!, bare: true } : { kind: "decision" };
+        return lookup(MARKS, said) ? { kind: lookup(MARKS, said)!, bare: true } : { kind: "decision" };
       case "bar":
         return { kind: "parallel" };
       case "slanted":

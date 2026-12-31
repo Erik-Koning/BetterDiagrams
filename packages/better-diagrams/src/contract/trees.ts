@@ -99,6 +99,9 @@ const rowsIn = (load: ReadonlyMap<TreeSide, number>) => [...load.values()].reduc
 /** A box on a canvas of its own: not on another's edge, and not kept for a level. */
 const stands = (n: NodeLike) => isTopicKind(n.kind) && !n.attached && !n.outside;
 
+/** As deep as a tree goes, which is far deeper than one is read: what is under that starts another, so that no walk down one runs out of stack. */
+const DEEPEST = 400;
+
 /** Which lines are branches: the first to each topic that doesn't close a circle. A line that says nothing of itself is one if it can be. */
 function branchesOf(nodes: ReadonlyMap<string, NodeLike>, edges: readonly EdgeLike[]): { parent: Map<string, string>; edge: Map<string, string> } {
   const parent = new Map<string, string>();
@@ -115,6 +118,15 @@ function branchesOf(nodes: ReadonlyMap<string, NodeLike>, edges: readonly EdgeLi
   };
   for (const e of edges) if (isBranch(e.relation)) take(e);
   for (const e of edges) if (!e.relation) take(e);
+  if (parent.size >= DEEPEST) {
+    const under = new Map<string, string[]>();
+    for (const [id, at] of parent) under.set(at, [...(under.get(at) ?? []), id]);
+    let level = [...under.keys()].filter((id) => !parent.has(id));
+    for (let deep = 1; level.length; deep += 1) {
+      level = level.flatMap((id) => under.get(id) ?? []);
+      if (deep % DEEPEST === 0) for (const id of level) (parent.delete(id), edge.delete(id));
+    }
+  }
   return { parent, edge };
 }
 

@@ -13,6 +13,7 @@ import { Notes, UnreadableDiagram, type ImportedDiagram } from "./imported";
 import { readSequence } from "./mermaid-sequence";
 import { mermaidWords, type MermaidText } from "./mermaid-text";
 import { readUmlBoxes, readUmlClasses, readUmlStates, readUmlTables, readUmlTree, type UmlText } from "./plantuml-boxes";
+import { lookup } from "../lookup";
 
 const WHO = /^(participant|actor|boundary|control|entity|database|collections|queue)\s+(?:"([^"]*)"\s+as\s+(\S+)|(\S+)\s+as\s+"([^"]*)"|"([^"]*)"|(\S+)(?:\s+as\s+(\S+))?)\s*(<<[^>]*>>)?\s*(?:order\s+\d+)?\s*(#\S+)?$/i;
 const SENT = /^("[^"]*"|[^\s"<>\-[\]]+|\[|\?)?\s*((?:<<?|\/|\\|o|x)?-(?:\[[^\]]*\])?(?:left|right|up|down)?-?(?:>>?|\/\/?|\\\\?|x|o)?(?:\]|\?)?)\s*("[^"]*"|[^\s":\]]+|\])?\s*(\+\+|--|\*\*|!!)?\s*(?:#\w+)?\s*(?::\s*([\s\S]*))?$/;
@@ -35,7 +36,7 @@ export function readPlantUml(source: string): ImportedDiagram {
   const comments = all.filter((r) => r.text.startsWith("'")).map((r) => ({ text: r.text.slice(1).trim(), line: r.line }));
   const uml: UmlText = { rows, comments, notes };
   if (lines.filter((l) => /^\s*@start/.test(l)).length > 1) notes.add("There is more than one diagram in the file: this is the first");
-  const other = OTHERS[/^\s*@start(\w+)/.exec(lines[start] ?? "")?.[1]?.toLowerCase() ?? ""];
+  const other = lookup(OTHERS, /^\s*@start(\w+)/.exec(lines[start] ?? "")?.[1]?.toLowerCase());
   if (other) throw new UnreadableDiagram(`a PlantUML ${other} can't be read here`, start + 1);
   const type = plantUmlTypeOf(lines.slice(Math.max(start, 0)).join("\n"));
   if (type === "classes") return readUmlClasses(uml);
@@ -71,7 +72,8 @@ function readUmlSequence(rows: ReadonlyArray<{ text: string; line: number }>, sa
   const busy: string[] = [];
   const say = (text: string, line: number) => out.push({ text, line, indent: 0 });
   const idOf = (raw: string) => raw.replace(/^"(.*)"$/, "$1").trim();
-  const words = (raw: string) => raw.replace(/\\n/g, "<br/>").replace(/;/g, "#59;");
+  // A backslash is written as two of them, where one would begin a new line.
+  const words = (raw: string) => raw.replace(/;/g, "#59;").replace(/\\([\\n])/g, (_, c: string) => (c === "n" ? "<br/>" : "#92;"));
   for (const { text: row, line } of rows) {
     if (note) {
       if (note.ends.test(row)) {
@@ -90,7 +92,7 @@ function readUmlSequence(rows: ReadonlyArray<{ text: string; line: number }>, sa
     }
     m = /^title\s+(.+)$/i.exec(row);
     if (m) {
-      title = mermaidWords(m[1]!);
+      title = mermaidWords(words(m[1]!));
       continue;
     }
     m = /^(alt|else|opt|loop|par|break|critical|group|end)\b\s*(.*)$/i.exec(row);

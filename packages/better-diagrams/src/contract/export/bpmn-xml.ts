@@ -9,8 +9,9 @@
 import { BPMN_NAMESPACES, EVENTS, EVENT_ICONS, GATEWAYS, POOL_STRIP, TASK_ICONS } from "../bpmn-elements";
 import { edgeGeometryFor } from "../geometry";
 import { cardKindOf } from "../open-frames";
-import { absolutePosition, KIND_SHAPES, resolveRouting, type DiagramEdge, type DiagramNode, type DiagramTemplate } from "../schema";
+import { absolutePosition, KIND_SHAPES, resolveRouting, validateTemplate, type DiagramEdge, type DiagramNode, type DiagramTemplate } from "../schema";
 import { escapeXml } from "../xml-text";
+import { keptOfDocument, some, unusual, unusualLine, type Json } from "./kept";
 
 const flip = (table: Readonly<Record<string, string>>): Record<string, string> => Object.fromEntries(Object.entries(table).map(([element, ours]) => [ours, element]));
 const TASK_OF = flip(TASK_ICONS);
@@ -21,7 +22,8 @@ const EVENT_ELEMENT: Readonly<Record<string, string>> = { "bpmn-start": "startEv
 const DATA_ELEMENT: Readonly<Record<string, string>> = { "bpmn-data": "dataObjectReference", document: "dataObjectReference", "bpmn-store": "dataStoreReference", database: "dataStoreReference" };
 /** What reads back as the same kind without being told. */
 const SAYS_ITSELF: ReadonlySet<string> = new Set(["group", "lane", "bpmn-task", "bpmn-subprocess", "bpmn-subprocess-frame", "bpmn-call", ...Object.values(EVENTS), "bpmn-terminate", ...Object.values(GATEWAYS), "bpmn-data", "bpmn-store", "bpmn-annotation"]);
-const RELATIONS: ReadonlySet<string> = new Set(["bpmn-message", "bpmn-default", "bpmn-conditional", "bpmn-data-flow", "bpmn-association"]);
+/** The marks an activity has an element or an attribute for, in the order they are read. */
+const MARKS_SAID = ["loop", "sequential", "parallel", "ad-hoc", "compensation"] as const;
 
 const isNote = (n: DiagramNode) => n.kind === "bpmn-annotation" || n.kind === "uml-note";
 const isData = (n: DiagramNode) => !!DATA_ELEMENT[n.kind];
@@ -108,6 +110,47 @@ export function renderTemplateToBpmn(template: DiagramTemplate): string {
     return [{ edge, as: flows ? "sequenceFlow" : "association", scope }];
   });
 
+  // ── What each reads back as from the file's own words: what differs from that is kept beside them ──
+  const relationRead = ({ edge, as }: Line): string | undefined => {
+    if (as === "messageFlow") return "bpmn-message";
+    if (as === "in" || as === "out") return "bpmn-data-flow";
+    const from = byId.get(edge.source)!;
+    if (as === "association") return from.kind === "bpmn-annotation" || byId.get(edge.target)!.kind === "bpmn-annotation" || wayOf(edge) !== "One" ? "bpmn-association" : "bpmn-data-flow";
+    if (edge.relation === "bpmn-default" && !EVENT_ELEMENT[from.kind] && firstDefault(from) === edge) return "bpmn-default";
+    return edge.relation === "bpmn-conditional" && /^bpmn-(?:task|subprocess|call)/.test(from.kind) ? "bpmn-conditional" : undefined;
+  };
+  const wayOf = (edge: DiagramEdge) => ((edge.relation === "bpmn-association" && edge.direction !== "both") || edge.direction === "none" ? undefined : edge.direction === "both" ? "Both" : "One");
+  const firstDefault = (n: DiagramNode) => lines.find((l) => l.as === "sequenceFlow" && l.edge.source === n.id && l.edge.relation === "bpmn-default")?.edge;
+  const marksRead = (n: DiagramNode): string[] => {
+    const marks = new Set(n.markers ?? []);
+    if (EVENT_ELEMENT[n.kind]) return marks.has("non-interrupting") ? ["non-interrupting"] : [];
+    if (!isActivity(n)) return [];
+    // A task does one of these over and over, and only a subprocess is in no order.
+    const loop = MARKS_SAID.slice(0, 3).find((m) => marks.has(m) && !(m === "sequential" && marks.has("parallel")));
+    return MARKS_SAID.filter((m) => marks.has(m) && (m === loop || m === "compensation" || (m === "ad-hoc" && isSub(n))));
+  };
+  const isSub = (n: DiagramNode) => n.kind === "bpmn-subprocess" || cardKindOf(n.kind) === "bpmn-subprocess" || n.kind === "subprocess" || under(n.id).length > 0;
+  const plainHex = (c: string | undefined) => (c && /^#[0-9a-f]{6}$/i.test(c) ? c.toLowerCase() : undefined);
+  const usual = validateTemplate({
+    version: 1,
+    nodes: template.nodes.map((n) => {
+      const { id, label, kind, parentId, x, y, w, h, description, icon, wrap, fontSize, attached } = n;
+      const marks = marksRead(n);
+      const coloured = n.kind !== "group" || isPool(n);
+      return { id, label, kind, parentId, x, y, w, h, description, ...(icon === "none" || kind === "bpmn-terminate" || !(EVENT_ELEMENT[kind] || isActivity(n)) ? {} : { icon }), wrap, fontSize, attached, ...(marks.length ? { markers: marks } : {}), ...(coloured && plainHex(n.fillColor) ? { fillColor: plainHex(n.fillColor) } : {}), ...(coloured && plainHex(n.color) ? { color: plainHex(n.color) } : {}) };
+    }),
+    edges: lines.map((l) => ({ id: l.edge.id, source: l.edge.source, target: l.edge.target, label: l.edge.label, relation: l.edge.relation, ...(l.as === "association" && l.edge.direction === "both" ? { direction: "both" } : {}) })),
+  } as unknown as DiagramTemplate);
+  const usualNode = new Map(usual.nodes.map((n) => [n.id, n]));
+  const usualEdge = new Map(usual.edges.map((e) => [e.id, e]));
+  const besides = (what: Json): Record<string, string> => (some(what) ? { "bd:kept": JSON.stringify(what) } : {});
+  const keptEdge = (e: DiagramEdge): Json => {
+    const rest = unusualLine(e, usualEdge.get(e.id));
+    // Where a line meets its box is the drawing's, unless a person put it there.
+    for (const end of ["start", "end"] as const) if (e[end]?.auto) delete rest[end];
+    return rest;
+  };
+
   const doc = (n: { description?: string }) => (n.description?.trim() ? [`<bpmn:documentation>${escapeXml(n.description.trim())}</bpmn:documentation>`] : []);
   const out: string[] = [];
   const write = (depth: number, name: string, attrs: Record<string, string | undefined>, inner: string[]) => {
@@ -121,6 +164,7 @@ export function renderTemplateToBpmn(template: DiagramTemplate): string {
     // How its words are set decides the room it takes.
     ...(n.wrap ? { "bd:wrap": "true" } : {}),
     ...(n.fontSize && n.fontSize !== 13 ? { "bd:fontSize": String(n.fontSize) } : {}),
+    ...besides(unusual(n, usualNode.get(n.id) ?? {})),
   });
 
   const flowNodes = (list: DiagramNode[]): DiagramNode[] => list.flatMap((n) => ((n.kind === "group" && !isPool(n)) || n.kind === "lane" ? flowNodes(under(n.id)) : [n]));
@@ -141,7 +185,7 @@ export function renderTemplateToBpmn(template: DiagramTemplate): string {
   };
 
   /** All that stands in a process or a subprocess. */
-  const scope = (list: DiagramNode[], scopeId: string, depth: number) => {
+  const scope = (list: DiagramNode[], scopeId: string, depth: number, remarks = true) => {
     const lanes = list.filter((n) => n.kind === "lane");
     if (lanes.length) laneSet(lanes, depth, scopeId || "process");
     for (const n of flowNodes(list)) element(n, depth);
@@ -152,16 +196,15 @@ export function renderTemplateToBpmn(template: DiagramTemplate): string {
         ...(taken ? [`<bpmn:conditionExpression xsi:type="bpmn:tFormalExpression">${escapeXml(edge.label)}</bpmn:conditionExpression>`] : []),
       ]);
     }
-    artifacts(list, scopeId, depth);
+    if (remarks) artifacts(list, scopeId, depth);
   };
-  const relationOf = (edge: DiagramEdge, as: Line["as"]): Record<string, string | undefined> => {
-    const { relation } = edge;
-    const reads = as === "messageFlow" ? "bpmn-message" : as === "association" ? "bpmn-association" : undefined;
-    return {
-      ...(flowNames.get(edge.id) !== edge.id ? { "bd:id": edge.id } : {}),
-      ...(relation && relation !== reads && !RELATIONS.has(relation) ? { "bd:relation": relation } : {}),
-    };
-  };
+  const relationOf = (edge: DiagramEdge, as: Line["as"]): Record<string, string | undefined> => ({
+    ...(flowNames.get(edge.id) !== edge.id ? { "bd:id": edge.id } : {}),
+    ...(edge.relation !== relationRead({ edge, as, scope: "" }) ? { "bd:relation": edge.relation ?? "" } : {}),
+    // Where it turns is only its own when somebody bent it there.
+    "bd:bends": edge.points?.length ? "own" : "auto",
+    ...besides(keptEdge(edge)),
+  });
   const artifacts = (list: DiagramNode[], scopeId: string, depth: number) => {
     for (const n of flowNodes(list)) {
       if (!isNote(n)) continue;
@@ -169,7 +212,7 @@ export function renderTemplateToBpmn(template: DiagramTemplate): string {
     }
     for (const g of visualGroups(list)) write(depth, "group", { id: names.get(g.id)!, categoryValueRef: `${names.get(g.id)!}_name`, ...same(g) }, doc(g));
     for (const { edge } of lines.filter((l) => l.scope === scopeId && l.as === "association")) {
-      write(depth, "association", { id: flowNames.get(edge.id)!, sourceRef: names.get(edge.source)!, targetRef: names.get(edge.target)!, associationDirection: (edge.relation === "bpmn-association" && edge.direction !== "both") || edge.direction === "none" ? undefined : edge.direction === "both" ? "Both" : "One", ...(edge.label ? { "bd:label": edge.label } : {}), ...relationOf(edge, "association") }, []);
+      write(depth, "association", { id: flowNames.get(edge.id)!, sourceRef: names.get(edge.source)!, targetRef: names.get(edge.target)!, associationDirection: wayOf(edge), ...(edge.label ? { "bd:label": edge.label } : {}), ...relationOf(edge, "association") }, []);
     }
   };
 
@@ -183,8 +226,8 @@ export function renderTemplateToBpmn(template: DiagramTemplate): string {
       ...mine.filter((l) => l.edge.target === n.id).map((l) => `<bpmn:incoming>${escapeXml(flowNames.get(l.edge.id)!)}</bpmn:incoming>`),
       ...mine.filter((l) => l.edge.source === n.id).map((l) => `<bpmn:outgoing>${escapeXml(flowNames.get(l.edge.id)!)}</bpmn:outgoing>`),
     ];
-    const first = mine.find((l) => l.edge.source === n.id && l.edge.relation === "bpmn-default");
-    const fallback = first ? { default: flowNames.get(first.edge.id)! } : {};
+    const first = firstDefault(n);
+    const fallback = first ? { default: flowNames.get(first.id)! } : {};
 
     if (EVENT_ELEMENT[n.kind]) {
       const edgeOf = n.attached && byId.has(n.attached.to);
@@ -212,11 +255,12 @@ export function renderTemplateToBpmn(template: DiagramTemplate): string {
       return;
     }
     const inside = under(n.id);
-    const sub = n.kind === "bpmn-subprocess" || cardKindOf(n.kind) === "bpmn-subprocess" || n.kind === "subprocess" || inside.length > 0;
+    const sub = isSub(n);
     const name = sub ? (marks.has("ad-hoc") ? "adHocSubProcess" : n.tags?.includes("transaction") ? "transaction" : "subProcess") : n.kind === "bpmn-call" ? "callActivity" : (TASK_OF[n.icon as string] ?? "task");
     const strange = n.icon && n.icon !== "none" && (sub || !TASK_OF[n.icon as string] || n.kind === "bpmn-call") ? { "bd:icon": n.icon as string } : {};
     const reads = lines.filter((l) => l.as === "in" && l.edge.target === n.id);
     const makes = lines.filter((l) => l.as === "out" && l.edge.source === n.id);
+    const joins = ({ edge, as }: Line) => ({ id: flowNames.get(edge.id)!, "bd:label": edge.label || undefined, ...relationOf(edge, as) });
     const property = reads.length ? xmlId(`${id}_in`) : "";
     const loop = marks.has("loop") ? ["<bpmn:standardLoopCharacteristics />"] : marks.has("parallel") ? ["<bpmn:multiInstanceLoopCharacteristics />"] : marks.has("sequential") ? ['<bpmn:multiInstanceLoopCharacteristics isSequential="true" />'] : [];
     const attrs = { ...base, ...(marks.has("compensation") ? { isForCompensation: "true" } : {}), ...(n.tags?.includes("event subprocess") && sub ? { triggeredByEvent: "true" } : {}), ...fallback, ...same(n), ...strange };
@@ -225,8 +269,8 @@ export function renderTemplateToBpmn(template: DiagramTemplate): string {
       ...ways,
       // The schema asks for what is read to go somewhere in the task: other tools write this same stand-in.
       ...(property ? [`<bpmn:property id="${property}" name="__targetRef_placeholder" />`] : []),
-      ...reads.map((l) => `<bpmn:dataInputAssociation id="${escapeXml(flowNames.get(l.edge.id)!)}"><bpmn:sourceRef>${escapeXml(names.get(l.edge.source)!)}</bpmn:sourceRef><bpmn:targetRef>${property}</bpmn:targetRef></bpmn:dataInputAssociation>`),
-      ...makes.map((l) => `<bpmn:dataOutputAssociation id="${escapeXml(flowNames.get(l.edge.id)!)}"><bpmn:targetRef>${escapeXml(names.get(l.edge.target)!)}</bpmn:targetRef></bpmn:dataOutputAssociation>`),
+      ...reads.map((l) => `<bpmn:dataInputAssociation${attr(joins(l))}><bpmn:sourceRef>${escapeXml(names.get(l.edge.source)!)}</bpmn:sourceRef><bpmn:targetRef>${property}</bpmn:targetRef></bpmn:dataInputAssociation>`),
+      ...makes.map((l) => `<bpmn:dataOutputAssociation${attr(joins(l))}><bpmn:targetRef>${escapeXml(names.get(l.edge.target)!)}</bpmn:targetRef></bpmn:dataOutputAssociation>`),
       ...loop,
     ];
     if (!sub || !inside.length) {
@@ -241,6 +285,8 @@ export function renderTemplateToBpmn(template: DiagramTemplate): string {
 
   // ── The semantics ──
   const title = template.meta?.title?.trim();
+  const document = keptOfDocument(template);
+  if (template.meta?.description) document.meta = { ...(document.meta as Json | undefined), description: template.meta.description };
   const groups = visualGroups(roots).concat(pools.flatMap((p) => visualGroups(under(p.id))), template.nodes.filter((n) => n.kind !== "group" && n.kind !== "lane").flatMap((n) => visualGroups(under(n.id))));
   const planes: Array<{ of: string; shows: DiagramNode[] }> = [];
   const processIds = new Map<string, string>();
@@ -265,8 +311,9 @@ export function renderTemplateToBpmn(template: DiagramTemplate): string {
       out.push("  </bpmn:process>");
     }
     if (strays.length) {
-      out.push(`  <bpmn:process${attr({ id: processIds.get("")!, isExecutable: "false" })}>`);
-      scope(strays, "", 2);
+      out.push(`  <bpmn:process${attr({ id: processIds.get("")!, isExecutable: "false", "bd:outside": "true" })}>`);
+      // What is said of them, and across the pools, is in the collaboration.
+      scope(strays, "", 2, false);
       out.push("  </bpmn:process>");
     }
     planes.push({ of: collaboration, shows: [] });
@@ -339,7 +386,7 @@ export function renderTemplateToBpmn(template: DiagramTemplate): string {
 
   return [
     '<?xml version="1.0" encoding="UTF-8"?>',
-    `<bpmn:definitions xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"${Object.entries(BPMN_NAMESPACES).map(([k, v]) => ` xmlns:${k}="${v}"`).join("")} id="Definitions" targetNamespace="urn:better-diagrams:process" exporter="Better Diagrams"${title ? ` name="${escapeXml(title)}"` : ""}>`,
+    `<bpmn:definitions xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"${Object.entries(BPMN_NAMESPACES).map(([k, v]) => ` xmlns:${k}="${v}"`).join("")} id="Definitions" targetNamespace="urn:better-diagrams:process" exporter="Better Diagrams"${title ? ` name="${escapeXml(title)}"` : ""}${attr(besides(document))}>`,
     ...categories,
     ...out,
     ...drawn,

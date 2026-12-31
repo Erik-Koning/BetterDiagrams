@@ -33,7 +33,8 @@ export interface DiagramsRead {
 function tables(what: string, { template, warnings, stats }: SchemaImport): ImportedDiagram {
   if (!template.nodes.some((n) => n.kind === "table")) throw new UnreadableDiagram("no tables could be read from it");
   const skipped = stats.skipped ? [{ message: `${stats.skipped} other statement${stats.skipped === 1 ? "" : "s"} (settings, grants, indexes, functions…) skipped` }] : [];
-  return { kind: "architecture", doc: template, what, said: counted(["table", stats.tables], ["key", stats.foreignKeys]), notes: [...warnings, ...skipped] };
+  const defaults = stats.defaults ? [{ message: `The default value of ${stats.defaults === 1 ? "one column" : `${stats.defaults} columns`} isn't brought in` }] : [];
+  return { kind: "architecture", doc: template, what, said: counted(["table", stats.tables], ["key", stats.foreignKeys]), notes: [...warnings, ...defaults, ...skipped] };
 }
 
 function readOne(format: DiagramFormat, text: string, title: string | undefined): ImportedDiagram {

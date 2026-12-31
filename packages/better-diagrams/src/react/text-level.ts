@@ -83,6 +83,9 @@ export function uniqueAliases(ids: readonly string[], reserved?: ReadonlySet<str
 /** Fold a label onto one line — both formats emit line-oriented statements. */
 export const oneLine = (text: string) => String(text).replace(/\s+/g, " ").trim();
 
+/** For PlantUML, which takes a backslash and one of these letters for a new line or a tab: two of them are one, and "C:\new" stays that. */
+export const slashed = (text: string) => text.replace(/\\(?=[\\nrlt])/g, "\\\\");
+
 /** The same, to stand inside a pair of double quotes. */
 export const quoted = (text: string) => oneLine(text).replace(/"/g, "'");
 

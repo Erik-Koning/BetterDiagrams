@@ -87,7 +87,14 @@ export interface SchemaImportWarning {
 export interface SchemaImport {
   template: DiagramTemplate;
   warnings: SchemaImportWarning[];
-  stats: { tables: number; columns: number; foreignKeys: number; skipped: number };
+  stats: {
+    tables: number;
+    columns: number;
+    foreignKeys: number;
+    skipped: number;
+    /** Columns with a default value, which a row of a table here has no place for. Absent when there are none. */
+    defaults?: number;
+  };
 }
 
 export interface TableModelOptions {
@@ -306,5 +313,6 @@ export function buildTableModel(tables: readonly TableSpec[], opts: TableModelOp
     nodes,
     edges,
   });
-  return { template, warnings, stats: { tables: tables.length, columns, foreignKeys, skipped: 0 } };
+  const defaults = tables.reduce((sum, t) => sum + t.columns.filter((c) => c.default !== undefined).length, 0);
+  return { template, warnings, stats: { tables: tables.length, columns, foreignKeys, skipped: 0, ...(defaults ? { defaults } : {}) } };
 }

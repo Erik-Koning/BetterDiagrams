@@ -2927,7 +2927,8 @@ A diagram that is already in another format opens as one of ours, laid out and e
 **Nothing is dropped without a word.** What a format says and a diagram here has no place for, and a line that can't be
 read, are listed with their line numbers: in a bar over the canvas, in the command's output, and in the tool's answer.
 What these exports write comes back whole. Mermaid and PlantUML text carries what the format has no words for in
-comments (`%% data of orders: owner=Sales`), and BPMN in elements of its own; other tools pass over both.
+comments (`%% data of orders: owner=Sales`), and BPMN and ArchiMate files in attributes and properties of our own;
+other tools pass over both.
 
 ### ArchiMate models
 

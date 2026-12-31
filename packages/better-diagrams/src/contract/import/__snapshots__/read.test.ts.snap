@@ -138,7 +138,9 @@ exports[`Mermaid > reads what Mermaid documents: c4-1.mmd 1`] = `
 
 exports[`Mermaid > reads what Mermaid documents: c4-2.mmd 1`] = `
 {
-  "notes": [],
+  "notes": [
+    "line 24: What a relationship says beside its label and its technology isn't brought in",
+  ],
   "said": "8 boxes, 1 group and 8 lines",
 }
 `;
@@ -152,7 +154,9 @@ exports[`Mermaid > reads what Mermaid documents: c4-3.mmd 1`] = `
 
 exports[`Mermaid > reads what Mermaid documents: c4-4.mmd 1`] = `
 {
-  "notes": [],
+  "notes": [
+    "line 12: A relationship's link isn't brought in",
+  ],
   "said": "4 boxes, 1 group and 4 lines",
 }
 `;

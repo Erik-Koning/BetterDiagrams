@@ -14,8 +14,9 @@ import { relationDressing } from "../relations";
 import { Ids, counted, type ImportedDiagram, type Notes } from "./imported";
 import { readClasses, readEntities } from "./mermaid-records";
 import { readStates } from "./mermaid-state";
-import { madeOf, mermaidWords, type MermaidText } from "./mermaid-text";
+import { madeOf, mermaidWords, unslashed, type MermaidText } from "./mermaid-text";
 import { readTree } from "./mermaid-tree";
+import { lookup } from "../lookup";
 
 export interface UmlRow {
   text: string;
@@ -29,7 +30,7 @@ export interface UmlText {
   notes: Notes;
 }
 
-const words = (raw: string) => mermaidWords(raw.replace(/<&[\w-]+>\s*/g, "").replace(/\*\*(.+?)\*\*|\/\/(.+?)\/\/|__(.+?)__/g, (_, b?: string, i?: string, u?: string) => b ?? i ?? u ?? ""));
+const words = (raw: string) => mermaidWords(unslashed(raw).replace(/<&[\w-]+>\s*/g, "").replace(/\*\*(.+?)\*\*|\/\/(.+?)\/\/|__(.+?)__/g, (_, b?: string, i?: string, u?: string) => b ?? i ?? u ?? ""));
 /** Words in quotes, as Mermaid reads them. */
 const quoted = (text: string) => `"${text.replace(/"/g, "'").replace(/;/g, "#59;").replace(/\n/g, "<br/>")}"`;
 const bare = (raw: string) => raw.trim().replace(/^"(.*)"$/s, "$1").trim();
@@ -463,7 +464,7 @@ export function readUmlTree(uml: UmlText, breakdown: boolean): ImportedDiagram {
     if (alias.has(from) && alias.has(to)) comments.push({ text: `${alias.get(from)} -> ${alias.get(to)}`, line });
     else uml.notes.add("A line between two parts isn't brought in", line);
   }
-  const kind = comments.flatMap((c) => TREE_REMARKS[c.text] ?? [])[0] ?? "mindmap";
+  const kind = comments.flatMap((c) => lookup(TREE_REMARKS, c.text) ?? [])[0] ?? "mindmap";
   return { ...readTree(textOf({ ...uml, comments }, { title, rows }, kind)), what: breakdown ? "PlantUML work breakdown" : "PlantUML mind map" };
 }
 

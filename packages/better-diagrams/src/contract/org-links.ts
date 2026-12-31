@@ -24,8 +24,8 @@ const CLEAR = 10;
 const CORNER = 40;
 const CROSS = 24;
 const ALONG = 6;
-/** Past this many cards times lines the search isn't worth its wait, and they run as any line does. */
-const MOST = 4000;
+/** Past this many crossings to look at, for all the lines together, the search isn't worth its wait, and they run as any line does. */
+const MOST = 400_000;
 
 const WAYS = [
   [1, 0],
@@ -44,32 +44,56 @@ export interface LinkRoute {
 /** A way for each link round `cards`, by its id. `lines` are the corners of what is drawn already. */
 export function routeOrgLinks(links: ReadonlyArray<{ id: string; source: string; target: string }>, cards: ReadonlyMap<string, Rect>, lines: ReadonlyArray<readonly Pt[]>): Map<string, LinkRoute> {
   const out = new Map<string, LinkRoute>();
-  if (!links.length || links.length * cards.size > MOST) return out;
+  if (!links.length) return out;
   const all = [...cards.values()];
   const sorted = (values: number[]) => [...new Set(values.map(Math.round))].sort((a, b) => a - b).filter((v, i, own) => !i || v - own[i - 1]! >= 1);
   const xs = sorted(all.flatMap((r) => [r.x - CLEAR, r.x + r.w / 2, r.x + r.w + CLEAR]));
   const ys = sorted(all.flatMap((r) => [r.y - CLEAR, r.y + r.h / 2, r.y + r.h + CLEAR]));
+  if (links.length * xs.length * ys.length > MOST) return out;
   const at = (ix: number, iy: number) => iy * xs.length + ix;
-  const segments = lines.flatMap((pts) => pts.slice(1).map((b, i): [Pt, Pt] => [pts[i]!, b]));
-  /** What a step from one crossing of the grid to the next costs beside its length, or undefined where a card is in the way. */
-  const known = new Map<number, number | undefined>();
-  const step = (ix: number, iy: number, way: 0 | 1): number | undefined => {
-    const key = at(ix, iy) * 2 + way;
-    if (known.has(key)) return known.get(key);
-    const [x1, y1, x2, y2] = way === 0 ? [xs[ix]!, ys[iy]!, xs[ix + 1]!, ys[iy]!] : [xs[ix]!, ys[iy]!, xs[ix]!, ys[iy + 1]!];
-    let cost: number | undefined = 0;
-    if (all.some((r) => x2 > r.x - 4 && x1 < r.x + r.w + 4 && y2 > r.y - 4 && y1 < r.y + r.h + 4)) cost = undefined;
-    else
-      for (const [a, b] of segments) {
-        const [l, r, t, u] = [Math.min(a[0], b[0]), Math.max(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[1], b[1])];
-        if (r < x1 - 4 || l > x2 + 4 || u < y1 - 4 || t > y2 + 4) continue;
-        const level = u - t < 1;
-        if (level === (way === 0)) cost += ALONG * (way === 0 ? Math.min(r, x2) - Math.max(l, x1) : Math.min(u, y2) - Math.max(t, y1));
-        else cost += CROSS / 2;
-      }
-    known.set(key, cost === undefined ? undefined : Math.max(0, cost));
-    return known.get(key);
+  /**
+   * Every step from one crossing of the grid to the next, across and then down:
+   * which have a card in the way, and what each costs beside its length. Marked
+   * by what stands there, once, and not looked for at every step.
+   */
+  const shut = [new Uint8Array(xs.length * ys.length), new Uint8Array(xs.length * ys.length)] as const;
+  const costs = [new Float64Array(xs.length * ys.length), new Float64Array(xs.length * ys.length)] as const;
+  /** Where in a list what comes within reach of `low` starts: one before it, for the step that ends there. */
+  const firstFrom = (values: readonly number[], low: number) => {
+    let [lo, hi] = [0, values.length];
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (values[mid]! < low) lo = mid + 1;
+      else hi = mid;
+    }
+    return Math.max(0, lo - 1);
   };
+  /** Each step near what runs from `l`, `t` to `r`, `u`: its place, its way, and where it runs from and to. */
+  const near = (l: number, t: number, r: number, u: number, act: (key: number, way: 0 | 1, x1: number, y1: number, x2: number, y2: number) => void) => {
+    const [left, top] = [firstFrom(xs, l - 4), firstFrom(ys, t - 4)];
+    for (let iy = top; iy < ys.length && ys[iy]! <= u + 4; iy += 1) {
+      for (let ix = left; ix < xs.length && xs[ix]! <= r + 4; ix += 1) {
+        if (ix + 1 < xs.length) act(at(ix, iy), 0, xs[ix]!, ys[iy]!, xs[ix + 1]!, ys[iy]!);
+        if (iy + 1 < ys.length) act(at(ix, iy), 1, xs[ix]!, ys[iy]!, xs[ix]!, ys[iy + 1]!);
+      }
+    }
+  };
+  for (const r of all) {
+    near(r.x, r.y, r.x + r.w, r.y + r.h, (key, way, x1, y1, x2, y2) => {
+      if (x2 > r.x - 4 && x1 < r.x + r.w + 4 && y2 > r.y - 4 && y1 < r.y + r.h + 4) shut[way][key] = 1;
+    });
+  }
+  const mark = ([a, b]: readonly [Pt, Pt]) => {
+    const [l, r, t, u] = [Math.min(a[0], b[0]), Math.max(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[1], b[1])];
+    const level = u - t < 1;
+    near(l, t, r, u, (key, way, x1, y1, x2, y2) => {
+      if (r < x1 - 4 || l > x2 + 4 || u < y1 - 4 || t > y2 + 4) return;
+      costs[way][key]! += level === (way === 0) ? ALONG * (way === 0 ? Math.min(r, x2) - Math.max(l, x1) : Math.min(u, y2) - Math.max(t, y1)) : CROSS / 2;
+    });
+  };
+  for (const pts of lines) for (let i = 1; i < pts.length; i += 1) mark([pts[i - 1]!, pts[i]!]);
+  /** What a step costs beside its length, or undefined where a card is in the way. */
+  const step = (ix: number, iy: number, way: 0 | 1): number | undefined => (shut[way][at(ix, iy)] ? undefined : Math.max(0, costs[way][at(ix, iy)]!));
 
   for (const link of links) {
     const [from, to] = [cards.get(link.source), cards.get(link.target)];
@@ -137,8 +161,7 @@ export function routeOrgLinks(links: ReadonlyArray<{ id: string; source: string;
     out.set(link.id, { start, end: found.side, points: corners });
     // The next keeps off this one too.
     const run = [whole[0]!, ...corners, whole[whole.length - 1]!];
-    segments.push(...run.slice(1).map((b, i): [Pt, Pt] => [run[i]!, b]));
-    known.clear();
+    for (let i = 1; i < run.length; i += 1) mark([run[i - 1]!, run[i]!]);
   }
   return out;
 }

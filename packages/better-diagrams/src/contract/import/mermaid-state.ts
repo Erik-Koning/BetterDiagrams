@@ -8,8 +8,10 @@
 import { Ids, counted, type ImportedDiagram } from "./imported";
 import { DIRECTIONS } from "./mermaid-flow";
 import { Looks, madeOf, mermaidWords, rulesOf, type MermaidText } from "./mermaid-text";
+import { lookup } from "../lookup";
 
 interface State {
+  /** What the file calls it. A start and an end have no name there: one with a space in it, which no state's can have. */
   id: string;
   label?: string;
   description?: string;
@@ -47,7 +49,7 @@ export function readStates(text: MermaidText): ImportedDiagram {
     const at = within();
     const had = [...states.values()].find((s) => s.kind === kind && s.parentId === at && s.label === "");
     if (had) return had.id;
-    const id = ids.take(at ? `${at}-${kind}` : kind);
+    const id = `${at ?? ""} ${kind}`;
     states.set(id, { id, kind, label: "", parentId: at });
     for (const c of raw.split(":::").slice(1)) looks.wear(id, c.trim());
     return id;
@@ -157,7 +159,10 @@ export function readStates(text: MermaidText): ImportedDiagram {
     if (about) about.label = m![3]!;
   }
 
-  const nodes: unknown[] = [...states.values()].map((s) => ({ ...looks.fieldsOf(s.id), ...s, label: s.label ?? s.id }));
+  // Last, so that a state somebody called "start" keeps its name.
+  const called = new Map([...states.keys()].map((id) => [id, / (?:start|end)$/.test(id) ? ids.take(id.trim().replace(" ", "-")) : id]));
+  for (const l of lines) [l.source, l.target] = [called.get(l.source)!, called.get(l.target)!];
+  const nodes: unknown[] = [...states.values()].map((s) => ({ ...looks.fieldsOf(s.id), ...s, id: called.get(s.id)!, label: s.label ?? s.id }));
   for (const { about, words } of remarks) {
     const id = ids.take("note");
     nodes.push({ id, label: mermaidWords(words.join("<br/>")), kind: "uml-note", parentId: states.get(about)?.parentId ?? null });
@@ -166,7 +171,7 @@ export function readStates(text: MermaidText): ImportedDiagram {
   const doc = madeOf(text, {
     nodes,
     edges: lines.map((l, i) => ({ id: `t${i + 1}`, ...l, ...(l.relation ? { style: "dotted", direction: "none" } : {}) })),
-    settings: { layout: { direction: DIRECTIONS[direction] ?? "down" }, ...rulesOf(looks) },
+    settings: { layout: { direction: lookup(DIRECTIONS, direction) ?? "down" }, ...rulesOf(looks) },
   });
   const real = [...states.values()].filter((s) => s.kind === "state" || s.kind === "state-frame").length;
   return { kind: "architecture", doc, what: "Mermaid state diagram", said: counted(["state", real], ["transition", lines.filter((l) => !l.relation).length], ["note", remarks.length]), notes: notes.list };

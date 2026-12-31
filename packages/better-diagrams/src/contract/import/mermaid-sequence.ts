@@ -8,8 +8,9 @@
 import { validateSequence, type FragmentKind, type MessageStyle, type ParticipantKind, type SeqActivation, type SeqFragment, type SeqMessage, type SeqNote, type SeqParticipant, type SequenceTemplate } from "../sequence";
 import { counted, type ImportedDiagram } from "./imported";
 import { mermaidWords, metaOf, type MermaidText } from "./mermaid-text";
-import { readSequenceFacts } from "../mermaid-remarks";
+import { readOfDiagram, readSequenceFacts } from "../mermaid-remarks";
 import { formatDiagramDate } from "../timeline";
+import { lookup } from "../lookup";
 
 /** Every arrow, longest first: the kind of message, and whether it points back at the one it is written after. */
 const ARROWS: ReadonlyArray<readonly [arrow: string, style: MessageStyle, back?: "back" | "both" | "lost"]> = [
@@ -136,7 +137,7 @@ export function readSequence(text: MermaidText): ImportedDiagram {
   for (const { row, line, ours } of statements) {
     if (ours) {
       const kind = /^kind: (.*)$/.exec(row);
-      if (kind) for (const [, id, is] of kind[1]!.matchAll(/([^,=]+)=(\w+)/g)) if (KINDS[is!]) kinds.set(id!.trim(), KINDS[is!]!);
+      if (kind) for (const [, id, is] of kind[1]!.matchAll(/([^,=]+)=(\w+)/g)) if (lookup(KINDS, is)) kinds.set(id!.trim(), lookup(KINDS, is)!);
       const half = /^(?:lost|found)(?: \((async|reply)\))?: (.+?) -> (.+?) : ?(.*)$/.exec(row);
       if (half) send(half[2] === "?" ? null : who(half[2]!), half[3] === "?" ? null : who(half[3]!), half[4]!, (half[1] as MessageStyle | undefined) ?? "sync");
       const last = messages[messages.length - 1];
@@ -152,12 +153,15 @@ export function readSequence(text: MermaidText): ImportedDiagram {
     }
     const word = /^(\w+)\b/.exec(row)?.[1]?.toLowerCase() ?? "";
     const rest = row.slice(word.length).trim();
+    // "alt order -> paid" opens a frame, and "alt ->> order" is said by somebody called alt.
+    const speaker = MESSAGE.exec(row)?.[1]?.trim().replace(/^"(.*)"$/, "$1");
+    const isSaid = speaker !== undefined && (speaker.toLowerCase() === word || participants.has(speaker));
     let m = /^(create\s+)?(participant|actor)\s+(.+?)\s*(@\{[\s\S]*\})?(?:\s+as\s+([\s\S]+))?$/i.exec(row);
     if (m) {
       const attrs = m[4] ?? "";
       const type = /"?type"?\s*:\s*"?(\w+)/.exec(attrs)?.[1]?.toLowerCase() ?? m[2]!.toLowerCase();
       const alias = m[5] ?? /"?alias"?\s*:\s*"([^"]*)"/.exec(attrs)?.[1];
-      who(m[3]!, KINDS[type], alias === undefined ? undefined : mermaidWords(alias));
+      who(m[3]!, lookup(KINDS, type), alias === undefined ? undefined : mermaidWords(alias));
       if (m[1]) making.set(m[3]!.trim().replace(/^"(.*)"$/, "$1"), line);
       continue;
     }
@@ -170,7 +174,7 @@ export function readSequence(text: MermaidText): ImportedDiagram {
       if (/\d/.test(rest)) notes.add("Numbers start at 1 and go up by 1 here", line);
       continue;
     }
-    if (word === "title" && !MESSAGE.test(row)) {
+    if (word === "title" && !isSaid) {
       title ??= mermaidWords(rest.replace(/^:/, ""));
       continue;
     }
@@ -194,8 +198,9 @@ export function readSequence(text: MermaidText): ImportedDiagram {
         continue;
       }
     }
-    if (FRAMES[word] && !MESSAGE.test(row)) {
-      open.push({ frame: { kind: FRAMES[word]!, label: mermaidWords(rest), elses: [] }, line });
+    const opens = lookup(FRAMES, word);
+    if (opens && !isSaid) {
+      open.push({ frame: { kind: opens, label: mermaidWords(rest), elses: [] }, line });
       continue;
     }
     if (word === "rect" || word === "box") {
@@ -223,7 +228,7 @@ export function readSequence(text: MermaidText): ImportedDiagram {
       }
       continue;
     }
-    if (/^(?:links?|properties|details)$/.test(word) && !MESSAGE.test(row)) {
+    if (/^(?:links?|properties|details)$/.test(word) && !isSaid) {
       notes.add("A participant's menu of links isn't brought in", line);
       continue;
     }
@@ -260,7 +265,7 @@ export function readSequence(text: MermaidText): ImportedDiagram {
 
   const doc = validateSequence({
     version: 1,
-    meta: { ...metaOf({ ...text, ...(title ? { title } : {}) }).meta, ...(autonumber ? { autonumber: true } : {}) },
+    meta: { ...metaOf({ ...text, ...(title ? { title } : {}), ...readOfDiagram(text.comments) }).meta, ...(autonumber ? { autonumber: true } : {}) },
     participants: order.length ? [...participants.values()].sort((a, b) => placeIn(order, a.id) - placeIn(order, b.id)) : [...participants.values()],
     messages,
     ...(activations.some((a) => a.from) ? { activations: activations.filter((a) => a.from) } : {}),

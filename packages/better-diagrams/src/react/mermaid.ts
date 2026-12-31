@@ -254,7 +254,7 @@ export function renderTemplateToMermaid(rawTemplate: DiagramTemplate): string {
     const names = rawTemplate.nodes.filter((c) => c.parentId === n.id && c.kind !== "text" && !c.attached).map((c) => oneLine(c.label) || c.id);
     return names.length ? [{ label: oneLine(n.label) || n.id, names }] : [];
   });
-  const shown = { nodes: template.nodes.filter((n) => visible.nodes.has(n.id)), edges: template.edges.filter((e) => visible.edges.has(e.id)), ...(template.settings ? { settings: template.settings } : {}) };
+  const shown = { ...(template.meta ? { meta: template.meta } : {}), nodes: template.nodes.filter((n) => visible.nodes.has(n.id)), edges: template.edges.filter((e) => visible.edges.has(e.id)), ...(template.settings ? { settings: template.settings } : {}) };
   // A zone shows one provider's boxes. The others' are still in the drawing, so they are named.
   const others = template.nodes.filter((n) => !visible.nodes.has(n.id) && n.kind !== "text").map((n) => oneLine(n.label) || n.id);
   return `${withFacts(text, shown, { ...(NAMES_BOXES.test(text) ? { alias: safe } : {}), inside })}${others.length ? `\n  %% not in the view this shows: ${others.join(", ")}` : ""}`;

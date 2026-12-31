@@ -24,22 +24,31 @@ const TOKENS: Readonly<Record<string, readonly [string, string]>> = {
 };
 const PATTERN = /\[([^\]]*)\]|YYYY|YY|MMMM|MMM|MM|M|DD|Do|D|HH|H|hh|h|mm|ss|SSS|A|a|ZZ|Z|X|x/g;
 
+const [FIRST, LAST] = [Date.UTC(1000, 0, 1), Date.UTC(9999, 11, 31)];
+/** A moment, if it is on a day that can be written. */
+const onCalendar = (time: number): number | undefined => (time >= FIRST && time <= LAST ? time : undefined);
+
 /** A reader of dates written one way, as `dateFormat` says it: milliseconds, or undefined. */
 export function dateReader(format: string): (text: string) => number | undefined {
   const parts: string[] = [];
   let source = "";
   let at = 0;
+  const said = new Set<string>();
+  let twice = false;
   for (const m of format.matchAll(PATTERN)) {
     source += format.slice(at, m.index).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     at = m.index + m[0].length;
     if (m[1] !== undefined) source += m[1].replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     else {
       const [re, part] = TOKENS[m[0]]!;
+      twice ||= said.has(part || m[0]);
+      said.add(part || m[0]);
       source += re.startsWith("(") || !part ? (part ? re : `(?:${re})`) : re;
       if (part) parts.push(part);
     }
   }
-  const whole = new RegExp(`^${source}${format.slice(at).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "i");
+  // One that says a part twice says no date, and there is no end to the ways to read it.
+  const whole = twice ? /$^/ : new RegExp(`^${source}${format.slice(at).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "i");
   return (text) => {
     const m = whole.exec(text.trim());
     if (!m) {
@@ -49,8 +58,8 @@ export function dateReader(format: string): (text: string) => number | undefined
     }
     const got: Record<string, string> = {};
     parts.forEach((part, i) => (got[part] = m[i + 1]!));
-    if (got.unix) return Number(got.unix) * 1000;
-    if (got.ms) return Number(got.ms);
+    if (got.unix) return onCalendar(Number(got.unix) * 1000);
+    if (got.ms) return onCalendar(Number(got.ms));
     const month = got.name ? MONTHS.indexOf(got.name.slice(0, 3).toLowerCase()) : got.m ? Number(got.m) - 1 : 0;
     const year = got.y ? Number(got.y) : got.yy ? 2000 + Number(got.yy) : 1970;
     if (month < 0 || month > 11) return undefined;
@@ -70,9 +79,9 @@ function after(from: number, length: string): number | undefined {
   if (m[2] === "M" || m[2] === "y") {
     const date = new Date(from);
     date.setUTCMonth(date.getUTCMonth() + Math.round(n * (m[2] === "y" ? 12 : 1)));
-    return date.getTime();
+    return onCalendar(date.getTime());
   }
-  return from + n * { ms: 1, s: 1000, m: 60_000, h: 3_600_000, d: DAY, w: 7 * DAY }[m[2] as "ms"];
+  return onCalendar(from + n * { ms: 1, s: 1000, m: 60_000, h: 3_600_000, d: DAY, w: 7 * DAY }[m[2] as "ms"]);
 }
 
 const iso = (time: number) => new Date(Math.floor(time / DAY) * DAY).toISOString().slice(0, 10);
@@ -165,12 +174,13 @@ export function readGantt(text: MermaidText): ImportedDiagram {
       }
       if (bar.length && bar.start !== undefined) {
         // A length is of days that are worked: each that isn't makes it a day longer.
-        let end = after(bar.start, bar.length)!;
-        if (excluded.size) {
+        let end = after(bar.start, bar.length);
+        if (end === undefined) notes.add(`"${label}" lasts longer than there are dates for`, line);
+        if (end !== undefined && excluded.size) {
           let left = 4000;
           for (let day = Math.floor(bar.start / DAY) * DAY; day < end && left-- > 0; day += DAY) if (isOff(day)) end += DAY;
         }
-        bar.end = end;
+        if (end !== undefined) bar.end = end;
       }
       bars.push(bar);
     }

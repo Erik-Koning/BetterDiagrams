@@ -9,6 +9,8 @@ import { frameKindOf } from "../open-frames";
 import { CONTAINER_KINDS, NODE_STATUSES, validateTemplate, type DiagramTemplate } from "../schema";
 import { allNamed, parseXml, XmlProblem, type XmlElement } from "../xml-text";
 import { counted, Ids, Notes, slug, UnreadableDiagram, type ImportedDiagram } from "./imported";
+import { documentKept, readKept } from "../export/kept";
+import { lookup } from "../lookup";
 
 type Json = Record<string, unknown>;
 interface Rect {
@@ -24,15 +26,6 @@ const child = (el: XmlElement | undefined, name: string) => el?.children.find((c
 const all = (el: XmlElement | undefined, name: string) => el?.children.filter((c) => c.name === name) ?? [];
 const said = (el: XmlElement | undefined, name: string) => child(el, name)?.text.replace(/\s+/g, " ").trim() ?? "";
 const typeOf = (el: XmlElement) => (el.attrs["xsi:type"] ?? Object.entries(el.attrs).find(([k]) => /(?:^|:)type$/.test(k))?.[1] ?? "").replace(/^.*:/, "");
-const parsed = (text: string | undefined): Json | undefined => {
-  if (!text) return undefined;
-  try {
-    const value: unknown = JSON.parse(text);
-    return value && typeof value === "object" && !Array.isArray(value) ? (value as Json) : undefined;
-  } catch {
-    return undefined;
-  }
-};
 /** A frame's name takes this much at its top, and this much is clear at its other sides. */
 const HEAD = 48;
 const PAD = 20;
@@ -63,7 +56,7 @@ export function importArchimateXml(source: string, opts: { title?: string } = {}
       const d = definitions.get(p.attrs.propertyDefinitionRef ?? "");
       return d ? [{ ...d, value: child(p, "value")?.text ?? "" }] : [];
     });
-  const keptOf = (el: XmlElement | undefined) => parsed(propertiesOf(el).find((p) => p.name === KEPT)?.value);
+  const keptOf = (el: XmlElement | undefined) => readKept(propertiesOf(el).find((p) => p.name === KEPT)?.value);
 
   /** A box or a line's properties: ours to their own places, the rest to `data`. */
   const dataFrom = (el: XmlElement, fields: Fields, kept: Json | undefined): Json => {
@@ -118,7 +111,7 @@ export function importArchimateXml(source: string, opts: { title?: string } = {}
   const hexOf = (el: XmlElement | undefined) => (el ? `#${["r", "g", "b"].map((c) => Math.min(255, Math.max(0, Number(el.attrs[c]) || 0)).toString(16).padStart(2, "0")).join("")}` : undefined);
   const layerIn = (n: XmlElement) => {
     const el = elements.get(n.attrs.elementRef!);
-    return el ? archimateLayer(ARCHIMATE_KINDS[typeOf(el)] ?? "") : "";
+    return el ? archimateLayer(lookup(ARCHIMATE_KINDS, typeOf(el)) ?? "") : "";
   };
   const worn = new Map<string, Map<string, number>>();
   /** The nodes of views where every box is given its colour: a tool that writes them all writes its own ones too. */
@@ -148,7 +141,7 @@ export function importArchimateXml(source: string, opts: { title?: string } = {}
   const shown = new Set<string>();
   const kindFor = (el: XmlElement, notes: Notes) => {
     const type = typeOf(el);
-    const kind = ARCHIMATE_KINDS[type];
+    const kind = lookup(ARCHIMATE_KINDS, type);
     if (!kind) notes.add(`"${type || "an element without a type"}" is no element of ArchiMate 3: it is a plain box`, el.line);
     return kind ?? "service";
   };
@@ -168,9 +161,10 @@ export function importArchimateXml(source: string, opts: { title?: string } = {}
     const type = typeOf(rel);
     const about = child(rel, "documentation")?.text.trim();
     const data = dataFrom(rel, fields, keptOf(rel));
+    const { label, relation: is, ...dress } = lineOf(type, said(rel, "name"), rel.attrs);
     return {
       // A line that named no relationship is an association only in the file.
-      ...(relation !== undefined && type === "Association" ? { label: said(rel, "name"), ...(relation ? { relation } : {}) } : lineOf(type, said(rel, "name"), rel.attrs)),
+      ...(relation !== undefined && type === "Association" ? { label: said(rel, "name"), ...(relation ? { relation } : {}) } : { label, ...(is ? { relation: is } : {}), ...(kept.style && kept.color ? {} : dress) }),
       ...data,
       ...(about && about !== kept.tech ? { data: { ...(data.data as Json | undefined), [fields.keyOf("Documentation", "string")]: about } } : {}),
       ...kept,
@@ -180,16 +174,17 @@ export function importArchimateXml(source: string, opts: { title?: string } = {}
     };
   };
   const unknownRelation = (rel: XmlElement, notes: Notes) => {
-    if (!ARCHIMATE_RELATIONS[typeOf(rel)]) notes.add(`"${typeOf(rel) || "a relationship without a type"}" is no relationship of ArchiMate 3: it is a plain line`, rel.line);
+    if (!lookup(ARCHIMATE_RELATIONS, typeOf(rel))) notes.add(`"${typeOf(rel) || "a relationship without a type"}" is no relationship of ArchiMate 3: it is a plain line`, rel.line);
   };
 
   const finish = (made: { boxes: Map<string, Box>; lines: Line[]; fields: Fields; notes: Notes; kept?: Json | undefined; title: string; description?: string; routing?: string }): ImportedDiagram => {
     const { boxes, lines, fields, notes, kept, title, description } = made;
-    const settings = { ...((kept?.settings as Json | undefined) ?? {}), ...(fields.made.length ? { dataFields: [...(((kept?.settings as Json | undefined)?.dataFields as unknown[]) ?? []), ...fields.made] } : {}) };
+    const own = documentKept(kept);
+    const settings = { ...own.settings, ...(fields.made.length ? { dataFields: [...((own.settings.dataFields as unknown[] | undefined) ?? []), ...fields.made] } : {}) };
     const doc = validateTemplate({
       version: 1,
-      ...Object.fromEntries((["zones", "paths", "analyses", "lineage", "events"] as const).flatMap((key) => (kept?.[key] ? [[key, kept[key]]] : []))),
-      meta: { ...(made.routing ? { routing: made.routing } : {}), ...((kept?.meta as Json | undefined) ?? {}), title, ...(description ? { description } : {}) },
+      ...own.lists,
+      meta: { ...(made.routing ? { routing: made.routing } : {}), title, ...own.meta, ...(description ? { description } : {}) },
       nodes: [...boxes.values()],
       edges: lines,
       ...(Object.keys(settings).length ? { settings } : {}),
@@ -334,7 +329,7 @@ export function importArchimateXml(source: string, opts: { title?: string } = {}
         const [x, y] = pair;
         const [outer, inner] = boxes.get(y)!.parentId === x ? [x, y] : [y, x];
         shown.add(id);
-        if (outer !== x || ARCHIMATE_RELATIONS[typeOf(rel)] !== nestingSays(boxes.get(outer)!.kind, boxes.get(inner)!.kind)) notes.add(`A box drawn in another says it is part of it: that the file has it as ${typeOf(rel).toLowerCase()} isn't kept`, rel.line);
+        if (outer !== x || lookup(ARCHIMATE_RELATIONS, typeOf(rel)) !== nestingSays(boxes.get(outer)!.kind, boxes.get(inner)!.kind)) notes.add(`A box drawn in another says it is part of it: that the file has it as ${typeOf(rel).toLowerCase()} isn't kept`, rel.line);
         continue;
       }
       const far = a.flatMap((x) => b.map((y) => [x, y] as const)).find(([x, y]) => pageBy.get(x) !== pageBy.get(y));

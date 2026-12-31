@@ -41,7 +41,7 @@ describe("pg_dump --schema-only", () => {
 
   it("builds a document: a group per schema, rows with keys, lines dressed as the relationship they are", () => {
     const { template, stats } = importSqlDdl(sql);
-    expect(stats).toEqual({ tables: 4, columns: 17, foreignKeys: 4, skipped: 11 });
+    expect(stats).toEqual({ tables: 4, columns: 17, foreignKeys: 4, skipped: 11, defaults: 3 });
     expect(template.nodes.filter((n) => n.kind === "group").map((n) => n.label)).toEqual(["public", "sales"]);
     const lines = template.nodes.find((n) => n.id === "sales.order_lines")!;
     expect(lines.parentId).toBe("schema-sales");

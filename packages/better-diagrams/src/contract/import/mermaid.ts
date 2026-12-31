@@ -17,6 +17,7 @@ import { readSequence } from "./mermaid-sequence";
 import { readStates } from "./mermaid-state";
 import { openMermaid, type MermaidText } from "./mermaid-text";
 import { readTree } from "./mermaid-tree";
+import { lookup } from "../lookup";
 
 const c4 = (level?: C4Level) => (text: MermaidText) =>
   readC4({ rows: text.rows, notes: text.notes, comments: text.comments, what: "Mermaid C4 diagram", ...(level ? { level } : {}), ...(text.title ? { title: text.title } : {}), ...(text.description ? { description: text.description } : {}) });
@@ -52,9 +53,9 @@ const READERS: Readonly<Record<string, (text: MermaidText) => ImportedDiagram>> 
 export function importMermaid(source: string): ImportedDiagram {
   const text = openMermaid(source);
   const type = text.type.toLowerCase();
-  const read = READERS[type];
+  const read = lookup(READERS, type);
   if (!read) {
-    const other = MERMAID_OTHERS[type.replace(/-beta$/, "")];
+    const other = lookup(MERMAID_OTHERS, type.replace(/-beta$/, ""));
     throw new UnreadableDiagram(other ? `a Mermaid ${other} isn't a diagram this editor draws` : `"${text.type}" isn't a kind of Mermaid diagram`, text.line);
   }
   return read(text);

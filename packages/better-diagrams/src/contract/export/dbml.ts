@@ -5,9 +5,11 @@
 import type { DiagramTemplate } from "../schema";
 import { tablesOf, typesOf, type OutTable } from "./tables";
 
-const name = (raw: string) => (/^[\p{L}_][\p{L}\p{N}_]*$/u.test(raw) ? raw : `"${raw.replace(/"/g, "'")}"`);
+/** In quotes, which hold no quote and no new line. */
+const quoted = (raw: string) => `"${raw.replace(/"/g, "'").replace(/\s+/g, " ")}"`;
+const name = (raw: string) => (/^[\p{L}_][\p{L}\p{N}_]*$/u.test(raw) ? raw : quoted(raw));
 const words = (raw: string) => (/\n/.test(raw) ? `'''${raw.replace(/'''/g, "\\'''")}'''` : `'${raw.replace(/\\/g, "\\\\").replace(/'/g, "\\'")}'`);
-const type = (raw: string) => (/^[\w.]+(?:\([\w ,]*\))?(?:\[\])*$/.test(raw) ? raw : `"${raw}"`);
+const type = (raw: string) => (/^[\w.]+(?:\([\w ,]*\))?(?:\[\])*$/.test(raw) ? raw : quoted(raw));
 
 /** A data model as DBML. */
 export function renderTemplateToDbml(template: DiagramTemplate): string {

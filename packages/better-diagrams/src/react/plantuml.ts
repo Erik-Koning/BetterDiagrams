@@ -17,7 +17,7 @@ import { isTopicKind, treesOf } from "../contract/trees";
 import { renderTemplateToC4Puml } from "./c4-plantuml";
 import { CLASS_KINDS, classLine, erCardinality, isClassDiagram, isDataModel, lineWords } from "./mermaid";
 import { isStateMachine, statesToMermaid } from "./mermaid-states";
-import { isFrameKind, oneLine, rootLevelProjection, uniqueAliases } from "./text-level";
+import { isFrameKind, oneLine, rootLevelProjection, slashed, uniqueAliases } from "./text-level";
 
 type Seen = ReturnType<typeof visibleElements>;
 
@@ -25,11 +25,12 @@ type Seen = ReturnType<typeof visibleElements>;
 const KEYWORDS: ReadonlySet<string> = /* @__PURE__ */ new Set(["end", "start", "stop", "if", "else", "note", "title", "legend", "header", "footer", "class", "interface", "enum", "abstract", "object", "entity", "state", "actor", "usecase", "component", "node", "database", "queue", "package", "rectangle", "folder", "frame", "cloud", "artifact", "together", "hide", "show", "skinparam", "left", "right", "top", "bottom", "as", "scale", "remove", "set", "extends", "implements"]);
 
 /** A name in quotes: the lines of one are kept, and it has no quote in it. */
-const named = (text: string) => `"${String(text).trim().replace(/"/g, "'").replace(/\s*\n\s*/g, "\\n")}"`;
+const named = (text: string) => `"${slashed(String(text).trim()).replace(/"/g, "'").replace(/\s*\n\s*/g, "\\n")}"`;
 /** What follows a colon runs to the end of the line. */
-const said = (text: string) => oneLine(text);
-const titled = (template: DiagramTemplate) => (typeof template.meta?.title === "string" && oneLine(template.meta.title) ? [`title ${oneLine(template.meta.title)}`] : []);
-const noteWords = (n: DiagramNode) => [n.label, n.description].filter((s) => s?.trim()).join("\n").trim().replace(/\s*\n\s*/g, "\\n");
+const said = (text: string) => slashed(oneLine(text));
+const titled = (template: DiagramTemplate) => (typeof template.meta?.title === "string" && oneLine(template.meta.title) ? [`title ${said(template.meta.title)}`] : []);
+const noteText = (n: DiagramNode) => [n.label, n.description].filter((s) => s?.trim()).join("\n");
+const noteWords = (n: DiagramNode) => slashed(noteText(n).trim()).replace(/\s*\n\s*/g, "\\n");
 
 /** Each note, beside what it is tied to; one that is tied to nothing stands on its own. */
 function notesOf(boxes: readonly DiagramNode[], edges: readonly DiagramEdge[], alias: (id: string) => string): string[] {
@@ -39,7 +40,7 @@ function notesOf(boxes: readonly DiagramNode[], edges: readonly DiagramEdge[], a
   for (const e of edges) {
     for (const [note, on] of [[e.source, e.target], [e.target, e.source]] as const) if (notes.has(note) && !notes.has(on) && ids.has(on) && !about.has(note)) about.set(note, on);
   }
-  return boxes.flatMap((n) => (notes.has(n.id) ? [about.has(n.id) ? `note right of ${alias(about.get(n.id)!)} : ${noteWords(n)}` : `note ${named(noteWords(n))} as ${alias(n.id)}`] : []));
+  return boxes.flatMap((n) => (notes.has(n.id) ? [about.has(n.id) ? `note right of ${alias(about.get(n.id)!)} : ${noteWords(n)}` : `note ${named(noteText(n))} as ${alias(n.id)}`] : []));
 }
 
 /** The boxes on one level and, in a frame's braces, what is in it. */
@@ -152,7 +153,7 @@ const isUmlStructure = (boxes: readonly DiagramNode[]) =>
 
 function structure(template: DiagramTemplate, boxes: readonly DiagramNode[], edges: readonly DiagramEdge[], alias: (id: string) => string, across: boolean): string[] {
   // What it says under its name is under it here too, in smaller letters.
-  const one = (n: DiagramNode) => `${wordOf(n.kind as string)!} ${named(n.label || n.id).slice(0, -1)}${oneLine(n.description) ? `\\n<size:11>${oneLine(n.description).replace(/"/g, "'")}</size>` : ""}" as ${alias(n.id)}`;
+  const one = (n: DiagramNode) => `${wordOf(n.kind as string)!} ${named(n.label || n.id).slice(0, -1)}${oneLine(n.description) ? `\\n<size:11>${said(n.description).replace(/"/g, "'")}</size>` : ""}" as ${alias(n.id)}`;
   const ids = new Set(boxes.filter((n) => n.kind !== "uml-note").map((n) => n.id));
   const many = (text: string | undefined) => (text ? ` ${named(text)}` : "");
   return [
@@ -163,7 +164,7 @@ function structure(template: DiagramTemplate, boxes: readonly DiagramNode[], edg
     ...edges.flatMap((e) => {
       if (!ids.has(e.source) || !ids.has(e.target)) return [];
       const over = BOX_LINES[e.relation ?? ""] ? `<<${e.relation!.slice(4)}>>` : "";
-      const words = [over, oneLine(lineWords(e)).replace(/«\w+»/g, over ? "" : "$&").trim()].filter(Boolean).join(" ");
+      const words = [over, said(lineWords(e)).replace(/«\w+»/g, over ? "" : "$&").trim()].filter(Boolean).join(" ");
       return [`${alias(e.source)}${many(e.startLabel)} ${BOX_LINES[e.relation ?? ""] ?? classLine(e)}${many(e.endLabel)} ${alias(e.target)}${words ? ` : ${words}` : ""}`];
     }),
     ...notesOf(boxes, edges, alias),
@@ -182,8 +183,8 @@ function tree(template: DiagramTemplate, boxes: readonly DiagramNode[], edges: r
   const lines: string[] = [];
   const say = (id: string, depth: number) => {
     const n = byId.get(id)!;
-    const about = of.style === "org" ? oneLine(n.description) : "";
-    const words = oneLine(n.label) || "Topic";
+    const about = of.style === "org" ? said(n.description) : "";
+    const words = said(n.label) || "Topic";
     const marks = "*".repeat(depth);
     // A sign at the start of its words would be read as how it is drawn.
     lines.push(...(about ? [`${marks}:${words}`, `${about};`] : [/^[[:_(<>]|;$/.test(words) ? `${marks}:${words};` : `${marks} ${words}`]));
@@ -220,7 +221,7 @@ function tree(template: DiagramTemplate, boxes: readonly DiagramNode[], edges: r
 export function renderTemplateToPlantUml(rawTemplate: DiagramTemplate): string {
   const template = rootLevelProjection(rawTemplate);
   const visible = visibleElements(template);
-  const shown = { nodes: template.nodes.filter((n) => visible.nodes.has(n.id)), edges: template.edges.filter((e) => visible.edges.has(e.id)), ...(template.settings ? { settings: template.settings } : {}) };
+  const shown = { ...(template.meta ? { meta: template.meta } : {}), nodes: template.nodes.filter((n) => visible.nodes.has(n.id)), edges: template.edges.filter((e) => visible.edges.has(e.id)), ...(template.settings ? { settings: template.settings } : {}) };
   const boxes = shown.nodes.filter((n) => n.kind !== "text" && !POINT_KINDS.includes(n.kind as string));
   const naming = (ids: readonly string[], reserved?: ReadonlySet<string>) => {
     const names = uniqueAliases(ids, reserved);

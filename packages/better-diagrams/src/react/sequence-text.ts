@@ -4,10 +4,10 @@
  * fragments as nested blocks. What neither has words for goes under them as
  * comments (`contract/mermaid-remarks.ts`), which the reader here takes back.
  */
-import { MESSAGE_FACTS, PARTICIPANT_FACTS, sayFacts } from "../contract/mermaid-remarks";
+import { MESSAGE_FACTS, PARTICIPANT_FACTS, sayFacts, sayOfDiagram } from "../contract/mermaid-remarks";
 import { BRANCHING_FRAGMENTS, type SeqFragment, type SeqNote, type SeqParticipant, type SequenceTemplate } from "../contract/sequence";
 import { formatDiagramDate } from "../contract/timeline";
-import { oneLine, uniqueAliases } from "./text-level";
+import { oneLine, slashed, uniqueAliases } from "./text-level";
 
 // ─── Fragment walking (shared by both text formats) ──────────────────────────
 
@@ -90,7 +90,8 @@ export function renderSequenceToMermaid(template: SequenceTemplate): string {
   // A hyphen is part of a name, but not the one that starts a crossed arrow.
   const t = plainlyNamed(template, /^\w+(?:-(?!x)\w+)*$/i);
   // A semicolon ends the line it is in.
-  const q = (s: string) => s.trim().replace(/;/g, "#59;").replace(/\s*\n\s*/g, "<br/>");
+  // A backslash and an n are a new line to whoever reads this: "C:\new" is written with its code.
+  const q = (s: string) => s.trim().replace(/;/g, "#59;").replace(/\\(?=n)/g, "#92;").replace(/\s*\n\s*/g, "<br/>");
   const said = (words: unknown) => (typeof words === "string" ? oneLine(words) : "");
   const lines: string[] = ["sequenceDiagram"];
   // Where Mermaid keeps them for a screen reader, as in its other forms: the picture doesn't change.
@@ -194,7 +195,7 @@ export function renderSequenceToMermaid(template: SequenceTemplate): string {
 /** PlantUML sequence text — full fidelity, including lost/found messages. */
 export function renderSequenceToPlantUml(template: SequenceTemplate): string {
   const t = plainlyNamed(template, /^[\w.@]+$/);
-  const q = (s: string) => s.replace(/\n/g, "\\n").trim();
+  const q = (s: string) => slashed(s.trim()).replace(/\n/g, "\\n");
   const lines: string[] = ["@startuml"];
   if (t.meta?.title) lines.push(`title ${q(String(t.meta.title))}`);
   if (t.meta?.autonumber) lines.push("autonumber");
@@ -268,7 +269,9 @@ export function renderSequenceToPlantUml(template: SequenceTemplate): string {
     }
   });
 
-  for (const remark of remarksOf(t)) lines.push(remark.replace(/^%%/, "'"));
+  // PlantUML has a title and no place for what a diagram is about.
+  const about = typeof t.meta?.description === "string" && t.meta.description.trim() ? [sayOfDiagram("description", t.meta.description)] : [];
+  for (const remark of [...about, ...remarksOf(t)]) lines.push(remark.replace(/^%%/, "'"));
   lines.push("@enduml");
   return lines.join("\n") + "\n";
 }

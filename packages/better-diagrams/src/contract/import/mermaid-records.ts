@@ -9,6 +9,7 @@ import { METHOD_RELATION_KINDS } from "../methods";
 import { Ids, counted, type ImportedDiagram, type Notes } from "./imported";
 import { DIRECTIONS } from "./mermaid-flow";
 import { Looks, madeOf, mermaidWords, rulesOf, type MermaidText } from "./mermaid-text";
+import { lookup } from "../lookup";
 
 /** Its rows, with what a brace opens on lines of its own. */
 function braced(text: MermaidText, opens: RegExp): Array<{ row: string; line: number }> {
@@ -265,7 +266,7 @@ export function readClasses(text: MermaidText): ImportedDiagram {
   const doc = madeOf(text, {
     nodes,
     edges,
-    settings: { notation: "uml", ...(DIRECTIONS[direction] ? { layout: { direction: DIRECTIONS[direction] } } : {}), ...rulesOf(looks) },
+    settings: { notation: "uml", ...(lookup(DIRECTIONS, direction) ? { layout: { direction: lookup(DIRECTIONS, direction) } } : {}), ...rulesOf(looks) },
   });
   return { kind: "architecture", doc, what: "Mermaid class diagram", said: counted(["class", classes.size], ["package", spaces.size], ["relationship", edges.filter((e) => e.relation !== "uml-anchor").length], ["note", remarks.length]), notes: notes.list };
 }
@@ -414,7 +415,7 @@ export function readEntities(text: MermaidText): ImportedDiagram {
   const doc = madeOf(text, {
     nodes,
     edges,
-    ...(DIRECTIONS[direction] || looks.rules().length ? { settings: { ...(DIRECTIONS[direction] ? { layout: { direction: DIRECTIONS[direction] } } : {}), ...rulesOf(looks) } } : {}),
+    ...(lookup(DIRECTIONS, direction) || looks.rules().length ? { settings: { ...(lookup(DIRECTIONS, direction) ? { layout: { direction: lookup(DIRECTIONS, direction) } } : {}), ...rulesOf(looks) } } : {}),
   });
   return { kind: "architecture", doc, what: "Mermaid ER diagram", said: counted(["entity", entities.size, "entities"], ["group", groups.size], ["relationship", edges.length]), notes: notes.list };
 }

@@ -8,6 +8,7 @@
  * both ends.
  */
 import { buildTableModel, type ColumnSpec, type EnumSpec, type SchemaImport, type SchemaImportWarning, type TableModelOptions, type TableSpec } from "./table-model";
+import { lookup } from "../lookup";
 
 const DELETES: Readonly<Record<string, string>> = { cascade: "cascade", restrict: "restrict", noaction: "no action", setnull: "set null", setdefault: "set default" };
 
@@ -127,7 +128,7 @@ export function importPrisma(source: string, opts: TableModelOptions = {}): Sche
         if (holds) {
           const refs = listed(relation, "references")?.map((r) => columnName(f.type, r));
           const rule = /onDelete\s*:\s*(\w+)/.exec(relation!)?.[1]?.toLowerCase();
-          (table.foreignKeys ??= []).push({ columns: holds, table: tableName(f.type), ...(refs ? { refColumns: refs } : {}), ...(words ? { name: words } : {}), ...(rule && DELETES[rule] ? { onDelete: DELETES[rule]! } : {}) });
+          (table.foreignKeys ??= []).push({ columns: holds, table: tableName(f.type), ...(refs ? { refColumns: refs } : {}), ...(words ? { name: words } : {}), ...(lookup(DELETES, rule) ? { onDelete: lookup(DELETES, rule)! } : {}) });
         } else if (f.list) {
           // A list on both sides and a key on neither: the table between them is Prisma's own.
           const back = models.get(f.type)!.fields.filter((b) => b !== f && b.type === name && worded(argsOf(b.attrs, "relation")) === words);

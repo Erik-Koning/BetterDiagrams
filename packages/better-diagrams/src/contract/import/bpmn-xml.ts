@@ -11,6 +11,8 @@ import { BPMN_NAMESPACES, DATA, EVENTS, EVENT_ICONS, GATEWAYS, POOL_INSET, POOL_
 import { validateTemplate, type DiagramTemplate } from "../schema";
 import { allNamed, parseXml, XmlProblem, type XmlElement } from "../xml-text";
 import { counted, Ids, Notes, UnreadableDiagram, type ImportedDiagram } from "./imported";
+import { documentKept, readKept } from "../export/kept";
+import { lookup } from "../lookup";
 
 interface Rect {
   x: number;
@@ -22,6 +24,11 @@ type Box = Record<string, unknown> & { id: string; kind: string; parentId: strin
 
 const child = (el: XmlElement, name: string) => el.children.find((c) => c.name === name);
 const own = (el: XmlElement, name: string): string | undefined => el.attrs[`bd:${name}`];
+/** What this package kept of a box or a line that BPMN has no word for: never what it is, or where. */
+const keptOf = (el: XmlElement): Record<string, unknown> => {
+  const { id: _id, kind: _kind, label: _label, parentId: _parent, attached: _on, x: _x, y: _y, w: _w, h: _h, source: _from, target: _to, relation: _is, points: _points, ...kept } = readKept(own(el, "kept")) ?? {};
+  return kept;
+};
 /** "tns:Task_1" names Task_1. */
 const ref = (value: string | undefined) => value?.trim().replace(/^[\w.-]+:(?=[\w.-]+$)/, "") ?? "";
 const COLOURS = { fillColor: ["color:background-color", "bioc:fill"], color: ["color:border-color", "bioc:stroke"] } as const;
@@ -48,6 +55,8 @@ export function importBpmnXml(source: string, opts: { title?: string } = {}): Im
 
   const notes = new Notes();
   const ids = new Ids();
+  /** Written here: everything stands as it did, and is the size it was. */
+  const ours = Object.values(root.attrs).includes(BPMN_NAMESPACES.bd);
   /** What a file calls something, as it is called here. */
   const idOf = new Map<string, string>();
   const boxes = new Map<string, Box>();
@@ -59,7 +68,7 @@ export function importBpmnXml(source: string, opts: { title?: string } = {}): Im
     const about = child(el, "documentation")?.text.trim();
     const kept = own(el, "kind");
     const icon = own(el, "icon");
-    const made = { ...(about ? { description: about } : {}), ...box, ...(kept ? { kind: kept } : {}), ...(icon ? { icon } : {}), ...(own(el, "wrap") ? { wrap: true } : {}), ...(own(el, "fontSize") ? { fontSize: number(own(el, "fontSize")) } : {}), id } as Box;
+    const made = { ...(about ? { description: about } : {}), ...box, ...(kept ? { kind: kept } : {}), ...(icon ? { icon } : {}), ...(own(el, "wrap") ? { wrap: true } : {}), ...(own(el, "fontSize") ? { fontSize: number(own(el, "fontSize")) } : {}), ...keptOf(el), id } as Box;
     boxes.set(id, made);
     return made;
   };
@@ -91,10 +100,10 @@ export function importBpmnXml(source: string, opts: { title?: string } = {}): Im
   }
 
   const flows: Array<{ el: XmlElement; kind: "flow" | "message" | "association" }> = [];
-  const data: Array<{ from: string; to: string; line: number; id?: string }> = [];
+  const data: Array<{ from: string; to: string; el: XmlElement }> = [];
   const defaults = new Set<string>();
   const attached: Array<{ box: Box; to: string; el: XmlElement }> = [];
-  const drawnGroups: XmlElement[] = [];
+  const drawnGroups: Array<{ el: XmlElement; within: string | null }> = [];
 
   const eventOf = (el: XmlElement): { icon?: string; description?: string; ends: boolean } => {
     const found = el.children.filter((c) => c.name.endsWith("EventDefinition"));
@@ -102,7 +111,7 @@ export function importBpmnXml(source: string, opts: { title?: string } = {}): Im
     if (found.length > 1) return { icon: "multiple", ends: false };
     const [one] = found;
     if (!one) return { ends: false };
-    const icon = EVENT_ICONS[one.name];
+    const icon = lookup(EVENT_ICONS, one.name);
     const when = one.children.find((c) => /^(?:time|condition)/.test(c.name))?.text.trim();
     return { ...(icon ? { icon } : {}), ...(when ? { description: when } : {}), ends: false };
   };
@@ -128,12 +137,12 @@ export function importBpmnXml(source: string, opts: { title?: string } = {}): Im
         for (const a of c.children) {
           if (a.name !== what) continue;
           const other = ref(child(a, reads ? "sourceRef" : "targetRef")?.text);
-          if (other) data.push({ from: reads ? other : c.attrs.id!, to: reads ? c.attrs.id! : other, line: a.line, ...(a.attrs.id ? { id: a.attrs.id } : {}) });
+          if (other) data.push({ from: reads ? other : c.attrs.id!, to: reads ? c.attrs.id! : other, el: a });
         }
       }
-      if (c.name === "task" || TASK_ICONS[c.name] || c.name === "callActivity" || c.name === "subProcess" || c.name === "adHocSubProcess" || c.name === "transaction") {
-        const inside = c.children.some((x) => x.name === "task" || TASK_ICONS[x.name] || EVENTS[x.name] || GATEWAYS[x.name] || x.name === "callActivity" || /subProcess$/i.test(x.name) || x.name === "transaction");
-        const sub = c.name !== "task" && c.name !== "callActivity" && !TASK_ICONS[c.name];
+      if (c.name === "task" || lookup(TASK_ICONS, c.name) || c.name === "callActivity" || c.name === "subProcess" || c.name === "adHocSubProcess" || c.name === "transaction") {
+        const inside = c.children.some((x) => x.name === "task" || lookup(TASK_ICONS, x.name) || lookup(EVENTS, x.name) || lookup(GATEWAYS, x.name) || x.name === "callActivity" || /subProcess$/i.test(x.name) || x.name === "transaction");
+        const sub = c.name !== "task" && c.name !== "callActivity" && !lookup(TASK_ICONS, c.name);
         const loop = child(c, "multiInstanceLoopCharacteristics");
         const markers = [
           ...(child(c, "standardLoopCharacteristics") ? ["loop"] : []),
@@ -146,33 +155,33 @@ export function importBpmnXml(source: string, opts: { title?: string } = {}): Im
         const box = put(c, {
           label,
           kind: sub ? (open ? "bpmn-subprocess-frame" : "bpmn-subprocess") : c.name === "callActivity" ? "bpmn-call" : "bpmn-task",
-          ...(TASK_ICONS[c.name] ? { icon: TASK_ICONS[c.name] } : {}),
+          ...(lookup(TASK_ICONS, c.name) ? { icon: lookup(TASK_ICONS, c.name) } : {}),
           parentId: at,
           ...(markers.length ? { markers } : {}),
         });
-        if (c.attrs.triggeredByEvent === "true") {
+        if (c.attrs.triggeredByEvent === "true" && !box.tags) {
           box.tags = ["event subprocess"];
           notes.add("A subprocess that an event starts is an ordinary one here, with a tag that says so", c.line);
         }
-        if (c.name === "transaction") {
+        if (c.name === "transaction" && !box.tags) {
           box.tags = ["transaction"];
           notes.add("A transaction is an ordinary subprocess here, with a tag that says so", c.line);
         }
         if (sub) steps(c, box.id);
-      } else if (EVENTS[c.name]) {
+      } else if (lookup(EVENTS, c.name)) {
         const { ends, ...about } = eventOf(c);
         const free = c.attrs.cancelActivity === "false" || c.attrs.isInterrupting === "false";
-        const box = put(c, { ...about, label, kind: ends ? "bpmn-terminate" : EVENTS[c.name]!, parentId: at, ...(free ? { markers: ["non-interrupting"] } : {}) });
+        const box = put(c, { ...about, label, kind: ends ? "bpmn-terminate" : lookup(EVENTS, c.name)!, parentId: at, ...(free ? { markers: ["non-interrupting"] } : {}) });
         if (c.name === "boundaryEvent") attached.push({ box, to: ref(c.attrs.attachedToRef), el: c });
-      } else if (GATEWAYS[c.name]) put(c, { label, kind: GATEWAYS[c.name]!, parentId: at });
-      else if (DATA[c.name]) {
+      } else if (lookup(GATEWAYS, c.name)) put(c, { label, kind: lookup(GATEWAYS, c.name)!, parentId: at });
+      else if (lookup(DATA, c.name)) {
         // A data object is only drawn by the references to it.
         if (c.name === "dataObject" && el.children.some((x) => x.name === "dataObjectReference" && ref(x.attrs.dataObjectRef) === c.attrs.id)) continue;
         const state = child(c, "dataState")?.attrs.name;
-        put(c, { label: [label, state && `[${state}]`].filter(Boolean).join(" "), kind: DATA[c.name]!, parentId: at });
+        put(c, { label: [label, state && `[${state}]`].filter(Boolean).join(" "), kind: lookup(DATA, c.name)!, parentId: at });
       } else if (c.name === "ioSpecification" || c.name === "property") continue;
-      else if (c.name === "textAnnotation") put(c, { label: child(c, "text")?.text.trim() ?? "", kind: "bpmn-annotation", wrap: true, parentId });
-      else if (c.name === "group") drawnGroups.push(c);
+      else if (c.name === "textAnnotation") put(c, { label: child(c, "text")?.text.trim() ?? "", kind: "bpmn-annotation", ...(ours ? {} : { wrap: true }), parentId });
+      else if (c.name === "group") drawnGroups.push({ el: c, within: parentId });
       else if (c.name === "sequenceFlow") flows.push({ el: c, kind: "flow" });
       else if (c.name === "association") flows.push({ el: c, kind: "association" });
       else if (c.name === "messageFlow") flows.push({ el: c, kind: "message" });
@@ -183,7 +192,7 @@ export function importBpmnXml(source: string, opts: { title?: string } = {}): Im
   for (const process of processes) {
     let within = poolOf.get(process) ?? null;
     // Several processes and nobody named: each is still one of its own.
-    if (within === null && (loose.length > 1 || participants.length)) within = put(process, { label: process.attrs.name ?? "", kind: "group", parentId: null }).id;
+    if (within === null && (loose.length > 1 || participants.length) && !own(process, "outside")) within = put(process, { label: process.attrs.name ?? "", kind: "group", parentId: null }).id;
     steps(process, within);
   }
   for (const c of root.children) if (c.name === "collaboration") steps(c, null);
@@ -205,36 +214,38 @@ export function importBpmnXml(source: string, opts: { title?: string } = {}): Im
     box.attached = { to: on, ...place };
   }
 
-  const join = (from: string, to: string, more: Record<string, unknown> & { id?: string }, el: { line: number }) => {
+  const join = (from: string, to: string, more: Record<string, unknown>, el: XmlElement) => {
     const [source, target] = [idOf.get(from), idOf.get(to)];
     if (!source || !target) {
       notes.add("A line joins something that isn't in the picture", el.line);
       return;
     }
-    const id = ids.take(more.id ?? "flow");
-    const route = more.id ? routes.get(more.id) : undefined;
+    const id = ids.take(own(el, "id") ?? el.attrs.id ?? "flow");
+    // One that nobody bent finds its own way again.
+    const bends = own(el, "bends");
+    const route = el.attrs.id && bends !== "auto" ? routes.get(el.attrs.id) : undefined;
     // An answer is read beside the question it answers.
-    const near = more.label && /gateway|^(?:exclusive|inclusive|parallel)$/.test(boxes.get(source)!.kind) ? { labelT: 0.2 } : {};
-    lines.push({ label: "", ...near, ...more, id, source, target, ...(route ? { points: route } : {}) });
+    const near = !bends && more.label && /gateway|^(?:exclusive|inclusive|parallel)$/.test(boxes.get(source)!.kind) ? { labelT: 0.2 } : {};
+    // What it is may be kept as nothing: a line that says nothing of itself.
+    const relation = own(el, "relation") ?? more.relation;
+    lines.push({ label: "", ...near, ...more, ...keptOf(el), relation: relation || undefined, id, source, target, ...(route ? { points: route } : {}) });
   };
   const isStep = (id: string) => /^bpmn-(?:task|subprocess|call)/.test(boxes.get(idOf.get(id) ?? "")?.kind ?? "");
   for (const { el, kind } of flows) {
-    const id = el.attrs.id;
     const [from, to] = [ref(el.attrs.sourceRef), ref(el.attrs.targetRef)];
     const label = el.attrs.name ?? own(el, "label") ?? "";
-    const kept = own(el, "relation");
-    if (kind === "message") join(from, to, { ...(id ? { id } : {}), label, relation: kept ?? "bpmn-message" }, el);
+    if (kind === "message") join(from, to, { label, relation: "bpmn-message" }, el);
     else if (kind === "association") {
       const way = el.attrs.associationDirection;
       const about = [from, to].some((x) => boxes.get(idOf.get(x) ?? "")?.kind === "bpmn-annotation");
-      join(from, to, { ...(id ? { id } : {}), label, relation: kept ?? (about || way !== "One" ? "bpmn-association" : "bpmn-data-flow"), ...(way === "Both" ? { direction: "both" } : {}) }, el);
+      join(from, to, { label, relation: about || way !== "One" ? "bpmn-association" : "bpmn-data-flow", ...(way === "Both" ? { direction: "both" } : {}) }, el);
     } else {
       const condition = child(el, "conditionExpression")?.text.trim();
-      const relation = kept ?? (defaults.has(id ?? "") ? "bpmn-default" : condition !== undefined && isStep(from) ? "bpmn-conditional" : undefined);
-      join(from, to, { ...(id ? { id } : {}), label: label || (condition && condition.length <= 60 ? condition.replace(/^\$?\{([\s\S]*)\}$/, "$1") : ""), ...(relation ? { relation } : {}) }, el);
+      const relation = defaults.has(el.attrs.id ?? "") ? "bpmn-default" : condition !== undefined && isStep(from) ? "bpmn-conditional" : undefined;
+      join(from, to, { label: label || (condition && condition.length <= 60 ? condition.replace(/^\$?\{([\s\S]*)\}$/, "$1") : ""), ...(relation ? { relation } : {}) }, el);
     }
   }
-  for (const d of data) join(d.from, d.to, { ...(d.id ? { id: d.id } : {}), relation: "bpmn-data-flow" }, d);
+  for (const d of data) join(d.from, d.to, { label: own(d.el, "label") ?? "", relation: "bpmn-data-flow" }, d.el);
 
   // Information and remarks are in no lane in the file: each goes with the first step it is joined to.
   const beside = (b: Box) => /^bpmn-(?:data|store|annotation)$/.test(b.kind);
@@ -243,7 +254,7 @@ export function importBpmnXml(source: string, opts: { title?: string } = {}): Im
     for (const [it, other] of [[a, b], [b, a]] as const) if (beside(it) && !beside(other) && boxes.get(other.parentId ?? "")?.kind === "lane" && boxes.get(it.parentId ?? "")?.kind !== "lane") it.parentId = other.parentId;
   }
   const placed = place();
-  if (!placed) for (const el of drawnGroups) notes.add("A group is only a place in BPMN, and this file has no drawing", el.line);
+  if (!placed) for (const { el } of drawnGroups) notes.add("A group is only a place in BPMN, and this file has no drawing", el.line);
 
   /** Where everything stands, from the file's own drawing. False when there is none to go by. */
   function place(): boolean {
@@ -269,8 +280,9 @@ export function importBpmnXml(source: string, opts: { title?: string } = {}): Im
       if (rects.size) notes.add("Its drawing leaves some of it out: it is laid out again");
       return false;
     }
-    // A group drawn round things holds what lies wholly in it, of one parent.
-    for (const el of drawnGroups) {
+    // A group drawn round things holds what lies wholly in it, of one parent. It has no strip with its name at its left, as a pool has.
+    const rounds = new Set<string>();
+    for (const { el, within } of drawnGroups) {
       const s = shapes.get(el.attrs.id ?? "");
       if (!s) continue;
       const inside = all.filter((b) => {
@@ -279,15 +291,16 @@ export function importBpmnXml(source: string, opts: { title?: string } = {}): Im
       });
       const heads = inside.filter((b) => !inside.some((o) => o.id === b.parentId));
       const parents = new Set(heads.map((b) => b.parentId));
-      if (!heads.length || parents.size !== 1) {
+      if (heads.length ? parents.size !== 1 : !ours) {
         notes.add(heads.length ? "A group across lanes isn't brought in" : "A group round nothing isn't brought in", el.line);
         continue;
       }
       const name = [...allNamed(root, "categoryValue")].find((v) => v.attrs.id === ref(el.attrs.categoryValueRef))?.attrs.value;
-      const box = put(el, { label: el.attrs.name ?? name ?? "", kind: "group", parentId: [...parents][0]! });
+      const box = put(el, { label: el.attrs.name ?? name ?? "", kind: "group", parentId: heads.length ? [...parents][0]! : within });
       rects.set(box.id, { x: s.x, y: s.y, w: s.w, h: s.h });
       pageOf.set(box.id, s.page);
       for (const b of heads) b.parentId = box.id;
+      rounds.add(box.id);
     }
 
     // Other tools draw a task small and set its words small: ours need more room,
@@ -305,11 +318,10 @@ export function importBpmnXml(source: string, opts: { title?: string } = {}): Im
       } as unknown as DiagramTemplate).nodes;
     // Words that fit on their line stay on it; the rest go on several.
     const roomy = new Set(fitted(sized, false).filter((n) => n.w <= rects.get(n.id)!.w && n.h <= rects.get(n.id)!.h).map((n) => n.id));
-    for (const b of sized) if (!roomy.has(b.id)) b.wrap = true;
+    for (const b of sized) if (!roomy.has(b.id) && !ours) b.wrap = true;
     let [kx, ky] = [1, 1];
     const wants = new Map(fitted(sized.filter((b) => b.wrap), true).map((n) => [n.id, n]));
     // A file of ours has them at the size they are.
-    const ours = Object.values(root.attrs).includes(BPMN_NAMESPACES.bd);
     for (const [id, n] of ours ? [] : wants) {
       // Information is drawn as a small sign with its name under it: it grows where it stands.
       if (/^bpmn-(?:data|store)$/.test(n.kind)) continue;
@@ -352,7 +364,7 @@ export function importBpmnXml(source: string, opts: { title?: string } = {}): Im
 
     // A pool's name is on top here, and at its left in BPMN.
     const kids = (id: string) => [...boxes.values()].filter((b) => b.parentId === id && rects.has(b.id) && pageOf.get(b.id) === pageOf.get(id));
-    const pools = [...boxes.values()].filter((b) => b.kind === "group" && b.parentId === null);
+    const pools = [...boxes.values()].filter((b) => b.kind === "group" && b.parentId === null && !rounds.has(b.id));
     for (const pool of pools) {
       const lanes = kids(pool.id).filter((b) => b.kind === "lane").map((b) => rects.get(b.id)!);
       const r = rects.get(pool.id);
@@ -362,7 +374,7 @@ export function importBpmnXml(source: string, opts: { title?: string } = {}): Im
         rects.set(pool.id, { x: x - POOL_INSET.left, y: y - POOL_INSET.top, w: right - x + POOL_INSET.left + POOL_INSET.right, h: foot - y + POOL_INSET.top + POOL_INSET.bottom });
       } else if (r) {
         const top = Math.min(...kids(pool.id).map((b) => rects.get(b.id)!.y), Number.POSITIVE_INFINITY);
-        const lift = Number.isFinite(top) ? Math.max(0, r.y + 34 - top) : 0;
+        const lift = Number.isFinite(top) && !ours ? Math.max(0, r.y + 34 - top) : 0;
         rects.set(pool.id, { x: r.x + POOL_STRIP, y: r.y - lift, w: r.w - POOL_STRIP, h: r.h + lift });
       } else {
         const inner = kids(pool.id).map((b) => rects.get(b.id)!);
@@ -374,7 +386,7 @@ export function importBpmnXml(source: string, opts: { title?: string } = {}): Im
     }
     // Two pools close together would now run into each other: the lower one, and all below it, moves down.
     const inOrder = pools.filter((p) => rects.has(p.id)).sort((a, b) => rects.get(a.id)!.y - rects.get(b.id)!.y);
-    for (let i = 1; i < inOrder.length; i++) {
+    for (let i = 1; i < inOrder.length && !ours; i++) {
       const [above, below] = [rects.get(inOrder[i - 1]!.id)!, rects.get(inOrder[i]!.id)!];
       const short = above.y + above.h + 24 - below.y;
       if (short <= 0 || below.x > above.x + above.w || above.x > below.x + below.w) continue;
@@ -396,8 +408,8 @@ export function importBpmnXml(source: string, opts: { title?: string } = {}): Im
       const route = l.points as Array<[number, number]> | undefined;
       if (!route) continue;
       const [a, b] = [rects.get(l.source), rects.get(l.target)];
-      if (a && !boxes.get(l.source)!.attached) l.start = endAt(a, route[0]!);
-      if (b && !boxes.get(l.target)!.attached) l.end = endAt(b, route[route.length - 1]!);
+      if (a && !l.start && !boxes.get(l.source)!.attached) l.start = endAt(a, route[0]!);
+      if (b && !l.end && !boxes.get(l.target)!.attached) l.end = endAt(b, route[route.length - 1]!);
       if (route.length > 2) l.points = route.slice(1, -1);
       else delete l.points;
     }
@@ -405,11 +417,14 @@ export function importBpmnXml(source: string, opts: { title?: string } = {}): Im
   }
 
   const title = root.children.find((c) => c.name === "collaboration")?.attrs.name ?? (processes.length === 1 && loose.length === 1 ? processes[0]!.attrs.name : undefined) ?? root.attrs.name ?? opts.title;
-  // Lines are written with where they turn, in the file's own place; ours are read the same.
+  const { meta, settings, lists } = documentKept(readKept(own(root, "kept")));
+  // Lines are written with where they turn, in the file's own place.
   const made = () =>
     validateTemplate({
       version: 1,
-      meta: { ...(title ? { title } : {}), routing: "orthogonal" },
+      ...lists,
+      ...(Object.keys(settings).length ? { settings } : {}),
+      meta: { ...(ours ? {} : { routing: "orthogonal" }), ...meta, ...(title ? { title } : {}) },
       nodes: [...boxes.values()],
       edges: placed ? lines : lines.map(({ points: _points, ...l }) => l),
     } as unknown as DiagramTemplate);

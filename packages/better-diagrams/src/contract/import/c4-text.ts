@@ -6,7 +6,7 @@ import type { C4Level } from "../schema";
 import { NODE_STATUSES } from "../schema";
 import { cssColor } from "./css-colors";
 import { counted, type ImportedDiagram, type Notes } from "./imported";
-import { madeOf, mermaidWords } from "./mermaid-text";
+import { madeOf, mermaidWords, unslashed } from "./mermaid-text";
 
 const CALL = /^(\w+)\s*\(([\s\S]*)\)\s*(\{)?\s*$/;
 
@@ -16,7 +16,7 @@ function argumentsOf(text: string): { list: string[]; named: Record<string, stri
   const named: Record<string, string> = {};
   for (const part of text.match(/(?:"(?:[^"\\]|\\.)*"|\((?:[^()]*)\)|[^,"(])+/g) ?? []) {
     const m = /^\s*(?:\$?(\w+)\s*=\s*)?([\s\S]*?)\s*$/.exec(part)!;
-    const said = mermaidWords(m[2]!.replace(/\\"/g, "'")).replace(/\n/g, " ");
+    const said = mermaidWords(unslashed(m[2]!).replace(/\\"/g, "'")).replace(/\n/g, " ");
     if (m[1] && (part.trim().startsWith("$") || /^\s*\w+\s*=\s*"/.test(part))) named[m[1]!.toLowerCase()] = said;
     else list.push(m[1] ? mermaidWords(part) : said);
   }
@@ -49,6 +49,8 @@ export function readC4({ rows, comments = [], notes, level, title, description, 
     parentId: string | null;
     description?: string;
     status?: string;
+    tags?: string[];
+    url?: string;
     fillColor?: string;
     color?: string;
   }
@@ -62,7 +64,7 @@ export function readC4({ rows, comments = [], notes, level, title, description, 
     }
     let m = /^title\s+(.+)$/.exec(row);
     if (m) {
-      title ??= mermaidWords(m[1]!);
+      title ??= mermaidWords(unslashed(m[1]!));
       continue;
     }
     m = /^(?:rectangle|node|component|cloud|artifact)\s+"([^"]*)"\s+as\s+(\w+)/.exec(row);
@@ -85,6 +87,8 @@ export function readC4({ rows, comments = [], notes, level, title, description, 
       const numbered = /^(\d+)\.\s*([\s\S]*)$/.exec(args[2] ?? named.label ?? "");
       const seq = macro === "relindex" ? Number(list[0]) : numbered ? Number(numbered[1]) : undefined;
       const back = /^rel_back/.test(macro);
+      if (args[4] ?? named.descr) notes.add("What a relationship says beside its label and its technology isn't brought in", line);
+      if (named.link) notes.add("A relationship's link isn't brought in", line);
       const tech = args[3] ?? named.techn;
       edges.push({
         id: `r${edges.length + 1}`,
@@ -107,10 +111,15 @@ export function readC4({ rows, comments = [], notes, level, title, description, 
       continue;
     }
     const [id = "", label = "", ...rest] = list;
+    if (named.sprite) notes.add("A picture on a box isn't brought in", line);
+    const worn = (named.tags ?? "").split("+").map((tag) => tag.trim()).filter(Boolean);
+    const status = worn.find((tag) => (NODE_STATUSES as readonly string[]).includes(tag));
+    const tags = worn.filter((tag) => tag !== status);
+    const marks = { ...(status ? { status } : {}), ...(tags.length ? { tags } : {}), ...(named.link ? { url: named.link } : {}) };
     if (BOUNDARIES.has(macro) || RUNS.has(macro)) {
       const runs = RUNS.has(macro);
       const about = [rest[0] ?? named.type, rest[1] ?? named.descr].filter((s) => s && !/^(?:system|container|enterprise|boundary)$/i.test(s)).join(", ");
-      elements.set(id, { id, label: label || id, kind: runs ? "uml-node-frame" : "group", parentId, ...(about ? { description: about } : {}) });
+      elements.set(id, { id, label: label || id, kind: runs ? "uml-node-frame" : "group", parentId, ...(about ? { description: about } : {}), ...marks });
       if (m[3]) open.push(id);
       continue;
     }
@@ -119,8 +128,7 @@ export function readC4({ rows, comments = [], notes, level, title, description, 
     const kind = base === "person" ? "actor" : base.endsWith("db") ? "database" : base.endsWith("queue") ? "queue" : outside ? "external" : base === "system" ? "system" : "service";
     // A container says what it is built with, then what it does; a person and a system only the second.
     const about = (base.startsWith("container") || base.startsWith("component") ? [rest[0] ?? named.techn, rest[1] ?? named.descr] : [rest[0] ?? named.descr]).filter(Boolean).join(". ");
-    const status = named.tags?.split("+").find((tag) => (NODE_STATUSES as readonly string[]).includes(tag));
-    elements.set(id, { id, label: label || id, kind, parentId, ...(about ? { description: about } : {}), ...(status ? { status } : {}) });
+    elements.set(id, { id, label: label || id, kind, parentId, ...(about ? { description: about } : {}), ...marks });
   }
   for (const e of edges) for (const id of [e.source, e.target] as string[]) if (!elements.has(id)) elements.set(id, { id, label: id, kind: "service", parentId: null });
   const made = madeOf({ comments: [...comments], notes, ...(title ? { title } : {}), ...(description ? { description } : {}) }, { nodes: [...elements.values()], edges });

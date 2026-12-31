@@ -21,6 +21,7 @@
 import { MILESTONE_KIND, TASK_DEPENDENCIES, TASK_DEPENDENCY_CODES, TASK_KIND, normalizeProgress, type TaskDependency } from "../tasks";
 import { normalizeDate } from "../timeline";
 import { validateTemplate, type DiagramTemplate, type TaskPriority, type TaskStage } from "../schema";
+import { lookup } from "../lookup";
 
 export interface TaskCsvWarning {
   message: string;
@@ -177,13 +178,13 @@ function dateOf(raw: string, order?: SlashOrder): string | undefined {
   }
   const jira = /^(\d{1,2})\/([A-Za-z]{3})\/(\d{2,4})/.exec(s);
   if (jira) {
-    const month = MONTHS[jira[2]!.toLowerCase()];
+    const month = lookup(MONTHS, jira[2]!.toLowerCase());
     const year = jira[3]!.length === 2 ? 2000 + Number(jira[3]) : Number(jira[3]);
     if (month) return normalizeDate(`${year}-${month}-${jira[1]}`);
   }
   const worded = /^([A-Za-z]{3})[a-z]*\.? (\d{1,2}),? (\d{4})/.exec(s);
   if (worded) {
-    const month = MONTHS[worded[1]!.toLowerCase()];
+    const month = lookup(MONTHS, worded[1]!.toLowerCase());
     if (month) return normalizeDate(`${worded[3]}-${month}-${worded[2]}`);
   }
   return normalizeDate(s);
@@ -261,6 +262,9 @@ export function importTaskCsv(text: string, opts: TaskCsvOptions = {}): TaskCsvI
     return said.length > 0 && said.every((v) => /^(yes|no|true|false)$/i.test(v));
   });
   if (flagAt >= 0) roles.set("group", (roles.get("group") ?? []).filter((i) => i !== flagAt));
+  const read = new Set([...[...roles.values()].flat(), flagAt]);
+  const left = [...new Set(header.filter((h, i) => h.trim() && !read.has(i) && rows.slice(1).some((row) => row[i]?.trim())).map((h) => h.trim()))];
+  if (left.length) warnings.push({ message: `${left.length === 1 ? "A column" : `${left.length} columns`} a task has no place for: ${left.slice(0, 8).join(", ")}${left.length > 8 ? ", …" : ""}` });
 
   rows.slice(1).forEach((row, i) => {
     const line = i + 2;

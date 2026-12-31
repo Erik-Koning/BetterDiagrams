@@ -6,12 +6,13 @@
  * Everything is blanked out where it stands rather than cut, so a line number
  * said about a diagram is the line it is on in the file.
  */
-import { applyRemarks, readSettings, type RemarkedEdge, type RemarkedNode } from "../mermaid-remarks";
+import { applyRemarks, readOfDiagram, readSettings, type RemarkedEdge, type RemarkedNode } from "../mermaid-remarks";
 import { knownRelation, relationDressing } from "../relations";
 import { ICON_NAMES, validateTemplate, type DiagramNode, type DiagramTemplate } from "../schema";
 import type { StyleRuleInput } from "../style-rules";
 import { cssColor } from "./css-colors";
 import { Notes, UnreadableDiagram } from "./imported";
+import { lookup } from "../lookup";
 
 /** A diagram's text, opened up. */
 export interface MermaidText {
@@ -69,7 +70,7 @@ export function openMermaid(source: string): MermaidText {
     .join("\n")
     .replace(/^[ \t]*accDescr[ \t]*\{([^}]*)\}/gm, (all: string, said: string) => ((description = said.replace(/\s+/g, " ").trim()), blank(all)))
     .replace(/^[ \t]*accDescr[ \t]*:[ \t]*(.*)$/gm, (all: string, said: string) => ((description = said.trim()), blank(all)))
-    .replace(/^[ \t]*accTitle[ \t]*:[ \t]*(.*)$/gm, (all: string, said: string) => ((title ??= mermaidWords(said)), blank(all)));
+    .replace(/^[ \t]*accTitle[ \t]*:[ \t]*(.*)$/gm, (all: string, said: string) => ((title ??= mermaidWords(said.replace(/\\(?=n)/g, "#92;"))), blank(all)));
   lines = text.split("\n");
   const rows = lines.flatMap((line, i) => {
     // A closing semicolon is the statement's, unless it is a character code's: "#9829;".
@@ -89,13 +90,16 @@ export function metaOf(text: Pick<MermaidText, "title" | "description">): { meta
 
 const CODES: Readonly<Record<string, string>> = { quot: '"', amp: "&", lt: "<", gt: ">", nbsp: " ", apos: "'", infin: "∞", hearts: "♥", copy: "©", reg: "®", trade: "™", hellip: "…", ndash: "–", mdash: "—", bull: "•", middot: "·", larr: "←", rarr: "→", uarr: "↑", darr: "↓", harr: "↔", times: "×", divide: "÷", deg: "°", euro: "€", pound: "£", yen: "¥", ne: "≠", le: "≤", ge: "≥", check: "✓", semi: ";", colon: ":", num: "#" };
 const character = (code: string): string | undefined => {
-  if (!/^\d+$|^x[0-9a-f]+$/i.test(code)) return CODES[code.toLowerCase()];
+  if (!/^\d+$|^x[0-9a-f]+$/i.test(code)) return lookup(CODES, code.toLowerCase());
   const n = /^x/i.test(code) ? Number.parseInt(code.slice(1), 16) : Number(code);
   return n > 0 && n <= 0x10ffff && !(n >= 0xd800 && n <= 0xdfff) ? String.fromCodePoint(n) : undefined;
 };
 /** "#quot;", "#35;" and HTML's "&amp;" as the characters they stand for. */
 export const decodeCodes = (text: string): string =>
   text.replace(/&(#?)([a-z]\w*|x[0-9a-f]+|\d+);/gi, (all, _hash, code: string) => character(code) ?? all).replace(/#(\w+);/g, (all, code: string) => character(code) ?? all);
+
+/** PlantUML's own backslash: two of them are one, and stand for no new line with what follows. */
+export const unslashed = (raw: string): string => raw.replace(/\\\\/g, "#92;");
 
 const TAGS = /<\/?(?:b|i|u|s|em|strong|small|big|sub|sup|span|div|p|font|code|center|mark|del|ins|h[1-6]|ul|ol|li|a|img)(?:\s[^>]*)?\/?>/gi;
 
@@ -133,7 +137,7 @@ const FONT_ICONS: Readonly<Record<string, string>> = {
 export function iconOf(raw: string): { icon?: string; missing?: string } {
   const named = /\bfa[bsrldk]?[: ]\s*fa-([\w-]+)/.exec(raw)?.[1] ?? /^\s*[\w-]+:([\w-]+)\s*$/.exec(raw)?.[1];
   if (!named) return {};
-  const icon = (ICON_NAMES as readonly string[]).includes(named) ? named : FONT_ICONS[named];
+  const icon = (ICON_NAMES as readonly string[]).includes(named) ? named : lookup(FONT_ICONS, named);
   return icon ? { icon } : { missing: named };
 }
 
@@ -241,7 +245,7 @@ export function madeOf(text: Pick<MermaidText, "title" | "description" | "commen
   });
   for (const { label, names, line } of inside) text.notes.add(`${label} has more inside it, in a diagram of its own: ${names}`, line);
   const said = { ...settings, ...readSettings(text.comments) };
-  return validateTemplate({ version: 1, ...metaOf(text), nodes, edges, ...(Object.keys(said).length ? { settings: said } : {}) } as unknown as DiagramTemplate);
+  return validateTemplate({ version: 1, ...metaOf({ ...text, ...readOfDiagram(text.comments) }), nodes, edges, ...(Object.keys(said).length ? { settings: said } : {}) } as unknown as DiagramTemplate);
 }
 
 // ─── The comments this package writes ────────────────────────────────────────

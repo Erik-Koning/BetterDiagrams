@@ -9,7 +9,7 @@
  */
 import type { ImportedDiagram } from "../import/imported";
 import { importMermaid } from "../import/mermaid";
-import { DIAGRAM_SETTINGS, EDGE_FACTS, NODE_FACTS, ROW_FACTS, endsOf, plainValues, sayBox, sayFacts, sayInside, sayLine, sayNo, sayRow, sayRows, saySetting } from "../mermaid-remarks";
+import { DIAGRAM_SETTINGS, DIAGRAM_WORDS, EDGE_FACTS, NODE_FACTS, ROW_FACTS, endsOf, plainValues, sayBox, sayFacts, sayInside, sayLine, sayNo, sayOfDiagram, sayRow, sayRows, saySetting } from "../mermaid-remarks";
 import type { DiagramNode, DiagramTemplate } from "../schema";
 
 type Facts = Record<string, unknown>;
@@ -43,7 +43,7 @@ export interface FactsOf {
  * was made of: all that the picture has, and nothing it leaves out. `alias`
  * is what a box is called in the text, where the form has names for boxes.
  */
-export function withFacts(text: string, { nodes, edges, settings }: Pick<DiagramTemplate, "nodes" | "edges" | "settings">, { alias, inside = [], read: readText = importMermaid, whole: wholeOf }: FactsOf = {}): string {
+export function withFacts(text: string, { meta, nodes, edges, settings }: Pick<DiagramTemplate, "meta" | "nodes" | "edges" | "settings">, { alias, inside = [], read: readText = importMermaid, whole: wholeOf }: FactsOf = {}): string {
   const indent = /(?:^|\n)([ \t]{2,})\S[^\n]*$/.exec(text)?.[1]?.slice(0, 4) ?? "  ";
   const remarks: string[] = [];
   const written = wholeOf ?? ((said: readonly string[]) => [text, ...said.map((r) => `${indent}${r}`)].join("\n"));
@@ -53,7 +53,7 @@ export function withFacts(text: string, { nodes, edges, settings }: Pick<Diagram
 
   // Mostly one time is enough. A box whose kind was wrong can come back with that kind's own icon: said the next time.
   for (let time = 0; time < 4; time++) {
-    let back: Pick<DiagramTemplate, "nodes" | "edges" | "settings">;
+    let back: Pick<DiagramTemplate, "meta" | "nodes" | "edges" | "settings">;
     try {
       const read = readText(whole());
       if (read.kind !== "architecture") return whole();
@@ -103,6 +103,11 @@ export function withFacts(text: string, { nodes, edges, settings }: Pick<Diagram
       remarks.push(...sayNo("box", [...free]));
       // What was read of the boxes that go would only be in the way.
       if (remarks.length > said) continue;
+    }
+
+    for (const key of DIAGRAM_WORDS) {
+      const mine = meta?.[key];
+      if (typeof mine === "string" && plain(mine) && plain(mine) !== plain(back.meta?.[key])) say(sayOfDiagram(key, mine));
     }
 
     for (const key of DIAGRAM_SETTINGS) {

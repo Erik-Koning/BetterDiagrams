@@ -12,6 +12,7 @@ import { cssColor, nearestEdgeColor } from "./css-colors";
 import { counted, Ids, type ImportedDiagram } from "./imported";
 import { BRACKETS, kindsOf, lookNamed, type MermaidLook } from "./mermaid-shapes";
 import { Looks, cssOf, iconOf, madeOf, mermaidWords, nameAndDescription, rulesOf, type MermaidText } from "./mermaid-text";
+import { lookup } from "../lookup";
 
 export const DIRECTIONS: Readonly<Record<string, LayoutDirection>> = { TB: "down", TD: "down", BT: "up", LR: "right", RL: "left" };
 
@@ -64,6 +65,9 @@ function pairs(text: string): Record<string, string> {
   for (const [, key, quoted, bare] of text.matchAll(/([\w-]+)\s*:\s*(?:"((?:[^"\\]|\\.)*)"|([^,\n]*))/g)) out[key!] = (quoted ?? bare ?? "").trim();
   return out;
 }
+
+/** The most lines read of one diagram, which is far more than one can be read with. */
+const MOST_LINES = 20_000;
 
 /** Read an opened `flowchart` or `graph`. */
 export function readFlow(text: MermaidText): ImportedDiagram {
@@ -287,7 +291,9 @@ export function readFlow(text: MermaidText): ImportedDiagram {
         notes.add("A line goes nowhere, so it was left out", lineAt(at));
         return !!right;
       }
-      for (const source of left) for (const target of right) lines.push({ ...how, source, target, line: lineAt(at) });
+      // "a & b --> c & d" is a line for each pair: a few rows of names can ask for a million.
+      if (lines.length + left.length * right.length > MOST_LINES) notes.add(`More than ${MOST_LINES.toLocaleString("en-US")} lines, so the rest were left out`, lineAt(at));
+      else for (const source of left) for (const target of right) lines.push({ ...how, source, target, line: lineAt(at) });
       left = right;
     }
   };
@@ -300,6 +306,10 @@ export function readFlow(text: MermaidText): ImportedDiagram {
     open = parent;
     parent?.holds.add(id);
     claimed.delete(id);
+  };
+  const isOpen = (id: string): boolean => {
+    for (let at = open; at; at = at.parent) if (at.id === id) return true;
+    return false;
   };
 
   while (pos < body.length) {
@@ -319,15 +329,19 @@ export function readFlow(text: MermaidText): ImportedDiagram {
         const named = said.slice(8).trim();
         const m = /^("[^"]*"|[^\s[]+)\s*\[\s*([\s\S]*?)\s*\]$/.exec(named);
         const name = m ? m[1]! : named;
-        const id = mermaidWords(name) || `group-${frames.size + 1}`;
+        let id = mermaidWords(name) || `group-${frames.size + 1}`;
+        // One inside another of its name is one of its own: a group can't be in itself.
+        for (let n = 2, base = id; isOpen(id); n++) id = `${base}-${n}`;
+        // Opened again, it still has what it held the first time.
+        for (const held of frames.get(id)?.holds ?? []) claimed.delete(held);
         const frame: Frame = frames.get(id) ?? { id, title: mermaidWords(m ? m[2]! : name), parent: open, holds: new Set(), line: lineAt(at) };
         if (m) frame.title = mermaidWords(m[2]!);
         frame.parent = open;
         frames.set(id, frame);
         open = frame;
       } else if (word === "direction") {
-        const way = DIRECTIONS[said.slice(9).trim()];
-        if (open && way && way !== (DIRECTIONS[text.head] ?? "down")) notes.add("A group that reads another way than the chart is laid out with it", lineAt(at));
+        const way = lookup(DIRECTIONS, said.slice(9).trim());
+        if (open && way && way !== (lookup(DIRECTIONS, text.head) ?? "down")) notes.add("A group that reads another way than the chart is laid out with it", lineAt(at));
       } else if (word === "linkStyle") {
         const m = /^linkStyle\s+(default|[\d,\s]+?)\s+(?:interpolate\s+\w+\s*)?([a-z-]+\s*:[\s\S]*)$/i.exec(said);
         if (m) linkCss.push({ which: m[1] === "default" ? "all" : m[1]!.split(",").map(Number), css: cssOf(m[2]!) });
@@ -360,7 +374,11 @@ export function readFlow(text: MermaidText): ImportedDiagram {
   // A line to a group's name is a line to the group, not to a box of that name.
   for (const id of frames.keys()) boxes.delete(id);
   const parentOf = new Map<string, string>();
-  for (const frame of frames.values()) for (const id of frame.holds) if (id !== frame.id) parentOf.set(id, frame.id);
+  const within = (id: string | undefined, of: string): boolean => {
+    for (let at = id; at !== undefined; at = parentOf.get(at)) if (at === of) return true;
+    return false;
+  };
+  for (const frame of frames.values()) for (const id of frame.holds) if (!within(frame.id, id)) parentOf.set(id, frame.id);
   for (const { which, css } of linkCss) {
     const color = cssColor(css.stroke);
     const broken = !!css["stroke-dasharray"];
@@ -414,6 +432,6 @@ export function readFlow(text: MermaidText): ImportedDiagram {
       ...(curve ? { routing: curves[curve] ?? "curved" } : {}),
     };
   });
-  const doc = madeOf(text, { nodes, edges, settings: { layout: { direction: DIRECTIONS[text.head.split(/\s/)[0]!] ?? "down" }, ...rulesOf(looks) } });
+  const doc = madeOf(text, { nodes, edges, settings: { layout: { direction: lookup(DIRECTIONS, text.head.split(/\s/)[0]) ?? "down" }, ...rulesOf(looks) } });
   return { kind: "architecture", doc, what: "Mermaid flow chart", said: counted(["box", boxes.size], ["group", frames.size], ["line", shown.length]), notes: notes.list };
 }

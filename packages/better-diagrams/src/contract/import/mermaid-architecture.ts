@@ -5,6 +5,7 @@
  */
 import { counted, type ImportedDiagram } from "./imported";
 import { iconOf, madeOf, mermaidWords, type MermaidText } from "./mermaid-text";
+import { lookup } from "../lookup";
 
 const SIDES: Readonly<Record<string, string>> = { L: "left", R: "right", T: "top", B: "bottom" };
 /** The five icons that come with Mermaid, as the kind of thing each is. */
@@ -20,7 +21,7 @@ export function readArchitecture(text: MermaidText): ImportedDiagram {
     let m = /^(group|service|junction)\s+([\w-]+)\s*(?:\(([^)]*)\))?\s*(?:\[([^\]]*)\])?\s*(?:in\s+([\w-]+))?$/.exec(row);
     if (m) {
       const [, what, id, icon = "", title, parent] = m;
-      const known = KINDS[icon.trim()];
+      const known = lookup(KINDS, icon.trim());
       const named = icon && !known ? iconOf(icon.includes(":") ? icon : `x:${icon}`) : {};
       if (named.missing) notes.add(`There is no "${named.missing}" icon here`, line);
       if (what === "group") groups += 1;

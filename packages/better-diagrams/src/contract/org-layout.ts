@@ -189,10 +189,9 @@ function drawn(tree: Tree, size: (id: string) => Size, shut: (id: string) => boo
         const single = team.length === 1 && !reports(team[0]!).length;
         const last = placed[placed.length - 1]!;
         const gap = single && last.unit.spots.size === 1 ? BESIDE : TEAMS;
-        dx = Math.max(
-          ...last.rails.map((x) => x + 1 - next.rails[0]!),
-          ...before.flatMap((a) => next.unit.taken.flatMap((b) => (a.y < b.y + b.h + STACK && b.y < a.y + a.h + STACK ? [a.x + a.w + gap - b.x] : []))),
-        );
+        dx = Math.max(...last.rails.map((x) => x + 1 - next.rails[0]!));
+        // Card by card: with a thousand people there are too many pairs to hand to `Math.max`.
+        for (const a of before) for (const b of next.unit.taken) if (a.y < b.y + b.h + STACK && b.y < a.y + a.h + STACK) dx = Math.max(dx, a.x + a.w + gap - b.x);
       }
       placed.push({ unit: shifted(next.unit, dx), rails: next.rails.map((x) => x + dx) });
     }
@@ -218,9 +217,18 @@ function drawn(tree: Tree, size: (id: string) => Size, shut: (id: string) => boo
 }
 
 const extent = (unit: Unit): Size => {
-  const [left, top] = [Math.min(...unit.taken.map((r) => r.x)), Math.min(...unit.taken.map((r) => r.y))];
-  return { w: Math.max(...unit.taken.map((r) => r.x + r.w)) - left, h: Math.max(...unit.taken.map((r) => r.y + r.h)) - top };
+  let [left, top, right, foot] = [Infinity, Infinity, -Infinity, -Infinity];
+  for (const r of unit.taken) [left, top, right, foot] = [Math.min(left, r.x), Math.min(top, r.y), Math.max(right, r.x + r.w), Math.max(foot, r.y + r.h)];
+  return { w: right - left, h: foot - top };
 };
+
+/** The most levels tried for where the lists begin: a chart has no more, unless it is a chain. */
+const LEVELS_TRIED = 12;
+/** The levels lists may begin at, from the lowest up: some of them, evenly, where there are very many. */
+function listsFrom(deep: number): number[] {
+  const all = Array.from({ length: Math.max(0, deep - 2) }, (_, i) => deep - 2 - i);
+  return all.length <= LEVELS_TRIED ? all : Array.from({ length: LEVELS_TRIED }, (_, i) => all[Math.round((i * (all.length - 1)) / (LEVELS_TRIED - 1))]!);
+}
 
 export function layOrg(tree: Tree, root: Spot & Size, size: (id: string) => Size, shut: (id: string) => boolean): Laid {
   let deep = 0;
@@ -230,7 +238,7 @@ export function layOrg(tree: Tree, root: Spot & Size, size: (id: string) => Size
   };
   walk(tree.root, 0);
   // The plainest first: small teams in rows, no team in a row, then lists from lower levels up.
-  const forms: Form[] = [{ hang: 4, lists: Infinity }, { hang: 2, lists: Infinity }, ...Array.from({ length: Math.max(0, deep - 2) }, (_, i) => deep - 2 - i).flatMap((lists) => [{ hang: 2, lists, pairs: true }, { hang: 2, lists }])];
+  const forms: Form[] = [{ hang: 4, lists: Infinity }, { hang: 2, lists: Infinity }, ...listsFrom(deep).flatMap((lists) => [{ hang: 2, lists, pairs: true }, { hang: 2, lists }])];
   let best: { unit: Unit; shows: number } | undefined;
   for (const form of forms) {
     const unit = drawn(tree, size, shut, form);

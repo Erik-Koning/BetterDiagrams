@@ -5,6 +5,8 @@
  * Elements, attributes, text and entities, with the line each element is on.
  * No namespaces are resolved: a name is given without its prefix, and with it.
  */
+import { lookup } from "./lookup";
+
 export interface XmlElement {
   /** Without its prefix: `task` of `bpmn:task`. */
   name: string;
@@ -18,7 +20,7 @@ export interface XmlElement {
 const NAMED: Readonly<Record<string, string>> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
 const decode = (s: string): string =>
   s.replace(/&(?:#x([0-9a-f]+)|#(\d+)|(\w+));/gi, (all, hex: string | undefined, dec: string | undefined, name: string | undefined) => {
-    if (name) return NAMED[name] ?? all;
+    if (name) return lookup(NAMED, name) ?? all;
     const code = hex ? Number.parseInt(hex, 16) : Number(dec);
     return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : "";
   });
@@ -49,7 +51,7 @@ export function parseXml(source: string): XmlElement {
   const open = [root];
   let at = 0;
   let line = 1;
-  const re = /<!--[\s\S]*?-->|<\?[\s\S]*?\?>|<!\[CDATA\[([\s\S]*?)\]\]>|<!DOCTYPE(?:[^[>]|\[[\s\S]*?\])*>|<(\/)?([^\s/>]+)((?:\s+(?:"[^"]*"|'[^']*'|[^"'/>]|\/(?!>))*)?)(\/)?>/gi;
+  const re = /<!--[\s\S]*?-->|<\?[\s\S]*?\?>|<!\[CDATA\[([\s\S]*?)\]\]>|<!DOCTYPE[^[>]*(?:\[[\s\S]*?\]\s*)?>|<(\/)?([^\s/>]+)((?:\s+(?:"[^"]*"|'[^']*'|[^"'/>]|\/(?!>))*)?)(\/)?>/gi;
   const upTo = (to: number) => {
     for (; at < to; at++) if (source[at] === "\n") line++;
   };

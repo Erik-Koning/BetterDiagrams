@@ -5,6 +5,7 @@
  */
 import { storesFields } from "../coverage";
 import type { DiagramNode, DiagramTemplate, NodeField } from "../schema";
+import { lookup } from "../lookup";
 
 export interface OutTable {
   id: string;
@@ -119,7 +120,7 @@ export function columnType(raw: string | undefined, enums: ReadonlyMap<string, s
   const list = plain.endsWith("[]");
   const listed = enums.get(plain.replace(/\[\]$/, "").split(".").at(-1)!.toLowerCase());
   if (listed !== undefined) return { type: listed, list, listed: true, guessed: false };
-  const known = TYPES[plain.replace(/\[\]$/, "").toLowerCase()];
+  const known = lookup(TYPES, plain.replace(/\[\]$/, "").toLowerCase());
   if (known) return { type: `${known}${list ? "[]" : ""}`, guessed: false };
   return SQL_TYPE.test(plain) ? { type: plain, guessed: false } : { type: "text", guessed: true };
 }

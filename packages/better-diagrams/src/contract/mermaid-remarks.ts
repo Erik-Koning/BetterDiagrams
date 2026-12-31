@@ -132,6 +132,19 @@ export function readSettings(comments: ReadonlyArray<{ text: string }>): Row {
   }
   return said;
 }
+/** What a diagram says of itself, for a form with no place for it. */
+export const DIAGRAM_WORDS = ["title", "description"] as const;
+export const sayOfDiagram = (key: (typeof DIAGRAM_WORDS)[number], value: string): string => `%% ${key}: ${encode(value) || NONE}`;
+/** The title and the description said in a diagram's comments. */
+export function readOfDiagram(comments: ReadonlyArray<{ text: string }>): { title?: string; description?: string } {
+  const said: { title?: string; description?: string } = {};
+  for (const { text } of comments) {
+    const m = /^(title|description): (.*)$/.exec(text);
+    const value = m && readOne(m[2]!, "words");
+    if (typeof value === "string") said[m![1] as (typeof DIAGRAM_WORDS)[number]] = value;
+  }
+  return said;
+}
 export const sayRows = (of: string, n: number): string => `%% rows of ${of}: ${n}`;
 export const sayBox = (id: string, label: string): string => `%% box ${id}: ${encode(label) || NONE}`;
 export const sayLine = (ends: string, label: string): string => `%% line ${ends}: ${encode(label) || NONE}`;

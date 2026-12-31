@@ -6,7 +6,7 @@ import { POINT_KINDS, saidStatus, visibleElements, type DiagramNode, type Diagra
 import { CLOUD_NODE_KINDS } from "./cloud-kinds";
 import { METHOD_NODE_KINDS } from "./method-kinds";
 import { ACTOR_KIND, ICON_KIND, topLevel } from "../contract/c4";
-import { isFrameKind, oneLine, rootLevelProjection, uniqueAliases } from "./text-level";
+import { isFrameKind, quoted, rootLevelProjection, slashed, uniqueAliases } from "./text-level";
 
 /** What a UML or ArchiMate node, device or system software drawn open is to C4: what runs in it is deployed on it. */
 const DEPLOYMENT_FRAMES: ReadonlySet<string> = /* @__PURE__ */ (() => new Set(["uml-node", "archimate-node", "archimate-device", "archimate-system-software"].map((kind) => frameKindOf(kind)!)))();
@@ -32,7 +32,7 @@ export function renderTemplateToC4Puml(rawTemplate: DiagramTemplate): string {
   const zoneAlias = new Map(zoneIds.map((id, i) => [id, aliases[nodeIds.length + i]]));
   const safe = (id: string) => nodeAlias.get(id) ?? id.replace(/[^A-Za-z0-9_]/g, "_");
   const safeZone = (id: string) => zoneAlias.get(id) ?? id.replace(/[^A-Za-z0-9_]/g, "_");
-  const q = (text: string) => oneLine(text).replace(/"/g, "'");
+  const q = (text: string) => slashed(quoted(text));
   const visible = visibleElements(template);
   // C4 is a strict semantic model with no dangling-arrow concept: a point
   // node (and any arrow that ends on one) is sketch scaffolding, not

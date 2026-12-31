@@ -9,6 +9,7 @@ import { isDbtManifest } from "./dbt";
 import { looksLikePeopleCsv } from "./people-csv";
 import { isNumberTable } from "./numbers-csv";
 import { hasTaskColumns, looksLikeTaskCsv } from "./task-csv";
+import { lookup } from "../lookup";
 
 /** Every format there is a reader for, with what its files are called. */
 export const DIAGRAM_FORMATS = [
@@ -34,7 +35,8 @@ export const MERMAID_OTHERS: Readonly<Record<string, string>> = {
   pie: "pie chart", gitgraph: "git graph", timeline: "timeline", sankey: "Sankey diagram", xychart: "XY chart", block: "block diagram", packet: "packet diagram", kanban: "kanban board", requirementdiagram: "requirement diagram", zenuml: "ZenUML diagram", radar: "radar chart", treemap: "treemap", venn: "Venn diagram", treeview: "tree view",
 };
 
-const TYPE = /^(?:---[ \t]*\n[\s\S]*?\n[ \t]*---[ \t]*\n)?(?:\s*%%[^\n]*\n|\s*\n)*\s*([A-Za-z][\w-]*)/;
+/** Past the front matter, then a line at a time past remarks and empty ones: each line is read in one way only, or a long gap takes for ever. */
+const TYPE = /^(?:---[ \t]*\n[\s\S]*?\n[ \t]*---[ \t]*\n)?(?:[^\S\n]*(?:%%[^\n]*)?\n)*[^\S\n]*([A-Za-z][\w-]*)/;
 export const mermaidTypeOf = (text: string) => TYPE.exec(text.replace(/^\uFEFF?\s*/, "").replace(/\r\n?/g, "\n").replace(/%%\{[\s\S]*?\}%%/g, "%%"))?.[1]?.toLowerCase() ?? "";
 
 /** Whether a text starts as a Mermaid diagram does. "graph" alone is a word: it has to say which way. */
@@ -43,7 +45,7 @@ export function looksLikeMermaid(text: string): boolean {
   if (type === "graph") return /^\s*graph\s*(?:(?:TB|TD|BT|RL|LR)\b|;|$)/m.test(text);
   // "journey", "block", "pie" may open a sentence; a diagram has a line of its own for it.
   if (/^(?:journey|architecture|wardley|ishikawa|pie|timeline|block|packet|kanban|radar|venn|treemap|sankey|gantt|mindmap)$/.test(type)) return new RegExp(`^\\s*${type}\\s*(?:$|;|title\\b|showData\\b)`, "im").test(text);
-  return MERMAID_READ.has(type) || type.replace(/-beta$/, "") in MERMAID_OTHERS;
+  return MERMAID_READ.has(type) || lookup(MERMAID_OTHERS, type.replace(/-beta$/, "")) !== undefined;
 }
 
 export const looksLikePlantUml = (text: string): boolean => /^\s*@start(?:uml|c4|mindmap|wbs)\b/m.test(text);
@@ -127,13 +129,15 @@ export function blocksOf(markdown: string): Block[] {
       open = { fence: fence[2]!, indent: fence[1]!.length, rows: [], block: { language: fence[3]!.toLowerCase(), text: "", line: i + 2, ...(heading ? { heading } : {}) } };
       return;
     }
-    const m = /^#{1,6}\s+(.+?)\s*#*\s*$/.exec(row);
-    if (m) heading = m[1]!.replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/[*_`]+/g, "").trim();
+    const said = /^#{1,6}\s+(\S.*)$/.exec(row)?.[1]!.trimEnd();
+    // A heading may be closed as it is opened, a space after its words.
+    const words = said?.replace(/#+$/, "") ?? "";
+    if (said) heading = (/\s$/.test(words) ? words : said).trim().replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/[*_`]+/g, "").trim();
   });
   return out;
 }
 
-export const diagramIn = (block: Block): DiagramFormat | null => LANGUAGES[block.language] ?? (block.language ? null : formatOf(block.text));
+export const diagramIn = (block: Block): DiagramFormat | null => lookup(LANGUAGES, block.language) ?? (block.language ? null : formatOf(block.text));
 
 /** What a text is, by what it says and not by its name. */
 function formatOf(text: string): DiagramFormat | null {

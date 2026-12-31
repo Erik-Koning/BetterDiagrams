@@ -28,7 +28,8 @@ const COLUMNS = {
   manager: /^((line|direct|reporting|people|current|primary) ?)?(manager|supervisor|boss|superior)('?s)?( (full |display )?name)?$|^(reports|reporting|report)[ -]to( name)?$/,
   dotted: /^((dotted[ -]line|matrix|secondary|functional|second)( manager| supervisor)?|also reports to)( name)?$/,
   email: /^((work|business|company|employee|primary) )?e-?mail( address)?$/,
-  status: /^(status|position status|filled|vacant\??)$/,
+  status: /^(status|position status|vacant\??)$/,
+  filled: /^((position|role|seat|post) )?filled\??$/,
 } as const satisfies Record<string, RegExp>;
 type Column = keyof typeof COLUMNS;
 
@@ -66,6 +67,8 @@ const nameKey = (name: string) =>
     .trim();
 const NONE = /^(-+|–|—|n\/?a|none|null|no one|nobody|self|top|0)$/i;
 const VACANT = /^(vacant|vacancy|open|unfilled|planned|to hire|hiring|yes|true)$/i;
+/** Under "Filled", where "yes" says the opposite. */
+const UNFILLED = /^(no|n|false|0|not yet|vacant|vacancy|open|unfilled|planned|to hire|hiring)$/i;
 
 /** More people than one picture shows at a size anybody can read. */
 const SHOWN = 90;
@@ -106,7 +109,7 @@ export function importPeopleCsv(text: string, { title }: { title?: string } = {}
     }
     // "Ruiz, Ana" is a name here, where the job has a column of its own.
     const said = columns.has("job") ? { ...readPerson(written.replace(/^([^,]+),\s*([^,]+)$/, "$2 $1").replace(/[,:|()[\]–—]| - /g, " ").trim() || "Vacant") } : readPerson(written || "Vacant");
-    const vacant = said.status === "planned" || VACANT.test(cell(row, "status"));
+    const vacant = said.status === "planned" || VACANT.test(cell(row, "status")) || UNFILLED.test(cell(row, "filled"));
     const number = cell(row, "id");
     const email = cell(row, "email").toLowerCase();
     const id = ids.take(slug(vacant && said.label === "Vacant" ? `vacant ${job}` : said.label));

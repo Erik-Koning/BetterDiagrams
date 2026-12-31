@@ -260,3 +260,22 @@ describe("changing a chart", () => {
     expect(on(column, "e", 0.05, 0.5)).toEqual({ at: "e", place: "under" });
   });
 });
+
+describe("a very large chart", () => {
+  const tree = (n: number, above: (i: number) => number, kind: string = PERSON_KIND, relation = "org-line") =>
+    validateTemplate({ version: 1, nodes: Array.from({ length: n }, (_, i) => ({ id: `p${i}`, label: `P ${i}`, kind })), edges: Array.from({ length: n - 1 }, (_, i) => ({ id: `e${i}`, source: `p${above(i + 1)}`, target: `p${i + 1}`, relation })) } as unknown as DiagramTemplate);
+  it("of two thousand people under one is drawn, each clear of the rest", () => {
+    const { nodes } = tree(2000, () => 0);
+    const spots = new Set(nodes.map((n) => `${n.x},${n.y}`));
+    expect(spots.size).toBe(2000);
+  });
+  it("of a thousand levels, one under another, is drawn too", () => {
+    expect(tree(1000, (i) => i - 1).nodes).toHaveLength(1000);
+    expect(tree(3000, (i) => i - 1, "mind-topic", "mind-branch").nodes).toHaveLength(3000);
+  });
+  it("finds dotted lines a way in a moment, or lets them run as any line does", () => {
+    const from = performance.now();
+    chart(Array.from({ length: 149 }, (_, i) => `p${i}: p${i + 1}`).join(" / "), {}, ["p75>p149", "p82>p138"]);
+    expect(performance.now() - from).toBeLessThan(5000);
+  });
+});

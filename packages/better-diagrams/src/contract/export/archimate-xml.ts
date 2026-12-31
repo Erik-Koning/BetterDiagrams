@@ -13,6 +13,7 @@ import { edgeGeometryFor } from "../geometry";
 import { cardKindOf, frameKindOf } from "../open-frames";
 import { absolutePosition, CONTAINER_KINDS, KIND_SHAPES, resolveRouting, validateTemplate, type DiagramEdge, type DiagramNode, type DiagramTemplate } from "../schema";
 import { escapeXml } from "../xml-text";
+import { keptOfDocument, some, unusual, unusualLine, type Json } from "./kept";
 
 export interface ArchimateWritten {
   xml: string;
@@ -20,14 +21,7 @@ export interface ArchimateWritten {
   notes: string[];
 }
 
-type Json = Record<string, unknown>;
 const TYPE_OF_RELATION: Readonly<Record<string, string>> = /* @__PURE__ */ Object.fromEntries(Object.entries(ARCHIMATE_RELATIONS).map(([type, id]) => [id, type]));
-/** What has a place of its own in the file: the rest of a box or a line is kept beside it. */
-const WRITTEN = new Set(["id", "label", "kind", "parentId", "description", "x", "y", "w", "h", "source", "target", "relation", "points", "bends"]);
-const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
-/** What `it` has that isn't `usual`. */
-const unusual = (it: object, usual: object): Json => Object.fromEntries(Object.entries(it).filter(([key, value]) => value !== undefined && !WRITTEN.has(key) && !same(value, (usual as Json)[key])));
-const some = <T extends object>(it: T): T | undefined => (Object.keys(it).length ? it : undefined);
 const inWords = (type: string) => type.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase();
 const few = (names: string[], most = 6) => (names.length > most ? `${names.slice(0, most).join(", ")} and ${names.length - most} more` : names.join(", "));
 
@@ -99,8 +93,13 @@ export function writeArchimate(template: DiagramTemplate, { containerKinds = CON
     });
   };
   const simple = (value: unknown) => typeof value === "string" || typeof value === "number" || typeof value === "boolean";
-  const dataOf = (data: Json | undefined) => Object.entries(data ?? {}).filter(([, v]) => simple(v)).map(([key, v]) => [fields.get(key) ?? key, v] as const);
-  const restOf = (data: Json | undefined) => some(Object.fromEntries(Object.entries(data ?? {}).filter(([, v]) => !simple(v))));
+  // A field called as one of the properties we write ourselves would be read as that.
+  const named = (key: string) => fields.get(key) ?? key;
+  const isProperty = (key: string, value: unknown) => simple(value) && !/^(?:Team|Status|URL|Tags)$/.test(named(key));
+  const dataOf = (data: Json | undefined) => Object.entries(data ?? {}).filter(([key, v]) => isProperty(key, v)).map(([key, v]) => [named(key), v] as const);
+  const restOf = (data: Json | undefined) => some(Object.fromEntries(Object.entries(data ?? {}).filter(([key, v]) => !isProperty(key, v))));
+  /** A name in the file is on one line, with one space between its words. */
+  const nameKept = (label: string) => (label === label.replace(/\s+/g, " ").trim() ? {} : { label });
 
   // ── What each reads back as from the file's own words: what differs from that is kept beside them ──
   const relationOf = (e: DiagramEdge) => TYPE_OF_RELATION[e.relation ?? ""];
@@ -122,21 +121,20 @@ export function writeArchimate(template: DiagramTemplate, { containerKinds = CON
     return opens(n) && nodes.some((c) => c.parentId === n.id) ? (frameKindOf(kind) ?? kind) : kind;
   };
   const keptNode = (n: DiagramNode): Json => {
-    const { data, team: _team, status: _status, url: _url, tags: _tags, ...rest } = unusual(n, usualNode.get(n.id) ?? {});
-    if (plainHex(n.color)) delete rest.color;
-    if (plainHex(n.fillColor)) {
-      delete rest.fillColor;
-      delete rest.opacity;
-    }
+    const all = unusual(n, usualNode.get(n.id) ?? {});
+    // A note is only in the view, with its words and no properties.
+    if (isArchimateNote(n.kind)) return { ...(names.get(n.id) !== n.id ? { id: n.id } : {}), kind: n.kind, ...(n.description ? { description: n.description } : {}), ...all };
+    // Its colours are said twice: in the view, one that every box of its layer has reads as a tool's own.
+    const { data, team: _team, status: _status, url: _url, tags, ...rest } = all;
     const left = restOf(data as Json | undefined);
-    return { ...(names.get(n.id) !== n.id ? { id: n.id } : {}), ...(isArchimateNote(n.kind) || readsAs(n) !== n.kind ? { kind: n.kind } : {}), ...rest, ...(left ? { data: left } : {}) };
+    return { ...(names.get(n.id) !== n.id ? { id: n.id } : {}), ...(readsAs(n) !== n.kind ? { kind: n.kind } : {}), ...nameKept(n.label), ...((tags as string[] | undefined)?.some((t) => t.includes(",")) ? { tags } : {}), ...rest, ...(left ? { data: left } : {}) };
   };
-  const keptEdge = (e: DiagramEdge): Json => {
-    const { data, ...rest } = unusual(e, usualEdge.get(e.id) ?? {});
+  const keptEdge = (e: DiagramEdge, remark = false): Json => {
+    const { data, ...rest } = unusualLine(e, remark ? undefined : usualEdge.get(e.id));
     // Where a line meets its box is the drawing's, unless a person put it there.
     for (const end of ["start", "end"] as const) if (e[end]?.auto) delete rest[end];
-    const left = restOf(data as Json | undefined);
-    return { ...(lineNames.get(e.id) !== e.id ? { id: e.id } : {}), ...(relationOf(e) ? {} : { relation: e.relation ?? "" }), ...rest, ...(left ? { data: left } : {}), ...(e.points?.length ? { bends: true } : {}) };
+    const left = remark ? (data as Json | undefined) : restOf(data as Json | undefined);
+    return { ...(lineNames.get(e.id) !== e.id ? { id: e.id } : {}), ...(relationOf(e) && !remark ? {} : { relation: e.relation ?? "" }), ...(remark ? {} : nameKept(e.label)), ...rest, ...(left ? { data: left } : {}), ...(e.points?.length ? { bends: true } : {}) };
   };
   const kept = (what: Json) => (some(what) ? [[KEPT, JSON.stringify(what)] as const] : []);
 
@@ -259,7 +257,7 @@ export function writeArchimate(template: DiagramTemplate, { containerKinds = CON
       drawn.add(edge.id);
       const remark = !relations.includes(edge);
       const id = remark ? lineNames.get(edge.id)! : xmlId(`${lineNames.get(edge.id)!}_drawn`);
-      if (remark) others[id] = { ...(edge.label ? { label: edge.label } : {}), ...keptEdge(edge) };
+      if (remark) others[id] = { ...(edge.label ? { label: edge.label } : {}), ...keptEdge(edge, true) };
       const where = ([x, y]: [number, number]) => ({ x: Math.max(0, Math.round(x + dx)), y: Math.max(0, Math.round(y + dy)) });
       tag("connection", { identifier: id, "xsi:type": remark ? "Line" : "Relationship", ...(remark ? {} : { relationshipRef: lineNames.get(edge.id)! }), source: spot(edge.source), target: spot(edge.target) }, () => {
         if (remark && edge.label) tag("label", {}, edge.label);
@@ -279,14 +277,8 @@ export function writeArchimate(template: DiagramTemplate, { containerKinds = CON
       depth -= 3;
       bodies.set(page, out.splice(from));
     }
-    const { title: _title, description, ...meta } = (template.meta ?? {}) as Json;
-    const document: Json = {
-      version: 1,
-      ...(some(meta) ? { meta } : {}),
-      ...(template.settings && some(template.settings) ? { settings: template.settings } : {}),
-      ...Object.fromEntries((["zones", "paths", "analyses", "lineage", "events"] as const).flatMap((key) => (template[key]?.length ? [[key, template[key]]] : []))),
-      ...(some(others) ? { others } : {}),
-    };
+    const description: unknown = template.meta?.description;
+    const document: Json = { version: 1, ...keptOfDocument(template), ...(some(others) ? { others } : {}) };
     tag("views", {}, () => {
       tag("diagrams", {}, () => {
         for (const page of pages.keys()) {

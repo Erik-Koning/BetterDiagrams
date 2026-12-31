@@ -46,7 +46,7 @@ interface Ref {
 }
 
 /** What a DBML file says, as tables. */
-export function parseDbml(source: string): { tables: TableSpec[]; enums: EnumSpec[]; groups: Array<{ name: string; tables: string[]; description?: string }>; refs: Ref[]; warnings: SchemaImportWarning[]; title?: string; skipped: number } {
+export function parseDbml(source: string): { tables: TableSpec[]; enums: EnumSpec[]; groups: Array<{ name: string; tables: string[]; description?: string }>; refs: Ref[]; warnings: SchemaImportWarning[]; title?: string; about?: string; skipped: number } {
   const all = tokens(source);
   let at = 0;
   const warnings: SchemaImportWarning[] = [];
@@ -57,6 +57,7 @@ export function parseDbml(source: string): { tables: TableSpec[]; enums: EnumSpe
   const partials = new Map<string, TableSpec>();
   const aliases = new Map<string, string>();
   let title: string | undefined;
+  let about: string | undefined;
   let skipped = 0;
 
   const END: Token = { is: "end", said: "", line: all[all.length - 1]?.line ?? 1, from: source.length, to: source.length };
@@ -291,7 +292,11 @@ export function parseDbml(source: string): { tables: TableSpec[]; enums: EnumSpe
       next();
       if (peek().is === "word") title = next().said;
       lines();
-      pass("{", "}");
+      eat("{");
+      for (lines(); at < all.length && !eat("}"); lines()) {
+        if (peek().said.toLowerCase() === "note" && /[:{]/.test(peek(1).said)) about = note();
+        else if (!row().length) next();
+      }
     } else if (word === "note" || word === "records" || word === "diagramview") {
       while (at < all.length && !sign("{") && peek().is !== "end") next();
       if (sign("{")) pass("{", "}");
@@ -303,12 +308,12 @@ export function parseDbml(source: string): { tables: TableSpec[]; enums: EnumSpe
   }
   for (const ref of refs) for (const end of [ref.from, ref.to]) end.table = aliases.get(end.table.toLowerCase()) ?? end.table;
   for (const group of groups) group.tables = group.tables.map((t) => aliases.get(t.toLowerCase()) ?? t);
-  return { tables, enums, groups, refs, warnings, skipped, ...(title ? { title } : {}) };
+  return { tables, enums, groups, refs, warnings, skipped, ...(title ? { title } : {}), ...(about ? { about } : {}) };
 }
 
 /** A DBML file as an editable, unplaced document. */
 export function importDbml(source: string, opts: TableModelOptions = {}): SchemaImport {
-  const { tables, enums, groups, refs, warnings, title, skipped } = parseDbml(source);
+  const { tables, enums, groups, refs, warnings, title, about, skipped } = parseDbml(source);
   const find = (name: string) => {
     const [table, schema] = name.split(".").reverse();
     return tables.find((t) => t.name.toLowerCase() === table!.toLowerCase() && (schema === undefined || (t.schema ?? "public").toLowerCase() === schema.toLowerCase()));
@@ -331,5 +336,6 @@ export function importDbml(source: string, opts: TableModelOptions = {}): Schema
     (table.foreignKeys ??= []).push({ columns: holder.columns, table: target.table, refColumns: target.columns, ...(name ? { name } : {}), ...(onDelete ? { onDelete } : {}) });
   }
   const made = buildTableModel(tables, { ...opts, title: title ?? opts.title ?? "Data model", enums, groups, manyToMany });
-  return { ...made, warnings: [...warnings, ...made.warnings], stats: { ...made.stats, skipped } };
+  const template = about ? { ...made.template, meta: { ...made.template.meta, description: about } } : made.template;
+  return { ...made, template, warnings: [...warnings, ...made.warnings], stats: { ...made.stats, skipped } };
 }
