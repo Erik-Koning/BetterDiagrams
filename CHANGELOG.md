@@ -218,6 +218,17 @@ All notable changes to `@mosphere/better-diagrams`. The public API is pinned in
 - **A folder export keeps a document's column lineage and saved analyses.** It dropped both without a word.
 - **PowerPoint opens every deck.** One with a line PowerPoint has no connector for, such as a line around a
   corner more than it can bend, was reported as damaged and lost the slide. That line is now a plain shape.
+- **Moving a box pushes nothing away from a chart that is drawn closed**, by its own fold or the document's.
+- **Keys do nothing on the canvas behind a dialog.** Delete and N still acted behind Ask the AI, the shortcuts and a
+  box's list of links.
+- What is typed into a threat is taken back by one undo, not one for each letter.
+- Grouping one topic of a mind map, a fishbone or an organisation chart frames all of it, where it used to take the
+  topic out.
+- An event on a step's edge stays on it when a chart beside the step makes room for itself.
+- **SQL and DBML with a line break in a name.** In SQL the words after it ran on past the remark they were in.
+- **A Windows path keeps its backslashes in Mermaid and PlantUML**, where `C:\new` was drawn on two lines.
+- A file made to hold a reader up (an unclosed document type, thousands of empty lines) is read or refused at once.
+- An organisation chart of more than a thousand people is drawn, and one with dotted lines no longer takes seconds.
 
 ## 0.10.0 — 2026-12-29
 

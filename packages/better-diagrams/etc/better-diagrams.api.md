@@ -5865,6 +5865,7 @@ export interface SchemaImport {
         columns: number;
         foreignKeys: number;
         skipped: number;
+        defaults?: number;
     };
     // (undocumented)
     template: DiagramTemplate;
