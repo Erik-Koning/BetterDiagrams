@@ -307,6 +307,12 @@ export function WelcomeModal({
   );
   const [taught, setTaught] = useState<string[]>(() => [...(initialMethods ?? [])]);
   const [text, setText] = useState(initialText ?? "");
+  /** What the editor holds this moment: `text` is that a draw later. */
+  const typed = useRef(text);
+  const write = (next: string) => {
+    typed.current = next;
+    setText(next);
+  };
   const [error, setError] = useState<string | null>(null);
   /** Lossy rescue for a failed Insert — offered, never applied on its own. */
   const [approxFix, setApproxFix] = useState<{ text: string; sites: number } | null>(null);
@@ -394,7 +400,13 @@ export function WelcomeModal({
     copyTimer.current = setTimeout(() => setCopied(null), 1500);
   };
 
+  const insertOnceDrawn = useRef(false);
   const handleInsert = () => {
+    // Pressed between a paste and the draw that takes it in: this one still knows the text before it.
+    if (typed.current !== text) {
+      insertOnceDrawn.current = true;
+      return;
+    }
     if (other && onInsertText) {
       setOpening(true);
       setError(null);
@@ -419,6 +431,14 @@ export function WelcomeModal({
     }
   };
 
+  useEffect(() => {
+    if (!insertOnceDrawn.current) return;
+    insertOnceDrawn.current = false;
+    handleInsert();
+    // The draw that took the paste in has its kind and its format too.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [text]);
+
   const handleOpenPath = () => {
     if (!onOpenPath || !path || opening) return;
     setOpening(true);
@@ -439,7 +459,7 @@ export function WelcomeModal({
 
   const handleApproximate = () => {
     if (!approxFix) return;
-    setText(approxFix.text);
+    write(approxFix.text);
     setApproxFix(null);
     setError(null);
   };
@@ -447,7 +467,7 @@ export function WelcomeModal({
   const editorProps: JsonCodeEditorProps = {
     value: text,
     onChange: (next) => {
-      setText(next);
+      write(next);
       setError(null);
       setApproxFix(null);
       // Follow what the paste looks like until the user has picked by
