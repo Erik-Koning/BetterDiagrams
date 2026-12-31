@@ -1002,6 +1002,17 @@ describe("the sequence deck", () => {
     // Words in three lines are still one label.
     const making = shapeNamed(slide, "Message: start one for this picture")!;
     expect([...making.getElementsByTagNameNS(NS_P, "txBody")].map((b) => b.textContent!.replace(/\s+/g, "")).filter(Boolean)).toEqual(["2.startoneforthispicture"]);
+    // The last of them stands as far over its arrow as one line does: PowerPoint sets lines further apart than the picture.
+    const large = checkPackage(buildSequenceDeck(t, {}, { titleSlide: false, mode: "marketing" }).bytes).slides[0]!;
+    const overArrow = (label: string, lines: number) => {
+      const message = shapeNamed(large, `Message: ${label}`)!;
+      const y = (tag: string) => Number(message.getElementsByTagNameNS(NS_P, tag)[0]!.getElementsByTagNameNS(NS_A, "off")[0]!.getAttribute("y"));
+      const pitch = (Number(message.getElementsByTagNameNS(NS_A, "rPr")[0]!.getAttribute("sz")) / 100) * 12700 * 1.22;
+      return y("cxnSp") - (y("sp") + lines * pitch);
+    };
+    const one = overArrow("read it", 1);
+    expect(one).toBeGreaterThan(0);
+    for (const [label, lines] of [["start one for this picture", 3], ["save the upload", 2]] as const) expect(Math.abs(overArrow(label, lines) - one), label).toBeLessThan(500);
   });
 
   it("ends each arrow where the picture's head points: a found message from its dot, a lost one into its dot, a call to itself back to its lifeline", () => {

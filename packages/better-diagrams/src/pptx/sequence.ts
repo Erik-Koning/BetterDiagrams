@@ -287,7 +287,7 @@ export function buildSequenceDeck(template: SequenceTemplate, paletteOverride: P
     const words = cmds.flatMap((c, i) => (c.op === "text" && c.anchor === "middle" && c.size === firstWords(cmds)?.size && !c.alpha ? [i] : []));
     if (words.length > 1) {
       words.forEach((i) => used.add(i));
-      els.push(textBox(words.map((i) => cmds[i] as TextCmd), `Message: ${label}`));
+      els.push(textBox(words.map((i) => cmds[i] as TextCmd), `Message: ${label}`, undefined, true));
     }
     cmds.forEach((c, i) => {
       if (!used.has(i)) els.push(decor(c, c.op === "text" ? `Message: ${c.text}` : c.op === "circle" ? (m?.from === null ? "Found" : "Lost") : "Message"));

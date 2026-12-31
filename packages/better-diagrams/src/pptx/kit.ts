@@ -309,7 +309,8 @@ export function createKit(fit: SlideFit, palette: KitPalette) {
    * from its anchor. `halo` paints the page colour behind the words, as the
    * picture's halo knocks the line out under a label.
    */
-  const textBox = (lines: TextCmd[], name: string, link?: SlideLink): El | null => {
+  /** `over` a line: its last line of words keeps its place, where PowerPoint's wider pitch would sink it onto that line. */
+  const textBox = (lines: TextCmd[], name: string, link?: SlideLink, over = false): El | null => {
     const first = lines[0];
     if (!first) return null;
     const s = textPx(first.size);
@@ -322,7 +323,7 @@ export function createKit(fit: SlideFit, palette: KitPalette) {
     const pitch = lines.length > 1 ? (lines[lines.length - 1]!.y - first.y) / (lines.length - 1) : s * LINE;
     const h = (lines.length - 1) * pitch + s * LINE;
     const left = first.anchor === "middle" ? first.x - w / 2 : first.anchor === "end" ? first.x - w + padX : first.x - padX;
-    const top = first.y - s * ASCENT;
+    const top = first.y - s * ASCENT - (over ? (lines.length - 1) * Math.max(0, s * LINE - pitch) : 0);
     let box: Rect = { x: X(left), y: Y(top), w: len(w), h: len(h) };
     let rot = 0;
     if (first.rotateDeg) {
