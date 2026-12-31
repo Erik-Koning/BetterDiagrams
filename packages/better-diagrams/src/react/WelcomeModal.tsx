@@ -8,7 +8,7 @@
  * through `onInsert`. Escape and the backdrop behave like "Insert Node
  * Manually" — this can never trap the user.
  */
-import { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, lazy, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { otherFormat } from "./read-in";
 import { BrandMark, Modal } from "./chrome";
 import type { JsonCodeEditorProps } from "./JsonCodeEditor";
@@ -25,13 +25,23 @@ import type { CloudResourceOption, MethodOption } from "./template-prompt";
  * The code editor, loaded the first time the modal shows: CodeMirror is the
  * largest thing the editor depends on, and a host that only ever opens
  * existing diagrams never needs it. Until it arrives, a plain text box holds
- * the same text, so a paste in that first moment is kept.
+ * the same text, so a paste in that first moment is kept, and hands on where
+ * the caret was, so that one in the next is too.
  */
 const JsonCodeEditor = lazy(() => import("./JsonCodeEditor").then((m) => ({ default: m.JsonCodeEditor })));
 
-function PlainJsonEditor({ value, onChange, placeholder, ariaLabel }: JsonCodeEditorProps) {
+function PlainJsonEditor({ value, onChange, placeholder, ariaLabel, caret }: JsonCodeEditorProps) {
+  const box = useRef<HTMLTextAreaElement>(null);
+  useLayoutEffect(() => {
+    const el = box.current;
+    return () => {
+      const root = el?.getRootNode() as Document | ShadowRoot | undefined;
+      if (el && caret) caret.current = root?.activeElement === el ? { from: el.selectionStart, to: el.selectionEnd } : null;
+    };
+  }, [caret]);
   return (
     <textarea
+      ref={box}
       className="as-welcome__plain"
       value={value}
       onChange={(event) => onChange(event.target.value)}
@@ -464,8 +474,10 @@ export function WelcomeModal({
     setError(null);
   };
 
+  const caret = useRef<{ from: number; to: number } | null>(null);
   const editorProps: JsonCodeEditorProps = {
     value: text,
+    caret,
     onChange: (next) => {
       write(next);
       setError(null);

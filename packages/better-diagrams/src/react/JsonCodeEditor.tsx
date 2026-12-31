@@ -7,7 +7,7 @@
  * editor follows the host theme for free — it always renders inside
  * `.as-root`, where those properties are defined.
  */
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef, type MutableRefObject } from "react";
 import { EditorView, keymap, lineNumbers, placeholder as cmPlaceholder, drawSelection } from "@codemirror/view";
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
 import {
@@ -34,6 +34,12 @@ export interface JsonCodeEditorProps {
   placeholder?: string;
   ariaLabel?: string;
   autoFocus?: boolean;
+  /**
+   * Where the caret was in the plain box this one takes the place of, if
+   * somebody was in it: they are in this one from the same moment, or what
+   * they paste next goes nowhere.
+   */
+  caret?: MutableRefObject<{ from: number; to: number } | null>;
   /**
    * Warn (yellow, never an error) about keys, values, references, and dates
    * the schema doesn't know — see schema-lint.ts. Reconfigurable, because
@@ -214,6 +220,7 @@ export function JsonCodeEditor({
   placeholder,
   ariaLabel,
   autoFocus,
+  caret,
   lint,
   onDiagnostics,
   acceptsPath,
@@ -252,7 +259,8 @@ export function JsonCodeEditor({
     (text: string) => (!!acceptsPathRef.current && pastedFilePath(text) !== null) || (!!acceptsFormatsRef.current && otherFormat(text) !== null),
   ).current;
 
-  useEffect(() => {
+  // Before anything else can happen on the page: a moment without it is a moment with nowhere to type.
+  useLayoutEffect(() => {
     if (!hostRef.current) return;
     const view = new EditorView({
       doc: value,
@@ -296,7 +304,9 @@ export function JsonCodeEditor({
       ],
     });
     viewRef.current = view;
-    if (autoFocus) view.focus();
+    const at = caret?.current;
+    if (at) view.dispatch({ selection: { anchor: Math.min(at.from, view.state.doc.length), head: Math.min(at.to, view.state.doc.length) } });
+    if (at || autoFocus) view.focus();
     return () => {
       view.destroy();
       viewRef.current = null;

@@ -225,8 +225,8 @@ All notable changes to `@mosphere/better-diagrams`. The public API is pinned in
 - Grouping one topic of a mind map, a fishbone or an organisation chart frames all of it, where it used to take the
   topic out.
 - An event on a step's edge stays on it when a chart beside the step makes room for itself.
-- **Insert diagram takes what was just pasted.** Pressed in the instant before the paste was drawn, it put in the text that
-  was there before.
+- **A paste into a JSON box that has only just opened is kept.** The editor that takes the place of the plain box there took
+  the caret away, so the paste went nowhere. And **Insert diagram**, pressed the instant after a paste, takes that paste.
 - **SQL and DBML with a line break in a name.** In SQL the words after it ran on past the remark they were in.
 - **A Windows path keeps its backslashes in Mermaid and PlantUML**, where `C:\new` was drawn on two lines.
 - A file made to hold a reader up (an unclosed document type, thousands of empty lines) is read or refused at once.
