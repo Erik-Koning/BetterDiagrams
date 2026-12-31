@@ -38,6 +38,7 @@ import { resolveRouting } from "./schema";
 // A cycle with layout.ts, which is fine: each uses the other only when called.
 import { autoLayout, bestFit, inLanes } from "./layout";
 import { hasFunctionModel } from "./function-model";
+import { hasUseCases, standsAsUseCases } from "./use-case-layout";
 import { evenPool, holdLanes, isLane, levelsIn, poolRuns } from "./lane-fit";
 import { arrangeInLanes, lanesOnLevel } from "./lanes";
 import { withHeldSides } from "./relations";
@@ -73,7 +74,7 @@ import type { DiagramZone } from "./zones";
 import { DEPENDENCY_RELATION, TASK_KIND } from "./tasks";
 import { cardParentIdsOf, frameResolver, variantGroups } from "./layout-frames";
 import { besideOutside, holdsTrees } from "./outside";
-import { isTopicKind } from "./trees";
+import { placedNowhere, isTopicKind } from "./trees";
 
 export interface ArrangeOptions {
   containerKinds?: readonly string[];
@@ -2265,6 +2266,7 @@ function evenGaps(boxes: PlacedBox[], pinned: ReadonlySet<string>): void {
 /** Whether the author placed anything at all, or every box still sits where a default left it. */
 export function hasPlacement(template: DiagramTemplate): boolean {
   const roots = template.nodes.filter((n) => !n.parentId);
+  if (placedNowhere({ nodes: roots, edges: template.edges })) return false;
   if (roots.length < 2) return roots.length === 1 && (roots[0]!.x !== 0 || roots[0]!.y !== 0);
   const spots = new Set(roots.map((n) => `${n.x},${n.y}`));
   return spots.size >= Math.ceil(roots.length * 0.6);
@@ -2319,7 +2321,9 @@ export function arrangeBest(template: DiagramTemplate, options: ArrangeOptions =
   if (
     (template.settings?.arrange ?? "auto") === "auto" &&
     (options.algorithm ?? template.settings?.layout?.algorithm ?? "auto") === "auto" &&
-    hasFunctionModel(template, options.frames, options.containerKinds)
+    (hasFunctionModel(template, options.frames, options.containerKinds) ||
+      // A use case diagram has its people beside the system. Written that way it is weighed as any other; any other way it is set right.
+      (hasUseCases(template, options.frames, options.containerKinds) && !standsAsUseCases(template, options.frames, options.containerKinds)))
   ) {
     const model = autoLayout(template, options);
     return { template: model, source: "placed", report: lintLayout(model, lintOptions) };

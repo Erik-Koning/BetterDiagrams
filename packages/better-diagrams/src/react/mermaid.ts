@@ -14,6 +14,7 @@ import { METHOD_NODE_KINDS } from "./method-kinds";
 import { chartToMermaid } from "./mermaid-charts";
 import { planToMermaid } from "./mermaid-gantt";
 import { treeToMermaid } from "./mermaid-trees";
+import { PERSON_KIND } from "../contract/trees";
 import { isStateMachine, statesToMermaid } from "./mermaid-states";
 import { withFacts } from "../contract/export/mermaid-facts";
 import { GATEWAY_MARK } from "../contract/import/mermaid-shapes";
@@ -295,7 +296,8 @@ function writeMermaid(template: DiagramTemplate, visible: ReturnType<typeof visi
   }
   // A flow chart reads down the page, and so does anything asked to; the rest
   // reads across, as it always has.
-  lines.push(reads === "down" ? "flowchart TD" : "flowchart LR", ...accessible(template).map((l) => `  ${l}`));
+  const chain = boxes.length > 0 && boxes.every((n) => n.kind === PERSON_KIND);
+  lines.push(reads === "down" || chain ? "flowchart TD" : "flowchart LR", ...accessible(template).map((l) => `  ${l}`));
 
   const children = new Map<string | null, DiagramNode[]>();
   for (const n of template.nodes) {

@@ -3629,7 +3629,7 @@ export const METHOD_FAMILIES: readonly ["software", "process", "data", "domain",
 export const METHOD_FAMILY_NAMES: Readonly<Record<MethodFamily, string>>;
 
 // @public (undocumented)
-export const METHOD_PACK_IDS: readonly ["bpmn", "idef0", "dfd", "archimate", "uml", "sysml", "ddd", "event-storming", "wardley", "team-topologies", "agentic", "gsn", "fault-tree", "causal-loop", "discovery", "chart", "mind-map", "fishbone"];
+export const METHOD_PACK_IDS: readonly ["bpmn", "idef0", "dfd", "archimate", "uml", "sysml", "ddd", "event-storming", "wardley", "team-topologies", "agentic", "gsn", "fault-tree", "causal-loop", "discovery", "chart", "mind-map", "fishbone", "org-chart"];
 
 // @public
 export const METHOD_PACKS: Readonly<Record<MethodPackId, MethodPack>>;
@@ -6165,7 +6165,7 @@ export type TreeSide = "left" | "right" | "top" | "bottom";
 export function treesOf(nodes: readonly NodeLike[], edges: readonly EdgeLike[], fresh?: ReadonlySet<string>): Tree[];
 
 // @public (undocumented)
-export type TreeStyle = "mind" | "fish";
+export type TreeStyle = "mind" | "fish" | "org";
 
 // @public (undocumented)
 export interface TypeFamily {

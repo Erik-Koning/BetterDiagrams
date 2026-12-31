@@ -140,7 +140,7 @@ nested: a card with ⊞ opens onto the level inside it.
 - `gsn-assurance-case`, `attack-tree`, `causal-loop`
 - `quadrant`, `wardley-map`, `journey-map`, `service-blueprint`: charts, where a box's
   place is its value. Written with values alone (`at`), the places follow.
-- `mind-map`, `fishbone`: outlines, drawn. Written with topics and lines alone, they lay themselves out.
+- `mind-map`, `fishbone`, `org-chart`: outlines, drawn. Written with topics and lines alone, they lay themselves out.
 - `team-topologies`, `opportunity-tree`
 
 Every architecture here is also a round-trip case in

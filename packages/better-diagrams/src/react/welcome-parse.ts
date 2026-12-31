@@ -9,6 +9,7 @@
  * layout — the author's coordinates are truth. Text in another format never
  * comes here: see `read-in.ts`.
  */
+import { placedNowhere } from "../contract/trees";
 import { autoLayout, type LayoutOptions } from "../contract/layout";
 import {
   fromReactFlow,
@@ -37,7 +38,7 @@ export function layoutIfUnpositioned(
   template: DiagramTemplate,
   layout: DoorLayout = {},
 ): DiagramTemplate {
-  return template.nodes.length > 1 && template.nodes.every((n) => n.x === 0 && n.y === 0)
+  return placedNowhere(template)
     ? // Every frame, not just the visible one: a nested document arrives with
       // each drilled canvas unplaced too, and a level nobody arranged would
       // otherwise open onto a single pile at its origin.

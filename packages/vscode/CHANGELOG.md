@@ -18,6 +18,10 @@
 - **Mind maps and fishbones**, under Insert, or paste an indented list on an empty canvas. Type to grow one: Tab for a
   topic under, Enter for the next, `/` to fold; drag a topic to move its branch. `#betterDiagramsBuild` can add one and
   change it.
+- **Organisation charts**, under Insert, from a pasted list, or from a CSV of people: right-click it for **Import
+  Diagram…**. Tab for somebody who reports to the picked person, Enter for a colleague; type `Ana Ruiz, Head of
+  Operations`; drag somebody, with their team, to another manager. `#betterDiagramsBuild` can add one and change it.
+- **Use case diagrams are arranged as such**: actors at the left, whoever the system calls on at the right.
 - **Plans that say when they end, and why they are late.** Percent complete, a baseline, lag and all four kinds of
   dependency; the critical path goes by dates; drag a bar's edge to change its dates, and move later work along in one
   step. Export a roadmap as a Mermaid Gantt chart. `#betterDiagramsBuild` can set the baseline and move work along, and

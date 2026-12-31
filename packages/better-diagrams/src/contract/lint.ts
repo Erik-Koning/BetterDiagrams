@@ -22,6 +22,7 @@
  * "queue", "group", "text") directly — the contract half has no registry, and
  * custom kinds are the host's own to lint.
  */
+import { isTopicKind } from "./trees";
 import { cardKindOf } from "./open-frames";
 import { CONTAINER_KINDS, ICON_NAMES, PROCESS_KINDS, builtInKinds, ownVocabulary, type DiagramNode, type DiagramTemplate, type ValidateOptions } from "./schema";
 import { nearestWord } from "./nearest";
@@ -336,6 +337,8 @@ const ARCHITECTURE_RULES: Record<string, LintRuleDef> = {
           s?.team &&
           target?.team &&
           s.team !== target.team &&
+          // Who somebody reports to is all that line says.
+          !(isTopicKind(s.kind) && isTopicKind(target.kind)) &&
           !lintIgnored(s, "unlabeled-cross-team") &&
           !lintIgnored(target, "unlabeled-cross-team")
         ) {

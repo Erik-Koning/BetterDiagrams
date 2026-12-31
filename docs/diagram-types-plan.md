@@ -273,6 +273,12 @@ one that includes it.
 
 **Done when:** sixty people read on one screen with no line through a name, and a use case diagram is recognisable as one across a room.
 
+**How it came out.** As planned. A chart of 62 people fits one screen, a list of 411 opens at the two levels that can be read, and 600
+are set out in about 70 ms. Found on the way: several trees in one file, written without places, were laid on top of each other (mind
+maps too); the right-angle router moved a chart's own lines; and the check for a line between two teams with no words asked for them on
+who reports to whom. More than eight use cases in a column are set as two, each in the other's gaps, so that a line past one runs level
+through the gap: fourteen in one column was too tall to read. An actor dropped into the system's frame stands at its left edge.
+
 ## 12. Sequence diagrams
 
 1. **Made and ended part way**: `from` and `to` on a participant name the messages that make and end it. Its box stands level with the

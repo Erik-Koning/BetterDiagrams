@@ -352,6 +352,9 @@ export function buildSlide(input: SlideInput): BuiltSlide {
       paras.push({ runs: [runOf(desc, node.description)], align, spaceBefore: lastTitle ? len(Math.max(0, want - natural)) / EMU_PER_PT : 0 });
     }
     const firstText = title ?? desc;
+    // Centred words have their middle where the picture has it, the same room either side.
+    const reach = firstText && align === "ctr" ? Math.min(firstText.x - textLeft, textRight - firstText.x) : 0;
+    const [from, to] = reach > 0 ? [firstText!.x - reach, firstText!.x + reach] : [textLeft, textRight];
     const lastText = desc ? (cmds[descAt[descAt.length - 1]!] as TextCmd) : lastTitle;
     const top = firstText ? firstText.y - textPx(firstText.size) * ASCENT - boxPx.y : 0;
     const upright = { t: Math.max(0, top), b: 2 };
@@ -368,7 +371,7 @@ export function buildSlide(input: SlideInput): BuiltSlide {
       paint,
       {
         paras,
-        inset: { l: textLeft - boxPx.x, r: boxPx.x + boxPx.width - textRight, ...upright },
+        inset: { l: from - boxPx.x, r: boxPx.x + boxPx.width - to, ...upright },
         anchor: alone || !firstText ? "ctr" : "t",
       },
     );

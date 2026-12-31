@@ -30,6 +30,7 @@ import type { ArrangeMode, DiagramNode, DiagramTemplate } from "./schema";
 import { DEPENDENCY_RELATION } from "./tasks";
 import { roadmapLayout } from "./roadmap";
 import { arrangeFunctionModels, hasFunctionModel } from "./function-model";
+import { arrangeUseCases, hasUseCases } from "./use-case-layout";
 import { LANE_BAND, laneRuns } from "./shapes";
 import { fitLanes, isLane, levelsIn } from "./lane-fit";
 import { tiersLayout } from "./tiers";
@@ -1052,6 +1053,10 @@ export function bestFit(template: DiagramTemplate, options: ArrangeOptions = {})
   // see function-model.ts. A document that asks for another family gets that.
   if (!chose(asked.algorithm, "auto") && hasFunctionModel(template, options.frames, options.containerKinds)) {
     return arrangeFunctionModels(template, options, (doc, frames) => bestFit(doc, { ...options, frames }));
+  }
+  // So has a use case diagram, by custom: see use-case-layout.ts.
+  if (!chose(asked.algorithm, "auto") && !chose(asked.direction, "auto") && hasUseCases(template, options.frames, options.containerKinds)) {
+    return arrangeUseCases(template, options, (doc, frames) => bestFit(doc, { ...options, frames }));
   }
   // A process is a directed flow, and which way it reads is settled by what
   // kind of chart it is: a flow chart down the page, a process model across

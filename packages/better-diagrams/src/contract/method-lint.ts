@@ -192,7 +192,7 @@ export function methodLintRules(): Record<string, LintRuleDef> {
 
     "map-loose": {
       label: "Topic on no map",
-      description: "Mind maps and fishbones: a topic that is under nothing, with nothing under it, beside a map it isn't part of.",
+      description: "Mind maps, fishbones and organisation charts: a topic that is under nothing, with nothing under it, beside a map it isn't part of.",
       severity: "warning",
       check(t) {
         const trees = treesOf(t.nodes, t.edges);
@@ -203,7 +203,7 @@ export function methodLintRules(): Record<string, LintRuleDef> {
           .filter((tree) => size(tree) === 0 && trees.some((other) => size(other) > 0 && other.style === tree.style && boxOf(byId.get(other.root)!, byId) === boxOf(byId.get(tree.root)!, byId)))
           .map((tree) => byId.get(tree.root)!)
           .filter((n) => !lintIgnored(n, "map-loose"))
-          .map((n) => ({ message: n.kind === "fish-cause" ? `${nameOf(n)} is the cause of nothing` : `${nameOf(n)} is on no branch`, nodeIds: [n.id] }));
+          .map((n) => ({ message: n.kind === "fish-cause" ? `${nameOf(n)} is the cause of nothing` : n.kind === "org-person" ? `${nameOf(n)} reports to nobody, and nobody reports to them` : `${nameOf(n)} is on no branch`, nodeIds: [n.id] }));
       },
     },
 

@@ -13,6 +13,7 @@ import { importDbt } from "./dbt";
 import { DIAGRAM_FORMATS, blocksOf, diagramFormatOf, diagramIn, extensionOf, type DiagramFormat } from "./format-of";
 import { counted, UnreadableDiagram, type ImportedDiagram, type ImportNote } from "./imported";
 import { importMermaid } from "./mermaid";
+import { importPeopleCsv } from "./people-csv";
 import { readPlantUml } from "./plantuml";
 import { importPrisma } from "./prisma";
 import { importSqlDdl } from "./sql-ddl";
@@ -59,6 +60,8 @@ function readIt(format: DiagramFormat, text: string, title: string | undefined):
     case "dbt":
       // Every one of them is called manifest.json: the project in it has the name.
       return tables("dbt manifest", importDbt({ manifest: JSON.parse(text) }));
+    case "people":
+      return importPeopleCsv(text, named);
     default: {
       const { template, warnings, stats } = importTaskCsv(text, named);
       if (!stats.tasks) throw new UnreadableDiagram("no tasks could be read from it");

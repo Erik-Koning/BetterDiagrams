@@ -78,9 +78,11 @@ orders billing .
   one name on the outside, and `[id]` rows for its parts. Ports and events on an edge take no cell.
 - A chart (`"kind": "chart"`: a journey map, service blueprint, two-by-two or Wardley map) is one name, with no
   `[id]` rows: each box on it says its value in `at`, and stands there. `--methods chart` says how.
-- A mind map or a fishbone lays itself out and takes no rows. Write its outline as an indented list in
-  `<tmp>/<name>.md` and run `bd import <tmp>/<name>.md --as mind-map --out docs/<name>.json` (or `--as fishbone`), then
-  go to step 4.
+- A mind map, a fishbone or an organisation chart lays itself out and takes no rows. Write its outline as an
+  indented list in `<tmp>/<name>.md` and run `bd import <tmp>/<name>.md --as mind-map --out docs/<name>.json` (or
+  `--as fishbone`, or `--as org-chart` with a person to a line: `Ana Ruiz, Head of Operations`), then go to step 4.
+  A CSV of people with who each reports to is an organisation chart: `bd import staff.csv`.
+- A use case diagram takes no rows either: `bd-layout best` stands the actors beside the system.
 - A plan with dates (`bd prompt tasks`) lays itself out by them: give its tasks a `startDate` and a `date`, set
   `"settings": { "arrange": "roadmap" }`, and skip the rows. `bd check` then says when it ends, how late that is and
   why: tell the person, since a plan is asked for to know that.

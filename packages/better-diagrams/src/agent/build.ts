@@ -3,7 +3,7 @@
  * the hierarchy view: by box id, a box beside another, a box below one, a
  * box hung under another, siblings put in order, a line, a group, an
  * indented outline, a box drawn open or closed, a box put inside another, a chart and what stands on it,
- * a mind map or a fishbone, a plan's later work moved along and its dates kept as the baseline, what the checks
+ * a mind map, a fishbone or an organisation chart, a plan's later work moved along and its dates kept as the baseline, what the checks
  * have one right answer for put right. Each
  * is the library's own edit (addSibling, addConnected, moveUnder,
  * reorderSiblings, connectBoxes, groupBoxes, addOutline, openInPlace,
@@ -28,7 +28,7 @@ import { closeToCard, openInPlace, putInside } from "../contract/nesting";
 import { CHART_USES, bandNamed, isBanded, isChartKind, scaleOf, validateAt, validateAxes, valueProblem, type ChartAt, type ChartAxes } from "../contract/charts";
 import { CHART_STARTERS, changeBands, putOnChart, roomForCharts, type BandChange } from "../contract/chart-edit";
 import { isTopicKind, topicsOf, treesOf, type Tree, type TreeStyle } from "../contract/trees";
-import { TREE_STARTERS, balanceTree, foldToLevel, foldTopics, newTree, restyleTree, treeHolding } from "../contract/tree-edit";
+import { TREE_STARTERS, TREE_STYLE_NAMES, balanceTree, foldToLevel, foldTopics, newTree, restyleTree, treeHolding, treeStyleNamed } from "../contract/tree-edit";
 import { roomForTrees } from "../contract/tree-room";
 import { placeAdded } from "../contract/place-added";
 import { cardKindOf } from "../contract/open-frames";
@@ -160,12 +160,13 @@ function opsOf(ops: unknown): unknown[] {
 
 /** What a map is called, to an agent: the ready-made ones, and the two styles they come in. */
 const MAP_STYLES = TREE_STARTERS.map((s) => s.id);
-const styleWord = (style: TreeStyle) => (style === "mind" ? "mind-map" : "fishbone");
+const styleWord = (style: TreeStyle) => TREE_STYLE_NAMES[style];
+const STYLE_WORDS = Object.values(TREE_STYLE_NAMES);
 
 /** The topics that go where their map goes: all but the middles. */
 const branchesIn = (doc: DiagramTemplate) => new Set(treesOf(doc.nodes, doc.edges).flatMap((tree) => [...tree.parent.keys()]));
 
-/** A step, with what a mind map or a fishbone grew over moved out of its way. */
+/** A step, with what a map grew over moved out of its way. */
 function applyOp(doc: DiagramTemplate, input: unknown, options: Parameters<typeof applyEdit>[2]): Step {
   const step = applyEdit(doc, input, options);
   const roomy = roomForTrees(doc, step.doc, { containerKinds: options.kinds.resolved.containerKinds });
@@ -271,7 +272,7 @@ function applyEdit(doc: DiagramTemplate, input: unknown, options: { kinds: Retur
   };
   const topic = (id: string): Tree => {
     const tree = treeHolding(doc, id);
-    if (!tree) throw new Refused(`${id} is a ${JSON.stringify(byId.get(id)!.kind)}, not a topic of a mind map or a fishbone`);
+    if (!tree) throw new Refused(`${id} is a ${JSON.stringify(byId.get(id)!.kind)}, not a topic of a mind map, a fishbone or an organisation chart`);
     return tree;
   };
   const foldStep = (id: string, folded: boolean): Step => {
@@ -530,14 +531,14 @@ function applyEdit(doc: DiagramTemplate, input: unknown, options: { kinds: Retur
       const frame = op.frame === undefined || op.frame === null || op.frame === "" ? null : box("frame");
       const id = freshId();
       // The usual categories, when none were given: a fishbone is asked along those.
-      const branches = items.length || starter.style === "mind" ? items : starter.items;
+      const branches = items.length || starter.style !== "fish" ? items : starter.items;
       const made = newTree(doc, starter.style, branches, { containerKinds, parentId: frame, ...(label === undefined ? {} : { label }), ...(id ? { id } : {}) });
       const placed = doc.nodes.length ? placeAdded(made.template, made.nodeIds, { containerKinds }).template : made.template;
       const moved = placedOf(doc, placed);
       const mains = treeHolding(placed, made.rootId)!.children.get(made.rootId)?.length ?? 0;
       return {
         doc: placed,
-        said: `added the ${styleWord(starter.style)} ${made.rootId}${mains ? `, with ${count(mains, "main branch", "main branches")} and ${count(made.nodeIds.length, "topic")} in all` : ""}${along(moved)}`,
+        said: `added the ${styleWord(starter.style)} ${made.rootId}${mains ? (starter.style === "org" ? `, with ${count(mains, "person", "people")} under the head and ${made.nodeIds.length} in all` : `, with ${count(mains, "main branch", "main branches")} and ${count(made.nodeIds.length, "topic")} in all`) : ""}${along(moved)}`,
         created: made.nodeIds,
         moved,
       };
@@ -548,19 +549,20 @@ function applyEdit(doc: DiagramTemplate, input: unknown, options: { kinds: Retur
       const style = text("style");
       const sides = text("sides");
       const levels = op.levels;
-      if (style === undefined && sides === undefined && (levels === undefined || levels === null)) throw new Refused("give style (mind-map or fishbone), sides (both, left or right) or levels (how many to show, or all)");
+      if (style === undefined && sides === undefined && (levels === undefined || levels === null)) throw new Refused("give style (mind-map, fishbone or org-chart), sides (both, left or right) or levels (how many to show, or all)");
       let next = doc;
       const did: string[] = [];
       if (style !== undefined) {
-        const to = style === "mind-map" ? "mind" : style === "fishbone" ? "fish" : undefined;
-        if (!to) throw new Refused(`style is mind-map or fishbone, not ${JSON.stringify(style)}`);
+        const to = treeStyleNamed(style);
+        if (!to) throw new Refused(`style is ${STYLE_WORDS.join(", ")}, not ${JSON.stringify(style)}`);
         const drawn = restyleTree(next, root, to, { containerKinds });
-        if (drawn === next) throw new Refused(`${root} is a ${style} already`);
+        if (drawn === next) throw new Refused(`${root} is ${style === "org-chart" ? "an" : "a"} ${style} already`);
         next = drawn;
-        did.push(`drew ${root} as a ${style}`);
+        did.push(`drew ${root} as ${style === "org-chart" ? "an" : "a"} ${style}`);
       }
       if (sides !== undefined) {
         if (sides !== "both" && sides !== "left" && sides !== "right") throw new Refused(`sides is both, left or right, not ${JSON.stringify(sides)}`);
+        if (treeHolding(next, root)!.style === "org") throw new Refused("an organisation chart runs down from its head: sides is for a mind map");
         if (treeHolding(next, root)!.style === "fish" && sides !== "both") throw new Refused("a fishbone has its categories on both sides of its spine: sides can only be both");
         next = balanceTree(next, root, sides, { containerKinds });
         did.push(sides === "both" ? `shared the main branches of ${root} out between both sides` : `put every main branch of ${root} on the ${sides}`);

@@ -9,6 +9,7 @@ import type { DiagramTemplate } from "../contract/schema";
 import { levelView } from "../contract/scope";
 import type { SequenceTemplate } from "../contract/sequence";
 import { taskReportMarkdown, tasksCsv } from "../contract/task-report";
+import { peopleCsv } from "../contract/import/people-csv";
 import { renderTemplateToC4Puml } from "./c4-plantuml";
 import { renderTemplateToMermaid } from "./mermaid";
 import { renderSequenceToMermaid, renderSequenceToPlantUml } from "./sequence-text";
@@ -70,6 +71,8 @@ export function writeText(format: TextFormatId, template: DiagramTemplate, name:
       return taskReportMarkdown(template);
     case "tasks-csv":
       return tasksCsv(template);
+    case "people-csv":
+      return peopleCsv(template);
     case "dictionary-md":
       return dictionaryMarkdown(dataDictionary(template), `${titleOf(template, name)} — data dictionary`);
     case "dictionary-csv":

@@ -1,5 +1,5 @@
 /**
- * tree-edit.ts — growing and changing a mind map or a fishbone.
+ * tree-edit.ts — growing and changing a mind map, a fishbone or an organisation chart.
  *
  * A tree places itself (trees.ts), so an edit only has to say what is under
  * what, and after what. It says so the way the page does: a topic that goes
@@ -14,6 +14,7 @@
 import { addEdge, removeNodes, uniqueId, type NodeInput } from "./edit";
 import { knownRelation, relationDressing } from "./relations";
 import type { OutlineItem } from "./outline";
+import { readPerson, writePerson } from "./people";
 import { CONTAINER_KINDS, type DiagramEdge, type DiagramNode, type DiagramTemplate } from "./schema";
 import { TREE_STYLES, isTopicKind, topicsOf, treesOf, withTreesSettled, type Tree, type TreeSide, type TreeStyle } from "./trees";
 
@@ -25,6 +26,32 @@ export interface TreeEditOptions {
 export type TopicPlace = "under" | "before" | "after" | "over";
 
 const kindsOf = (options: TreeEditOptions) => options.containerKinds ?? CONTAINER_KINDS;
+
+/** What a tree of a style and what is in it are called, wherever one is talked about. */
+export interface TreeWords {
+  /** "mind map". */
+  tree: string;
+  /** "a topic", and several of them. */
+  one: string;
+  many: string;
+  /** What everything else is under. */
+  root: string;
+  /** What a new one is called until it is named, and what a new middle is. */
+  fresh: string;
+  start: string;
+}
+
+const TREE_WORDS: Readonly<Record<TreeStyle, TreeWords>> = {
+  mind: { tree: "mind map", one: "topic", many: "topics", root: "middle", fresh: "Topic", start: "Mind map" },
+  fish: { tree: "fishbone", one: "cause", many: "causes", root: "problem", fresh: "Cause", start: "The problem" },
+  org: { tree: "organisation chart", one: "person", many: "people", root: "head", fresh: "Person", start: "Organisation" },
+};
+export const treeWords = (style: TreeStyle): TreeWords => TREE_WORDS[style];
+
+/** What a style is called in a file, a command and a tool. */
+export const TREE_STYLE_NAMES: Readonly<Record<TreeStyle, string>> = { mind: "mind-map", fish: "fishbone", org: "org-chart" };
+/** The style by that name, or undefined. */
+export const treeStyleNamed = (name: unknown): TreeStyle | undefined => (Object.keys(TREE_STYLE_NAMES) as TreeStyle[]).find((style) => TREE_STYLE_NAMES[style] === name);
 
 /** The tree a topic is in, or undefined for a box that is no topic. */
 export function treeHolding(template: Pick<DiagramTemplate, "nodes" | "edges">, id: string): Tree | undefined {
@@ -57,6 +84,12 @@ function hintAt(template: DiagramTemplate, tree: Tree, parent: string, beside: {
   const byId = new Map(template.nodes.map((n) => [n.id, n]));
   const root = byId.get(tree.root)!;
   const own = tree.children.get(parent) ?? [];
+  if (tree.style === "org") {
+    // People are read in columns, so just over or just under somebody is next to them, whichever way their row runs.
+    const next = beside ?? (own.length ? { id: own[own.length - 1]!, after: true } : undefined);
+    const by = next && byId.get(next.id);
+    return by && { x: by.x + (by.w - size.w) / 2, y: by.y + (next.after ? 0.5 : -0.5) };
+  }
   const main = parent === tree.root;
   const on = side ?? (beside && main ? tree.side.get(beside.id) : undefined);
   if (main && !on) return undefined;
@@ -95,9 +128,13 @@ export function addTopic(template: DiagramTemplate, at: string, place: TopicPlac
   const over = place === "over";
   const under = place === "under" || (parent === undefined && !over) ? at : parent;
   const anchor = template.nodes.find((n) => n.id === at)!;
-  const label = node.label ?? (tree.style === "mind" ? "Topic" : "Cause");
+  // "Ana Ruiz, Head of Ops" is somebody and their job.
+  const said = tree.style === "org" && node.label && !node.description ? readPerson(node.label) : undefined;
+  const label = said?.label ?? node.label ?? treeWords(tree.style).fresh;
   const id = node.id ?? uniqueId(template, label);
   if (template.nodes.some((n) => n.id === id)) throw new Error(`A node with id "${id}" already exists`);
+  // Whoever joins a team is in it.
+  const joins = tree.style === "org" ? template.nodes.find((n) => n.id === (over ? at : under))!.team : undefined;
   const size = { w: 44, h: 28 };
   const beside = under === at ? undefined : { id: at, after: place !== "before" };
   // One set over another takes its place, and that goes under it.
@@ -106,7 +143,9 @@ export function addTopic(template: DiagramTemplate, at: string, place: TopicPlac
     label,
     icon: "none",
     description: "",
+    ...(joins ? { team: joins } : {}),
     ...Object.fromEntries(Object.entries(node).filter(([key, v]) => v !== undefined && !["x", "y", "w", "h", "attached", "outside"].includes(key))),
+    ...said,
     id,
     kind: TREE_STYLES[tree.style].kind,
     parentId: anchor.parentId ?? null,
@@ -139,19 +178,33 @@ function without<T extends object, K extends keyof T>(value: T, key: K): Omit<T,
 
 /** What each topic under `ids` is drawn as in another style: a branch dropped on a fishbone is made of causes. */
 function asStyle(template: DiagramTemplate, ids: ReadonlySet<string>, style: TreeStyle): DiagramTemplate {
-  const other = TREE_STYLES[style === "mind" ? "fish" : "mind"];
   const own = TREE_STYLES[style];
-  if (!template.nodes.some((n) => ids.has(n.id) && n.kind === other.kind)) return template;
+  const others = Object.values(TREE_STYLES).filter((s) => s !== own);
+  if (!template.nodes.some((n) => ids.has(n.id) && others.some((s) => s.kind === n.kind))) return template;
+  const reads = style === "org";
   return {
     ...template,
-    nodes: template.nodes.map((n) => (ids.has(n.id) && n.kind === other.kind ? { ...n, kind: own.kind as DiagramNode["kind"] } : n)),
+    nodes: template.nodes.map((n) => {
+      if (!ids.has(n.id) || !others.some((s) => s.kind === n.kind)) return n;
+      const { wrap: _wrap, ...rest } = n;
+      // "Ana Ruiz, Head of Ops" in a map is a name and a job in a chart.
+      const said = reads && !n.description ? readPerson(n.label) : undefined;
+      return { ...rest, ...(said ?? {}), kind: own.kind as DiagramNode["kind"] };
+    }),
     edges: template.edges.map((e) => {
-      if (!ids.has(e.source) || !ids.has(e.target) || (e.relation !== other.branch && e.relation !== other.link)) return e;
-      const relation = e.relation === other.branch ? own.branch : own.link;
+      const was = others.find((s) => s.branch === e.relation || s.link === e.relation);
+      if (!was || !ids.has(e.source) || !ids.has(e.target)) return e;
+      const relation = e.relation === was.branch ? own.branch : own.link;
       const { points: _points, start: _start, end: _end, routing: _routing, ...rest } = e;
       return { ...rest, relation, ...relationDressing(knownRelation(relation)!) };
     }),
   };
+}
+
+/** Those of a branch who were in their old manager's team are in the new one's. A team of their own goes with them. */
+function changeTeam(template: DiagramTemplate, branch: ReadonlySet<string>, was: string | undefined, now: string | undefined): DiagramTemplate {
+  if (!now || was === now) return template;
+  return { ...template, nodes: template.nodes.map((n) => (branch.has(n.id) && (n.team ?? "") === (was ?? "") ? { ...n, team: now } : n)) };
 }
 
 export interface MoveTopicsResult {
@@ -207,6 +260,7 @@ export function moveTopics(template: DiagramTemplate, ids: readonly string[], at
       edges: line ? doc.edges.map((e) => (e.id === line ? { ...e, source: under } : e)) : doc.edges,
     };
     if (!line) doc = branchTo(doc, into.style, under, id);
+    if (into.style === "org") doc = changeTeam(doc, branch, template.nodes.find((n) => n.id === from.parent.get(id))?.team, doc.nodes.find((n) => n.id === under)!.team);
     edges[id] = line ?? doc.edges[doc.edges.length - 1]!.id;
     doc = withTreesSettled(doc, { containerKinds: kindsOf(options), ...(spot ? {} : { fresh: new Set([id]) }) });
     moved.push(id);
@@ -281,7 +335,7 @@ export function foldToLevel(template: DiagramTemplate, id: string, level: number
 /** Share a map's main branches out between its two sides again, in the order they read, or put them all on one. */
 export function balanceTree(template: DiagramTemplate, id: string, how: "both" | "right" | "left" = "both", options: TreeEditOptions = {}): DiagramTemplate {
   const tree = treeHolding(template, id);
-  if (!tree || (tree.style === "fish" && how !== "both")) return template;
+  if (!tree || tree.style === "org" || (tree.style === "fish" && how !== "both")) return template;
   const root = template.nodes.find((n) => n.id === tree.root)!;
   const mains = tree.children.get(tree.root) ?? [];
   const byId = new Map(template.nodes.map((n) => [n.id, n]));
@@ -299,12 +353,17 @@ export function balanceTree(template: DiagramTemplate, id: string, how: "both" |
   return withTreesSettled({ ...template, nodes: template.nodes.map((n) => (at.has(n.id) ? { ...n, ...at.get(n.id)! } : n)) }, { containerKinds: kindsOf(options) });
 }
 
-/** A mind map drawn as a fishbone, or a fishbone as a mind map, every topic in the order it stood. */
+/** A tree drawn as one of another style (a mind map as a fishbone, say), every topic in the order it stood. */
 export function restyleTree(template: DiagramTemplate, id: string, style: TreeStyle, options: TreeEditOptions = {}): DiagramTemplate {
   const tree = treeHolding(template, id);
   if (!tree || tree.style === style) return template;
   const doc = asStyle(template, new Set(topicsOf(tree)), style);
   const root = doc.nodes.find((n) => n.id === tree.root)!;
+  if (style === "org") {
+    // One under another in that order, which is one column to read.
+    const at = new Map([...tree.children].flatMap(([, children]) => children.map((id, i) => [id, { x: root.x, y: i }] as const)));
+    return withTreesSettled({ ...doc, nodes: doc.nodes.map((n) => (at.has(n.id) ? { ...n, ...at.get(n.id)! } : n)) }, { containerKinds: kindsOf(options) });
+  }
   // All to one side in that order, for `balanceTree` to share out as the new style does.
   const at = new Map(
     [...tree.children].flatMap(([parent, children]) =>
@@ -321,7 +380,8 @@ export function outlineOf(template: Pick<DiagramTemplate, "nodes" | "edges">, id
   const byId = new Map(template.nodes.map((n) => [n.id, n]));
   const lines: string[] = [];
   const say = (t: string, depth: number) => {
-    lines.push(`${"  ".repeat(depth)}- ${byId.get(t)!.label.replace(/\s+/g, " ").trim()}`);
+    const node = byId.get(t)!;
+    lines.push(`${"  ".repeat(depth)}- ${tree.style === "org" ? writePerson(node) : node.label.replace(/\s+/g, " ").trim()}`);
     tree.children.get(t)?.forEach((c) => say(c, depth + 1));
   };
   say(id, 0);
@@ -335,14 +395,15 @@ export interface AddTopicsResult {
 }
 
 /** Build an outline under a topic, or, with `at` null, as a tree of its own with nothing under it yet but what it says. */
-function growOutline(template: DiagramTemplate, items: readonly OutlineItem[], at: string | null, style: TreeStyle, parentId: string | null, rootId?: string): { doc: DiagramTemplate; nodeIds: string[]; edgeIds: string[]; tops: string[] } {
+function growOutline(template: DiagramTemplate, items: readonly OutlineItem[], at: string | null, style: TreeStyle, parentId: string | null, rootId?: string, team?: string): { doc: DiagramTemplate; nodeIds: string[]; edgeIds: string[]; tops: string[] } {
   let doc = template;
   const nodeIds: string[] = [];
   const edgeIds: string[] = [];
   const make = (item: OutlineItem, under: string | null): string => {
-    const label = item.label.trim() || (style === "mind" ? "Topic" : "Cause");
+    const said = style === "org" ? readPerson(item.label) : { label: item.label.trim() };
+    const label = said.label || treeWords(style).fresh;
     const id = !nodeIds.length && rootId ? rootId : uniqueId(doc, label);
-    doc = { ...doc, nodes: [...doc.nodes, { id, label, kind: TREE_STYLES[style].kind, icon: "none", description: "", parentId, x: 0, y: 0, w: 44, h: 28 } as DiagramNode] };
+    doc = { ...doc, nodes: [...doc.nodes, { id, icon: "none", description: "", ...(team ? { team } : {}), ...said, label, kind: TREE_STYLES[style].kind, parentId, x: 0, y: 0, w: 44, h: 28 } as DiagramNode] };
     nodeIds.push(id);
     if (under) {
       doc = branchTo(doc, style, under, id);
@@ -361,7 +422,7 @@ export function addTopics(template: DiagramTemplate, items: readonly OutlineItem
   if (!tree || !items.length) return null;
   const opened = foldTopics(template, [at], false, options);
   const home = template.nodes.find((n) => n.id === at)!;
-  const { doc, nodeIds, edgeIds } = growOutline(opened, items, at, tree.style, home.parentId ?? null);
+  const { doc, nodeIds, edgeIds } = growOutline(opened, items, at, tree.style, home.parentId ?? null, undefined, tree.style === "org" ? home.team : undefined);
   return { template: withTreesSettled(doc, { containerKinds: kindsOf(options), fresh: new Set(nodeIds) }), nodeIds, edgeIds };
 }
 
@@ -377,12 +438,12 @@ export interface NewTreeOptions extends TreeEditOptions {
 }
 
 /**
- * A new mind map or fishbone from an outline. Its one top item is the middle;
+ * A new mind map, fishbone or organisation chart from an outline. Its one top item is the middle;
  * with several, `label` is, and they are the main branches.
  */
 export function newTree(template: DiagramTemplate, style: TreeStyle, items: readonly OutlineItem[], options: NewTreeOptions = {}): AddTopicsResult & { rootId: string } {
   const one = items.length === 1 && options.label === undefined;
-  const all: OutlineItem[] = one ? [...items] : [{ label: options.label?.trim() || (style === "mind" ? "Mind map" : "The problem"), children: [...items] }];
+  const all: OutlineItem[] = one ? [...items] : [{ label: options.label?.trim() || treeWords(style).start, children: [...items] }];
   const { doc, nodeIds, edgeIds, tops } = growOutline(template, all, null, style, options.parentId ?? null, options.id);
   const root = tops[0]!;
   const settled = withTreesSettled(
@@ -400,6 +461,14 @@ export const TREE_STARTERS: ReadonlyArray<{ id: string; label: string; descripti
   { id: "fishbone", label: "Fishbone", description: "A problem, and what may be behind it: people, process, equipment…", style: "fish" as const, root: "The problem", items: LIST("People", "Process", "Equipment", "Materials", "Measurement", "Environment") },
   { id: "fishbone-service", label: "Fishbone for a service", description: "A problem, by place, people, process and policy", style: "fish" as const, root: "The problem", items: LIST("Policy", "Process", "People", "Place") },
   { id: "fishbone-support", label: "Fishbone for support work", description: "A problem, by surroundings, suppliers, systems and skills", style: "fish" as const, root: "The problem", items: LIST("Surroundings", "Suppliers", "Systems", "Skills") },
+  {
+    id: "org-chart",
+    label: "Organisation chart",
+    description: "Who reports to whom, each with their job",
+    style: "org" as const,
+    root: "Name, Director",
+    items: ["Operations", "Product", "Finance"].map((team, i) => ({ label: `Name, Head of ${team}`, children: i < 2 ? LIST(`Name, ${team}`, `Name, ${team}`) : [] })),
+  },
 ])();
 
 /** The boxes that stand somewhere else after an edit, or are another size. */
@@ -442,6 +511,7 @@ export function topicToward(template: Pick<DiagramTemplate, "nodes" | "edges">, 
     const beside = shown.filter((t) => t !== id && depth(t) === depth(id) && sideOf(t) === side && (way === "up" ? middle(t).y < from.y : middle(t).y > from.y));
     return nearest(beside, (p) => Math.abs(p.y - from.y));
   }
+  if (tree.style === "org") return towardPerson(tree, byId, shown, id, way);
   // Along bones, whatever is nearest that way.
   const ahead = shown.filter((t) => {
     const p = middle(t);
@@ -452,12 +522,35 @@ export function topicToward(template: Pick<DiagramTemplate, "nodes" | "edges">, 
   return nearest(ahead, (p) => (way === "left" || way === "right" ? Math.abs(p.x - from.x) + 2 * Math.abs(p.y - from.y) : Math.abs(p.y - from.y) + Math.abs(p.x - from.x))) ?? (way === "right" ? tree.parent.get(id) : undefined);
 }
 
+/** Whether somebody stands in a column of those they are level with (their line comes in at their side), and not in a row. */
+export const inColumn = (tree: Tree, edges: readonly Pick<DiagramEdge, "id" | "end">[], id: string): boolean => {
+  const side = edges.find((e) => e.id === tree.edge.get(id))?.end?.side;
+  return side === "left" || side === "right";
+};
+
+/** The person a key goes to: up to who they report to, down to who reports to them, along to whoever stands beside them; in a column, the one over and the one under first. */
+function towardPerson(tree: Tree, byId: ReadonlyMap<string, DiagramNode>, shown: readonly string[], id: string, way: Toward): string | undefined {
+  const from = byId.get(id)!;
+  const parent = tree.parent.get(id);
+  const least = (ids: readonly string[], far: (n: DiagramNode) => number) => [...ids].sort((a, b) => far(byId.get(a)!) - far(byId.get(b)!))[0];
+  if (way === "up" || way === "down") {
+    const own = way === "down" && !from.collapsed ? (tree.children.get(id) ?? []) : [];
+    if (own.length) return least(own, (n) => Math.abs(n.x - from.x) + 4 * Math.abs(n.y - from.y));
+    const column = (parent === undefined ? [] : tree.children.get(parent)!).filter((c) => c !== id && Math.abs(byId.get(c)!.x - from.x) < from.w / 2 && (way === "up" ? byId.get(c)!.y < from.y : byId.get(c)!.y > from.y));
+    return least(column, (n) => Math.abs(n.y - from.y)) ?? (way === "up" ? parent : undefined);
+  }
+  const ahead = shown.filter((t) => (way === "left" ? byId.get(t)!.x < from.x : byId.get(t)!.x > from.x) && Math.abs(byId.get(t)!.y - from.y) < from.h);
+  return least(ahead, (n) => Math.abs(n.x - from.x) + 4 * Math.abs(n.y - from.y)) ?? (parent !== undefined && (way === "left" ? byId.get(parent)!.x < from.x : byId.get(parent)!.x > from.x) ? parent : undefined);
+}
+
 type Rect = { x: number; y: number; w: number; h: number };
 
 /** What letting go of a dragged topic does: it goes under another, or beside one. */
 export interface TopicDrop {
   at: string;
   place: "under" | "before" | "after";
+  /** Set when before and after are to its left and right, and not over and under it. */
+  across?: true;
 }
 
 /** How far past a topic's end still counts as going under it, and how near above or below one as going beside it. */
@@ -480,6 +573,16 @@ export function topicDropAt(template: Pick<DiagramTemplate, "nodes" | "edges">, 
       const b = boxes.get(id);
       if (!b) continue;
       const root = id === tree.root;
+      if (tree.style === "org") {
+        // Over somebody, or just under them, is reporting to them; near an edge is beside them, whichever way those they are level with run.
+        const across = !root && !inColumn(tree, template.edges, id);
+        const [aside, below] = across ? [DROP_BESIDE, DROP_OUT] : [0, DROP_BESIDE];
+        if (p.x < b.x - aside || p.x > b.x + b.w + aside || p.y < b.y - (across || root ? 0 : DROP_BESIDE) || p.y > b.y + b.h + (root ? DROP_OUT : below)) continue;
+        const share = across ? (p.x - b.x) / b.w : (p.y - b.y) / b.h;
+        const place = root ? "under" : share < (across ? 0.2 : 0.25) ? "before" : share > (across ? 0.8 : 0.75) ? "after" : "under";
+        offer({ at: id, place, ...(across && place !== "under" ? { across: true } : {}) }, Math.hypot(p.x - b.x - b.w / 2, p.y - b.y - b.h / 2));
+        continue;
+      }
       const main = tree.side.get(id);
       let side = main;
       for (let at = tree.parent.get(id); !side && at !== undefined; at = tree.parent.get(at)) side = tree.side.get(at);
@@ -498,6 +601,6 @@ export function topicDropAt(template: Pick<DiagramTemplate, "nodes" | "edges">, 
     }
   }
   if (!best) return null;
-  const { at, place } = best as TopicDrop;
-  return { at, place };
+  const { at, place, across } = best as TopicDrop;
+  return { at, place, ...(across ? { across } : {}) };
 }

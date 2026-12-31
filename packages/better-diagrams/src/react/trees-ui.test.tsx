@@ -41,7 +41,7 @@ const under = (t: DiagramTemplate) => {
 };
 
 describe("in the editor", () => {
-  it.each([["Mind map", "mind-topic", 5], ["Fishbone", "fish-cause", 7]])("starts a %s from the Insert menu", async (name, kind, count) => {
+  it.each([["Mind map", "mind-topic", 5], ["Fishbone", "fish-cause", 7], ["Organisation chart", "org-person", 8]])("starts a %s from the Insert menu", async (name, kind, count) => {
     const user = userEvent.setup();
     const studio = mount(doc([]));
     await user.click(screen.getAllByRole("button", { name: /^Insert/ })[0]!);
@@ -95,6 +95,34 @@ describe("in the editor", () => {
     expect(under(studio.latest())).toEqual({ Plan: ["Costs", "Dates"], Costs: ["Fees"] });
   });
 
+  it("grows an organisation chart: somebody beside, their job typed after their name, a key to the teams", async () => {
+    const user = userEvent.setup();
+    const person = (id: string, extra: object = {}) => ({ id, label: id, kind: "org-person", ...extra });
+    const reports = (source: string, target: string) => ({ id: `${source}>${target}`, source, target, relation: "org-line" });
+    const studio = mount(doc([person("Ada"), person("Omar", { team: "Bakery" }), person("Grace", { team: "Shop" }), person("Kit", { team: "Bakery" })], [reports("Ada", "Omar"), reports("Ada", "Grace"), reports("Omar", "Kit")]));
+    await waitFor(() => expect(studio.node("Omar")).toBeTruthy());
+    const key = screen.getByRole("list", { name: "Teams" });
+    expect(key.textContent).toBe("TeamsBakery2Shop");
+    // The colour says the team: no label on each card says it again.
+    expect(studio.container.querySelector(".as-node__team")).toBeNull();
+    fireEvent.click(studio.node("Omar"));
+    await waitFor(() => expect(studio.node("Omar").className).toContain("selected"));
+    fireEvent.keyDown(studio.node("Omar"), { key: "Enter" });
+    const input = await waitFor(() => {
+      const field = studio.container.querySelector<HTMLInputElement>(".react-flow__node input, .react-flow__node textarea");
+      expect(field).toBeTruthy();
+      return field!;
+    });
+    await user.clear(input);
+    await user.type(input, "Paul Reyes, Drivers{Enter}");
+    await waitFor(() => expect(under(studio.latest()).Ada).toEqual(["Omar", "Paul Reyes", "Grace"]));
+    expect(studio.latest().nodes.find((n) => n.label === "Paul Reyes")).toMatchObject({ description: "Drivers", kind: "org-person" });
+    fireEvent.contextMenu(studio.node("Omar").querySelector(".as-node")!);
+    await user.click(await screen.findByRole("menuitem", { name: /Fold away who reports to them/ }));
+    await waitFor(() => expect(studio.node("Kit")).toBeNull());
+    expect(studio.node("Omar").querySelector(".as-node__fold--down")!.textContent).toBe("1");
+  });
+
   it("a reader can't add to it", async () => {
     const studio = mount(plan(), { readOnly: true });
     await waitFor(() => expect(studio.node("Dates")).toBeTruthy());
@@ -128,6 +156,12 @@ describe("in Mermaid", () => {
     expect(lines.slice(0, 4)).toEqual(["ishikawa-beta", "  Bread comes out dense", "    People", "      New baker each week"]);
     const folded = plan({ collapsed: true });
     expect(renderTemplateToMermaid(folded)).toContain("Fees");
+  });
+
+  it("an organisation chart is a flowchart that runs down", () => {
+    const text = renderTemplateToMermaid(example("org-chart"));
+    expect(text).toMatch(/^flowchart TD/);
+    expect(text).toContain("rosa_lindqvist --- omar_haddad");
   });
 
   it("a map with other boxes beside it stays a flowchart", () => {

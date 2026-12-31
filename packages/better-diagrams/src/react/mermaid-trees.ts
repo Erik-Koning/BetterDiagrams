@@ -23,7 +23,7 @@ export function treeToMermaid(template: DiagramTemplate, visible: { nodes: Reado
   if (!seen.some((n) => isTopicKind(n.kind)) || seen.some((n) => !isTopicKind(n.kind) && n.kind !== "text")) return undefined;
   const edges = template.edges.filter((e) => visible.edges.has(e.id));
   const trees = treesOf(seen, edges);
-  if (trees.length !== 1) return undefined;
+  if (trees.length !== 1 || trees[0]!.style === "org") return undefined;
   const tree = trees[0]!;
   const byId = new Map(seen.map((n) => [n.id, n]));
   const name = (id: string) => said(byId.get(id)!.label) || "Topic";

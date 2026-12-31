@@ -6,6 +6,7 @@
  * pasted or dropped on it.
  */
 import { isDbtManifest } from "./dbt";
+import { looksLikePeopleCsv } from "./people-csv";
 import { looksLikeTaskCsv } from "./task-csv";
 
 /** Every format there is a reader for, with what its files are called. */
@@ -18,6 +19,7 @@ export const DIAGRAM_FORMATS = [
   { id: "sql", label: "SQL schema", extensions: ["sql", "ddl"] },
   { id: "dbt", label: "dbt manifest", extensions: [] },
   { id: "tasks", label: "Task list (CSV)", extensions: ["csv", "tsv"] },
+  { id: "people", label: "People list (CSV)", extensions: [] },
   { id: "markdown", label: "Markdown with diagrams in it", extensions: ["md", "markdown", "mdx"] },
 ] as const;
 export type DiagramFormat = (typeof DIAGRAM_FORMATS)[number]["id"];
@@ -115,6 +117,7 @@ function formatOf(text: string): DiagramFormat | null {
   if (looksLikeDbml(text)) return "dbml";
   if (looksLikePrisma(text)) return "prisma";
   if (looksLikeSqlDdl(text)) return "sql";
+  if (looksLikePeopleCsv(text)) return "people";
   if (looksLikeTaskCsv(text)) return "tasks";
   return null;
 }
@@ -128,6 +131,8 @@ export const extensionOf = (name: string) => /\.([^./\\]+)$/.exec(name)?.[1]?.to
  */
 export function diagramFormatOf(text: string, name = ""): DiagramFormat | null {
   const by = DIAGRAM_FORMATS.find((f) => (f.extensions as readonly string[]).includes(extensionOf(name)))?.id;
+  // A table is of tasks, unless it is one of people: a name, and who they report to.
+  if (by === "tasks" && looksLikePeopleCsv(text)) return "people";
   if (by && by !== "markdown") return by;
   if (/^\s*\{/.test(text)) {
     // Only a manifest says this, and parsing a big one twice is a second lost.

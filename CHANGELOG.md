@@ -50,7 +50,15 @@ All notable changes to `@mosphere/better-diagrams`. The public API is pinned in
   topic to move its whole branch. One turns into the other from the menu, and **Copy as a list** gives the outline back.
 - `newTree`, `addTopic`, `addTopics`, `moveTopics`, `foldTopics`, `balanceTree`, `restyleTree`, `outlineOf` and `treesOf`
   from code; `add_map` and `change_map` are steps of the agents' build tool, whose other steps know topics too.
-- **`better-diagrams import <list.md>`** makes a diagram from an indented list: `--as mind-map`, `fishbone` or `boxes`.
+- **Organisation charts.** `org-person` boxes joined by `org-line` lay themselves out: each manager over their team, in
+  rows while they fit on a screen and in columns where they don't, with a colour and a key for each team, vacancies
+  dashed, and `org-dotted` for a second manager, routed round everybody else. Made and edited as a mind map is: Insert,
+  Tab and Enter, `Ana Ruiz, Head of Operations` typed as one, drag to another manager, fold, paste a list. A **CSV of
+  people** with who each reports to is one too, in every place that imports, and **People (.csv)** writes it back.
+- **Use case diagrams are arranged as they are always drawn**: whoever starts something at the left, the system with its
+  use cases in a column in the middle, whoever it calls on at the right, and what is included or extends beside what it
+  belongs to, in the order that crosses the fewest lines.
+- **`better-diagrams import <list.md>`** makes a diagram from an indented list: `--as mind-map`, `fishbone`, `org-chart` or `boxes`.
 - Mermaid gets `mindmap` or `ishikawa-beta` for a document that is one of these. Two examples: `mind-map`, `fishbone`.
 
 - **Plans that say when they end, and why they are late.** Where a plan has dates, the critical path goes by them,

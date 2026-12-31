@@ -6,6 +6,7 @@
  *
  * Pure: a host's tools wrap it, and do the reading and writing.
  */
+import { placedNowhere } from "../contract/trees";
 import { parseLlmJsonReport } from "../contract/json-repair";
 import { LAYOUT_RULES, type LayoutReport, type LayoutRuleId } from "../contract/layout-lint";
 import { lintTemplate } from "../contract/lint";
@@ -50,7 +51,7 @@ export function unplacedIds(doc: DiagramTemplate, raw: unknown): string[] {
 export function placementOf(doc: DiagramTemplate, raw: unknown): { unplaced: string[]; none: boolean } {
   const boxes = doc.nodes.filter((n) => !n.outside);
   const unplaced = unplacedIds(doc, raw);
-  const none = boxes.length > 0 && (unplaced.length >= boxes.length || (boxes.length > 1 && boxes.every((n) => n.x === 0 && n.y === 0)));
+  const none = boxes.length > 0 && (unplaced.length >= boxes.length || placedNowhere({ nodes: boxes, edges: doc.edges }));
   return { unplaced, none };
 }
 

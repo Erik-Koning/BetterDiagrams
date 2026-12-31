@@ -300,8 +300,8 @@ import { lintLayout } from "../contract/layout-lint";
 import { baselineMarks, besideDates, dependencySidesPatch, hasRoadmapWork, isRoadmap, roadmapAxisOf, roadmapDragPatch, roadmapStretchPatch, settleRoadmap, unscheduledEdge } from "../contract/roadmap";
 import { clearBaseline, criticalPath, hasBaseline, moveLaterWork, planSchedule, planStatus, planStatusWords, setBaseline, workStatusText, type CriticalPath } from "../contract/schedule";
 import { chartSize, hasCharts, isBanded, isChartKind, type ChartAt, type ChartAxes } from "../contract/charts";
-import { isBranch, isTopicKind, topicsOf, treeStyleOf } from "../contract/trees";
-import { TREE_STARTERS, foldTopics, treeHolding } from "../contract/tree-edit";
+import { isBranch, isTopicKind, teamKey, topicsOf, treeStyleOf } from "../contract/trees";
+import { TREE_STARTERS, TREE_STYLE_NAMES, foldTopics, treeHolding, treeWords } from "../contract/tree-edit";
 import { roomForTrees } from "../contract/tree-room";
 import { CHART_STARTERS, changeBands, chartFromLanes, roomForCharts, wardleyLanes, type BandChange } from "../contract/chart-edit";
 import { collapseJunctions, junctionTables } from "../contract/junctions";
@@ -3027,7 +3027,7 @@ function StudioInner({
       if (readOnly) return;
       if (isChartKind(kind)) return addChart(CHART_STARTERS[0].axes, "New chart");
       // A topic is the middle of a map, ready to grow.
-      if (isTopicKind(kind)) return treesRef.current?.insert(treeStyleOf(kind) === "mind" ? "mind-map" : "fishbone");
+      if (isTopicKind(kind)) return treesRef.current?.insert(TREE_STYLE_NAMES[treeStyleOf(kind)!]);
       const node = freshNode(kind);
       const w = node.width!;
       const h = node.height!;
@@ -6359,7 +6359,14 @@ function StudioInner({
       if (topicDrop || (zoneDrag.current?.lines && treesRef.current?.allBranches(dragged))) {
         const by = topicDrop && topicDrop.place !== "under" ? boxOf(topicDrop.at) : null;
         setDropTargetId(topicDrop?.place === "under" ? topicDrop.at : null);
-        setDragGuides(by ? { axis: "y", at: topicDrop!.place === "before" ? by.y - 4 : by.y + by.h + 4, from: by.x, to: by.x + by.w } : null);
+        const before = topicDrop?.place === "before";
+        setDragGuides(
+          !by
+            ? null
+            : topicDrop!.across
+              ? { axis: "x", at: before ? by.x - 4 : by.x + by.w + 4, from: by.y, to: by.y + by.h }
+              : { axis: "y", at: before ? by.y - 4 : by.y + by.h + 4, from: by.x, to: by.x + by.w },
+        );
         pendingSnap.current = null;
         return;
       }
@@ -9572,10 +9579,17 @@ function StudioInner({
     ];
     return ids.map((id) => ({ id, count: counts.get(id)!, def: relationDef(registry, id) }));
   }, [viewEdges, registry]);
+  /** The teams of an organisation chart, each in the colour its people are drawn in. */
+  const teamRows = useMemo(() => {
+    if (!template.nodes.some((n) => n.team && isTopicKind(n.kind))) return [];
+    const drawn = new Set(viewNodes.flatMap((n) => (n.hidden ? [] : [n.id])));
+    return teamKey(template.nodes, (id) => drawn.has(id));
+  }, [template.nodes, viewNodes]);
   /** Whether the legend has anything to say on this canvas: it is drawn only then. */
   const legendHasRows = !!(
     symbols ||
     legendRows.length ||
+    teamRows.length ||
     relationRows.length ||
     activePaths.length ||
     transientPaths.length ||
@@ -12480,7 +12494,7 @@ function StudioInner({
                     <div className="as-menu__label">Open file…</div>
                     <div className="as-menu__hint">
                       {onOpenFile
-                        ? `A diagram .json is linked, so edits save to it. Mermaid, PlantUML, BPMN, DBML, Prisma, SQL, dbt, a task CSV or a Markdown page ${importLanding.toLowerCase()}`
+                        ? `A diagram .json is linked, so edits save to it. Mermaid, PlantUML, BPMN, DBML, Prisma, SQL, dbt, a CSV of tasks or of people, or a Markdown page ${importLanding.toLowerCase()}`
                         : `${importLanding}: ${OPENS_SAID}${onLinkFile ? ", read in as a copy" : ""}`}
                     </div>
                   </button>
@@ -13478,8 +13492,20 @@ function StudioInner({
                     ) : null}
                   </>
                 ) : null}
+                {teamRows.length ? (
+                  <div className={legendRows.length ? "as-legend__section" : undefined} role="list" aria-label="Teams">
+                    {legendTitle("teams", "Teams")}
+                    {legendFolded.has("teams") ? null : teamRows.map((row) => (
+                      <div key={row.team} className="as-legend__row" role="listitem">
+                        <span className="as-legend__swatch" style={{ "--as-legend-color": row.color } as CSSProperties} />
+                        <span className="as-legend__label">{row.team}</span>
+                        {row.count > 1 ? <span className="as-legend__count">{row.count}</span> : null}
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
                 {relationRows.length ? (
-                  <div className={legendRows.length ? "as-legend__section" : undefined} role="list" aria-label="Relationships">
+                  <div className={legendRows.length || teamRows.length ? "as-legend__section" : undefined} role="list" aria-label="Relationships">
                     {legendTitle("relationships", "Relationships")}
                     {legendFolded.has("relationships") ? null : relationRows.map((row) => (
                       <div key={row.id} className="as-legend__row" role="listitem" title={row.def.description || undefined}>
@@ -13493,7 +13519,7 @@ function StudioInner({
                   </div>
                 ) : null}
                 {activePaths.length ? (
-                  <div className={legendRows.length || relationRows.length ? "as-legend__section" : undefined}>
+                  <div className={legendRows.length || teamRows.length || relationRows.length ? "as-legend__section" : undefined}>
                     {legendTitle("paths", "Paths")}
                     {legendFolded.has("paths") ? null : activePaths.map((path) => (
                       <div key={path.id} className="as-legend__row">
@@ -13507,7 +13533,7 @@ function StudioInner({
                   </div>
                 ) : null}
                 {transientPaths.length ? (
-                  <div className={legendRows.length || relationRows.length || activePaths.length ? "as-legend__section" : undefined}>
+                  <div className={legendRows.length || teamRows.length || relationRows.length || activePaths.length ? "as-legend__section" : undefined}>
                     {legendTitle("routes", "Routes")}
                     {legendFolded.has("routes") ? null : transientPaths.map((path) => (
                       <div key={path.id} className="as-legend__row">
@@ -13532,7 +13558,7 @@ function StudioInner({
                 ) : null}
                 {criticalWalk ? (
                   <div
-                    className={legendRows.length || relationRows.length || activePaths.length || transientPaths.length ? "as-legend__section" : undefined}
+                    className={legendRows.length || teamRows.length || relationRows.length || activePaths.length || transientPaths.length ? "as-legend__section" : undefined}
                     role="group"
                     aria-label="Critical path"
                   >
@@ -13552,7 +13578,7 @@ function StudioInner({
                   // worth a look — each count a shortcut to the View filter.
                   <div
                     className={
-                      legendRows.length || relationRows.length || activePaths.length || transientPaths.length || criticalWalk
+                      legendRows.length || teamRows.length || relationRows.length || activePaths.length || transientPaths.length || criticalWalk
                         ? "as-legend__section"
                         : undefined
                     }
@@ -13676,7 +13702,7 @@ function StudioInner({
                   // keeps what it marks bright. A view, for readers too.
                   <div
                     className={
-                      legendRows.length || relationRows.length || activePaths.length || transientPaths.length || criticalWalk || taskGraph || peopleRows.length
+                      legendRows.length || teamRows.length || relationRows.length || activePaths.length || transientPaths.length || criticalWalk || taskGraph || peopleRows.length
                         ? "as-legend__section"
                         : undefined
                     }
@@ -14289,23 +14315,24 @@ function StudioInner({
                   const tree = treeHolding(template, id);
                   if (!tree) return null;
                   const root = tree.root === id;
-                  const word = tree.style === "mind" ? "topic" : "cause";
+                  const word = treeWords(tree.style).one;
+                  const people = tree.style === "org";
                   const main = tree.parent.get(id) === tree.root;
                   const under = tree.children.get(id)?.length ?? 0;
                   const folded = !!template.nodes.find((n) => n.id === id)?.collapsed;
                   return (
                     <>
-                      <ContextItem label={root && tree.style === "fish" ? "Add a category" : `Add a ${word} under it`} hint="Tab" onPick={() => trees.add(id, "under")} close={closeContext} />
+                      <ContextItem label={people ? "Add somebody who reports to them" : root && tree.style === "fish" ? "Add a category" : `Add a ${word} under it`} hint="Tab" onPick={() => trees.add(id, "under")} close={closeContext} />
                       {root ? null : (
                         <>
-                          <ContextItem label={main && tree.style === "fish" ? "Add a category after it" : `Add a ${word} after it`} hint="Enter" onPick={() => trees.add(id, "after")} close={closeContext} />
-                          <ContextItem label={`Put a ${word} over it`} hint={`${modKey}Enter`} onPick={() => trees.add(id, "over")} close={closeContext} />
+                          <ContextItem label={people ? "Add somebody beside them" : main && tree.style === "fish" ? "Add a category after it" : `Add a ${word} after it`} hint="Enter" onPick={() => trees.add(id, "after")} close={closeContext} />
+                          <ContextItem label={people ? "Put a manager over them" : `Put a ${word} over it`} hint={`${modKey}Enter`} onPick={() => trees.add(id, "over")} close={closeContext} />
                         </>
                       )}
-                      {under ? <ContextItem label={folded ? "Unfold" : "Fold away what is under it"} hint="/" onPick={() => trees.fold(id)} close={closeContext} /> : null}
+                      {under ? <ContextItem label={folded ? "Unfold" : people ? "Fold away who reports to them" : "Fold away what is under it"} hint="/" onPick={() => trees.fold(id)} close={closeContext} /> : null}
                       {root && topicsOf(tree).some((t) => tree.parent.get(t) !== undefined && tree.children.get(t)?.length) ? (
                         <>
-                          <ContextItem label="Fold to the main branches" onPick={() => trees.foldTo(id, 1)} close={closeContext} />
+                          <ContextItem label={people ? "Fold to the first level" : "Fold to the main branches"} onPick={() => trees.foldTo(id, 1)} close={closeContext} />
                           <ContextItem label="Unfold everything" onPick={() => trees.foldTo(id, null)} close={closeContext} />
                         </>
                       ) : null}
@@ -14330,15 +14357,13 @@ function StudioInner({
                       ) : null}
                       <ContextItem label="Copy as a list" hint="Indented" onPick={() => void trees.copyOutline(id)} close={closeContext} />
                       {root ? (
-                        <ContextItem
-                          label={tree.style === "mind" ? "Turn into a fishbone" : "Turn into a mind map"}
-                          onPick={() => trees.restyle(id, tree.style === "mind" ? "fish" : "mind")}
-                          close={closeContext}
-                        />
+                        (["mind", "fish", "org"] as const).filter((style) => style !== tree.style).map((style) => (
+                          <ContextItem key={style} label={`Turn into ${style === "org" ? "an" : "a"} ${treeWords(style).tree}`} onPick={() => trees.restyle(id, style)} close={closeContext} />
+                        ))
                       ) : (
                         <>
-                          <ContextItem label="Make it a map of its own" onPick={() => trees.detach(id)} close={closeContext} />
-                          {under ? <ContextItem label="Remove it, keep what is under it" onPick={() => trees.lift(id)} close={closeContext} /> : null}
+                          <ContextItem label={people ? "Make it a chart of its own" : "Make it a map of its own"} onPick={() => trees.detach(id)} close={closeContext} />
+                          {under ? <ContextItem label={people ? "Remove them, keep who reports to them" : "Remove it, keep what is under it"} onPick={() => trees.lift(id)} close={closeContext} /> : null}
                         </>
                       )}
                       <hr className="as-context__rule" />

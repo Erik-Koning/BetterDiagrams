@@ -18,7 +18,7 @@
 import { ATTACHED_SIDES } from "./attached";
 import { CHART_AT_KEYS, CHART_AXES_KEYS, CHART_AXIS_KEYS, CHART_BAND_KEYS, CHART_USES, isBanded, isChartKind, type ChartAxes } from "./charts";
 import { NODE_MARKERS } from "./markers";
-import { isBranch, isTopicKind } from "./trees";
+import { TREE_STYLES, isBranch, isTopicKind } from "./trees";
 import {
   ANNOTATION_KINDS,
   c4LevelFrom,
@@ -433,7 +433,8 @@ export function validateTemplateReport(raw: unknown, opts: ValidateOptions = {})
     }
     if (isBranch(edge.relation as string | undefined) && out.relation !== edge.relation) {
       const under = template.edges.find((e) => isBranch(e.relation) && e.target === out.target && e.id !== out.id);
-      add("unknown-value", `${at}/relation`, out.relation ? `${show(out.target)} is ${under ? `under ${show(under.source)} already` : "further up the same map"}, and a topic is in one place, so this line became a link.` : `A branch joins two topics of one map, so this became a plain line.`);
+      if (out.relation === TREE_STYLES.org.link) add("unknown-value", `${at}/relation`, `${show(out.target)} ${under ? `reports to ${show(under.source)} already` : `is further up the same chart`}, and somebody reports to one person, so this line became a dashed one.`);
+      else add("unknown-value", `${at}/relation`, out.relation ? `${show(out.target)} is ${under ? `under ${show(under.source)} already` : "further up the same map"}, and a topic is in one place, so this line became a link.` : `A branch joins two topics of one map, so this became a plain line.`);
     }
     vocab(edge, "style", EDGE_STYLES, at, `it is drawn solid`);
     vocab(edge, "color", EDGE_COLORS, at, `it is drawn slate`);

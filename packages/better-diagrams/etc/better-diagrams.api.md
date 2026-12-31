@@ -3795,7 +3795,7 @@ export function layoutStability(before: DiagramTemplate, after: DiagramTemplate,
 export function leaveLevel(t: DiagramTemplate, focusId: string, viewId: string, options?: LevelEditOptions): DiagramTemplate | null;
 
 // @public
-export const LEGEND_SECTIONS: readonly ["elements", "lines", "infrastructure", "relationships", "paths", "routes", "critical", "plan", "people", "styles"];
+export const LEGEND_SECTIONS: readonly ["elements", "lines", "infrastructure", "teams", "relationships", "paths", "routes", "critical", "plan", "people", "styles"];
 
 // @public
 export const LEGEND_SYMBOLS: readonly ["show", "hide"];
@@ -4161,7 +4161,7 @@ export const METHOD_FAMILIES: readonly ["software", "process", "data", "domain",
 export const METHOD_FAMILY_NAMES: Readonly<Record<MethodFamily, string>>;
 
 // @public (undocumented)
-export const METHOD_PACK_IDS: readonly ["bpmn", "idef0", "dfd", "archimate", "uml", "sysml", "ddd", "event-storming", "wardley", "team-topologies", "agentic", "gsn", "fault-tree", "causal-loop", "discovery", "chart", "mind-map", "fishbone"];
+export const METHOD_PACK_IDS: readonly ["bpmn", "idef0", "dfd", "archimate", "uml", "sysml", "ddd", "event-storming", "wardley", "team-topologies", "agentic", "gsn", "fault-tree", "causal-loop", "discovery", "chart", "mind-map", "fishbone", "org-chart"];
 
 // @public
 export const METHOD_PACKS: Readonly<Record<MethodPackId, MethodPack>>;
@@ -7408,7 +7408,7 @@ export type TreeSide = "left" | "right" | "top" | "bottom";
 export function treesOf(nodes: readonly NodeLike[], edges: readonly EdgeLike[], fresh?: ReadonlySet<string>): Tree[];
 
 // @public (undocumented)
-export type TreeStyle = "mind" | "fish";
+export type TreeStyle = "mind" | "fish" | "org";
 
 // @public (undocumented)
 export interface TypeFamily {

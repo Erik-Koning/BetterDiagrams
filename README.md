@@ -162,7 +162,7 @@ each. **Not covered** says where a notation goes further than this package does.
 | Method | What it shows | How it is drawn here | Not covered |
 |---|---|---|---|
 | **ArchiMate 3.2 and 4** | Motivation, strategy, business, applications and technology in one model | `archimate-*` kinds, junctions and the eleven relationships; an element round its parts with `-frame` after its kind · [example](templates/examples/methods/archimate-layers.json) | Which relationship may join which elements isn't checked, and there is no Open Exchange file |
-| **Capability map, organisation chart** | What an organisation can do, or who reports to whom | Nested boxes in the hierarchy view, or the tree layout |  |
+| **Capability map** | What an organisation can do | Nested boxes in the hierarchy view, or the tree layout |  |
 | **4+1 views, arc42** | One architecture described for several readers | A document for each view: a context diagram, a component diagram, a sequence, a deployment | The views are separate documents; arc42's text belongs in your docs |
 
 #### Systems, safety and security
@@ -186,6 +186,7 @@ each. **Not covered** says where a notation goes further than this package does.
 | **Customer journey map** | What somebody does, thinks and feels at each stage | A `chart` with a column for each stage and a row for each question; `chart-note` in the cells, and a curve through the feelings · [example](templates/examples/methods/journey-map.json) |  |
 | **Service blueprint** | What a service shows its customer, and what has to happen behind it | A `chart` with a column for each step and rows parted by the lines of interaction and visibility; `chart-note` in the cells, joined by lines · [example](templates/examples/methods/service-blueprint.json) |  |
 | **Mind map** | What belongs to one subject, branch by branch | `mind-topic`; the map lays itself out, a colour to each main branch · [example](templates/examples/methods/mind-map.json) |  |
+| **Organisation chart** | Who reports to whom, by team, with the posts still to fill | `org-person` joined by `org-line`, `org-dotted` for a second manager; lays itself out, from a list, a CSV of people or by hand · [example](templates/examples/methods/org-chart.json) |  |
 | **Team Topologies** | Which kind each team is, and how they work together | `tt-*` kinds and the three interaction modes · [example](templates/examples/methods/team-topologies.json) |  |
 | **Opportunity solution tree, impact map, OKR tree** | How the things a team builds serve an outcome | `ost-*` kinds and the tree layout · [example](templates/examples/methods/opportunity-tree.json) |  |
 
@@ -257,7 +258,7 @@ Petri nets.
 | `sysml-open` | a requirement nothing satisfies or verifies, where the others are |
 | `same-id` | two requirements or claims with one id |
 | `dfd-levels` | a flow into a process that nothing on the level inside takes, or out of it that nothing gives |
-| `map-loose` | a topic beside a mind map or a fishbone, and on no branch of it |
+| `map-loose` | a topic beside a mind map or a fishbone, and on no branch of it; somebody in an organisation chart who reports to nobody, and nobody to them |
 
 They ask only what the notation is firm on, are warnings and never errors, and leave a diagram that is only begun
 alone. Where there is one right answer the finding has a **Fix**; an agent makes them with the build tool's
@@ -2826,6 +2827,7 @@ A diagram that is already in another format opens as one of ours, laid out and e
 | **SQL** | `.sql`, `.ddl` | see [Loading a schema](#loading-a-schema) |
 | **dbt** | `manifest.json` | see [Loading a schema](#loading-a-schema) |
 | **A task list** | `.csv`, `.tsv` | tasks, dates, owners and what each waits for: see [Task graphs](#task-graphs) |
+| **A staff list** | `.csv`, `.tsv` | names, jobs, teams and who each person reports to: see [Organisation charts](#organisation-charts) |
 | **Markdown** | `.md`, `.mdx` | every block in it that is in one of these formats. With none, its headings and bullets as a mind map |
 
 - **In the editors**: **Import → Open file…**, drop the file on the canvas, or paste its text on the canvas or in the box a
@@ -2867,6 +2869,7 @@ derived from the active `theme`, so a light-mode app exports light images automa
 | `sql`, `dbml` | `.sql`, `.dbml` | a data model's tables and keys; SQL as PostgreSQL takes it |
 | `dictionary-md`, `dictionary-csv` | `.md`, `.csv` | every table and field |
 | `tasks-csv`, `tasks-md` | `.csv`, `.md` | a plan's tasks, or a report on it |
+| `people-csv` | `.csv` | everybody in an organisation chart, with their job, team and manager |
 | `pptx`, `html` | `.pptx`, `.html` | the deck and the page below |
 
 Mermaid draws one level; the boxes inside others are named in the message that follows, and `markdown` has every level.
@@ -3312,7 +3315,7 @@ that nothing leads to is the middle. Topics stand in the order their edges are w
 Drag a topic onto another to put its branch there, or between two; drag the middle to move the map. A list pasted
 on a topic becomes topics under it, and **Copy as a list** on the menu gives a branch back as Markdown. The menu
 also shares the branches out between the sides again, folds to the main branches, makes a branch a map of its own, and
-turns a mind map into a fishbone or back. Boxes beside a map make room as it grows.
+turns one kind of map into another. Boxes beside a map make room as it grows.
 
 ```ts
 import { addTopic, EMPTY_TEMPLATE, newTree, outlineOf, parseOutline, restyleTree } from "@mosphere/better-diagrams";
@@ -3323,13 +3326,50 @@ outlineOf(template, rootId);                               // the indented list 
 restyleTree(template, rootId, "fish");                     // the same, as a fishbone
 ```
 
-From a terminal, `better-diagrams import notes.md --as mind-map` (or `fishbone`, or `boxes` for a hierarchy) makes
+From a terminal, `better-diagrams import notes.md --as mind-map` (or `fishbone`, `org-chart`, or `boxes` for a hierarchy) makes
 the file. Agents have `add_map` and `change_map` in `build_better_diagram`, and `add_below`, `add_beside`, `move_under`,
 `reorder` and `add_outline` work on topics too. To every arrangement a map is one box, and Tidy leaves it as it is.
 **Out of the app**, every picture export and PowerPoint draw it as the canvas does, lines and all, and a document that is
 one map exports to Mermaid as `mindmap` or `ishikawa-beta`.
 
 Two examples ship in `templates/examples/methods/`: `mind-map` and `fishbone`.
+
+## Organisation charts
+
+Who reports to whom, drawn the way they are always drawn: each manager over the middle of their team, right-angled
+lines, everybody in a card of one size. A person is an `org-person` node, their name in `label`, their job in
+`description` and their department in `team`, and `org-line` runs from a manager to each person who reports to them.
+
+```json
+{ "version": 1, "nodes": [
+  { "id": "ada", "kind": "org-person", "label": "Ada Quist", "description": "Managing director" },
+  { "id": "omar", "kind": "org-person", "label": "Omar Haddad", "description": "Head baker", "team": "Bakery" },
+  { "id": "post", "kind": "org-person", "label": "Vacant", "description": "Night baker", "team": "Bakery", "status": "planned" }
+], "edges": [
+  { "id": "a", "source": "ada", "target": "omar", "relation": "org-line" },
+  { "id": "b", "source": "omar", "target": "post", "relation": "org-line" }
+] }
+```
+
+Like a mind map it needs no `x` or `y`. It stands in rows while they fit on a screen; a large team hangs in columns
+under its manager, and a large organisation runs down as a list under each senior manager, whichever shows it largest.
+Everybody in a team has its colour, with a key to them. `"status": "planned"` is a post nobody is in, drawn dashed.
+Somebody who also answers to a second person has an `org-dotted` line from them, which finds its way round everybody
+else. `"collapsed": true` folds away who reports to somebody.
+
+**From a spreadsheet**: a CSV with a column of names and one of who each person reports to is a chart. Drop it on the
+canvas, or run `better-diagrams import people.csv`. The columns are told by what they are called (Name or First and Last
+name, Manager or Reports to, Job title, Department, Email, Employee ID, Dotted line manager), and a manager is found by
+name, number or email. What doesn't hold together is said by line: a manager who isn't in the list, two people who
+report to each other. Hundreds of people open at the levels that can be read, the rest folded. **People (.csv)** on the
+Export menu writes the same table back.
+
+**In the editor**, the keys are a mind map's: Tab adds somebody who reports to the picked person, Enter somebody beside
+them, ⌘Enter a manager over them. Type `Ana Ruiz, Head of Operations` and both are filled in; `Vacant, Line cook` makes
+a post to fill. Drag somebody onto another to move them, with their team, or between two people. A pasted list goes in
+the same way, and the menu turns a chart into a mind map or a fishbone and back.
+
+An example ships as `templates/examples/methods/org-chart`.
 
 ## Task graphs
 

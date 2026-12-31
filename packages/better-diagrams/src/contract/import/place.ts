@@ -7,12 +7,13 @@
 import { arrangeBest, type ArrangeOptions } from "../arrange";
 import { autoLayout } from "../layout";
 import type { DiagramTemplate } from "../schema";
+import { placedNowhere } from "../trees";
 
 /** Past this many boxes, measuring several arrangements to keep the best is a wait. */
 const MEASURED = 160;
 
 export function placeImported(doc: DiagramTemplate, options: ArrangeOptions = {}): DiagramTemplate {
-  if (doc.nodes.length < 2 || doc.nodes.some((n) => n.x !== 0 || n.y !== 0)) return doc;
+  if (!placedNowhere(doc)) return doc;
   // Every frame: a diagram with levels has nobody's arrangement on any of them.
   const everywhere = { ...options, frames: "all" as const };
   // One that names its arrangement, a plan along its dates, is laid out by that.

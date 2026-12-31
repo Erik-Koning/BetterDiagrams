@@ -38,6 +38,10 @@ export const DIAGRAM_FORMATS: readonly [{
     readonly label: "Task list (CSV)";
     readonly extensions: readonly ["csv", "tsv"];
 }, {
+    readonly id: "people";
+    readonly label: "People list (CSV)";
+    readonly extensions: readonly [];
+}, {
     readonly id: "markdown";
     readonly label: "Markdown with diagrams in it";
     readonly extensions: readonly ["md", "markdown", "mdx"];
@@ -183,6 +187,17 @@ export const TEXT_FORMATS: {
         readonly needs: {
             has: (t: DiagramTemplate) => boolean;
             what: string;
+        };
+    };
+    readonly "people-csv": {
+        readonly label: "People (.csv)";
+        readonly hint: "Everybody as a row — job, team, and who they report to";
+        readonly ending: "-people.csv";
+        readonly type: "text/csv";
+        readonly whole: true;
+        readonly needs: {
+            readonly has: (template: DiagramTemplate) => boolean;
+            readonly what: "people in an organisation chart";
         };
     };
     readonly "dictionary-md": {

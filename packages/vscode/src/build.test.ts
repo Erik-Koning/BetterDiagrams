@@ -273,11 +273,33 @@ describe("buildDiagram", () => {
     expect(parsed(text).nodes.map((n) => n.label)).toEqual(["Long queue", "Policy", "Process", "People", "Place"]);
   });
 
+  it("draws who reports to whom, a line for each person and their job", async () => {
+    const { text, report, refused } = await buildDiagram("d.json", json({ version: 1, nodes: [], edges: [] }), {
+      ops: [
+        { op: "add_map", style: "org-chart", newId: "ada", text: "- Ada Quist, Director\n  - Omar Haddad, Head baker\n    - Vacant, Night baker\n  - Grace Lim (Shop manager)" },
+        { op: "add_below", id: "grace-lim", label: "Eli Stone, Counter", newId: "eli" },
+        { op: "move_under", id: "vacant", parent: "grace-lim" },
+        { op: "reorder", ids: ["grace-lim", "omar-haddad"] },
+      ],
+    });
+    expect(refused).toEqual([]);
+    const doc = parsed(text);
+    expect(at(doc, "ada")).toMatchObject({ kind: "org-person", label: "Ada Quist", description: "Director" });
+    expect(at(doc, "vacant")).toMatchObject({ description: "Night baker", status: "planned" });
+    expect(at(doc, "eli")).toMatchObject({ label: "Eli Stone", description: "Counter" });
+    expect(at(doc, "grace-lim").x).toBeLessThan(at(doc, "omar-haddad").x);
+    expect((doc.edges as Array<{ target: string; source: string; relation?: string }>).find((e) => e.target === "vacant")).toMatchObject({ source: "grace-lim", relation: "org-line" });
+    expect(report).toContain('added the org-chart ada, with 2 people under the head and 4 in all');
+    const turned = await buildDiagram("d.json", text!, { ops: [{ op: "change_map", id: "ada", style: "mind-map" }] });
+    expect(at(parsed(turned.text), "ada").kind).toBe("mind-topic");
+    expect((await buildDiagram("d.json", text!, { ops: [{ op: "change_map", id: "ada", sides: "left" }] })).refused[0]!.reason).toMatch(/runs down from its head/);
+  });
+
   it("says why a map can't be changed that way", async () => {
     const map = { version: 1, nodes: [box("a", "A", 0, 0), { id: "m", label: "M", kind: "fish-cause", x: 600, y: 0 }, { id: "t", label: "T", kind: "fish-cause" }], edges: [{ id: "e", source: "m", target: "t", relation: "fish-bone" }] };
     const reason = async (op: Record<string, unknown>) => (await buildDiagram("d.json", json(map), { ops: [op] })).refused[0]!.reason;
     expect(await reason({ op: "add_map" })).toMatch(/^give label, what is in the middle, or text/);
-    expect(await reason({ op: "add_map", label: "X", style: "tree" })).toMatch(/^style is mind-map, fishbone, fishbone-service, fishbone-support, not "tree"/);
+    expect(await reason({ op: "add_map", label: "X", style: "tree" })).toMatch(/^style is mind-map, fishbone, fishbone-service, fishbone-support, org-chart, not "tree"/);
     expect(await reason({ op: "change_map", id: "a", sides: "left" })).toMatch(/^a is a "service", not a topic/);
     expect(await reason({ op: "change_map", id: "t" })).toMatch(/^give style .* sides .* or levels/);
     expect(await reason({ op: "change_map", id: "t", style: "fishbone" })).toBe("m is a fishbone already");

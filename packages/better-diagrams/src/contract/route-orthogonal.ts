@@ -32,6 +32,7 @@ import { descriptionOverRows, fieldRowT, KIND_SHAPES, resolveRouting, runsThroug
 import { alignedReach, endOffsets, endReach } from "./line-ends";
 import { heldSideTo } from "./relations";
 import { isPointedShape } from "./shapes";
+import { TREE_STYLES, isBranch } from "./trees";
 
 type Pt = { x: number; y: number };
 
@@ -143,6 +144,8 @@ const overlaps = (a: Rect, b: Rect) => a.x < b.x + b.w && a.x + a.w > b.x && a.y
 function routable(line: SceneLine, routing: string): boolean {
   const { edge, source, target } = line;
   if ((edge.routing ?? routing) !== "orthogonal") return false;
+  // An organisation chart draws its own (org-layout.ts).
+  if (isBranch(edge.relation) || edge.relation === TREE_STYLES.org.link) return false;
   if (source.id === target.id || overlaps(source, target)) return false;
   // Straight out of its group is a route too, and one the line draws for itself.
   if (runsThrough(edge)) return false;

@@ -9,6 +9,7 @@
 import { GATEWAYS } from "../contract/bpmn-elements";
 import { storesFields } from "../contract/coverage";
 import { hasTables } from "../contract/export/tables";
+import { hasPeople } from "../contract/import/people-csv";
 import type { DiagramTemplate } from "../contract/schema";
 import type { SequenceTemplate } from "../contract/sequence";
 import { isWorkItem } from "../contract/tasks";
@@ -47,6 +48,7 @@ export const TEXT_FORMATS = {
   dbml: { label: "DBML (.dbml)", hint: "The tables and their keys, for dbdiagram.io and dbdocs", ending: ".dbml", type: "text/plain", whole: true, needs: tables },
   "tasks-md": { label: "Task report (.md)", hint: "Status report — progress, what's late or blocked, what's ready, who holds what", ending: "-report.md", type: "text/markdown", whole: true, needs: tasks },
   "tasks-csv": { label: "Tasks (.csv)", hint: "Every task as a row — status, points, people, due date, what blocks it", ending: "-tasks.csv", type: "text/csv", whole: true, needs: tasks },
+  "people-csv": { label: "People (.csv)", hint: "Everybody as a row — job, team, and who they report to", ending: "-people.csv", type: "text/csv", whole: true, needs: { has: hasPeople, what: "people in an organisation chart" } },
   "dictionary-md": { label: "Data dictionary (.md)", hint: "Every table and field, documented — for a wiki or a review", ending: "-dictionary.md", type: "text/markdown", whole: true, needs: stores },
   "dictionary-csv": { label: "Data dictionary (.csv)", hint: "A row per field — for a spreadsheet or a catalogue", ending: "-dictionary.csv", type: "text/csv", whole: true, needs: stores },
 } as const satisfies Readonly<Record<string, TextFormat>>;

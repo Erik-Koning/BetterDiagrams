@@ -45,11 +45,12 @@
  *   better-diagrams import <file>
  *       A new diagram from a file in another format, beside it as a .json: Mermaid,
  *       PlantUML, BPMN, DBML, a Prisma schema, SQL, a dbt manifest, a task list
- *       (CSV), or an indented list. Of a Markdown file, every diagram in it, a file
+ *       or a staff list (CSV), or an indented list. Of a Markdown file, every diagram in it, a file
  *       each. A file that is there already is left alone. What couldn't be brought
  *       is said, by line.
  *         --pick <n>                   only the nth of a Markdown file's diagrams
- *         --as mind-map|fishbone|boxes read it as an indented list, or Markdown's headings
+ *         --as mind-map|fishbone|org-chart|boxes
+ *                                      read it as an indented list, or Markdown's headings
  *                                      and bullets, drawn so. What a list is without it:
  *                                      a mind-map; boxes is a hierarchy
  *         --label <words>              what is in the middle, or the problem. Default:
@@ -59,7 +60,7 @@
  *   better-diagrams export <file.json> --as <format>
  *       The diagram in another format, beside the file: mermaid, markdown (a page
  *       with a Mermaid diagram for each level), plantuml, bpmn, sql, dbml, tasks-csv,
- *       tasks-md, dictionary-md, dictionary-csv, pptx or html.
+ *       people-csv, tasks-md, dictionary-md, dictionary-csv, pptx or html.
  *         --out <file>                 somewhere else; its ending says the format too.
  *                                      - is stdout
  *         --level <id>                 the inside of that box (mermaid, plantuml)
@@ -82,7 +83,7 @@ export const COMMAND_USAGE = [
   "better-diagrams check <file.json>... [--kinds <a,b>] [--icons <a,b>] [--fix] [--json]",
   "better-diagrams render <file.json> [--out <picture.png | picture.svg>] [--level <id>] [--theme light|dark] [--look marketing|technical] [--scale <n>]",
   "better-diagrams compare <file.json> [--rows <rows.txt>] [--pick <letter>] [--out <picture.png | picture.svg>] [--theme light|dark]",
-  "better-diagrams import <file> [--pick <n>] [--as mind-map|fishbone|boxes] [--label <words>] [--out <file.json>]",
+  "better-diagrams import <file> [--pick <n>] [--as mind-map|fishbone|org-chart|boxes] [--label <words>] [--out <file.json>]",
   "better-diagrams export <file.json> --as <format> [--out <file>] [--level <id>] [--theme light|dark] [--look marketing|technical] [--force]",
   "better-diagrams mcp [folder]",
 ];

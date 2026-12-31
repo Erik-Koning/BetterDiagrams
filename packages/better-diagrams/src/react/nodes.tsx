@@ -26,7 +26,7 @@ import { operationsFrom } from "../contract/operations";
 import { defaultFrameOutline, frameKeyword } from "../contract/open-frames";
 import { SvgIcon } from "./icons";
 import { chartPlan, isChartKind } from "../contract/charts";
-import { topicStyle, wordsOnly } from "../contract/trees";
+import { PERSON_KIND, topicStyle, wordsOnly } from "../contract/trees";
 import { ChartFrame, chartFloor } from "./ChartFrame";
 import { useStudio, type NodeDecoration } from "./context";
 import { groupRuleClasses, groupRuleVars, nodeRuleClasses, nodeRuleVars } from "./rule-style";
@@ -801,7 +801,7 @@ export const ShapeNode = memo(function ShapeNode({
                 drill badge beside it stay. */}
             {numbers?.get(id) ? <span className="as-node__number">{numbers.get(id)}{" "}</span> : null}
             <span className="as-node__kindname">{def.label}</span>
-            {saidStatus(data.status) ? (
+            {saidStatus(data.status) && !(data.kind === PERSON_KIND && data.status === "planned") ? (
               <span className="as-node__status">
                 <span className="as-node__statussep"> · </span>
                 {data.status}
@@ -913,7 +913,7 @@ export const ShapeNode = memo(function ShapeNode({
           // Folds away what is under it, on the side that stands on.
           <button
             type="button"
-            className={`as-node__fold as-node__fold--${topic.outward === "left" ? "left" : "right"}${topic.folded ? " as-node__fold--shut" : ""} nodrag`}
+            className={`as-node__fold as-node__fold--${topic.outward === "left" || topic.outward === "down" ? topic.outward : "right"}${topic.folded ? " as-node__fold--shut" : ""} nodrag`}
             title={topic.folded ? `Show the ${topic.folded} under it (/)` : "Fold away what is under it (/)"}
             aria-label={topic.folded ? `Show the ${topic.folded} under ${data.label}` : `Fold away what is under ${data.label}`}
             aria-expanded={!topic.folded}
@@ -1038,7 +1038,7 @@ export const ShapeNode = memo(function ShapeNode({
             team={showTeams ? data.team : undefined}
             width={w}
           />
-        ) : data.team && showTeams ? (
+        ) : data.team && showTeams && !topic ? (
           <span
             className="as-node__team"
             style={{ "--as-team-color": teamColor(data.team) } as CSSProperties}

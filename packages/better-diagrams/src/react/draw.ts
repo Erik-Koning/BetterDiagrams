@@ -69,7 +69,7 @@ import {
   markerRoom,
 } from "../contract/schema";
 import { operationsFrom } from "../contract/operations";
-import { FOLD_CHIP, isBranch, topicStyle, treeLooks, wordsOnly } from "../contract/trees";
+import { FOLD_CHIP, PERSON_KIND, isBranch, isTopicKind, teamKey, topicStyle, treeLooks, wordsOnly } from "../contract/trees";
 import { isNonInterrupting, markerPaths } from "../contract/markers";
 import { zoneChipRadius, zoneCornerRadius, zoneOutline, type DiagramZone } from "../contract/zones";
 import { dateToDay, effectiveNodeDates, formatDiagramDate, isOverdue, laterDate, type DiagramDate } from "../contract/timeline";
@@ -1464,6 +1464,8 @@ export function emitTemplate(
   // What each work item waits on that isn't a task (gates.ts).
   const gated = gatedWork(template);
   const people = taskAssignees(template);
+  // The colour each team of an organisation chart is in, of the people drawn.
+  const teams = teamKey((opts.wholeDocument ?? template).nodes, (id) => byId.has(id));
   // The plan's state for the whole picture — what the editor's cards,
   // frames and legend show (see contract/tasks.ts).
   const ready = readyTasks(template);
@@ -1526,6 +1528,7 @@ export function emitTemplate(
         (row) =>
           LEGEND_PAD * 2 + (row.target === "edge" ? 30 : 20) + approxTextWidth(row.label, 11, "sans") + approxTextWidth(String(row.count), 10, skin.chipFont) + 18,
       ),
+      ...teams.map((row) => LEGEND_PAD * 2 + 18 + approxTextWidth(row.team, 11, "sans") + approxTextWidth(String(row.count), 10, skin.chipFont) + 14),
       // The key's rows are words too — a kind's name, what a line means.
       ...keyKinds.map(
         (row) => LEGEND_PAD * 2 + 25 + approxTextWidth(kindDef(registry, row.kind).label, 11, "sans") + approxTextWidth(String(row.count), 10, skin.chipFont) + 18,
@@ -1540,16 +1543,16 @@ export function emitTemplate(
   ));
   const legendSections =
     (keyKinds.length ? 1 : 0) + (keyLines.length ? 1 : 0) +
-    (legend.length ? 1 : 0) + (relations.length ? 1 : 0) + (planRows ? 1 : 0) + (people.length ? 1 : 0) + (ruleRows.length ? 1 : 0);
+    (legend.length ? 1 : 0) + (teams.length ? 1 : 0) + (relations.length ? 1 : 0) + (planRows ? 1 : 0) + (people.length ? 1 : 0) + (ruleRows.length ? 1 : 0);
   const legendH = legendSections
     ? LEGEND_PAD * 2 +
       legendSections * LEGEND_TITLE_H +
-      (keyKinds.length + keyLines.length + legend.length + relations.length + planRows + people.length + ruleRows.length) * LEGEND_ROW_H +
+      (keyKinds.length + keyLines.length + legend.length + teams.length + relations.length + planRows + people.length + ruleRows.length) * LEGEND_ROW_H +
       Math.max(0, legendSections - 1) * LEGEND_SECTION_GAP
     : 0;
-  /** How much of that the key to the notation is: its rows, titles and the gap after it. */
-  const keyRows = keyKinds.length + keyLines.length;
-  const keySections = (keyKinds.length ? 1 : 0) + (keyLines.length ? 1 : 0);
+  /** How much of that the key to the notation is, and to a chart's teams: its rows, titles and the gap after it. */
+  const keyRows = keyKinds.length + keyLines.length + teams.length;
+  const keySections = (keyKinds.length ? 1 : 0) + (keyLines.length ? 1 : 0) + (teams.length ? 1 : 0);
   const keyH = keyRows
     ? keySections * LEGEND_TITLE_H + keyRows * LEGEND_ROW_H + Math.min(keySections, legendSections - 1) * LEGEND_SECTION_GAP
     : 0;
@@ -2603,6 +2606,8 @@ export function emitTemplate(
     // the heavy construction dash; `dark` gets a hazard-tape ring on top.
     const status = saidStatus(node.status);
     const statusDash = statusDashOf(status);
+    // A post nobody is in yet says so by its name; its dashes are enough beside it.
+    const vacancy = node.kind === PERSON_KIND && status === "planned";
     // A finished task recedes like the canvas's `.as-node--done`.
     const isTask = node.kind === TASK_KIND;
     const done = isTask && !!node.done;
@@ -2806,7 +2811,7 @@ export function emitTemplate(
     // After the kind: the lifecycle status, then a task's estimate.
     const pointsText = isTask && node.storyPoints !== undefined ? formatPoints(node.storyPoints).toUpperCase() : "";
     const kindEyebrow = skin.kindEyebrow && !def.quiet;
-    const eyebrowTail = [number && !kindEyebrow ? number : "", status ? status.toUpperCase() : "", pointsText].filter(Boolean).join(" · ");
+    const eyebrowTail = [number && !kindEyebrow ? number : "", status && !vacancy ? status.toUpperCase() : "", pointsText].filter(Boolean).join(" · ");
 
     // Text layout — mirrors the CSS classes ShapeNode applies, so an export
     // reproduces what the user arranged rather than a second interpretation.
@@ -2915,7 +2920,7 @@ export function emitTemplate(
     // Wrapped text reads from the top, as a document does — except in a
     // diamond, which only has room for it in the middle.
     const stepCentred = !!node.wrap && (STEP_KINDS.includes(node.kind as string) || def.quiet || node.kind === "io" || def.shape === "bracket") && !node.description && !node.date;
-    const vShift = room.centred || stepCentred
+    const vShift = room.centred || stepCentred || (topic && !rows.length)
       ? slack / 2
       : rows.length || textBelow
         ? 0
@@ -3098,8 +3103,9 @@ export function emitTemplate(
       // How many are folded away, on the side they would stand on.
       const said = String(topic.folded);
       const chipW = Math.max(FOLD_CHIP.h, approxTextWidth(said, 10, "sans") + 10);
-      const chipX = topic.outward === "left" ? box.x - FOLD_CHIP.gap - chipW : box.x + box.width + FOLD_CHIP.gap;
-      const chipY = box.y + (box.height - FOLD_CHIP.h) / 2;
+      const down = topic.outward === "down";
+      const chipX = down ? box.x + (box.width - chipW) / 2 : topic.outward === "left" ? box.x - FOLD_CHIP.gap - chipW : box.x + box.width + FOLD_CHIP.gap;
+      const chipY = down ? box.y + box.height - FOLD_CHIP.h / 2 : box.y + (box.height - FOLD_CHIP.h) / 2;
       cmds.push({ op: "path", d: roundedRectPath(chipX, chipY, chipW, FOLD_CHIP.h, FOLD_CHIP.h / 2), fill: palette.surface, stroke: accent, strokeAlpha: dim, strokeWidth: 1.2 });
       cmds.push({ op: "text", x: chipX + chipW / 2, y: chipY + 11.5, text: said, size: 10, font: "sans", weight: 700, color: palette.textDim, anchor: "middle" });
     }
@@ -3312,7 +3318,7 @@ export function emitTemplate(
       for (const name of shown) tab(name, assigneeInk(name));
       if (more) tab(`+${more}`, palette.textDim);
       if (node.team) pushTeamPill(node.team, box.x + box.width - 10 - teamPillW(node.team), stripY + 2);
-    } else if (node.team) {
+    } else if (node.team && !isTopicKind(node.kind)) {
       pushTeamPill(
         node.team,
         box.x + box.width - teamPillW(node.team) - 6,
@@ -3516,7 +3522,7 @@ export function emitTemplate(
         cursor += rowH;
       }
       closeElements();
-      if (keyLines.length || legend.length || relations.length || planRows || people.length || ruleRows.length) cursor += LEGEND_SECTION_GAP;
+      if (keyLines.length || legend.length || teams.length || relations.length || planRows || people.length || ruleRows.length) cursor += LEGEND_SECTION_GAP;
     }
     if (keyLines.length) {
       const closeLines = openSection("lines", "LINES");
@@ -3531,7 +3537,7 @@ export function emitTemplate(
         cursor += rowH;
       }
       closeLines();
-      if (legend.length || relations.length || planRows || people.length || ruleRows.length) cursor += LEGEND_SECTION_GAP;
+      if (legend.length || teams.length || relations.length || planRows || people.length || ruleRows.length) cursor += LEGEND_SECTION_GAP;
     }
     if (legend.length) {
       const closeInfra = openSection("infrastructure", "INFRASTRUCTURE");
@@ -3543,6 +3549,18 @@ export function emitTemplate(
         cursor += rowH;
       }
       closeInfra();
+      if (teams.length || relations.length || planRows || people.length || ruleRows.length) cursor += LEGEND_SECTION_GAP;
+    }
+    // The teams of an organisation chart: the colour its people are in.
+    if (teams.length) {
+      const closeTeams = openSection("teams", "TEAMS");
+      for (const { team, color, count } of teams) {
+        cmds.push({ op: "path", d: roundedRectPath(lx + LEGEND_PAD, cursor + 3.5, 11, 11, skin.marketing ? 3 : 2), fill: color, fillAlpha: 0.3, stroke: color, strokeAlpha: 0.7, strokeWidth: 1 });
+        cmds.push({ op: "text", x: lx + LEGEND_PAD + 18, y: cursor + 13, text: ellipsise(team, 11, "sans", boxW - LEGEND_PAD * 2 - 18 - 20), size: 11, font: "sans", color: palette.text });
+        if (count > 1) countAt(cursor, count);
+        cursor += rowH;
+      }
+      closeTeams();
       if (relations.length || planRows || people.length || ruleRows.length) cursor += LEGEND_SECTION_GAP;
     }
     // The relationships key: each kind's line drawn as the sample — its dash,

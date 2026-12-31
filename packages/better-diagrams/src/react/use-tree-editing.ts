@@ -1,5 +1,5 @@
 /**
- * use-tree-editing.ts — growing a mind map or a fishbone on the canvas: the
+ * use-tree-editing.ts — growing a mind map, a fishbone or an organisation chart on the canvas: the
  * keys that add a topic as fast as it is thought of, dragging a branch to
  * where it belongs, folding, and a list pasted in or copied out. Every edit is
  * the contract's own (contract/tree-edit.ts), written as one change to the
@@ -8,8 +8,9 @@
 import { useCallback, useMemo, useRef, type MutableRefObject } from "react";
 import type { Edge, Node, ReactFlowInstance } from "@xyflow/react";
 import { parseOutline, type OutlineItem } from "../contract/outline";
+import { readPerson } from "../contract/people";
 import { isBoundaryNodeId, isGhostNodeId, isZoneNodeId, type DiagramNodeData, type DiagramTemplate } from "../contract/schema";
-import { FOLD_CHIP, isBranch, isTopicKind, topicsOf, treeBounds, treesOf, type TopicLook, type TreeSide } from "../contract/trees";
+import { FOLD_CHIP, TREE_STYLES, isBranch, isTopicKind, topicsOf, treeBounds, treesOf, type TopicLook, type TreeSide, type TreeStyle } from "../contract/trees";
 import {
   TREE_STARTERS,
   addTopic,
@@ -18,6 +19,7 @@ import {
   detachTopic,
   foldToLevel,
   foldTopics,
+  inColumn,
   liftTopic,
   moveTopics,
   newTree,
@@ -28,6 +30,7 @@ import {
   topicDropAt,
   topicToward,
   treeHolding,
+  treeWords,
   type TopicDrop,
   type TopicPlace,
   type Toward,
@@ -66,6 +69,11 @@ export function useTreeEditing(host: TreeEditingHost) {
   const kinds = () => ({ containerKinds: hostRef.current.registry.containerKinds });
   const doc = () => hostRef.current.templateRef.current;
   const nameOf = (id: string) => doc().nodes.find((n) => n.id === id)?.label.trim() || "it";
+  /** What was typed as a topic's name, as what is written on it: somebody without a job yet is given the one typed after their name. */
+  const typed = (template: DiagramTemplate, id: string, label: string): DiagramTemplate => {
+    const person = treeHolding(template, id)?.style === "org";
+    return { ...template, nodes: template.nodes.map((n) => (n.id === id ? { ...n, ...(person && !n.description ? readPerson(label) : { label }) } : n)) };
+  };
 
   /** The topic picked, when it is one and the only thing picked. */
   const topicOf = useCallback((ids: readonly string[]): string | null => (ids.length === 1 && treeHolding(doc(), ids[0]!) ? ids[0]! : null), []);
@@ -104,7 +112,7 @@ export function useTreeEditing(host: TreeEditingHost) {
       if (readOnly) return;
       const tree = treeHolding(doc(), id);
       if (!tree) return;
-      const label = tree.style === "mind" ? "Topic" : tree.parent.has(id) || place === "over" ? "Cause" : "Category";
+      const label = tree.style === "org" ? (place === "over" ? "Manager" : "Person") : tree.style === "mind" ? "Topic" : tree.parent.has(id) || place === "over" ? "Cause" : "Category";
       const added = addTopic(doc(), id, place, { label, ...(dateRef.current ? { date: dateRef.current } : {}) }, { ...kinds(), ...(side ? { side } : {}) });
       if (added && write(added.template, [added.nodeId])) {
         setRenamingId(added.nodeId);
@@ -129,7 +137,7 @@ export function useTreeEditing(host: TreeEditingHost) {
 
   /** A name typed in place. The box grows to it and the map closes round it at once, so what the next key adds is added to that. */
   const rename = useCallback(
-    (id: string, label: string) => write({ ...doc(), nodes: doc().nodes.map((n) => (n.id === id ? { ...n, label } : n)) }, [id]),
+    (id: string, label: string) => write(typed(doc(), id, label), [id]),
     [write],
   );
 
@@ -154,7 +162,7 @@ export function useTreeEditing(host: TreeEditingHost) {
       const tree = treeHolding(doc(), id);
       if (!tree) return;
       const root = tree.root === id;
-      let next: DiagramTemplate = { ...doc(), nodes: doc().nodes.map((n) => (n.id === id ? { ...n, label: name } : n)) };
+      let next = typed(doc(), id, name);
       let last = id;
       for (const label of names) {
         const added = addTopic(next, root ? id : last, root ? "under" : "after", { label }, kinds());
@@ -219,6 +227,8 @@ export function useTreeEditing(host: TreeEditingHost) {
       if (!editing) return false;
       if (arrow && event.altKey && !mod) {
         const ribs = tree.style === "fish" && parent === tree.root;
+        // People stand in rows and in columns: any arrow is one place along.
+        if (tree.style === "org") return act(() => shift(id, arrow === "down" || arrow === "right" ? 1 : -1));
         if (ribs ? arrow === "up" || arrow === "down" : arrow === "left" || arrow === "right") return act(() => undefined);
         return act(() => shift(id, arrow === "down" || arrow === "right" ? 1 : -1));
       }
@@ -256,7 +266,7 @@ export function useTreeEditing(host: TreeEditingHost) {
     hostRef.current.setEdges((edges) =>
       edges.map((e) => {
         const data = e.data as { points?: Array<[number, number]>; relation?: string } | undefined;
-        if (!data?.points || !isBranch(data.relation) || (!ids.has(e.source) && !ids.has(e.target))) return e;
+        if (!data?.points || !(isBranch(data.relation) || data.relation === TREE_STYLES.org.link) || (!ids.has(e.source) && !ids.has(e.target))) return e;
         const { points, ...rest } = data;
         if (!ids.has(e.source) || !ids.has(e.target)) return { ...e, data: rest };
         return { ...e, data: { ...rest, points: points.map(([x, y]) => [x + dx, y + dy]) } };
@@ -312,7 +322,7 @@ export function useTreeEditing(host: TreeEditingHost) {
         if (moved && write(moved.template)) {
           const now = treeHolding(moved.template, ids[0]!)?.parent.get(ids[0]!);
           reveal(ids[0]!);
-          if (now !== was && now) showToast(`Moved ${ids.length === 1 ? nameOf(ids[0]!) : `${ids.length} branches`} under ${nameOf(now)} · ${undoKey} to undo`);
+          if (now !== was && now) showToast(`Moved ${ids.length === 1 ? nameOf(ids[0]!) : `${ids.length} ${treeHolding(moved.template, ids[0]!)?.style === "org" ? "people" : "branches"}`} under ${nameOf(now)} · ${undoKey} to undo`);
           return true;
         }
       }
@@ -342,7 +352,7 @@ export function useTreeEditing(host: TreeEditingHost) {
 
   /** A new tree in the middle of the view, clear of what is there, its middle open for its name. */
   const plant = useCallback(
-    (style: "mind" | "fish", items: readonly OutlineItem[], label: string | undefined, rename: boolean) => {
+    (style: TreeStyle, items: readonly OutlineItem[], label: string | undefined, rename: boolean) => {
       const { readOnly, flow, canvasRef, focusRef, setRenamingId } = hostRef.current;
       if (readOnly) return null;
       const focus = focusRef.current;
@@ -385,7 +395,7 @@ export function useTreeEditing(host: TreeEditingHost) {
       if (under) {
         const grown = addTopics(doc(), items, under, kinds());
         if (!grown || !write(grown.template, grown.nodeIds.filter((id) => grown.template.edges.some((e) => e.source === under && e.target === id)))) return false;
-        showToast(`Pasted ${grown.nodeIds.length === 1 ? nameOf(grown.nodeIds[0]!) : `${grown.nodeIds.length} topics`} under ${nameOf(under)} · ${undoKey} to undo`);
+        showToast(`Pasted ${grown.nodeIds.length === 1 ? nameOf(grown.nodeIds[0]!) : `${grown.nodeIds.length} ${treeWords(treeHolding(doc(), under)?.style ?? "mind").many}`} under ${nameOf(under)} · ${undoKey} to undo`);
         return true;
       }
       if (!items.some((item) => item.children.length)) return false;
@@ -411,6 +421,11 @@ export function useTreeEditing(host: TreeEditingHost) {
     const tree = treeHolding(doc(), id);
     if (!tree) return null;
     const root = tree.root === id;
+    if (tree.style === "org") {
+      if (side === "top") return { place: "over" };
+      if (side === "bottom" || root) return { place: "under" };
+      return { place: side === "left" ? "before" : "after" };
+    }
     if (tree.style === "fish") {
       if (root) return { place: "under", ...(side === "top" || side === "bottom" ? { to: side } : {}) };
       if (tree.parent.get(id) === tree.root) return { place: side === "left" ? "before" : side === "right" ? "after" : "under" };
@@ -434,6 +449,11 @@ export function useTreeEditing(host: TreeEditingHost) {
     (id: string): Record<QuickAddSide, string> | null => {
       const tree = treeHolding(doc(), id);
       if (!tree) return null;
+      if (tree.style === "org") {
+        const [root, column] = [tree.root === id, inColumn(tree, doc().edges, id)];
+        const beside = (place: string) => (root ? "Add somebody who reports to them" : `Add somebody ${place} them`);
+        return { top: "Put a manager over them", bottom: "Add somebody who reports to them", left: beside(column ? "above" : "before"), right: beside(column ? "below" : "after") };
+      }
       const word = tree.style === "mind" ? "topic" : tree.root === id ? "category" : "cause";
       const beside = tree.style === "fish" && tree.parent.get(id) === tree.root ? "category" : word;
       const say = (side: QuickAddSide) => {
@@ -446,7 +466,11 @@ export function useTreeEditing(host: TreeEditingHost) {
   );
   /** The side a topic's fold mark stands on, and how far it stands off. */
   const foldSide = (data: { topic?: TopicLook }): Partial<Record<QuickAddSide, number>> =>
-    data.topic?.under && data.topic.level > 0 ? { [data.topic.outward === "left" ? "left" : "right"]: FOLD_CHIP.gap + FOLD_CHIP.h } : {};
+    !data.topic?.under || !data.topic.level
+      ? {}
+      : data.topic.outward === "down"
+        ? { bottom: FOLD_CHIP.h / 2 }
+        : { [data.topic.outward === "left" ? "left" : "right"]: FOLD_CHIP.gap + FOLD_CHIP.h };
 
   return useMemo(
     () => ({
@@ -470,7 +494,7 @@ export function useTreeEditing(host: TreeEditingHost) {
       more,
       foldTo: (id: string, level: number | null) => write(foldToLevel(doc(), id, level, kinds()), [id]),
       balance: (id: string, how: "both" | "right" | "left") => write(balanceTree(doc(), id, how, kinds()), [id]),
-      restyle: (id: string, style: "mind" | "fish") => write(restyleTree(doc(), id, style, kinds()), [id], true),
+      restyle: (id: string, style: TreeStyle) => write(restyleTree(doc(), id, style, kinds()), [id], true),
       detach: (id: string) => write(detachTopic(doc(), id, kinds()), [id], true),
       lift: (id: string) => write(liftTopic(doc(), id, kinds()), treeHolding(doc(), id)?.children.get(id) ?? []),
     }),

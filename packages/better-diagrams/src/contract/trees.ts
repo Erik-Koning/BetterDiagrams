@@ -1,12 +1,15 @@
 /**
- * trees.ts — mind maps and fishbones: trees that place themselves.
+ * trees.ts — mind maps, fishbones and organisation charts: trees that place
+ * themselves.
  *
- * Both are ordinary boxes joined by ordinary lines, from what a thing is under
+ * All are ordinary boxes joined by ordinary lines, from what a thing is under
  * to the thing, so everything that reads a diagram reads them: the hierarchy
  * view, the exports, an agent. What is their own is that nobody places them.
  * A mind map's topics stand in columns out from its middle, on both sides; a
  * fishbone's categories hang on a spine that runs to the problem at its head,
- * and its causes stand along the ribs. `settleTrees` works every place, every
+ * and its causes stand along the ribs; an organisation chart's people stand in
+ * a row under who they report to, or in a column where that reads better
+ * (`layOrg`). `settleTrees` works every place, every
  * size and every line out from what is under what, each time a document is
  * read, the way a chart puts its boxes on their values (charts.ts).
  *
@@ -20,15 +23,20 @@
  * What a topic looks like comes from how deep it is (`treeLooks`): the middle
  * is solid, a main branch is a tinted box, everything under it is words on a
  * line. In a mind map each main branch has a colour of its own, which what is
- * under it takes, unless somebody gave it one. None of that is stored either.
+ * under it takes, unless somebody gave it one. A person is a card, in the
+ * colour of their team. None of that is stored either.
  */
 import { fittedBox, type FitContext } from "./fit-labels";
+import { layOrg } from "./org-layout";
+import { routeOrgLinks } from "./org-links";
 import { knownRelation, relationDressing } from "./relations";
+import { titleWidthBound } from "./text";
 import { wrappedBoxSize, type DiagramEdge, type DiagramNode, type EdgeAnchorSide } from "./schema";
 
 export const TOPIC_KIND = "mind-topic";
 export const CAUSE_KIND = "fish-cause";
-export type TreeStyle = "mind" | "fish";
+export const PERSON_KIND = "org-person";
+export type TreeStyle = "mind" | "fish" | "org";
 
 interface StyleDef {
   kind: string;
@@ -40,18 +48,19 @@ interface StyleDef {
 export const TREE_STYLES: Readonly<Record<TreeStyle, StyleDef>> = {
   mind: { kind: TOPIC_KIND, branch: "mind-branch", link: "mind-link" },
   fish: { kind: CAUSE_KIND, branch: "fish-bone", link: "fish-link" },
+  org: { kind: PERSON_KIND, branch: "org-line", link: "org-dotted" },
 };
 
-export const treeStyleOf = (kind: unknown): TreeStyle | undefined => (kind === TOPIC_KIND ? "mind" : kind === CAUSE_KIND ? "fish" : undefined);
-/** A box that is part of a mind map or a fishbone. */
+export const treeStyleOf = (kind: unknown): TreeStyle | undefined => (kind === TOPIC_KIND ? "mind" : kind === CAUSE_KIND ? "fish" : kind === PERSON_KIND ? "org" : undefined);
+/** A box that is part of a mind map, a fishbone or an organisation chart. */
 export const isTopicKind = (kind: unknown): boolean => treeStyleOf(kind) !== undefined;
 /** A line that says what is under what in one. */
-export const isBranch = (relation: string | undefined): boolean => relation === TREE_STYLES.mind.branch || relation === TREE_STYLES.fish.branch;
+export const isBranch = (relation: string | undefined): boolean => relation === TREE_STYLES.mind.branch || relation === TREE_STYLES.fish.branch || relation === TREE_STYLES.org.branch;
 
 export type TreeSide = "left" | "right" | "top" | "bottom";
 
 type NodeLike = Pick<DiagramNode, "id" | "kind" | "label" | "x" | "y" | "w" | "h"> &
-  Partial<Pick<DiagramNode, "parentId" | "zoneId" | "color" | "collapsed" | "attached" | "outside" | "fontSize" | "description" | "icon" | "wrap" | "locked">>;
+  Partial<Pick<DiagramNode, "parentId" | "zoneId" | "color" | "collapsed" | "attached" | "outside" | "fontSize" | "description" | "icon" | "wrap" | "locked" | "team">>;
 type EdgeLike = Pick<DiagramEdge, "id" | "source" | "target"> & Partial<Pick<DiagramEdge, "relation">>;
 
 export interface Tree {
@@ -63,7 +72,7 @@ export interface Tree {
   parent: Map<string, string>;
   /** The line each hangs by. */
   edge: Map<string, string>;
-  /** Which side each main branch is on. */
+  /** Which side each main branch is on. An organisation chart has none. */
   side: Map<string, TreeSide>;
 }
 
@@ -121,6 +130,20 @@ export function treesOf(nodes: readonly NodeLike[], edges: readonly EdgeLike[], 
   const written = new Map<string, string[]>();
   for (const [child, at] of parent) written.set(at, [...(written.get(at) ?? []), child]);
   const isFresh = (id: string) => !!fresh?.has(id);
+  /**
+   * People read a column at a time, from the left: in a row each is a column
+   * of one. What is nearer another's middle than half a card is in its column.
+   */
+  const inColumns = (ids: readonly string[]): Map<string, number> => {
+    const at = ids.map((id) => ({ id, x: byId.get(id)!.x + byId.get(id)!.w / 2, y: byId.get(id)!.y, w: byId.get(id)!.w }));
+    const columns: Array<typeof at> = [];
+    for (const p of [...at].sort((a, b) => a.x - b.x)) {
+      const last = columns[columns.length - 1];
+      if (last && p.x - last[0]!.x < Math.min(p.w, last[0]!.w) / 2) last.push(p);
+      else columns.push([p]);
+    }
+    return new Map(columns.flatMap((c) => c.sort((a, b) => a.y - b.y)).map((p, i) => [p.id, i]));
+  };
   /** In the order of what `along` reads of those that have a place, the rest each after the one written before it. */
   const ordered = (ids: readonly string[], along: (n: NodeLike) => number): string[] => {
     const placed = ids.filter((id) => !isFresh(id));
@@ -147,13 +170,13 @@ export function treesOf(nodes: readonly NodeLike[], edges: readonly EdgeLike[], 
       side.set(id, at);
       load.set(at, load.get(at)! + (style === "mind" ? weigh(id) : 1));
     };
-    if (!isFresh(root.id)) {
+    if (style !== "org" && !isFresh(root.id)) {
       for (const id of mains) {
         const n = byId.get(id)!;
         if (!isFresh(id)) put(id, (style === "mind" ? n.x >= root.x : n.y + n.h / 2 < root.y + root.h / 2) ? first : second);
       }
     }
-    const rest = mains.filter((id) => !side.has(id));
+    const rest = style === "org" ? [] : mains.filter((id) => !side.has(id));
     if (!side.size) {
       // A whole new tree fills its first side, then its second; a couple of branches read best on one.
       const total = style === "mind" ? mains.reduce((sum, id) => sum + weigh(id), 0) : mains.length;
@@ -172,7 +195,10 @@ export function treesOf(nodes: readonly NodeLike[], edges: readonly EdgeLike[], 
     const lay = (id: string) => {
       const own = written.get(id);
       if (!own?.length) return;
-      if (id === root.id) {
+      if (style === "org") {
+        const turn = inColumns(own.filter((c) => !isFresh(c)));
+        children.set(id, ordered(own, (n) => turn.get(n.id)!));
+      } else if (id === root.id) {
         const on = (at: TreeSide) => ordered(own.filter((c) => side.get(c) === at), style === "fish" ? across : down);
         children.set(id, [...on(first), ...on(second)]);
       } else children.set(id, ordered(own, down));
@@ -197,7 +223,7 @@ export function withBranches(template: { nodes: readonly NodeLike[]; edges: read
   return [...out];
 }
 
-/** Whether a document has a mind map or a fishbone in it. */
+/** Whether a document has a mind map, a fishbone or an organisation chart in it. */
 export const hasTrees = (nodes: ReadonlyArray<Pick<NodeLike, "kind">>): boolean => nodes.some((n) => isTopicKind(n.kind));
 
 /** What is folded away: everything under a topic that is `collapsed`. */
@@ -226,6 +252,7 @@ export const ROOT_FONT = 17;
 export const BRANCH_TINT = 0.16;
 
 export interface TopicLook {
+  style: TreeStyle;
   /** 0 the middle, 1 a main branch, 2 and on what is under those. */
   level: number;
   /** Its own colour, else the one it takes from what it is under. */
@@ -237,12 +264,40 @@ export interface TopicLook {
   /** How many are under it, folded or not: whether there is anything to fold. */
   under: number;
   /** The side what is under it stands on. */
-  outward: "left" | "right" | "both";
+  outward: "left" | "right" | "both" | "down";
 }
 
 const FISH_COLOR = "#64748b";
 /** The colour of the middle when nobody gave it one. */
-const ROOT_COLOR: Record<TreeStyle, string> = { mind: "#475569", fish: "#be123c" };
+const ROOT_COLOR: Record<TreeStyle, string> = { mind: "#475569", fish: "#be123c", org: "#475569" };
+/** What the lines of an organisation chart are drawn in: they say who reports to whom, and no more. */
+const ORG_LINE = "#64748b";
+
+/** The colour of each team in some charts, by its name, in the order they are first written. */
+export function teamColors(nodes: ReadonlyArray<{ kind?: string; team?: string }>): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const n of nodes) if (n.kind === PERSON_KIND && n.team && !out.has(n.team)) out.set(n.team, BRANCH_COLORS[out.size % BRANCH_COLORS.length]!);
+  return out;
+}
+
+/**
+ * Whether nothing in a document has been put anywhere: it is all at one spot,
+ * but for what a tree places round its own middle. Such a document is there to
+ * be laid out.
+ */
+export function placedNowhere(doc: { nodes: readonly NodeLike[]; edges: readonly EdgeLike[] }): boolean {
+  const branches = hasTrees(doc.nodes) ? new Set(treesOf(doc.nodes, doc.edges).flatMap((tree) => [...tree.parent.keys()])) : undefined;
+  const own = branches ? doc.nodes.filter((n) => !branches.has(n.id)) : doc.nodes;
+  return own.length > 1 && own.every((n) => n.x === 0 && n.y === 0);
+}
+
+/** The key to those colours: each team, and how many of `shown` are in it. The colours are the whole document's. */
+export function teamKey(nodes: ReadonlyArray<{ id: string; kind?: string; team?: string }>, shown: (id: string) => boolean): Array<{ team: string; color: string; count: number }> {
+  return [...teamColors(nodes)].flatMap(([team, color]) => {
+    const count = nodes.filter((n) => n.kind === PERSON_KIND && n.team === team && shown(n.id)).length;
+    return count ? [{ team, color, count }] : [];
+  });
+}
 
 /** What every topic of a document looks like, by id, and the colour of each branch line, by its id. */
 export function treeLooks(nodes: readonly NodeLike[], edges: readonly EdgeLike[]): { nodes: Map<string, TopicLook>; edges: Map<string, string> } {
@@ -251,25 +306,30 @@ export function treeLooks(nodes: readonly NodeLike[], edges: readonly EdgeLike[]
   const byId = new Map(nodes.map((n) => [n.id, n]));
   // A main branch's colour is by when it was written, so that moving one never recolours the rest.
   const written = new Map(edges.map((e, i) => [e.id, i]));
+  const teams = teamColors(nodes);
   for (const tree of treesOf(nodes, edges)) {
+    // People are in the colour of their team, once anybody has one; until then, of who they report to under the head.
+    const org = tree.style === "org";
+    const teamed = org && topicsOf(tree).some((id) => byId.get(id)!.team);
     const mains = [...(tree.children.get(tree.root) ?? [])].sort((a, b) => written.get(tree.edge.get(a)!)! - written.get(tree.edge.get(b)!)!);
     const turn = new Map(mains.map((id, i) => [id, BRANCH_COLORS[i % BRANCH_COLORS.length]!]));
     const walk = (id: string, level: number, taken: string, side: TreeSide | undefined, away: boolean): number => {
       const node = byId.get(id)!;
-      const color = node.color ?? (level === 1 && tree.style === "mind" ? turn.get(id)! : taken);
+      const color = node.color ?? (teamed ? (teams.get(node.team ?? "") ?? taken) : level === 1 && tree.style !== "fish" && (!org || tree.children.get(id)?.length) ? turn.get(id)! : taken);
       const line = tree.edge.get(id);
-      if (line) out.edges.set(line, tree.style === "mind" ? color : FISH_COLOR);
+      if (line) out.edges.set(line, tree.style === "mind" ? color : org ? ORG_LINE : FISH_COLOR);
       const children = tree.children.get(id) ?? [];
       const hidden = away || !!node.collapsed;
-      const next = level === 0 ? (tree.style === "mind" ? color : FISH_COLOR) : color;
+      const next = level === 0 ? (tree.style === "fish" ? FISH_COLOR : color) : color;
       const under = children.reduce((sum, c) => sum + 1 + walk(c, level + 1, next, side ?? tree.side.get(c), hidden), 0);
       out.nodes.set(id, {
+        style: tree.style,
         level,
         color,
-        align: level < 2 ? "center" : tree.style === "fish" || side === "left" ? "right" : "left",
+        align: org || level < 2 ? "center" : tree.style === "fish" || side === "left" ? "right" : "left",
         folded: node.collapsed ? under : 0,
         under,
-        outward: level === 0 && tree.style === "mind" ? "both" : tree.style === "fish" || side === "left" ? "left" : "right",
+        outward: org ? "down" : level === 0 && tree.style === "mind" ? "both" : tree.style === "fish" || side === "left" ? "left" : "right",
       });
       return under;
     };
@@ -316,8 +376,31 @@ export function topicBox(node: DiagramNode, level: number): Pick<DiagramNode, "w
   return { w: told.w, h: even(told.h), wrap: true };
 }
 
-/** The size a topic's name is set at: its own, else its level's. */
-export const topicFont = (node: Partial<Pick<DiagramNode, "fontSize">>, level: number): number => (level === 0 && (!node.fontSize || node.fontSize === 13) ? ROOT_FONT : (node.fontSize ?? 13));
+/** The size a topic's name is set at: its own, else its level's. A person at the top is named as everybody is. */
+export const topicFont = (node: Partial<Pick<DiagramNode, "fontSize" | "kind">>, level: number): number =>
+  level === 0 && node.kind !== PERSON_KIND && (!node.fontSize || node.fontSize === 13) ? ROOT_FONT : (node.fontSize ?? 13);
+
+/** How wide a person's card is, at the least and the most: everybody's in one chart are as wide as the longest name or job needs. */
+const PERSON_WIDTH = { least: 136, most: 204 } as const;
+const PERSON_HEIGHT = 48;
+const JOB_FONT = 11;
+
+/** The width of every card in an organisation chart. */
+export function personWidth(people: readonly DiagramNode[]): number {
+  const need = people.map((n) => {
+    const chip = n.icon && n.icon !== "none" ? 38 : 0;
+    return Math.max(titleWidthBound(n.label, topicFont(n, 1)), n.description ? titleWidthBound(n.description, JOB_FONT) : 0) + 28 + chip;
+  });
+  return 2 * Math.ceil(Math.min(PERSON_WIDTH.most, Math.max(PERSON_WIDTH.least, ...need)) / 2);
+}
+
+/** A person's card, as wide as the rest: the name, and the job under it. */
+export function personBox(node: DiagramNode, w: number): Pick<DiagramNode, "w" | "h" | "wrap"> {
+  const { wrap: _wrap, ...free } = node;
+  const hasIcon = !!node.icon && node.icon !== "none";
+  const told = context.wrapped({ ...free, wrap: true, x: 0, y: 0, w, h: 34, fontSize: topicFont(node, 1) }, { x: 0, y: 0, w, h: 34 }, hasIcon, "card");
+  return { w, h: 2 * Math.ceil(Math.max(PERSON_HEIGHT, told.h) / 2), wrap: true };
+}
 
 /** The size of the mark that says how many are folded away, and how far out from the topic it stands. */
 export const FOLD_CHIP = { h: 16, gap: 4 } as const;
@@ -327,34 +410,35 @@ export const FOLD_CHIP = { h: 16, gap: 4 } as const;
  * a background, a colour, which way its words run. What somebody gave it
  * itself still wins. The canvas and every picture draw this.
  */
-export function topicStyle<N extends Partial<Pick<DiagramNode, "color" | "fillColor" | "opacity" | "textAlign" | "fontSize">>>(node: N, look: TopicLook): N {
+export function topicStyle<N extends Partial<Pick<DiagramNode, "kind" | "color" | "fillColor" | "opacity" | "textAlign" | "fontSize">>>(node: N, look: TopicLook): N {
+  const card = look.style === "org";
   return {
     ...node,
     color: look.color,
-    ...(node.fillColor || look.level > 1 ? {} : look.level === 0 ? { fillColor: look.color } : { fillColor: look.color, opacity: BRANCH_TINT }),
+    ...(node.fillColor || (look.level > 1 && !card) ? {} : look.level === 0 && !card ? { fillColor: look.color } : { fillColor: look.color, opacity: BRANCH_TINT }),
     textAlign: node.textAlign ?? look.align,
     fontSize: topicFont(node, look.level),
   };
 }
 
 /** Whether a topic is only its words, with no box drawn round them. */
-export const wordsOnly = (node: Partial<Pick<DiagramNode, "fillColor">>, look: TopicLook): boolean => look.level > 1 && !node.fillColor;
+export const wordsOnly = (node: Partial<Pick<DiagramNode, "fillColor">>, look: TopicLook): boolean => look.level > 1 && look.style !== "org" && !node.fillColor;
 
 // ─── Where everything stands ─────────────────────────────────────────────────
 
-interface Size {
+export interface Size {
   w: number;
   h: number;
 }
-interface Spot {
+export interface Spot {
   x: number;
   y: number;
 }
-interface Laid {
+export interface Laid {
   /** The top left corner of each box, on the canvas the tree is on. */
   places: Map<string, Spot>;
   /** How each line runs, by the id of the box it goes to. */
-  lines: Map<string, { start: EdgeAnchorSide; end: EdgeAnchorSide; points?: Array<[number, number]> }>;
+  lines: Map<string, { start: EdgeAnchorSide; /** How far along that side, when not its middle. */ from?: number; end: EdgeAnchorSide; points?: Array<[number, number]> }>;
 }
 
 /** Between a topic and those under it. */
@@ -503,7 +587,7 @@ const FRAME_HEADER = 48;
 const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
 /**
- * Put every topic of every mind map and fishbone where it belongs, in a box
+ * Put every topic of every mind map, fishbone and organisation chart where it belongs, in a box
  * the size of its words, and run every branch the way its notation does. The
  * middle stays where it is. A line that says nothing of itself is a branch
  * where it can be one, and otherwise a link between two topics. The same
@@ -555,11 +639,12 @@ export function settleTrees<N extends DiagramNode>(nodes: readonly N[], edges: r
   }
   for (const tree of trees) {
     const home = at.get(tree.root)!;
+    const wide = tree.style === "org" ? personWidth(topicsOf(tree).map((id) => at.get(id)!)) : 0;
     for (const id of topicsOf(tree)) {
       const n = at.get(id)!;
       const { wrap: _wrap, ...bare } = n;
       const next = {
-        ...(n.locked ? n : { ...bare, ...topicBox(n, topicLevel(tree, id)) }),
+        ...(n.locked ? n : { ...bare, ...(wide ? personBox(n, wide) : topicBox(n, topicLevel(tree, id))) }),
         // A topic is on the canvas its middle is on.
         ...((n.parentId ?? null) !== (home.parentId ?? null) && !inside(tree.root, id) ? { parentId: home.parentId ?? null } : {}),
       } as N;
@@ -568,7 +653,7 @@ export function settleTrees<N extends DiagramNode>(nodes: readonly N[], edges: r
     const root = at.get(tree.root)!;
     const size = (id: string) => at.get(id)!;
     const shut = (id: string) => !!at.get(id)!.collapsed;
-    const laid = (tree.style === "mind" ? layMind : layFish)(tree, root, size, shut);
+    const laid = (tree.style === "mind" ? layMind : tree.style === "fish" ? layFish : layOrg)(tree, root, size, shut);
     // In a frame it stands clear of the frame's edge and name, and the frame holds it.
     const shown = topicsOf({ root: tree.root, children: new Map([...tree.children].filter(([id]) => !shut(id))) });
     const reach = (of: (id: string) => number, most: (...v: number[]) => number) => most(...shown.map(of));
@@ -600,14 +685,15 @@ export function settleTrees<N extends DiagramNode>(nodes: readonly N[], edges: r
       const points = line.points?.map(([x, y]): [number, number] => [Math.round(x + dx + from.x), Math.round(y + dy + from.y)]);
       const next: DiagramEdge = {
         ...rest,
-        ...(tree.style === "fish" ? { routing: "straight" as const } : e.routing ? { routing: e.routing } : {}),
-        start: { side: line.start, auto: true },
+        ...(tree.style === "fish" ? { routing: "straight" as const } : tree.style === "org" ? { routing: "orthogonal" as const } : e.routing ? { routing: e.routing } : {}),
+        start: { side: line.start, ...(line.from === undefined ? {} : { t: line.from }), auto: true },
         end: { side: line.end, auto: true },
         ...(points ? { points } : {}),
       };
       lines.set(e.id, next);
     }
   }
+  dottedLines(trees.filter((t) => t.style === "org"), at, lines, origin);
   const settled = <T extends { id: string }>(was: readonly T[], now: Map<string, T>): T[] => {
     let changed = false;
     const out = was.map((v) => {
@@ -619,6 +705,34 @@ export function settleTrees<N extends DiagramNode>(nodes: readonly N[], edges: r
     return changed ? out : (was as T[]);
   };
   return { nodes: settled(nodes, at as Map<string, N>), edges: settled(edges, lines) };
+}
+
+/** Run the dashed lines of organisation charts round everybody in them, except one whose way somebody chose. */
+function dottedLines<N extends DiagramNode>(charts: readonly Tree[], at: ReadonlyMap<string, N>, lines: Map<string, DiagramEdge>, origin: (id: string) => Spot): void {
+  const links = [...lines.values()].filter((e) => e.relation === TREE_STYLES.org.link && (e.routing ?? "orthogonal") === "orthogonal" && [e.start, e.end].every((a) => !a || a.auto));
+  if (!charts.length || !links.length) return;
+  const cards = new Map<string, Spot & Size>();
+  const drawn: Array<Array<[number, number]>> = [];
+  for (const tree of charts) {
+    const home = origin(tree.root);
+    const shown = topicsOf({ root: tree.root, children: new Map([...tree.children].filter(([id]) => !at.get(id)!.collapsed)) });
+    for (const id of shown) {
+      const n = at.get(id)!;
+      cards.set(id, { x: n.x + home.x, y: n.y + home.y, w: n.w, h: n.h });
+      const line = lines.get(tree.edge.get(id) ?? "");
+      const boss = cards.get(tree.parent.get(id) ?? "");
+      if (!line || !boss) continue;
+      const own = cards.get(id)!;
+      const end: [number, number] = line.end?.side === "top" ? [own.x + own.w / 2, own.y] : [line.end?.side === "right" ? own.x + own.w : own.x, own.y + own.h / 2];
+      drawn.push([[boss.x + boss.w * (line.start?.t ?? 0.5), boss.y + boss.h], ...(line.points ?? []), end]);
+    }
+  }
+  const routes = routeOrgLinks(links, cards, drawn);
+  for (const e of links) {
+    const { points: _points, start: _start, end: _end, routing: _routing, ...rest } = e;
+    const way = routes.get(e.id);
+    lines.set(e.id, way ? { ...rest, routing: "orthogonal", start: { side: way.start, auto: true }, end: { side: way.end, auto: true }, ...(way.points.length ? { points: way.points } : {}) } : rest);
+  }
 }
 
 /** A document with every tree in it put in order: see `settleTrees`. The same one when nothing changes. */

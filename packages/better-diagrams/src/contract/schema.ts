@@ -1316,6 +1316,7 @@ const CENTRED_KINDS: ReadonlySet<string> = /* @__PURE__ */ (() => new Set([
   "subprocess",
   "document",
   "state",
+  "org-person",
   ...METHOD_CENTRED_KINDS,
 ]))();
 

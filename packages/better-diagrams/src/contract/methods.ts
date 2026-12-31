@@ -45,6 +45,7 @@ export const METHOD_PACK_IDS = [
   "chart",
   "mind-map",
   "fishbone",
+  "org-chart",
 ] as const;
 export type MethodPackId = (typeof METHOD_PACK_IDS)[number];
 
@@ -363,7 +364,7 @@ const packs: Record<MethodPackId, MethodPack> = /* @__PURE__ */ (() => ({
     ],
     guide: [
       'CLASS DIAGRAM: "uml-class" and "uml-interface" nodes, attributes and operations as "fields" with their visibility in the name ("+ email", "- hash()") and the type in "type", attributes first and operations after them; multiplicities go in "startLabel" and "endLabel" of the line.',
-      'USE CASES: an "actor" for each role, the use cases as "uml-usecase" inside a "group" named for the system, plain edges (direction "none") from an actor to what they do.',
+      'USE CASES: an "actor" for each role, the use cases as "uml-usecase" inside a "group" named for the system, plain edges (direction "none") from an actor to what they do, and from a use case to whoever it calls on: the first stand left of the system, the second right.',
       'COMPONENT and DEPLOYMENT: draw a node open ("uml-node-frame") with its artifacts and components inside, a component open with the parts it is made of; join them with "uml-dependency", or with a plain edge naming the protocol. A provided interface is an edge end with "endHead":"circle"; a "uml-port" sits on the edge of the box it belongs to ("attached":{"to":"<id>","side":"left"}).',
       'A UML STATE MACHINE or ACTIVITY uses the built-in kinds ("state", "start", "end", "process", "decision", "parallel"); a UML SEQUENCE diagram is the sequence document, not this one.',
     ],
@@ -678,6 +679,27 @@ const packs: Record<MethodPackId, MethodPack> = /* @__PURE__ */ (() => ({
       "Usual categories: People, Process, Equipment, Materials, Measurement, Environment for making things; People, Policy, Process, Place for a service. Use the subject's own where they fit better. A cause is three to six words, and says what is wrong, not what to do.",
     ],
   },
+  "org-chart": {
+    id: "org-chart",
+    label: "Organisation chart",
+    names: ["organisation chart", "organization chart", "org chart", "orgchart", "organigram", "organogram", "reporting lines", "reporting structure", "team structure", "who reports to whom"],
+    prefix: "org-",
+    color: "#475569",
+    loose: true,
+    kinds: [
+      { id: "org-person", label: "Person", hint: "somebody in an organisation, or a post nobody is in yet", accent: "#64748b", quiet: true, size: { w: 160, h: 48 } },
+    ],
+    relations: [
+      { id: "org-line", label: "Manages", description: "from a manager to somebody who reports to them", style: "solid", color: "slate", direction: "none", routing: "orthogonal" },
+      { id: "org-dotted", label: "Also manages", description: "from a second manager to somebody who also answers to them (a dotted line)", style: "dashed", color: "slate" },
+    ],
+    guide: [
+      'An organisation chart is "org-person" nodes, each with an edge from who they report to ("relation":"org-line"). Everybody has at most one; the head of the chart has none. A second manager is an "org-dotted" edge from that manager.',
+      'Name in "label", job title in "description", department in "team" (people are coloured by it once anybody has one). A post nobody is in: "label":"Vacant" and "status":"planned", drawn dashed.',
+      "NEVER give a person x, y, w or h: the chart lays itself out, in rows, columns or lists by how many there are. People stand in the order their edges are written.",
+      '"collapsed":true folds away everybody under a person.',
+    ],
+  },
 }))();
 
 // Every table made from the packs is marked pure, so that a bundle that never
@@ -929,7 +951,7 @@ export const METHODS: readonly MethodDef[] = [
   { id: "event-storming", name: "Event storming", family: "domain", pack: "event-storming", use: "What happens in a domain, found out together", how: "`es-*` sticky notes in time order; a `group` per phase or context", example: "methods/event-storming" },
   { id: "domain-storytelling", name: "Domain storytelling", family: "domain", use: "A domain, as its people tell it", how: "`actor` and `icon` nodes, and lines numbered with `seq`" },
   { id: "archimate", name: "ArchiMate 3.2 and 4", family: "enterprise", pack: "archimate", use: "Motivation, strategy, business, applications and technology in one model", how: "`archimate-*` kinds, junctions and the eleven relationships; an element round its parts with `-frame` after its kind", example: "methods/archimate-layers", gap: "Which relationship may join which elements isn't checked, and there is no Open Exchange file" },
-  { id: "capability-map", name: "Capability map, organisation chart", family: "enterprise", use: "What an organisation can do, or who reports to whom", how: "Nested boxes in the hierarchy view, or the tree layout" },
+  { id: "capability-map", name: "Capability map", family: "enterprise", use: "What an organisation can do", how: "Nested boxes in the hierarchy view, or the tree layout" },
   { id: "views", name: "4+1 views, arc42", family: "enterprise", use: "One architecture described for several readers", how: "A document for each view: a context diagram, a component diagram, a sequence, a deployment", gap: "The views are separate documents; arc42's text belongs in your docs" },
   { id: "sysml", name: "SysML requirement diagram", family: "systems", pack: "sysml", use: "Hardware and software as one system, traced to its requirements", how: "`sysml-*` kinds; satisfy, verify, derive, refine, trace", example: "methods/sysml-requirements", gap: "The diagrams, not the SysML 2 language: no textual notation" },
   { id: "sysml-blocks", name: "SysML block diagrams", family: "systems", pack: "sysml", use: "What a system is made of, and what passes between its parts", how: "`sysml-block`, its parts inside a `sysml-block-frame`, `sysml-port` on its edge, `sysml-connector` between ports", example: "methods/sysml-internal-block", gap: "No parametric diagrams" },
@@ -943,6 +965,7 @@ export const METHODS: readonly MethodDef[] = [
   { id: "journey-map", name: "Customer journey map", family: "strategy", pack: "chart", use: "What somebody does, thinks and feels at each stage", how: "A `chart` with a column for each stage and a row for each question; `chart-note` in the cells, and a curve through the feelings", example: "methods/journey-map" },
   { id: "service-blueprint", name: "Service blueprint", family: "strategy", pack: "chart", use: "What a service shows its customer, and what has to happen behind it", how: "A `chart` with a column for each step and rows parted by the lines of interaction and visibility; `chart-note` in the cells, joined by lines", example: "methods/service-blueprint" },
   { id: "mind-map", name: "Mind map", family: "strategy", pack: "mind-map", use: "What belongs to one subject, branch by branch", how: "`mind-topic`; the map lays itself out, a colour to each main branch", example: "methods/mind-map" },
+  { id: "org-chart", name: "Organisation chart", family: "strategy", pack: "org-chart", use: "Who reports to whom, by team, with the posts still to fill", how: "`org-person` joined by `org-line`, `org-dotted` for a second manager; lays itself out, from a list, a CSV of people or by hand", example: "methods/org-chart" },
   { id: "team-topologies", name: "Team Topologies", family: "strategy", pack: "team-topologies", use: "Which kind each team is, and how they work together", how: "`tt-*` kinds and the three interaction modes", example: "methods/team-topologies" },
   { id: "opportunity-tree", name: "Opportunity solution tree, impact map, OKR tree", family: "strategy", pack: "discovery", use: "How the things a team builds serve an outcome", how: "`ost-*` kinds and the tree layout", example: "methods/opportunity-tree" },
   { id: "task-graph", name: "Task graph (PERT, critical path)", family: "delivery", use: "What has to be done before what", how: "`task` and `milestone`; the critical path, by dates or by points, is lit", example: "task-flow", gap: "No resource levelling: who is free doesn't move a date" },

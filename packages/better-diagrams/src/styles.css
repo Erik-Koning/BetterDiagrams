@@ -1973,6 +1973,11 @@ input.as-node__captiontext {
   font-weight: 500;
 }
 
+/* Its words stand in the middle of it, however large it was made. */
+.as-root .as-node--topic.as-node--wrap {
+  align-content: center;
+}
+
 /* A short word makes a small box, and a longer one still has to be typed in it. */
 .as-node--topic .as-inline-name {
   position: relative;
@@ -2016,6 +2021,13 @@ input.as-node__captiontext {
 
 .as-node__fold--left {
   right: calc(100% + 4px);
+}
+
+/* Who reports to somebody hangs from under them, so the mark sits on that edge. */
+.as-node__fold--down {
+  top: 100%;
+  left: 50%;
+  transform: translate(-50%, -50%);
 }
 
 .as-node__fold--shut,
