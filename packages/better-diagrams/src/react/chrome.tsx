@@ -1118,6 +1118,7 @@ export const SHORTCUT_GROUPS: Record<"architecture" | "sequence", ReadonlyArray<
         ["N", "Participant"],
         ["A", "Actor"],
         ["M", "Message"],
+        ["R", "Reference to another sequence"],
         ["T", "Note"],
       ],
     },

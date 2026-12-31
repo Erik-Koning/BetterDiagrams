@@ -1,0 +1,10 @@
+@startwbs
+* Move office
+** Find a place
+***< Ask three agents
+***> Visit
+**(pack) Pack
+***_ Label boxes
+**(go) Move
+pack ..> go
+@endwbs

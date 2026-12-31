@@ -1,0 +1,17 @@
+@startmindmap
+<style>
+mindmapDiagram {
+  .green { BackgroundColor lightgreen }
+}
+</style>
+title Open day
++ Open day
+++ **People**
++++ Who greets
++++_ Who shows round
+++[#Orange] Rooms
+-- Food <<green>>
+--- <&check> Cakes
+--:Drinks
+hot and cold;
+@endmindmap

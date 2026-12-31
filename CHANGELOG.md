@@ -7,6 +7,15 @@ All notable changes to `@mosphere/better-diagrams`. The public API is pinned in
 
 ### Added
 
+- **Sequence diagrams: made and ended on the way, and told elsewhere.** `from` and `to` on a participant name the
+  messages that make and end it: its box stands level with the first, and its lifeline stops at a cross at the last.
+  A message with `style: "ref"` is a box across lifelines that names another sequence, and opens it with
+  `url: "file:Name"`. `critical` frames. Several messages or participants are edited at once. Two new checks: a message
+  to somebody who isn't there yet, or any more, and a reference with no name. All of it goes to Mermaid, PlantUML,
+  PowerPoint and pictures, and comes back from the first two.
+- **PlantUML by type.** `renderTemplateToPlantUml`, and every PlantUML export, writes the diagram it is given: classes,
+  entities, states, use cases, components, deployments, a mind map, a WBS for an organisation chart. A system is still
+  C4 (`renderTemplateToC4Puml` is unchanged). All of these are read back, and so is PlantUML written by hand.
 - **A document keeps kinds and icons the editor doesn't have.** One drawn with another app's own kinds opens, is
   edited and is saved with all of them. Such a box is a plain card with its kind's name, or a frame when the
   document uses it as one, in the editor and in every export. Checks list the words, and offer the right spelling

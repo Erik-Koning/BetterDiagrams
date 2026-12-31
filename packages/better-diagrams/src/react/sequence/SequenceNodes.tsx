@@ -156,7 +156,7 @@ function DraftMessage({ x1, y, x2 }: { x1: number; y: number; x2: number }) {
 // ─── Participant ─────────────────────────────────────────────────────────────
 
 export type ParticipantNodeType = Node<
-  { participant: SeqParticipant; order: number; diagramHeight: number },
+  { participant: SeqParticipant; order: number; lifeEnd: number },
   "participant"
 >;
 
@@ -165,6 +165,7 @@ export const ParticipantNode = memo(function ParticipantNode({
   data,
   selected,
   positionAbsoluteX,
+  positionAbsoluteY,
 }: NodeProps<ParticipantNodeType>) {
   const { readOnly, commitSpanGeometry, renamingId, setRenamingId, renameTo, drawMessage } = useSequence();
   const { setEdges, setNodes, screenToFlowPosition } = useReactFlow();
@@ -211,7 +212,7 @@ export const ParticipantNode = memo(function ParticipantNode({
               {
                 id: barId,
                 type: "activation" as const,
-                position: { x: (HEADER_W - BAR_W) / 2, y: startY },
+                position: { x: (HEADER_W - BAR_W) / 2, y: startY - positionAbsoluteY },
                 width: BAR_W,
                 height: MIN_BAR_H,
                 style: { width: BAR_W, height: MIN_BAR_H },
@@ -223,7 +224,7 @@ export const ParticipantNode = memo(function ParticipantNode({
               },
             ]);
           }
-          const top = Math.min(startY, y);
+          const top = Math.min(startY, y) - positionAbsoluteY;
           const height = Math.max(MIN_BAR_H, Math.abs(y - startY));
           setNodes((nodes) =>
             nodes.map((n) =>
@@ -246,7 +247,7 @@ export const ParticipantNode = memo(function ParticipantNode({
         },
       });
     },
-    [readOnly, id, setNodes, setEdges, screenToFlowPosition, commitSpanGeometry, drawMessage],
+    [readOnly, id, positionAbsoluteY, setNodes, setEdges, screenToFlowPosition, commitSpanGeometry, drawMessage],
   );
 
   const renaming = renamingId === id && !readOnly;
@@ -302,7 +303,7 @@ export const ParticipantNode = memo(function ParticipantNode({
       {/* The lifeline: a dashed spine plus a narrow interactive strip. */}
       <div
         className="as-seq-lifeline"
-        style={{ top: HEADER_H, height: Math.max(0, data.diagramHeight - HEADER_H) }}
+        style={{ top: HEADER_H, height: Math.max(0, data.lifeEnd - positionAbsoluteY - HEADER_H) }}
       >
         <div className="as-seq-lifeline__line" aria-hidden="true" />
         {!readOnly ? (
@@ -315,9 +316,8 @@ export const ParticipantNode = memo(function ParticipantNode({
       </div>
 
       {/* The message being drawn: from this lifeline at the pressed row to the
-          pointer. Node-relative, and the column sits at y = 0, so a flow y is
-          its own top. */}
-      {draft ? <DraftMessage x1={HEADER_W / 2} y={draft.y} x2={draft.x - positionAbsoluteX} /> : null}
+          pointer. Node-relative. */}
+      {draft ? <DraftMessage x1={HEADER_W / 2} y={draft.y - positionAbsoluteY} x2={draft.x - positionAbsoluteX} /> : null}
     </>
   );
 });
@@ -361,7 +361,7 @@ export const ActivationBarNode = memo(function ActivationBarNode({
         },
         along: (y) => {
           // Only up and down its own lifeline, and never above the headers.
-          const top = Math.max(HEADER_H + 8, startTop + (y - pressY));
+          const top = Math.max(HEADER_H, startTop + (y - pressY));
           setNodes((nodes) =>
             nodes.map((n) => (n.id === id ? { ...n, position: { x: (HEADER_W - BAR_W) / 2, y: top } } : n)),
           );
@@ -403,9 +403,18 @@ export const ActivationBarNode = memo(function ActivationBarNode({
 // ─── Fragment frame ──────────────────────────────────────────────────────────
 
 export type FragmentNodeType = Node<
-  { fragment: SeqFragment; elseOffsets: Array<{ label: string; at: string; dy: number }> },
+  {
+    fragment: SeqFragment;
+    elseOffsets: Array<{ label: string; at: string; dy: number }>;
+    /** The boxes of participants made inside it, from its corner. */
+    inside?: Array<{ x: number; y: number; w: number; h: number }>;
+  },
   "fragment"
 >;
+
+/** Everything but these boxes, as a clip. */
+const around = (boxes: ReadonlyArray<{ x: number; y: number; w: number; h: number }>): string =>
+  `path(evenodd, "M -1 -1 H 100000 V 100000 H -1 Z ${boxes.map(({ x, y, w, h }) => `M ${x} ${y} h ${w} v ${h} h ${-w} Z`).join(" ")}")`;
 
 export const FragmentNode = memo(function FragmentNode({
   id,
@@ -509,7 +518,9 @@ export const FragmentNode = memo(function FragmentNode({
           />
         </>
       ) : null}
-      <div className={`as-seq-frag nokey${selected ? " as-seq-frag--selected" : ""}`}>
+      <div className={`as-seq-frag nokey${selected ? " as-seq-frag--selected" : ""}${data.inside ? " as-seq-frag--holed" : ""}`}>
+        {/* Its wash lies over the lifelines and bars in it, and not over a box made there. */}
+        {data.inside ? <div className="as-seq-frag__wash" style={{ clipPath: around(data.inside) }} aria-hidden="true" /> : null}
         <div
           className="as-seq-frag__head"
           onDoubleClick={readOnly ? undefined : () => setRenamingId(id)}

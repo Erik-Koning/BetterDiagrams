@@ -125,11 +125,11 @@ each. **Not covered** says where a notation goes further than this package does.
 | **C4 system landscape** | Every system in an organisation, and who uses them | A context diagram with several `system` nodes, framed by `group` |  |
 | **C4 dynamic diagram** | Which parts work together, in what order, for one feature | Numbered lines (`seq`) and named `paths` |  |
 | **Deployment and cloud architecture** | What runs where | Zones, provider switching and the AWS, Azure and GCP packs · [example](templates/examples/multi-cloud-deployment.json) |  |
-| **UML sequence diagram** | Who calls whom, and when | The sequence editor: lifelines, activations, alt, opt, loop, par and break frames · [example](templates/examples/order-flow.json) | Not every UML fragment: no `critical`, `neg` or `ref` |
+| **UML sequence diagram** | Who calls whom, and when | The sequence editor: lifelines, participants made and ended on the way, activations, references to other sequences, and alt, opt, loop, par, break and critical frames · [example](templates/examples/methods/uml-sequence.json) | The rarer fragments (`neg`, `strict`, `ignore` and the like) |
 | **UML class and object diagrams** | Types, what they hold and how they relate | `uml-class`, `uml-interface`; an operation is a field whose name ends in brackets · [example](templates/examples/methods/uml-class.json) |  |
 | **UML use case diagram** | What a system does, and for whom | `uml-usecase` and `actor`; a `group` for the system's boundary · [example](templates/examples/methods/uml-use-cases.json) |  |
 | **UML component, package and deployment diagrams** | How a system is divided up, and where each part of it runs | `uml-component`, `uml-package`, `uml-node`, `uml-artifact`, each drawn open with `-frame` after its kind; `uml-port` on an edge · [example](templates/examples/methods/uml-deployment.json) |  |
-| **State machines (UML, Harel)** | The states a thing can be in, and what moves it | `state`, `start`, `end`; a state's own machine is one drill in · [example](templates/examples/state-machine-turnstile.json) | No orthogonal regions or history states |
+| **State machines (UML, Harel)** | The states a thing can be in, and what moves it | `state`, `start`, `end`; a state's own machine is one drill in · [example](templates/examples/state-machine-turnstile.json) | Side-by-side regions are plain `group`s inside a `state-frame`, and a history state is a `state` named H |
 | **AI agent architecture** | How agents, tools, memory, guardrails and people fit together | `ai-*` kinds beside the language-model kinds. There is no standard notation for this yet: the pack follows the workflow patterns practitioners name · [example](templates/examples/methods/ai-agents.json) |  |
 
 #### Process and function
@@ -2820,7 +2820,7 @@ A diagram that is already in another format opens as one of ours, laid out and e
 | Format | Files | What is read |
 |---|---|---|
 | **Mermaid** | `.mmd`, `.mermaid` | flow chart, sequence, class, entity–relationship, state, Gantt, mind map, quadrant, user journey, architecture, C4 and Wardley |
-| **PlantUML** | `.puml`, `.plantuml`, `.iuml`, `.pu` | C4-PlantUML, and sequence diagrams |
+| **PlantUML** | `.puml`, `.plantuml`, `.iuml`, `.pu` | Sequence, class, entity, state, use case, component and deployment diagrams, mind maps, work breakdowns, and C4-PlantUML. Activity diagrams and Gantt charts aren't read |
 | **BPMN 2.0** | `.bpmn`, `.bpmn2` | pools, lanes, every element of the [method pack](#method-packs), and where they stand |
 | **DBML** | `.dbml` | tables, keys, enums, groups, notes and references |
 | **Prisma** | `.prisma` | models, enums and relations |
@@ -2849,7 +2849,7 @@ comments (`%% data of orders: owner=Sales`), and BPMN in elements of its own; ot
 ## Exports
 
 PNG, PDF, SVG, PowerPoint, template JSON, Content/Layout JSON (the split — see above), React
-Flow JSON, Mermaid, C4-PlantUML, BPMN 2.0, SQL and DBML ship built in. The
+Flow JSON, Mermaid, PlantUML, BPMN 2.0, SQL and DBML ship built in. The
 image formats render from one emitter: `emitTemplate(template, registry, palette, { mode })`
 produces a backend-neutral command list that `renderTemplateToCanvas` and `renderTemplateToSvg`
 both replay — through the **same** edge geometry the screen uses — so PNG, PDF, and SVG can never
@@ -2864,7 +2864,7 @@ derived from the active `theme`, so a light-mode app exports light images automa
 |---|---|---|
 | `mermaid` | `.mmd` | the Mermaid type that fits: `flowchart`, `sequenceDiagram`, `classDiagram`, `erDiagram`, `stateDiagram-v2`, `gantt`, `mindmap`, `quadrantChart`, `journey`, `wardley-beta` or `ishikawa-beta` |
 | `markdown` | `.md` | a page with a diagram for each level, and what each box is |
-| `plantuml` | `.puml` | C4-PlantUML, or a sequence |
+| `plantuml` | `.puml` | The diagram that suits it: classes, entities, states, use cases, components, `@startmindmap`, `@startwbs` for an organisation chart, a sequence. A system, and anything else, is C4-PlantUML |
 | `bpmn` | `.bpmn` | BPMN 2.0 with its layout, for a modeller or an engine's editor |
 | `sql`, `dbml` | `.sql`, `.dbml` | a data model's tables and keys; SQL as PostgreSQL takes it |
 | `dictionary-md`, `dictionary-csv` | `.md`, `.csv` | every table and field |
@@ -3113,7 +3113,7 @@ The schema and editor cover C4's notational essentials:
 | **Row tags** | `field.tags`: free labels on a row, each an uppercase badge after the name (`ro` → RO, `pii` → PII) in the canvas and image exports, in the Mermaid ER comment, and a Tags column in the field grid. Two are known everywhere: `ro` (not writeable) and `hidden` (not readable by the reading principal — the row dims instead of badging). Edited per row in the inspector, comma-separated; the folder importer sets `ro` from `updateable: false`, `hidden` from `visible: false`, and copies a field's own `tags` |
 | **Junction tables** | Arrange ▸ Collapse junction tables: a table keyed by two foreign keys becomes one `*`–`*` line named after it, its other rows noted on the line; `junctionTables` / `collapseJunctions` in the contract |
 | **Title block** | `meta.title` stamps exported images |
-| **C4-PlantUML export** | `Person`/`ContainerDb`/`ContainerQueue`/`System_Ext`/`Container`, `Container_Boundary` for groups, `Deployment_Node` for zones, `Rel`/`BiRel` with tech |
+| **PlantUML export** | Classes, entities, states, use cases, components, mind maps and organisation charts as PlantUML's own; a system as C4: `Person`/`ContainerDb`/`ContainerQueue`/`System_Ext`/`Container`, `Container_Boundary` for groups, `Deployment_Node` for zones, `Rel`/`BiRel` with tech |
 
 Zone **Supports** is editable in place: chips toggle registered providers, the free-text input
 adds any provider by name (neutral colour until the host registers it), and custom entries can
@@ -3694,10 +3694,11 @@ save, theming, version tag) but sequence-style:
 
 | Element | Schema | On canvas |
 |---|---|---|
-| Participants | `participants[]` — `kind` (actor/service/database/queue/external), `team`, `status` | Header row; drag a header past the halfway point to reorder columns, or `⌥←`/`⌥→`; double-click to rename |
+| Participants | `participants[]` — `kind` (actor/service/database/queue/external), `team`, `status`; `from` and `to` name the messages that make and end one that isn't there throughout | Header row; drag a header past the halfway point to reorder columns, or `⌥←`/`⌥→`; double-click to rename. Right-click a message to **make** or **end** its participant there, or choose the messages in the inspector: the box stands level with the first, and the lifeline stops at a cross at the last |
 | Messages | `messages[]` — `style` (sync/async/reply), `tech`, self-messages (`from === to`), lost/found (`null` endpoint, pick "(the environment)" as an end) | Horizontal arrows. **Drag across from one lifeline (or a bar on it) to another to draw one**, put in at the moment pressed; click the label to select, **drag it up/down to reorder time** (or `⌥↑`/`⌥↓`), double-click to rename. A picked arrow has a grip at each end: **drag one onto another lifeline to re-point it** (onto its own other end's lifeline, it calls itself) |
+| References | a message with `style: "ref"` — `label` names another sequence, `url` opens it (`file:Name`) | A box across the lifelines from `from` to `to`, not an arrow. `R`, Insert, or the right-click menu; its ends drag to other lifelines, and its ↗ goes to the diagram it names |
 | Activation bars | `activations[]` — anchored to message ids | **Press-drag down a lifeline to add one** (a click selects the column instead), drag it up or down to other rows, resize its ends, Delete to remove; drawn across, it starts a message |
-| Fragments | `fragments[]` — loop/alt/opt/par/break with else branches | Frames with operator tabs; wrap the selected messages via Insert or the right-click menu. Double-click the head to edit the guard. Branch guards are editable and removable one at a time, and `+ branch` is offered only on the kinds that can hold one. A frame takes presses only on its border, tab, guard and dividers: inside it, the lifelines and the canvas are as reachable as anywhere |
+| Fragments | `fragments[]` — loop/alt/opt/par/break/critical, with else branches on those that have them | Frames with operator tabs; wrap the selected messages via Insert or the right-click menu. Double-click the head to edit the guard. Branch guards are editable and removable one at a time, and `+ branch` is offered only on the kinds that can hold one. A frame takes presses only on its border, tab, guard and dividers: inside it, the lifelines and the canvas are as reachable as anywhere |
 | Notes | `notes[]` — side, anchor message, `across` for a second participant | Dog-eared cards that never cover a message: the rows make room; double-click to edit the text; drag onto another lifeline to re-anchor, above the first row to float free; *Stretch the note to* in the inspector spans two |
 
 Everything new opens for its name or text — a participant, a message, a note, a frame's guard —
@@ -3707,6 +3708,8 @@ canvas pans to what is new, moved or stepped to when that is out of view. A
 **right-click** offers what fits where it lands: on the bare canvas, a participant in that column
 gap or a message or note at that moment in time; on a message, its style, its direction, a frame
 around it, a note beside it; on a participant, a note, a message to itself and moving the column.
+Several messages or participants picked at once share an inspector: a style, a technology, a team, a
+status or a date set there is set for all of them, and what they differ in reads *Mixed*.
 `controls={{ contextMenu: false }}` leaves the right-click to the browser.
 
 The document stores **no coordinates**: participant column = array order, message time = array
@@ -3718,11 +3721,14 @@ makes removing or moving a BOUNDARY message need help. `removeMessages` and `mov
 each span to the ROWS IT COVERS before the list changes and re-hang its ends on the survivors, so
 deleting a loop's first message leaves the loop over what is left rather than deleting the loop,
 and dragging that message to the bottom takes it OUT of the loop rather than stretching the frame
-to follow it. Deleting a participant that carries messages asks first, and says what went with it.
+to follow it. A bar is the one exception: it follows the message its participant starts or ends its
+work with. Deleting a participant that carries messages asks first, and says what went with it.
 A fragment that would CROSS an existing one is refused: properly nested or disjoint frames are the
 only shapes Mermaid and PlantUML can express. Exports:
 PNG/PDF/SVG through the same draw-command backends (light/dark palettes included), Mermaid
-`sequenceDiagram`, PlantUML (full fidelity incl. lost/found), and the JSON itself. The example
+`sequenceDiagram`, PlantUML, and the JSON itself. Both languages carry who is made and ended on the
+way, references, and lost and found messages, with what they have no words for in comments, so either
+one reads back as the same diagram. The example
 app's **Architecture | Sequence** tabs switch editors.
 
 ```jsx
@@ -4006,6 +4012,8 @@ A sequence diagram has checks of its own, in the same menu and panel:
 | `seq-frames` | two frames that cut through each other |
 | `seq-one-branch` | an `alt` with one branch *(fix: make it an `opt`)* |
 | `seq-silent` | a participant no message comes to or goes from |
+| `seq-not-there` | a message to or from somebody who isn't made yet, or has ended *(fix)* |
+| `seq-unnamed-ref` | a reference that doesn't say which sequence it stands for |
 
 `lintSequence(sequence)` runs them, and `<SequenceStudio lintRules={{ … }}>` adds yours or, with `null`, takes one
 away. A sequence has no tags, so what is meant is listed in `meta.lintIgnore`: a rule's name, or `rule:id` for one

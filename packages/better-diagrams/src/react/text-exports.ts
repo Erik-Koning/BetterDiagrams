@@ -10,8 +10,8 @@ import { levelView } from "../contract/scope";
 import type { SequenceTemplate } from "../contract/sequence";
 import { taskReportMarkdown, tasksCsv } from "../contract/task-report";
 import { peopleCsv } from "../contract/import/people-csv";
-import { renderTemplateToC4Puml } from "./c4-plantuml";
 import { renderTemplateToMermaid } from "./mermaid";
+import { renderTemplateToPlantUml } from "./plantuml";
 import { renderSequenceToMermaid, renderSequenceToPlantUml } from "./sequence-text";
 import type { SequenceTextFormatId, TextFormatId } from "./text-formats";
 import { isFrameKind, oneLine } from "./text-level";
@@ -60,7 +60,7 @@ export function writeText(format: TextFormatId, template: DiagramTemplate, name:
     case "markdown":
       return renderTemplateToMarkdown(template, name, containerKinds);
     case "c4puml":
-      return renderTemplateToC4Puml(template);
+      return renderTemplateToPlantUml(template);
     case "bpmn":
       return renderTemplateToBpmn(template);
     case "sql":

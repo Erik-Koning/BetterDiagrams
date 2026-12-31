@@ -3,10 +3,10 @@
  * Mermaid both read: `Person(ada, "Ada")`, `Rel(ada, app, "Uses", "HTTPS")`.
  */
 import type { C4Level } from "../schema";
-import { NODE_STATUSES, validateTemplate, type DiagramTemplate } from "../schema";
+import { NODE_STATUSES } from "../schema";
 import { cssColor } from "./css-colors";
 import { counted, type ImportedDiagram, type Notes } from "./imported";
-import { mermaidWords } from "./mermaid-text";
+import { madeOf, mermaidWords } from "./mermaid-text";
 
 const CALL = /^(\w+)\s*\(([\s\S]*)\)\s*(\{)?\s*$/;
 
@@ -28,6 +28,8 @@ const RUNS: ReadonlySet<string> = new Set(["deployment_node", "node", "node_l", 
 
 export interface C4Source {
   rows: ReadonlyArray<{ text: string; line: number }>;
+  /** What is said beside the macros: this package's own remarks are taken back. */
+  comments?: ReadonlyArray<{ text: string; line: number }>;
   notes: Notes;
   level?: C4Level;
   title?: string;
@@ -39,7 +41,7 @@ export interface C4Source {
 export const isC4Call = (row: string): boolean => /^(?:Person|System|Container|Component|Enterprise_Boundary|Boundary|Deployment_Node|Node|Rel|BiRel|RelIndex)\w*\s*\(/.test(row);
 
 /** Read C4 macros, a row each. */
-export function readC4({ rows, notes, level, title, description, what }: C4Source): ImportedDiagram {
+export function readC4({ rows, comments = [], notes, level, title, description, what }: C4Source): ImportedDiagram {
   interface Element {
     id: string;
     label: string;
@@ -121,12 +123,8 @@ export function readC4({ rows, notes, level, title, description, what }: C4Sourc
     elements.set(id, { id, label: label || id, kind, parentId, ...(about ? { description: about } : {}), ...(status ? { status } : {}) });
   }
   for (const e of edges) for (const id of [e.source, e.target] as string[]) if (!elements.has(id)) elements.set(id, { id, label: id, kind: "service", parentId: null });
-  const doc = validateTemplate({
-    version: 1,
-    meta: { ...(title ? { title } : {}), ...(description ? { description } : {}), ...(level ? { level } : {}) },
-    nodes: [...elements.values()],
-    edges,
-  } as unknown as DiagramTemplate);
+  const made = madeOf({ comments: [...comments], notes, ...(title ? { title } : {}), ...(description ? { description } : {}) }, { nodes: [...elements.values()], edges });
+  const doc = { ...made, meta: { ...made.meta, ...(level ? { level } : {}) } };
   const frames = [...elements.values()].filter((e) => e.kind === "group" || e.kind === "uml-node-frame").length;
   return { kind: "architecture", doc, what, said: counted(["box", elements.size - frames], ["group", frames], ["line", edges.length]), notes: notes.list };
 }

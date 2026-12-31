@@ -22,6 +22,11 @@
   Diagram…**. Tab for somebody who reports to the picked person, Enter for a colleague; type `Ana Ruiz, Head of
   Operations`; drag somebody, with their team, to another manager. `#betterDiagramsBuild` can add one and change it.
 - **Use case diagrams are arranged as such**: actors at the left, whoever the system calls on at the right.
+- **Sequence diagrams have participants made and ended on the way, and references to other sequences.** Right-click a
+  message for **Make** or **End … here**, or press R for a reference; its ↗ opens the diagram it names. Pick several
+  messages to set their style or technology together.
+- **PlantUML goes out and comes in as what it is**: classes, tables, states, use cases, components, mind maps and work
+  breakdowns, not only C4 and sequences.
 - **Plans that say when they end, and why they are late.** Percent complete, a baseline, lag and all four kinds of
   dependency; the critical path goes by dates; drag a bar's edge to change its dates, and move later work along in one
   step. Export a roadmap as a Mermaid Gantt chart. `#betterDiagramsBuild` can set the baseline and move work along, and

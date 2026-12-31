@@ -35,7 +35,7 @@ const tasks = { has: (t: DiagramTemplate) => t.nodes.some(isWorkItem), what: "ta
 export const TEXT_FORMATS = {
   mermaid: { label: "Mermaid (.mmd)", hint: "Paste into Markdown or a wiki", ending: ".mmd", type: "text/plain" },
   markdown: { label: "Markdown with Mermaid (.md)", hint: "A page with a diagram for each level, for a README or a wiki", ending: ".md", type: "text/markdown", whole: true },
-  c4puml: { label: "C4-PlantUML (.puml)", hint: "Renders in PlantUML, GitLab, VS Code", ending: ".puml", type: "text/plain" },
+  c4puml: { label: "PlantUML (.puml)", hint: "Classes, tables, states, use cases, a mind map or an organisation chart as what they are; a system as C4", ending: ".puml", type: "text/plain" },
   bpmn: {
     label: "BPMN 2.0 (.bpmn)",
     hint: "A process, for the tools that model them and the engines that run them",

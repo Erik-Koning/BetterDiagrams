@@ -1,0 +1,20 @@
+@startuml
+actor Customer
+participant "Order API" as api
+Customer -> api : place order
+create control Worker
+api -> Worker : new
+activate Worker
+ref over api, Worker : How stock is counted
+Worker --> api : done
+api -> Worker !! : stop
+api -> Mailer ** : start
+Mailer ->] : letter
+destroy Mailer
+ref over Customer
+  Track the
+  parcel
+end ref
+api -> api ++ : tidy up
+return placed
+@enduml

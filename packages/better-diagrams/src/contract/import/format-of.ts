@@ -44,7 +44,28 @@ export function looksLikeMermaid(text: string): boolean {
   return MERMAID_READ.has(type) || type.replace(/-beta$/, "") in MERMAID_OTHERS;
 }
 
-export const looksLikePlantUml = (text: string): boolean => /^\s*@start(?:uml|c4)\b/m.test(text);
+export const looksLikePlantUml = (text: string): boolean => /^\s*@start(?:uml|c4|mindmap|wbs)\b/m.test(text);
+
+/** What PlantUML draws a text as: it goes by what is in it, and has no word for it at the top but for a few. */
+export type PlantUmlType = "sequence" | "c4" | "classes" | "tables" | "states" | "boxes" | "mindmap" | "wbs";
+export function plantUmlTypeOf(text: string): PlantUmlType {
+  const start = /^\s*@start(\w+)/m.exec(text);
+  if (start?.[1] === "mindmap" || start?.[1] === "wbs") return start[1];
+  const said = text.slice(start?.index ?? 0).replace(/\n\s*@end[\s\S]*$/, "").replace(/\/'[\s\S]*?'\//g, "").replace(/^\s*'.*$/gm, "");
+  if (/^\s*(?:!include\s.*C4|(?:Person|System|Container|Component|Rel|Boundary|Deployment)\w*\s*\()/im.test(said)) return "c4";
+  // What is said in a line isn't what the line is.
+  const bare = said.replace(/"[^"\n]*"/g, '""').replace(/^([^:\n]*[-.][^:\n]*):.*$/gm, "$1");
+  // Words that only a sequence has: they settle it, whatever its participants are called.
+  if (/^\s*(?:participant\s|activate\s|deactivate\b|autonumber\b|ref\s+over\s)/im.test(bare)) return "sequence";
+  // A line that starts with who it is from isn't a box, though somebody be called "file" or "state".
+  const has = (re: RegExp) => re.test(bare.replace(/^[ \t]*[\w.]+[ \t]*[<o*x|\\/]*[-.]+[^\n]*$/gm, (line) => line.replace(/^[ \t]*[\w.]+/, "_")));
+  if (has(/^\s*(?:entity|table)\b[^\n]*\{\s*$/im) || has(/[}|][o|](?:--|\.\.)|(?:--|\.\.)[o|][{|]/)) return "tables";
+  if (has(/^\s*state\s+\S/im) || has(/\[\*\]\s*-+|-+>\s*\[\*\]/)) return "states";
+  if (has(/^\s*(?:abstract\s+class|abstract|class|enum|annotation|object)\s+\S/im) || has(/^\s*interface\s[^\n]*\{\s*$/im)) return "classes";
+  if (has(/^\s*(?:usecase|component|node|artifact|package|folder|cloud|storage|rectangle|frame|card|agent|file|interface)\b[^\n]*/im) || has(/^\s*(?:\([^()\n]+\)|\[[^\]\n]+\]\s*(?:as\b|[-.<*o]|$)|\(\)\s*\S)/m) || has(/[-.]+>?\s*(?:\([^()\n]+\)|\[[^\]\n]+\])\s*$/m)) return "boxes";
+  if (has(/<\|[-.]|[-.]\|>|\*--|--\*|\so--|--o\s/)) return "classes";
+  return "sequence";
+}
 
 export const looksLikeBpmnXml = (text: string): boolean => /<(?:\w+:)?definitions\b[^>]*omg\.org\/spec\/BPMN/i.test(text.slice(0, 20_000));
 
@@ -155,8 +176,7 @@ export function diagramFormatOf(text: string, name = ""): DiagramFormat | null {
 export function kindOfText(text: string, format: DiagramFormat | null = diagramFormatOf(text)): "architecture" | "sequence" | null {
   if (!format) return null;
   if (format === "mermaid") return mermaidTypeOf(text) === "sequencediagram" ? "sequence" : "architecture";
-  // C4 and a deployment are boxes and lines; the rest of PlantUML that is read is messages.
-  if (format === "plantuml") return /^\s*(?:!include\s.*C4|(?:Person|System|Container|Component|Rel|Boundary|Deployment)\w*\s*\()/im.test(text) ? "architecture" : "sequence";
+  if (format === "plantuml") return plantUmlTypeOf(text) === "sequence" ? "sequence" : "architecture";
   if (format !== "markdown") return "architecture";
   const kinds = new Set(blocksOf(text).flatMap((b) => (diagramIn(b) ? [kindOfText(b.text, diagramIn(b))] : [])));
   return kinds.size === 1 ? [...kinds][0]! : null;

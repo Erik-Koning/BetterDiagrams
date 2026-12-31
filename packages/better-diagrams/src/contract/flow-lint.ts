@@ -27,6 +27,8 @@ const PROCESS: ReadonlySet<string> = new Set(PROCESS_KINDS);
 const isStep = (n: DiagramNode | undefined): n is DiagramNode => !!n && PROCESS.has(n.kind as string) && !BESIDE.has(n.kind as string);
 /** The order of work: a plain line, or one BPMN says more about. */
 const isFlow = (e: DiagramEdge) => (e.direction ?? "forward") !== "none" && (!e.relation || e.relation === "bpmn-conditional" || e.relation === "bpmn-default");
+/** A state machine's history: back to where it was last, so nothing need lead on from it. */
+const isHistory = (n: DiagramNode) => n.kind === "state" && /^H\*?$/.test(n.label.trim());
 /** Any way work gets to a step: in order, by a message, or as what puts another right. */
 const leads = (e: DiagramEdge) => isFlow(e) || e.relation === "bpmn-message" || e.relation === "bpmn-association";
 const said = (e: DiagramEdge) => !!(e.label?.trim() || e.startLabel?.trim() || e.endLabel?.trim() || e.tech?.trim());
@@ -168,7 +170,7 @@ export function flowLintRules(): Record<string, LintRuleDef> {
         return [...processes(t, byId).values()].flatMap((steps) => {
           if (!steps.some((n) => isEnd(n, all))) return [];
           return steps
-            .filter((n) => into.has(n.id) && !out.has(n.id) && !isEnd(n, all) && n.icon !== "link" && !lintIgnored(n, "flow-dead-end"))
+            .filter((n) => into.has(n.id) && !out.has(n.id) && !isEnd(n, all) && n.icon !== "link" && !isHistory(n) && !lintIgnored(n, "flow-dead-end"))
             .map((n) => ({ message: n.kind === "state" ? `There is no way out of ${nameOf(n)}, and it isn't an end` : `${nameOf(n)} leads nowhere: not on, and not to an end`, nodeIds: [n.id] }));
         });
       },

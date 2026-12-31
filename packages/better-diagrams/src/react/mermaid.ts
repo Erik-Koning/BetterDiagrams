@@ -43,7 +43,7 @@ const flowArrow = (edge: DiagramEdge): string => {
 };
 
 /** What a line says: its place in the order the story is told in, then its words. */
-const lineWords = (edge: DiagramEdge): string => [edge.seq ? `${edge.seq}:` : "", edge.label].filter(Boolean).join(" ");
+export const lineWords = (edge: DiagramEdge): string => [edge.seq ? `${edge.seq}:` : "", edge.label].filter(Boolean).join(" ");
 
 /**
  * Mermaid keywords that cannot stand as a node id. `end` is the one that
@@ -78,7 +78,7 @@ const ER_GLYPH: Record<CardinalityMarker, { left: string; right: string }> = {
   "zero-many": { left: "}o", right: "o{" },
 };
 
-const erCardinality = (raw: string | undefined, side: "left" | "right") =>
+export const erCardinality = (raw: string | undefined, side: "left" | "right") =>
   ER_GLYPH[cardinalityMarker(raw) ?? "one"][side];
 
 /**
@@ -139,7 +139,7 @@ function renderTemplateToMermaidEr(template: DiagramTemplate, safe: (id: string)
 }
 
 /** The kinds a class diagram is made of, and what stands over the name of each that isn't a class. */
-const CLASS_KINDS: Readonly<Record<string, string>> = { "uml-class": "", "uml-interface": "interface", "uml-object": "object", enum: "enumeration" };
+export const CLASS_KINDS: Readonly<Record<string, string>> = { "uml-class": "", "uml-interface": "interface", "uml-object": "object", enum: "enumeration" };
 
 /** UML's relationships as Mermaid writes them, from a line's source to its target. The built-in ones run from the part to the whole, as a key does. */
 const CLASS_LINES: Readonly<Record<string, string>> = {
@@ -155,12 +155,19 @@ const CLASS_LINES: Readonly<Record<string, string>> = {
   "uml-anchor": "..",
 };
 
-const classLine = (edge: DiagramEdge): string => {
+export const classLine = (edge: DiagramEdge): string => {
   const known = CLASS_LINES[edge.relation ?? ""];
   if (known) return known;
   const line = edge.style === "dashed" || edge.style === "dotted" ? ".." : "--";
   return `${edge.direction === "both" ? "<" : ""}${line}${edge.direction === "none" ? "" : ">"}`;
 };
+
+/** Whether every box is one of a class diagram's, and one of them more than an enumeration, which a data model may have too. */
+export const isClassDiagram = (boxes: ReadonlyArray<Pick<DiagramNode, "kind">>): boolean =>
+  boxes.some((n) => (n.kind as string) in CLASS_KINDS && n.kind !== "enum") && boxes.every((n) => (n.kind as string) in CLASS_KINDS || n.kind === "uml-note");
+
+/** Whether every box is a record. A method's own (a SysML block, a requirement) aren't entities. */
+export const isDataModel = (boxes: ReadonlyArray<Pick<DiagramNode, "kind" | "fields">>): boolean => boxes.length > 0 && boxes.every((n) => n.fields?.length && !METHOD_NODE_KINDS[n.kind as string]);
 
 /**
  * A class diagram, when the document is one: every box a class, an interface,
@@ -273,14 +280,13 @@ function writeMermaid(template: DiagramTemplate, visible: ReturnType<typeof visi
   const plan = planToMermaid(template, visible);
   if (plan) return plan;
   const reads = template.settings?.layout?.direction ?? processReads(template);
-  if (boxes.some((n) => (n.kind as string) in CLASS_KINDS && n.kind !== "enum") && boxes.every((n) => (n.kind as string) in CLASS_KINDS || n.kind === "uml-note")) {
+  if (isClassDiagram(boxes)) {
     return renderTemplateToMermaidClasses(template, reads);
   }
   if (isStateMachine(template.nodes.filter((n) => visible.nodes.has(n.id) && n.kind !== "text"))) {
     return statesToMermaid(template, visible, safe, reads, accessible(template));
   }
-  // A method's own records (a SysML block, a requirement) aren't entities.
-  if (boxes.length && boxes.every((n) => n.fields?.length && !METHOD_NODE_KINDS[n.kind as string])) {
+  if (isDataModel(boxes)) {
     return renderTemplateToMermaidEr(template, safe);
   }
 

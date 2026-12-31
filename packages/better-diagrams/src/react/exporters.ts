@@ -66,6 +66,7 @@ export function renderTemplateToSvg(
 // ─── Text ────────────────────────────────────────────────────────────────────
 
 export { renderTemplateToC4Puml } from "./c4-plantuml";
+export { renderTemplateToPlantUml } from "./plantuml";
 export { renderTemplateToMermaid } from "./mermaid";
 
 // ─── The built-in registry ───────────────────────────────────────────────────

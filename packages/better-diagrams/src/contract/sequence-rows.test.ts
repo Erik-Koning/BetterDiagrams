@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { EXAMPLE_SEQUENCE, toSequenceFlow, validateSequence, type SeqNote, type SequenceTemplate } from "./sequence";
 import { FIRST_MSG_Y, FRAG_HEAD_H, ROW_HEIGHT, lifelineX, rowY } from "./sequence-layout";
-import { dividerY, fragmentBox, fragmentRowsAt, headsUnder, sequenceRows } from "./sequence-rows";
+import { dividerY, fragmentBox, fragmentRowsAt, sequenceRows } from "./sequence-rows";
 
 const doc = (notes: Array<Partial<SeqNote>>, over: Partial<SequenceTemplate> = {}): SequenceTemplate =>
   validateSequence({
@@ -25,9 +25,10 @@ describe("where rows stand", () => {
     expect(sequenceRows(doc([{ id: "n", text: "x", side: "left", participant: "a", at: "m1" }])).y).toEqual(grid);
   });
 
-  it("leaves the shipped example as it was", () => {
+  it("keeps the shipped example on the grid, but for the air between its two frames", () => {
     const rows = sequenceRows(EXAMPLE_SEQUENCE);
-    expect(rows.y).toEqual(EXAMPLE_SEQUENCE.messages.map((_m, i) => rowY(i)));
+    const second = EXAMPLE_SEQUENCE.messages.findIndex((m) => m.id === EXAMPLE_SEQUENCE.fragments![1]!.from);
+    expect(rows.y).toEqual(EXAMPLE_SEQUENCE.messages.map((_m, i) => rowY(i) + (i >= second ? 14 : 0)));
     expect(rows.notes.get("n1")!.y).toBe(rowY(3) - 16);
   });
 
@@ -76,7 +77,7 @@ describe("where rows stand", () => {
     const note = rows.notes.get("n")!;
     expect(rows.end).toBeGreaterThan(note.y + note.h);
     for (const p of toSequenceFlow(doc([{ id: "n", text: "x", side: "over", participant: "a", at: "m4" }])).nodes) {
-      if (p.type === "participant") expect(p.data.diagramHeight).toBe(rows.end);
+      if (p.type === "participant") expect(p.data.lifeEnd).toBe(rows.end);
     }
   });
 });
@@ -100,7 +101,7 @@ describe("a frame around rows with notes", () => {
         for (let to = from; to < 4; to++) {
           const t = doc(notes, { fragments: [{ id: "f", kind: "opt", label: "", from: `m${from + 1}`, to: `m${to + 1}` }] });
           const rows = sequenceRows(t);
-          expect(fragmentRowsAt(fragmentBox(t, t.fragments![0]!, rows), rows)).toEqual({ from, to });
+          expect(fragmentRowsAt(t, t.fragments![0]!, fragmentBox(t, t.fragments![0]!, rows), rows)).toEqual({ from, to });
         }
       }
     }
@@ -138,6 +139,6 @@ describe("frames that start at one message", () => {
   it("read back as the rows they are over", () => {
     const t = doc([], { fragments: [frame("a", 2, 4), frame("b", 2, 3), frame("c", 2, 2)] });
     const { rows, box } = boxes(t);
-    for (const f of t.fragments!) expect(fragmentRowsAt(box[f.id]!, rows, headsUnder(t, f)), f.id).toEqual({ from: 1, to: Number(f.to.slice(1)) - 1 });
+    for (const f of t.fragments!) expect(fragmentRowsAt(t, f, box[f.id]!, rows), f.id).toEqual({ from: 1, to: Number(f.to.slice(1)) - 1 });
   });
 });

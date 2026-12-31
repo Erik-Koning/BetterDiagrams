@@ -7,6 +7,7 @@
  * back otherwise, and says that. So the reader and the writer can't drift
  * apart, and a form that says it all gets no remarks.
  */
+import type { ImportedDiagram } from "../import/imported";
 import { importMermaid } from "../import/mermaid";
 import { DIAGRAM_SETTINGS, EDGE_FACTS, NODE_FACTS, ROW_FACTS, endsOf, plainValues, sayBox, sayFacts, sayInside, sayLine, sayNo, sayRow, sayRows, saySetting } from "../mermaid-remarks";
 import type { DiagramNode, DiagramTemplate } from "../schema";
@@ -29,15 +30,24 @@ function plain(value: unknown): string {
 
 const RINGED: ReadonlySet<string> = new Set(["group", "lane"]);
 
+export interface FactsOf {
+  alias?: (id: string) => string;
+  inside?: ReadonlyArray<{ label: string; names: readonly string[] }>;
+  /** For a language other than Mermaid: how it is read, and the text with some remarks in it, each written as Mermaid's. */
+  read?: (text: string) => ImportedDiagram;
+  whole?: (remarks: readonly string[]) => string;
+}
+
 /**
  * `text` with the remarks it needs under it. `nodes` and `edges` are what it
  * was made of: all that the picture has, and nothing it leaves out. `alias`
  * is what a box is called in the text, where the form has names for boxes.
  */
-export function withFacts(text: string, { nodes, edges, settings }: Pick<DiagramTemplate, "nodes" | "edges" | "settings">, { alias, inside = [] }: { alias?: (id: string) => string; inside?: ReadonlyArray<{ label: string; names: readonly string[] }> } = {}): string {
+export function withFacts(text: string, { nodes, edges, settings }: Pick<DiagramTemplate, "nodes" | "edges" | "settings">, { alias, inside = [], read: readText = importMermaid, whole: wholeOf }: FactsOf = {}): string {
   const indent = /(?:^|\n)([ \t]{2,})\S[^\n]*$/.exec(text)?.[1]?.slice(0, 4) ?? "  ";
   const remarks: string[] = [];
-  const whole = () => [text, ...remarks.map((r) => `${indent}${r}`)].join("\n");
+  const written = wholeOf ?? ((said: readonly string[]) => [text, ...said.map((r) => `${indent}${r}`)].join("\n"));
+  const whole = () => written(remarks);
   const names = new Map<string, string>();
   const unsaid = new Set<string>();
 
@@ -45,12 +55,12 @@ export function withFacts(text: string, { nodes, edges, settings }: Pick<Diagram
   for (let time = 0; time < 4; time++) {
     let back: Pick<DiagramTemplate, "nodes" | "edges" | "settings">;
     try {
-      const read = importMermaid(whole());
+      const read = readText(whole());
       if (read.kind !== "architecture") return whole();
       back = read.doc;
     } catch {
       // A text this can't read is still a good one for Mermaid.
-      return [text, ...inside.map((i) => `${indent}${sayInside(i.label, i.names)}`)].join("\n");
+      return written(inside.map((i) => sayInside(i.label, i.names)));
     }
     const said = remarks.length;
     /** One that is there already and made no difference would make none again. */

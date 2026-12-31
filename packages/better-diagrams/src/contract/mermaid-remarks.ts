@@ -16,6 +16,11 @@
  *     %% setting taskStates: ["todo","build","shipped"]
  *     %% inside Billing: Invoices, Reminders
  *
+ * A sequence diagram's are of somebody in it, or of a message by its place:
+ *
+ *     %% team of api, worker: Payments
+ *     %% date of message 4: 2027-01-02
+ *
  * A box goes by the id it has in the diagram, a line by its two ends, with a
  * number after them when there are several (`a -> b #2`). "-" is nothing.
  * What is inside a box is only named: it is a diagram of its own.
@@ -44,6 +49,10 @@ export const EDGE_FACTS: Readonly<Record<string, Form>> = {
 };
 /** What is said of the whole diagram: how a plan is counted and how it is laid out. Its colours, its rules for them and its legend are left out, as a box's are. */
 export const DIAGRAM_SETTINGS = ["arrange", "layout", "directed", "contextMap", "roadmap", "notation", "taskStates", "capacity", "baseline", "dataFields", "inferBoundary"] as const;
+/** What a sequence diagram's own lines don't say, of somebody in it. */
+export const PARTICIPANT_FACTS: Readonly<Record<string, Form>> = { description: "words", team: "words", status: "words", date: "words" };
+/** And of a message. */
+export const MESSAGE_FACTS: Readonly<Record<string, Form>> = { date: "words" };
 /** What is said of a row. */
 export const ROW_FACTS: Readonly<Record<string, Form>> = { name: "words", type: "words", key: "words", required: "flag", unique: "flag", derived: "flag", tags: "list", description: "words" };
 
@@ -140,6 +149,20 @@ export function endsOf(edges: readonly RemarkedEdge[]): (edge: RemarkedEdge) => 
     nth.set(e, n > 1 ? `${ends} #${n}` : ends);
   }
   return (edge) => nth.get(edge)!;
+}
+
+/** Facts of a sequence diagram's participants by id, and of its messages by their place. */
+export function readSequenceFacts(comments: ReadonlyArray<{ text: string }>): Array<{ of: string | number; fact: string; value: string }> {
+  return comments.flatMap(({ text }) => {
+    const m = /^(\w+) of (.+?): (.*)$/.exec(text);
+    if (!m) return [];
+    return m[2]!.split(/,\s*/).flatMap((name) => {
+      const nth = /^message (\d+)$/.exec(name);
+      const form = (nth ? MESSAGE_FACTS : PARTICIPANT_FACTS)[m[1]!];
+      const value = form && readOne(m[3]!, form);
+      return typeof value === "string" ? [{ of: nth ? Number(nth[1]) - 1 : name.trim(), fact: m[1]!, value }] : [];
+    });
+  });
 }
 
 /**

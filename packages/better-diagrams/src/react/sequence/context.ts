@@ -48,6 +48,8 @@ export interface SequenceContextValue {
   drawMessage: (from: string, y: number, x: number) => void;
   /** One end of a message dragged to flow `x`: re-pointed at the lifeline there. Nowhere near one, it stays. */
   moveMessageEnd: (messageId: string, end: "from" | "to", x: number) => void;
+  /** Opens the diagram a reference names, where the host has it (`file:Name`). */
+  navigateFile?: (ref: string) => void;
   /** The right-click menu for what was pressed (its canvas id; none for the pane). */
   openContextMenu: (event: ReactMouseEvent, target: SequenceMenuTarget, id?: string) => void;
 }

@@ -862,6 +862,24 @@ describe("the sequence deck", () => {
     expect(shapeNamed(slides[0]!, "Facts")!.textContent).toContain(`${seq.messages.length} messages`);
   });
 
+  it("draws who is made and ended on the way, and what is told elsewhere", () => {
+    const t = validateSequence(read("methods/uml-sequence.json"));
+    const deck = buildSequenceDeck(t, {}, { titleSlide: false });
+    const slide = checkPackage(deck.bytes).slides[0]!;
+    const top = (el: Element) => Number(el.getElementsByTagNameNS(NS_A, "off")[0]!.getAttribute("y"));
+    const box = (id: string) => top(shapeById(slide, deck.participantShapes.get(id)!)[0]!);
+    expect(box("worker")).toBeGreaterThan(box("api"));
+    expect(box("file")).toBeGreaterThan(box("worker"));
+    expect(shapeNamed(slide, "Resize worker: ends")).toBeTruthy();
+    expect(shapeNamed(slide, "Upload API: ends")).toBeFalsy();
+    // One box over the lifelines, holding the other sequence's name, and no arrow.
+    expect(shapeNamed(slide, "Reference: Sign in")!.textContent).toContain("Sign in");
+    expect(deck.messageShapes.has("sign-in")).toBe(false);
+    // Words in three lines are still one label.
+    const making = shapeNamed(slide, "Message: start one for this picture")!;
+    expect([...making.getElementsByTagNameNS(NS_P, "txBody")].map((b) => b.textContent!.replace(/\s+/g, "")).filter(Boolean)).toEqual(["2.startoneforthispicture"]);
+  });
+
   it("ends each arrow where the picture's head points: a found message from its dot, a lost one into its dot, a call to itself back to its lifeline", () => {
     const odd = validateSequence({
       version: 1,

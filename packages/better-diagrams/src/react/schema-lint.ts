@@ -392,6 +392,8 @@ export const SEQUENCE_LINT: JsonDocLint = {
     { path: "notes.*", key: "side", allowed: setOf(NOTE_SIDES), noun: "note side", describe: "a note side", consequence: 'It will be inserted as "right".' },
   ],
   refs: [
+    { path: "participants.*", key: "from", pool: "message", optional: true, noun: "message id", consequence: "It will be ignored on insert (it is there from the start)." },
+    { path: "participants.*", key: "to", pool: "message", optional: true, noun: "message id", consequence: "It will be ignored on insert (it stays to the end)." },
     { path: "messages.*", key: "from", pool: "participant", optional: true, noun: "participant id", consequence: "The whole message will be dropped on insert." },
     { path: "messages.*", key: "to", pool: "participant", optional: true, noun: "participant id", consequence: "The whole message will be dropped on insert." },
     { path: "activations.*", key: "participant", pool: "participant", noun: "participant id", consequence: "The activation bar will be dropped on insert." },

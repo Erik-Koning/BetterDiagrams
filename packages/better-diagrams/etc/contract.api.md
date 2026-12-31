@@ -3617,7 +3617,7 @@ export function mergeLineage(existing: readonly LineageLink[] | undefined, incom
 export function mergeTemplate(content: DiagramContent | DiagramTemplate, presentation?: DiagramPresentation, opts?: ValidateOptions): DiagramTemplate;
 
 // @public
-export const MESSAGE_STYLES: readonly ["sync", "async", "reply"];
+export const MESSAGE_STYLES: readonly ["sync", "async", "reply", "ref"];
 
 // @public (undocumented)
 export type MessageStyle = (typeof MESSAGE_STYLES)[number];
@@ -5052,6 +5052,7 @@ export interface SeqMessage {
     style: MessageStyle;
     tech?: string;
     to: string | null;
+    url?: string;
 }
 
 // @public (undocumented)
@@ -5073,6 +5074,7 @@ export interface SeqParticipant {
     date?: DiagramDate;
     // (undocumented)
     description?: string;
+    from?: string;
     // (undocumented)
     id: string;
     // (undocumented)
@@ -5081,6 +5083,7 @@ export interface SeqParticipant {
     label: string;
     status?: NodeStatus;
     team?: string;
+    to?: string;
 }
 
 // @public (undocumented)
@@ -5096,6 +5099,17 @@ export type SeqRFEdge = {
         message: SeqMessage;
         index: number;
         y: number;
+        number?: number;
+        lines?: string[];
+        stop?: number;
+        box?: {
+            w: number;
+            h: number;
+        };
+        crosses?: Array<{
+            participant: string;
+            dy: number;
+        }>;
         future?: boolean;
     };
 };
@@ -5164,6 +5178,8 @@ export interface SequenceFix {
     // (undocumented)
     kind: "edit";
     label: string;
+    // (undocumented)
+    participants?: Readonly<Record<string, Readonly<Partial<Record<keyof SeqParticipant, unknown>>>>>;
 }
 
 // @public

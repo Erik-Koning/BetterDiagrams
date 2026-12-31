@@ -19,7 +19,7 @@ import { openMermaid, type MermaidText } from "./mermaid-text";
 import { readTree } from "./mermaid-tree";
 
 const c4 = (level?: C4Level) => (text: MermaidText) =>
-  readC4({ rows: text.rows, notes: text.notes, what: "Mermaid C4 diagram", ...(level ? { level } : {}), ...(text.title ? { title: text.title } : {}), ...(text.description ? { description: text.description } : {}) });
+  readC4({ rows: text.rows, notes: text.notes, comments: text.comments, what: "Mermaid C4 diagram", ...(level ? { level } : {}), ...(text.title ? { title: text.title } : {}), ...(text.description ? { description: text.description } : {}) });
 
 const READERS: Readonly<Record<string, (text: MermaidText) => ImportedDiagram>> = {
   flowchart: readFlow,

@@ -18,6 +18,10 @@
  * editor's menu for the message (both portal children too, so both are wired
  * here rather than through React Flow's edge callbacks).
  *
+ * A reference to another sequence is a row like the others, so it is an edge
+ * too: a box over the lifelines it is about instead of an arrow, moved, picked,
+ * renamed and re-pointed the same way.
+ *
  * A selected message shows a grip at each end. Dragging one to another
  * lifeline re-points that end there (onto the other end's lifeline, the
  * message calls itself); let go nowhere near a lifeline, it stays as it was.
@@ -34,19 +38,18 @@ import {
   type EdgeProps,
   type NodesStore,
 } from "@xyflow/react";
-import type { PointerEvent as ReactPointerEvent } from "react";
+import type { MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from "react";
 import { useSequence } from "./context";
 import { InlineEdit } from "./InlineEdit";
 import { isMac } from "../keys";
-import type { SeqMessage } from "../../contract/sequence";
+import type { SeqRFEdge } from "../../contract/sequence";
+import { FILE_LINK_PREFIX } from "../../contract/schema";
 import { formatDiagramDate } from "../../contract/timeline";
-import { BAR_W, HEADER_W, LOST_DOT_R, SELF_LOOP_W, barCoversRow, barReach } from "../../contract/sequence-layout";
+import { BAR_W, CROSS_R, HEADER_W, LOST_DOT_R, REF_LINE, REF_TAB_H, REF_TAB_W, SELF_LOOP_W, barCoversRow, barReach } from "../../contract/sequence-layout";
+import { MESSAGE_LINE } from "../../contract/sequence-rows";
 import { endGlyphInset } from "../../contract/geometry";
 
-export type MessageEdgeType = Edge<
-  { message: SeqMessage; index: number; y: number; future?: boolean },
-  "message"
->;
+export type MessageEdgeType = Edge<SeqRFEdge["data"], "message">;
 
 /** How far a lost/found stub extends from its one known lifeline. */
 const STUB = 90;
@@ -59,13 +62,35 @@ const DRAG_THRESHOLD = 4;
  * canvas has it now: a bar being dragged or stretched counts where it is, so
  * the arrows that meet it follow the gesture.
  */
-const onBarAt = ({ nodes }: NodesStore, participant: string, y: number): boolean =>
-  nodes.some(
+const onBarAt = ({ nodes }: NodesStore, participant: string, y: number): boolean => {
+  // A bar's place is told from its participant's box, which may stand part way down.
+  const top = nodes.find((node) => node.id === participant)?.position.y ?? 0;
+  return nodes.some(
     (node) =>
       node.type === "activation" &&
       node.parentId === participant &&
-      barCoversRow(node.position.y, node.height ?? node.measured?.height ?? 0, y),
+      barCoversRow(node.position.y + top, node.height ?? node.measured?.height ?? 0, y),
   );
+};
+
+/** The ↗ of a reference: the other diagram through the host, or a page. */
+function RefLink({ url, open }: { url: string; open?: (ref: string) => void }) {
+  const stop = (event: { stopPropagation(): void }) => event.stopPropagation();
+  if (url.startsWith(FILE_LINK_PREFIX)) {
+    const name = url.slice(FILE_LINK_PREFIX.length);
+    if (!open) return null;
+    return (
+      <button type="button" className="as-seq-ref__link nodrag nopan" title={`Open ${name}`} aria-label={`Open ${name}`} onPointerDown={stop} onDoubleClick={stop} onClick={(event) => { event.stopPropagation(); open(name); }}>
+        ↗
+      </button>
+    );
+  }
+  return (
+    <a className="as-seq-ref__link nodrag nopan" href={url} target="_blank" rel="noopener noreferrer" title={url} aria-label={`Open ${url}`} onPointerDown={stop} onDoubleClick={stop} onClick={stop}>
+      ↗
+    </a>
+  );
+}
 
 export const MessageEdge = memo(function MessageEdge({
   id,
@@ -74,7 +99,7 @@ export const MessageEdge = memo(function MessageEdge({
   selected,
   data,
 }: EdgeProps<MessageEdgeType>) {
-  const { readOnly, autonumber, commitMessageOrder, renamingId, setRenamingId, renameTo, moveMessageEnd, openContextMenu } =
+  const { readOnly, commitMessageOrder, renamingId, setRenamingId, renameTo, moveMessageEnd, navigateFile, openContextMenu } =
     useSequence();
   const { setEdges, setNodes, screenToFlowPosition } = useReactFlow();
   /** An end being dragged to another lifeline, and where the pointer has it, in flow x. */
@@ -188,14 +213,15 @@ export const MessageEdge = memo(function MessageEdge({
 
   const open = m.style !== "sync";
   const dashArray = m.style === "sync" ? undefined : m.style === "async" ? "7 5" : "4 4";
-  const number = autonumber ? `${data.index + 1}. ` : "";
+  const number = data.number === undefined ? "" : `${data.number}. `;
   const labelText = `${number}${m.label}`.trim();
 
   // While an end is dragged the arrow is drawn straight to the pointer, as a
   // message between two columns, whatever it was before.
   const isSelf = m.from !== null && m.from === m.to && !endDrag;
   // Lost/found stubs: one real endpoint, the other floats in the environment.
-  let x1 = m.from !== null ? sx : tx - STUB;
+  const making = data.stop === HEADER_W / 2;
+  let x1 = m.from !== null ? sx : tx - STUB - (making ? HEADER_W / 2 : 0);
   let x2 = m.to !== null ? (isSelf ? sx : tx) : sx + STUB;
   if (endDrag?.end === "from") x1 = endDrag.x;
   if (endDrag?.end === "to") x2 = endDrag.x;
@@ -204,6 +230,8 @@ export const MessageEdge = memo(function MessageEdge({
   // A message meets a participant at the edge of a bar that is on its lifeline
   // at this row, else on the lifeline. A lost or found end has no participant.
   const fromReach = m.from !== null && endDrag?.end !== "from" ? barReach(fromBar) : 0;
+  // One that makes its receiver ends at its box, and one that ends it at the cross.
+  const stopAt = endDrag?.end === "to" ? undefined : data.stop;
   const toReach = m.to !== null && endDrag?.end !== "to" ? barReach(toBar) : 0;
   // A message to itself loops out to the right and back to where it left.
   const selfX = sx + fromReach;
@@ -214,7 +242,7 @@ export const MessageEdge = memo(function MessageEdge({
   const lostEnd = m.to === null && endDrag?.end !== "to";
   const tipX = isSelf
     ? selfX + (open && fromBar ? 1 : 0)
-    : x2 - (lostEnd ? LOST_DOT_R : toReach + (open && toReach ? 1 : 0)) * dir;
+    : x2 - (lostEnd ? LOST_DOT_R : (stopAt ?? toReach + (open && toReach ? 1 : 0))) * dir;
   const tipY = isSelf ? y + 10 : y;
   // A filled head takes over from the line short of its point: run to the
   // point, the line is wider than the point and shows past it.
@@ -223,9 +251,89 @@ export const MessageEdge = memo(function MessageEdge({
     ? `M ${selfX} ${y - 10} h ${selfOut} v 20 h ${-(selfOut - stop)}`
     : `M ${x1 + fromReach * dir} ${y} H ${open ? (lostEnd ? x2 : tipX) : tipX - stop * dir}`;
 
-  const labelX = isSelf ? sx + BAR_W / 2 + 12 : (x1 + x2) / 2;
+  // Words stand over the line there is: up to the box it makes.
+  const labelX = isSelf ? sx + BAR_W / 2 + 12 : (x1 + (making ? tipX : x2)) / 2;
   const renaming = renamingId === id && !readOnly;
   const stripW = Math.max(Math.abs(x2 - x1), SELF_LOOP_W + 40);
+
+  /** What a press on the words, or on a reference's box, does. */
+  const handle = {
+    "data-message-id": id,
+    onPointerDown: renaming ? undefined : startDrag,
+    onClick: (event: ReactMouseEvent) => {
+      if (!readOnly && (event.shiftKey || event.metaKey || event.ctrlKey)) event.stopPropagation();
+    },
+    onDoubleClick: readOnly ? undefined : () => setRenamingId(id),
+    onContextMenu: (event: ReactMouseEvent) => openContextMenu(event, "message", id),
+  };
+  const grips = (ends: ReadonlyArray<readonly ["from" | "to", number, number]>) =>
+    selected && !readOnly && !renaming
+      ? ends.map(([end, gx, gy]) => (
+          <div
+            key={end}
+            className={`as-seq-msg__grip nodrag nopan nokey${endDrag?.end === end ? " as-seq-msg__grip--dragging" : ""}`}
+            style={{ transform: `translate(-50%, -50%) translate(${gx}px, ${gy}px)` }}
+            onPointerDown={startEndDrag(end)}
+            title={
+              m.style === "ref"
+                ? "Drag to the lifeline it should reach"
+                : end === "from"
+                  ? "Drag to another lifeline to send this message from there"
+                  : "Drag to another lifeline to send this message there"
+            }
+            aria-label={end === "from" ? "Start of the message" : "End of the message"}
+            data-end={end}
+          />
+        ))
+      : null;
+  const date = m.date ? (
+    <span className="as-date as-date--inline" title={formatDiagramDate(m.date, { year: "always" })}>
+      {formatDiagramDate(m.date)}
+    </span>
+  ) : null;
+
+  if (m.style === "ref") {
+    const [left, right] = [Math.min(x1, x2) - HEADER_W / 2, Math.max(x1, x2) + HEADER_W / 2];
+    const h = data.box?.h ?? REF_TAB_H + REF_LINE + 8;
+    const top = y - h / 2;
+    return (
+      <>
+        <g className="nokey">
+          <rect className={`as-seq-ref__box${selected ? " as-seq-ref__box--selected" : ""}`} x={left} y={top} width={right - left} height={h} rx={4} />
+          <path className="as-seq-ref__tab" d={`M ${left} ${top} h ${REF_TAB_W} v ${REF_TAB_H - 7} l -7 7 h ${-(REF_TAB_W - 7)} Z`} />
+        </g>
+        <EdgeLabelRenderer>
+          <div
+            className={`as-seq-ref nokey${selected ? " as-seq-ref--selected" : ""}${readOnly ? "" : " nodrag"}${data.future ? " as-future" : ""}`}
+            style={{ transform: `translate(${left}px, ${top}px)`, width: right - left, height: h, cursor: readOnly ? "default" : "ns-resize" }}
+            title={readOnly ? undefined : "What happens here is told in another diagram · drag up or down to move · double-click to rename · right-click for more"}
+            {...handle}
+          >
+            <span className="as-seq-ref__kind">ref</span>
+            {renaming ? (
+              <InlineEdit className="as-seq-ref__name" label="Rename reference" value={m.label} onCommit={(text) => renameTo(id, text)} onCancel={() => setRenamingId(null)} />
+            ) : (
+              <span className="as-seq-ref__name">
+                {(data.lines?.length ? data.lines : [""]).map((line, i) => (
+                  <span key={i} className="as-seq-ref__line">
+                    {line || "​"}
+                  </span>
+                ))}
+              </span>
+            )}
+            <span className="as-seq-ref__corner">
+              {date}
+              {m.url && !renaming ? <RefLink url={m.url} open={navigateFile} /> : null}
+            </span>
+          </div>
+          {grips([
+            ["from", x1 <= x2 ? left : right, y],
+            ["to", x1 <= x2 ? right : left, y],
+          ])}
+        </EdgeLabelRenderer>
+      </>
+    );
+  }
 
   return (
     <>
@@ -257,6 +365,18 @@ export const MessageEdge = memo(function MessageEdge({
         <circle className="as-seq-msg__dot" cx={x1} cy={y} r={LOST_DOT_R} />
       ) : null}
       {lostEnd ? <circle className="as-seq-msg__dot" cx={x2} cy={y} r={LOST_DOT_R} /> : null}
+      {data.crosses?.map(({ participant, dy }) => {
+        const cx = participant === source ? sx : tx;
+        const cy = y + dy;
+        return (
+          <path
+            key={participant}
+            className="as-seq-msg__cross"
+            d={`M ${cx - CROSS_R} ${cy - CROSS_R} L ${cx + CROSS_R} ${cy + CROSS_R} M ${cx + CROSS_R} ${cy - CROSS_R} L ${cx - CROSS_R} ${cy + CROSS_R}`}
+            data-ends={participant}
+          />
+        );
+      })}
 
       <EdgeLabelRenderer>
         <div
@@ -266,15 +386,9 @@ export const MessageEdge = memo(function MessageEdge({
               ? `translate(0, -100%) translate(${labelX}px, ${y - 12}px)`
               : `translate(-50%, -100%) translate(${labelX}px, ${y - 4}px)`,
             cursor: readOnly ? "default" : "ns-resize",
-            width: isSelf ? undefined : Math.max(60, stripW - 40),
+            width: isSelf ? undefined : making ? Math.max(60, Math.abs(tipX - x1) - 4) : Math.max(60, stripW - 40),
           }}
-          data-message-id={id}
-          onPointerDown={renaming ? undefined : startDrag}
-          onClick={(event) => {
-            if (!readOnly && (event.shiftKey || event.metaKey || event.ctrlKey)) event.stopPropagation();
-          }}
-          onDoubleClick={readOnly ? undefined : () => setRenamingId(id)}
-          onContextMenu={(event) => openContextMenu(event, "message", id)}
+          {...handle}
           title={
             readOnly
               ? undefined
@@ -290,39 +404,30 @@ export const MessageEdge = memo(function MessageEdge({
               onCancel={() => setRenamingId(null)}
             />
           ) : (
-            <span className="as-seq-msg__text">{labelText || "​"}</span>
-          )}
-          {m.tech ? <span className="as-seq-msg__tech">[{m.tech}]</span> : null}
-          {m.date ? (
-            <span className="as-date as-date--inline" title={formatDiagramDate(m.date, { year: "always" })}>
-              {formatDiagramDate(m.date)}
+            <span className={`as-seq-msg__text${making ? " as-seq-msg__text--lines" : ""}`} style={making ? { lineHeight: `${MESSAGE_LINE}px` } : undefined}>
+              {making && data.lines ? data.lines.join("\n") : labelText || "​"}
             </span>
-          ) : null}
+          )}
+          {making ? null : (
+            <>
+              {m.tech ? <span className="as-seq-msg__tech">[{m.tech}]</span> : null}
+              {date}
+            </>
+          )}
         </div>
+        {/* Beside the box it makes there is no room on the line's own row: under it. */}
+        {making && (m.tech || date) ? (
+          <div className={`as-seq-msg__under${data.future ? " as-future" : ""}`} style={{ transform: `translate(-50%, 0) translate(${labelX}px, ${y + 4}px)` }}>
+            {m.tech ? <span className="as-seq-msg__tech">[{m.tech}]</span> : null}
+            {date}
+          </div>
+        ) : null}
         {/* The ends, to re-point: only on the message picked, so they never
             stand in the way of a press meant for something else. */}
-        {selected && !readOnly && !renaming
-          ? (
-              [
-                ["from", isSelf ? selfX : x1 + fromReach * dir, isSelf ? y - 10 : y],
-                ["to", tipX, tipY],
-              ] as const
-            ).map(([end, gx, gy]) => (
-              <div
-                key={end}
-                className={`as-seq-msg__grip nodrag nopan nokey${endDrag?.end === end ? " as-seq-msg__grip--dragging" : ""}`}
-                style={{ transform: `translate(-50%, -50%) translate(${gx}px, ${gy}px)` }}
-                onPointerDown={startEndDrag(end)}
-                title={
-                  end === "from"
-                    ? "Drag to another lifeline to send this message from there"
-                    : "Drag to another lifeline to send this message there"
-                }
-                aria-label={end === "from" ? "Start of the message" : "End of the message"}
-                data-end={end}
-              />
-            ))
-          : null}
+        {grips([
+          ["from", isSelf ? selfX : x1 + fromReach * dir, isSelf ? y - 10 : y],
+          ["to", tipX, tipY],
+        ])}
       </EdgeLabelRenderer>
     </>
   );

@@ -13,6 +13,7 @@ import { lintTemplate } from "../contract/lint";
 import { lintSequence } from "../contract/sequence-lint";
 import type { DiagramTemplate } from "../contract/schema";
 import type { SequenceTemplate } from "../contract/sequence";
+import { messageCount } from "../contract/sequence-rows";
 import { moveLaterWork, planLine } from "../contract/schedule";
 import { applyStatePatchToText } from "../contract/state-patch";
 import { keepUnplaced } from "../contract/validation-report";
@@ -166,7 +167,7 @@ export function checkDiagram(host: AgentHost, name: string, text: string, histor
   const lines: string[] = [];
   if (kind === "sequence") {
     const seq = doc as SequenceTemplate;
-    lines.push(`${name}: a sequence diagram, ${count(seq.participants.length, "participant")} and ${count(seq.messages.length, "message")}.`);
+    lines.push(`${name}: a sequence diagram, ${count(seq.participants.length, "participant")} and ${count(messageCount(seq), "message")}.`);
   } else {
     const arch = doc as DiagramTemplate;
     const zones = arch.zones?.length ? `, ${count(arch.zones.length, "zone")}` : "";

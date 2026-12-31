@@ -10,13 +10,14 @@
  */
 import type { LintSeverity } from "./lint";
 import { fixInRounds } from "./lint-fix";
-import type { SeqActivation, SeqFragment, SeqMessage, SequenceTemplate } from "./sequence";
+import { makesParticipant, type SeqActivation, type SeqFragment, type SeqMessage, type SeqParticipant, type SequenceTemplate } from "./sequence";
 
-/** A change with one right answer: fields of the bars and frames it names, null taking one away. */
+/** A change with one right answer: fields of the participants, bars and frames it names, null taking one away. */
 export interface SequenceFix {
   kind: "edit";
   /** What it does, as a button says it: "Make it an opt". */
   label: string;
+  participants?: Readonly<Record<string, Readonly<Partial<Record<keyof SeqParticipant, unknown>>>>>;
   activations?: Readonly<Record<string, Readonly<Partial<Record<keyof SeqActivation, unknown>>>>>;
   fragments?: Readonly<Record<string, Readonly<Partial<Record<keyof SeqFragment, unknown>>>>>;
 }
@@ -59,6 +60,13 @@ function names(t: SequenceTemplate) {
   };
 }
 
+/** Everyone a reference is over: its two ends, and those between. */
+function covered(t: SequenceTemplate, m: SeqMessage): string[] {
+  const at = (id: string | null) => t.participants.findIndex((p) => p.id === id);
+  const [a, b] = [at(m.from), at(m.to)];
+  return t.participants.slice(Math.min(a, b), Math.max(a, b) + 1).map((p) => p.id);
+}
+
 const RULES = {
   "seq-unanswered": {
     label: "Call that is never answered",
@@ -70,7 +78,10 @@ const RULES = {
       const lane = (from: string | null, to: string | null) => `${from}\u0000${to}`;
       let answered = 0;
       for (const m of t.messages) {
-        if (m.from === null || m.to === null || m.from === m.to) continue;
+        if (m.from === null || m.to === null || m.from === m.to || m.style === "ref") continue;
+        // What makes a participant, or ends it, waits for nothing.
+        const { from, to } = people.get(m.to) ?? {};
+        if (from === m.id || to === m.id) continue;
         if (m.style === "reply") {
           if (open.get(lane(m.to, m.from))?.pop()) answered++;
         } else if (m.style === "sync" && people.get(m.to)?.kind !== "actor" && people.get(m.to)?.kind !== "queue") {
@@ -94,7 +105,7 @@ const RULES = {
       const { who, said } = names(t);
       const called = new Set<string>();
       return t.messages.flatMap((m) => {
-        if (m.from === null || m.to === null) return [];
+        if (m.from === null || m.to === null || m.style === "ref") return [];
         if (m.style !== "reply") {
           called.add(`${m.from}\u0000${m.to}`);
           return [];
@@ -113,7 +124,8 @@ const RULES = {
     check(t) {
       const { rows, who, said } = names(t);
       return (t.activations ?? []).flatMap((bar) => {
-        if (bar.to !== undefined) return [];
+        // One that ends takes its bar with it.
+        if (bar.to !== undefined || t.participants.some((p) => p.id === bar.participant && p.to !== undefined)) return [];
         const from = rows.get(bar.from)!;
         const own = t.messages.filter((m, i) => i >= from && (m.from === bar.participant || m.to === bar.participant)).at(-1);
         if (!own || rows.get(own.id) === t.messages.length - 1) return [];
@@ -127,6 +139,58 @@ const RULES = {
           },
         ];
       });
+    },
+  },
+
+  "seq-not-there": {
+    label: "Message to somebody who isn't there",
+    description: "A participant that is made part way is there from then on, and one that ends is there until then. A message to or from it before or after goes to nobody.",
+    severity: "warning",
+    check(t) {
+      const { rows, said } = names(t);
+      return t.participants.flatMap((p) => {
+        if (p.from === undefined && p.to === undefined) return [];
+        const [from, to] = [p.from === undefined ? 0 : rows.get(p.from)!, p.to === undefined ? t.messages.length : rows.get(p.to)!];
+        const own = t.messages.filter((m) => m.style !== "ref" && (m.from === p.id || m.to === p.id));
+        const [early, late] = [own.filter((m) => rows.get(m.id)! < from), own.filter((m) => rows.get(m.id)! > to)];
+        const [first, last] = [early[0], late.at(-1)];
+        const them = (list: SeqMessage[]) => (list.length === 1 ? said(list[0]!) : `${said(list[0]!)} and ${list.length - 1} more`);
+        return [
+          ...(first
+            ? [
+                {
+                  message: `${quoted(p.label, p.id)} isn't made until ${said(t.messages[from]!)}, and has a part in ${them(early)} before that`,
+                  nodeIds: [p.id],
+                  edgeIds: early.map((m) => m.id),
+                  about: `${p.id}/from`,
+                  fix: makesParticipant(first, p.id)
+                    ? ({ kind: "edit", label: "Make it there", participants: { [p.id]: { from: first.id } } } as const)
+                    : ({ kind: "edit", label: "Have it from the start", participants: { [p.id]: { from: null } } } as const),
+                },
+              ]
+            : []),
+          ...(last
+            ? [
+                {
+                  message: `${quoted(p.label, p.id)} ends at ${said(t.messages[to]!)}, and has a part in ${them(late)} after that`,
+                  nodeIds: [p.id],
+                  edgeIds: late.map((m) => m.id),
+                  about: `${p.id}/to`,
+                  fix: { kind: "edit", label: "End it after that", participants: { [p.id]: { to: last.id } } } as const,
+                },
+              ]
+            : []),
+        ];
+      });
+    },
+  },
+
+  "seq-unnamed-ref": {
+    label: "Reference to nothing",
+    description: "A reference stands for steps told in another diagram. Without its name, nobody can find them.",
+    severity: "warning",
+    check(t) {
+      return t.messages.filter((m) => m.style === "ref" && !m.label.trim()).map((m) => ({ message: "A reference has no name, so it says nothing of what happens there", edgeIds: [m.id], about: m.id }));
     },
   },
 
@@ -167,7 +231,7 @@ const RULES = {
     severity: "warning",
     check(t) {
       if (!t.messages.length) return [];
-      const heard = new Set(t.messages.flatMap((m) => [m.from, m.to]));
+      const heard = new Set(t.messages.flatMap((m) => (m.style === "ref" ? covered(t, m) : [m.from, m.to])));
       return t.participants.filter((p) => !heard.has(p.id)).map((p) => ({ message: `${quoted(p.label, p.id)} sends nothing and is sent nothing`, nodeIds: [p.id], about: p.id }));
     },
   },
@@ -197,9 +261,9 @@ export function applySequenceFix(t: SequenceTemplate, fix: SequenceFix): Sequenc
     if (!list || !changes || !list.some((x) => Object.hasOwn(changes, x.id))) return list;
     return list.map((x) => (Object.hasOwn(changes, x.id) ? (Object.fromEntries(Object.entries({ ...x, ...changes[x.id] }).filter(([, v]) => v !== null)) as T) : x));
   };
-  const [activations, fragments] = [put(t.activations, fix.activations), put(t.fragments, fix.fragments)];
-  if (activations === t.activations && fragments === t.fragments) return t;
-  return { ...t, ...(activations ? { activations } : {}), ...(fragments ? { fragments } : {}) };
+  const [participants, activations, fragments] = [put(t.participants, fix.participants)!, put(t.activations, fix.activations), put(t.fragments, fix.fragments)];
+  if (participants === t.participants && activations === t.activations && fragments === t.fragments) return t;
+  return { ...t, participants, ...(activations ? { activations } : {}), ...(fragments ? { fragments } : {}) };
 }
 
 /** The sequence with every fix its findings offer made. */

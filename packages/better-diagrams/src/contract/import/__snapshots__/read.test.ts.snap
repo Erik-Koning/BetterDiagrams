@@ -76,8 +76,6 @@ exports[`Mermaid > reads the whole of sequence.mmd 1`] = `
     "line 21: A cross at the end of a message isn't brought in (and 1 more like it)",
     "line 23: A message that goes both ways goes the way it is written here (and 1 more like it)",
     "line 53: A coloured ground behind messages isn't brought in",
-    "line 56: A participant that is made on the way is there from the start here",
-    "line 58: A participant that is ended on the way stays to the end here",
   ],
   "said": "6 participants, 28 messages, 6 frames and 2 notes",
 }
@@ -396,10 +394,9 @@ exports[`Mermaid > reads what Mermaid documents: sequence-4.mmd 1`] = `
   "notes": [
     "line 10: A box round participants isn't brought in (and 6 more like it)",
     "line 32: Numbers start at 1 and go up by 1 here",
-    "line 33: A participant that is made on the way is there from the start here (and 1 more like it)",
-    "line 37: A participant that is ended on the way stays to the end here (and 1 more like it)",
     "line 38: A cross at the end of a message isn't brought in",
     "line 41: A participant's menu of links isn't brought in (and 2 more like it)",
+    "line 37: I is ended with no message to end it, so it stays to the end",
   ],
   "said": "10 participants, 5 messages and 1 note",
 }

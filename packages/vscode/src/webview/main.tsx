@@ -457,6 +457,7 @@ function Editor() {
     filename,
     hostHistory: VS_CODE_HISTORY,
     onFileCreate,
+    onNavigateFile,
     onSelectionChange,
     toolbarExtras: tools,
     ...ai,
@@ -488,7 +489,6 @@ function Editor() {
               registry={registry}
               minimap={view.minimap}
               edgesOnHover={view.linesOnHover ? (view.keepGroupLines ? "structure" : true) : false}
-              onNavigateFile={onNavigateFile}
               onOpenFile={openFile}
               onNewFileOnDisk={onNewFileOnDisk}
               {...shared}

@@ -1,5 +1,5 @@
 import { readFile, writeFile } from "node:fs/promises";
-import { SEQ_FILE, expect, test } from "./fixtures";
+import { ARCH_FILE, SEQ_FILE, expect, test } from "./fixtures";
 
 test.describe("editing a sequence", () => {
   test("adds a participant, renames it, saves, and reloads", async ({ page, studio }) => {
@@ -301,5 +301,73 @@ test.describe("editing a sequence", () => {
       expect(doc.notes.find((n) => n.id === "wide")).toMatchObject({ participant: "orders", across: "stock", at: "m1", side: "over" });
     }).toPass();
     await clear();
+  });
+
+  test("a participant is made and ended by messages, from the menu, and Mermaid says so", async ({ page, studio }) => {
+    await studio.goto();
+    await studio.openFile(SEQ_FILE);
+    const words = (text: string) => page.locator(".as-seq-msg__text", { hasText: text });
+    const menu = page.getByRole("menu", { name: "Actions" });
+    const gateway = page.locator(".as-seq-head", { hasText: "Payment Gateway" });
+    const top = (await gateway.boundingBox())!.y;
+
+    await words("Charge").click({ button: "right" });
+    await menu.getByRole("menuitem", { name: "Make Payment Gateway here" }).click();
+    await words("receipt").click({ button: "right" });
+    await menu.getByRole("menuitem", { name: "End Payment Gateway here" }).click();
+    await expect(async () => {
+      const [box, making, api] = await Promise.all([gateway.boundingBox(), words("Charge").boundingBox(), page.locator(".as-seq-head", { hasText: "Order API" }).boundingBox()]);
+      expect(box!.y).toBeGreaterThan(top + 100);
+      // Level with the words of what makes it, which end before it.
+      expect(making!.y).toBeLessThan(box!.y + box!.height);
+      expect(making!.y + making!.height).toBeGreaterThan(box!.y - 10);
+      expect(making!.x + making!.width).toBeLessThanOrEqual(box!.x);
+      expect(making!.x).toBeGreaterThanOrEqual(api!.x + api!.width / 2);
+    }).toPass();
+
+    const text = await readFile((await (await studio.download(() => studio.fromMenu("Export", /^Mermaid/))).path())!, "utf8");
+    expect(text).toMatch(/create participant pay as Payment Gateway\n\s+api--\)pay: Charge/);
+    expect(text).toMatch(/destroy pay\n\s+pay-->>api: receipt/);
+
+    // Chosen in the inspector too, and taken back there.
+    await gateway.click();
+    await studio.inspector.getByLabel("Made by").selectOption({ label: "from the start" });
+    await expect.poll(async () => (await gateway.boundingBox())!.y).toBeLessThan(top + 60);
+  });
+
+  test("a reference opens the diagram it names", async ({ page, studio }) => {
+    await studio.goto();
+    await studio.openFile(SEQ_FILE);
+    await page.locator(".as-seq-msg__text", { hasText: "Place order" }).click();
+    await expect(page.locator(".as-seq-msg__label--selected")).toHaveCount(1);
+    await expect(studio.inspector.getByLabel("Message label")).toHaveValue("Place order");
+    await page.keyboard.press("r");
+    await expect(page.getByLabel("Rename reference")).toBeFocused();
+    await page.keyboard.type("How stock is kept");
+    await page.keyboard.press("Enter");
+    const link = studio.inspector.getByLabel("Where the other sequence is");
+    await link.fill(`file:${ARCH_FILE}`);
+    // After the picked message, over everyone.
+    const doc = (await studio.liveDoc()) as unknown as { messages: Array<{ label: string; style: string; from: string; to: string }> };
+    expect(doc.messages[1]).toMatchObject({ label: "How stock is kept", style: "ref", from: "user", to: "pay" });
+    await page.locator(".as-seq-ref").getByRole("button", { name: `Open ${ARCH_FILE}` }).click();
+    await expect(studio.fileButton).toHaveText(new RegExp(`^${ARCH_FILE}`));
+  });
+
+  test("one style and one technology for several messages, typed with its spaces", async ({ page, studio }) => {
+    await studio.goto();
+    await studio.openFile(SEQ_FILE);
+    const text = page.locator(".as-seq-msg__text");
+    await text.nth(0).click();
+    await text.nth(4).click({ modifiers: ["Shift"] });
+    const style = studio.inspector.getByLabel("Message style");
+    await expect(style.locator("option:checked")).toHaveText("Mixed");
+    await style.selectOption("async");
+    await studio.inspector.getByLabel("Message technology").pressSequentially("JSON over HTTP");
+    await expect(async () => {
+      const doc = (await studio.liveDoc()) as unknown as { messages: Array<{ style: string; tech?: string }> };
+      expect([0, 4].map((i) => [doc.messages[i]!.style, doc.messages[i]!.tech])).toEqual([["async", "JSON over HTTP"], ["async", "JSON over HTTP"]]);
+      expect(doc.messages[1]).toMatchObject({ style: "sync", tech: "JSON/HTTPS" });
+    }).toPass();
   });
 });

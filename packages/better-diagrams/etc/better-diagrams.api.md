@@ -4149,7 +4149,7 @@ export function mergeTemplate(content: DiagramContent | DiagramTemplate, present
 export function mergeThemes(...themes: Array<Theme | undefined>): Theme;
 
 // @public
-export const MESSAGE_STYLES: readonly ["sync", "async", "reply"];
+export const MESSAGE_STYLES: readonly ["sync", "async", "reply", "ref"];
 
 // @public (undocumented)
 export type MessageStyle = (typeof MESSAGE_STYLES)[number];
@@ -5210,10 +5210,10 @@ export function renderSequenceToCanvas(template: SequenceTemplate, scale?: numbe
 opts?: PictureOptions): RenderedCanvas;
 
 // @public
-export function renderSequenceToMermaid(t: SequenceTemplate): string;
+export function renderSequenceToMermaid(template: SequenceTemplate): string;
 
 // @public
-export function renderSequenceToPlantUml(t: SequenceTemplate): string;
+export function renderSequenceToPlantUml(template: SequenceTemplate): string;
 
 // @public (undocumented)
 export function renderSequenceToSvg(template: SequenceTemplate, palette?: Partial<ExportPalette>, opts?: PictureOptions): string;
@@ -5227,6 +5227,9 @@ opts?: PictureOptions): RenderedCanvas;
 
 // @public
 export function renderTemplateToMermaid(rawTemplate: DiagramTemplate): string;
+
+// @public
+export function renderTemplateToPlantUml(rawTemplate: DiagramTemplate): string;
 
 // @public
 export function renderTemplateToSvg(template: DiagramTemplate, registry: ResolvedRegistry, palette?: Partial<ExportPalette>, opts?: PictureOptions & {
@@ -5829,6 +5832,7 @@ export interface SeqMessage {
     style: MessageStyle;
     tech?: string;
     to: string | null;
+    url?: string;
 }
 
 // @public (undocumented)
@@ -5850,6 +5854,7 @@ export interface SeqParticipant {
     date?: DiagramDate;
     // (undocumented)
     description?: string;
+    from?: string;
     // (undocumented)
     id: string;
     // (undocumented)
@@ -5858,6 +5863,7 @@ export interface SeqParticipant {
     label: string;
     status?: NodeStatus;
     team?: string;
+    to?: string;
 }
 
 // @public (undocumented)
@@ -5873,6 +5879,17 @@ export type SeqRFEdge = {
         message: SeqMessage;
         index: number;
         y: number;
+        number?: number;
+        lines?: string[];
+        stop?: number;
+        box?: {
+            w: number;
+            h: number;
+        };
+        crosses?: Array<{
+            participant: string;
+            dy: number;
+        }>;
         future?: boolean;
     };
 };
@@ -5941,6 +5958,8 @@ export interface SequenceFix {
     // (undocumented)
     kind: "edit";
     label: string;
+    // (undocumented)
+    participants?: Readonly<Record<string, Readonly<Partial<Record<keyof SeqParticipant, unknown>>>>>;
 }
 
 // @public
@@ -6038,6 +6057,7 @@ export interface SequenceStudioProps {
     // (undocumented)
     onFileSelect?: (id: string) => void;
     onLinkFile?: () => void;
+    onNavigateFile?: (ref: string) => void;
     onNewFileOnDisk?: () => void;
     onOpenFile?: () => Promise<File | null>;
     onOpenPath?: (path: string) => Promise<void>;

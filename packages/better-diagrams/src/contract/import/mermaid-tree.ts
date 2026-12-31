@@ -16,10 +16,11 @@ interface Topic extends OutlineItem {
   icon?: string;
 }
 
-/** Read an opened `mindmap` or `ishikawa-beta`. */
+/** Read an opened `mindmap` or `ishikawa-beta`; `orgchart` is for a text that isn't Mermaid's, which has no form for one. */
 export function readTree(text: MermaidText): ImportedDiagram {
   const { notes } = text;
   const fish = text.type.startsWith("ishikawa");
+  const org = text.type === "orgchart";
   const roots: Topic[] = [];
   const open: Array<{ indent: number; topic: Topic }> = [];
   const all: Topic[] = [];
@@ -44,7 +45,7 @@ export function readTree(text: MermaidText): ImportedDiagram {
     }
     const [bare] = row.split(":::");
     const m = SHAPED.exec(bare!);
-    const topic: Topic = { label: mermaidWords(m ? m[3]! : bare!).replace(/\s*\n\s*/g, " "), children: [] };
+    const topic: Topic = { label: mermaidWords(m ? m[3]! : bare!).replace(/\s*\n\s*/, org ? ", " : " ").replace(/\s*\n\s*/g, " "), children: [] };
     all.push(topic);
     while (open.length && open[open.length - 1]!.indent >= indent) open.pop();
     const under = open[open.length - 1]?.topic;
@@ -56,7 +57,7 @@ export function readTree(text: MermaidText): ImportedDiagram {
     } else roots.push(topic);
     open.push({ indent, topic });
   }
-  const made = roots.length ? newTree(EMPTY_TEMPLATE, fish ? "fish" : "mind", roots) : { template: EMPTY_TEMPLATE, nodeIds: [] };
+  const made = roots.length ? newTree(EMPTY_TEMPLATE, org ? "org" : fish ? "fish" : "mind", roots) : { template: EMPTY_TEMPLATE, nodeIds: [] };
   // Topics are made in the order they are read: a parent, then what is under it.
   const inOrder: Topic[] = [];
   const walk = (t: Topic) => (inOrder.push(t), t.children.forEach(walk));
@@ -68,7 +69,7 @@ export function readTree(text: MermaidText): ImportedDiagram {
   const about = new Map(own.said.map((s) => [s.id, s.words]));
   const doc = madeOf(text, {
     nodes: made.template.nodes.map((n) => ({ ...n, ...(icons.has(n.id) ? { icon: icons.get(n.id) } : {}), ...(about.has(n.id) ? { description: about.get(n.id) } : {}) })),
-    edges: [...made.template.edges, ...own.joined.map((j, i) => ({ id: `link-${i + 1}`, relation: fish ? undefined : "mind-link", ...j }))],
+    edges: [...made.template.edges, ...own.joined.map((j, i) => ({ id: `link-${i + 1}`, relation: fish || org ? undefined : "mind-link", ...j }))],
     ...(made.template.settings ? { settings: made.template.settings } : {}),
   });
   return { kind: "architecture", doc, what: fish ? "Mermaid fishbone" : "Mermaid mind map", said: counted([fish ? "cause" : "topic", all.length]), notes: notes.list };

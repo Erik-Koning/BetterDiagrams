@@ -677,6 +677,7 @@ const REACT_EXPORTS = [
   "renderTemplateToSvg",
   "renderTemplateToMermaid",
   "renderTemplateToC4Puml",
+  "renderTemplateToPlantUml",
   "emitTemplate",
   "DARK_EXPORT_PALETTE",
   "LIGHT_EXPORT_PALETTE",

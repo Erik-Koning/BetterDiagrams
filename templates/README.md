@@ -28,7 +28,7 @@ Thirteen sit at the top:
 
 - `multi-cloud-deployment`: zones and provider toggles.
 - `where-to-start`: incidents per service, for the Hotspots view: what to fix first.
-- `order-flow`: a sequence.
+- `order-flow`: a sequence. `methods/uml-sequence` has a participant made and ended on the way, and a reference.
 - `bakery-data-model`: entities, fields, and key paths.
 - `context-map`: one domain and what is round it. Six sources stand on its
   left, its interfaces on its right and its store at its foot, with a badge at

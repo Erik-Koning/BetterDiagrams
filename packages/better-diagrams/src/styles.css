@@ -7799,6 +7799,18 @@ input.as-lane__name {
   pointer-events: none;
 }
 
+/* With a box made in it, its wash is a layer of its own, cut away round the box. */
+.as-seq-frag--holed {
+  background: none;
+}
+
+.as-seq-frag__wash {
+  position: absolute;
+  inset: 0;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--as-surface-2) 25%, transparent);
+}
+
 .as-seq-frag::before {
   content: "";
   position: absolute;
@@ -7942,6 +7954,107 @@ input.as-lane__name {
   fill: var(--as-text-dim);
 }
 
+/* Where a participant ends. */
+.as-seq-msg__cross {
+  stroke: var(--as-text-dim);
+  stroke-width: 2;
+  stroke-linecap: round;
+  fill: none;
+  pointer-events: none;
+}
+
+/* A reference to another sequence: a box over the lifelines it is about. */
+.as-seq-ref__box {
+  fill: color-mix(in srgb, var(--as-surface-2) 50%, var(--as-surface));
+  stroke: var(--as-border);
+  stroke-width: 1.4;
+}
+
+.as-seq-ref__tab {
+  fill: var(--as-surface-2);
+  stroke: var(--as-border);
+  stroke-width: 1;
+}
+
+.react-flow__edge:is(.selected, .selectable:focus) .as-seq-ref__box {
+  stroke: var(--as-accent);
+}
+
+.as-seq-ref {
+  position: absolute;
+  border-radius: 4px;
+  color: var(--as-text);
+  pointer-events: all;
+  user-select: none;
+}
+
+.as-seq-ref:hover {
+  background: color-mix(in srgb, var(--as-accent) 7%, transparent);
+}
+
+.as-seq-ref--selected {
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--as-accent) 20%, transparent);
+}
+
+.as-seq-ref__kind {
+  position: absolute;
+  top: 1px;
+  left: 8px;
+  font-family: var(--as-mono);
+  font-size: 0.625rem;
+  font-weight: 700;
+  line-height: 15px;
+}
+
+.as-seq-ref__name {
+  position: absolute;
+  top: 17px;
+  right: 12px;
+  left: 12px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 15px;
+  text-align: center;
+}
+
+.as-seq-ref__line {
+  display: block;
+  white-space: nowrap;
+}
+
+/* A field with no width of its own takes twenty letters. */
+.as-seq-ref .as-seq-inline {
+  width: calc(100% - 24px);
+}
+
+.as-seq-ref__corner {
+  position: absolute;
+  top: 1px;
+  right: 6px;
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  font-size: 0.625rem;
+  line-height: 15px;
+}
+
+.as-seq-ref__link {
+  padding: 0 4px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--as-text-dim);
+  font: inherit;
+  font-size: 0.75rem;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.as-seq-ref__link:hover {
+  background: var(--as-surface-2);
+  color: var(--as-accent);
+}
+
 /* The reorder handle: rendered in the EdgeLabelRenderer layer, above nodes. */
 .as-seq-msg__label {
   position: absolute;
@@ -7962,6 +8075,23 @@ input.as-lane__name {
 .as-seq-msg__label--selected {
   background: color-mix(in srgb, var(--as-accent) 12%, transparent);
   color: var(--as-text);
+}
+
+.as-seq-msg__text--lines {
+  text-align: center;
+  white-space: pre;
+}
+
+/* What it is sent over, and when, for a message with no room beside its words. */
+.as-seq-msg__under {
+  position: absolute;
+  display: flex;
+  gap: 6px;
+  align-items: baseline;
+  font-family: var(--as-mono);
+  font-size: 0.6875rem;
+  color: var(--as-text-dim);
+  pointer-events: none;
 }
 
 .as-seq-msg__tech {

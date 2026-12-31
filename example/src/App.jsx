@@ -2149,7 +2149,7 @@ export default function App() {
   const counts = !active
     ? ""
     : isSequence
-      ? `${active.doc.participants.length} participants · ${active.doc.messages.length} messages`
+      ? `${active.doc.participants.length} participants · ${active.doc.messages.filter((m) => m.style !== "ref").length} messages`
       : `${active.doc.nodes.length} nodes · ${active.doc.edges.length} edges`;
 
   return (
@@ -2671,6 +2671,7 @@ export default function App() {
               aiModel={aiModelId}
               onAiModelChange={pickAiModel}
               filename={active.name}
+              onNavigateFile={navigateFile}
               onSelectionChange={setSelection}
               onLinkFile={onLinkFile}
               onOpenFile={onOpenFile}

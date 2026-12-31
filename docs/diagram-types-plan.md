@@ -293,6 +293,14 @@ through the gap: fourteen in one column was too tall to read. An actor dropped i
 
 **Done when:** a request handled by a short-lived worker is drawn from a sentence, edited by hand, and comes back from Mermaid the same.
 
+**How it came out.** As planned, with frames for `critical` too. All fifty example diagrams, and a sequence with one of everything, come
+back from PlantUML saying the same; what neither language has a word for (a team, a date, the columns' order) goes in its comments. Agents
+edit a sequence's JSON itself, since order is its layout, and `fix_checks` puts right who is there when. Found on the way: a note over the
+first message never reached PlantUML; a participant called "file" made our own export read back as a component diagram; a space typed at
+the end of a word in the inspector was lost; a bar let go of the message that starts it when that one was moved up and back; and a history
+state was told it had no way out. PlantUML activity diagrams and Gantt charts aren't read: the message says so. Side-by-side regions stay
+plain groups in an open state.
+
 ## 13. Threats and lineage in every picture
 
 1. **Threats**: a mark on each box and line that has some, with how many are open, in the editor and in every picture, and a list of

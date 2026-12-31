@@ -1,0 +1,19 @@
+@startuml
+left to right direction
+:Front desk: as desk
+actor Member
+actor "Honorary member" as hon
+Member <|-- hon
+rectangle Library {
+  (Borrow a book) as (Borrow)
+  usecase UC2 as "Pay a fine"
+  usecase (Return a book) as back
+  (Sign in)
+}
+Member --> (Borrow)
+Member -- back
+(Borrow) .> (Sign in) : include
+UC2 .> back : <<extend>>
+desk --> UC2
+note right of (Sign in) : With a card
+@enduml

@@ -129,8 +129,8 @@ export const TEXT_FORMATS: {
         readonly whole: true;
     };
     readonly c4puml: {
-        readonly label: "C4-PlantUML (.puml)";
-        readonly hint: "Renders in PlantUML, GitLab, VS Code";
+        readonly label: "PlantUML (.puml)";
+        readonly hint: "Classes, tables, states, use cases, a mind map or an organisation chart as what they are; a system as C4";
         readonly ending: ".puml";
         readonly type: "text/plain";
     };
