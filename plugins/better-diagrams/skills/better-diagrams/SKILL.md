@@ -9,11 +9,12 @@ A diagram is one JSON file in the repo. You write it, the person opens it in an 
 browser, and you both go on editing the same file. Its **arrangement**, where the boxes stand,
 belongs to whoever set it last: lay out what you made, and leave what they placed.
 
-Two commands do everything. Below, `bd` and `bd-layout` stand for:
+Three commands do everything. Below, `bd`, `bd-layout` and `bd-state` stand for:
 
 ```bash
 npx -y @mosphere/better-diagrams@latest               # bd
 npx -y -p @mosphere/better-diagrams@latest bd-layout  # bd-layout
+npx -y -p @mosphere/better-diagrams@latest bd-state   # bd-state
 ```
 
 and `<tmp>` for your scratchpad, or another temporary folder, written out as a path. Run each command on
@@ -42,6 +43,13 @@ says it couldn't bring, and go to step 4. Don't redraw it by hand.
 
 ```bash
 bd import <file> --out docs/<name>.json
+```
+
+A table of numbers (a CSV with a row for each box: incidents, cost, coverage) goes onto the boxes of a diagram that is
+there, to rank and shade them by:
+
+```bash
+bd import <numbers.csv> --into docs/<name>.json
 ```
 
 Read the code, schema or documents the diagram is about. Done when every box and every line you plan
@@ -127,6 +135,34 @@ then place just those, beside what they are wired to:
 bd-layout add docs/<name>.json --write
 ```
 
+**Where a change moves more than the box you add**, say it as steps and have the editor's own edits make them: a box set
+into a line, a branch hung elsewhere, a box drawn open with its parts, what stands on a chart or a map, a plan's later
+work moved along or its dates kept as the baseline. Write the steps in `<tmp>/steps.json`:
+
+```json
+[{ "op": "insert_on_line", "from": "web", "to": "api", "label": "Cache" }, { "op": "add_below", "id": "api", "label": "Ledger", "kind": "database" }]
+```
+
+```bash
+bd build docs/<name>.json <tmp>/steps.json
+```
+
+`bd build --help` lists the steps and what each takes. All of them go in or none do, and it says which couldn't and why.
+
+**To report progress** on a plan or a run, send what changed and no more: it joins the diagram's history, which the person
+can step back through. Write it in `<tmp>/patch.json`:
+
+```json
+{ "nodes": { "build": { "progress": 60 }, "design": { "done": true }, "api": { "data": { "status": "passed" } } } }
+```
+
+```bash
+bd-state set docs/<name>.json <tmp>/patch.json --by agent:claude
+```
+
+`progress` (0 to 100) and `done` are a task's; `data` is any box's. An approval, and a gate only a person opens, are
+theirs to set: it refuses those.
+
 Once a person has it, `best` and `compare --pick` are for when they ask for a new arrangement. A sequence
 diagram sets out its own layout: skip `bd-layout` and `compare` for one, here and below.
 
@@ -173,5 +209,5 @@ bd docs/<name>.json --vscode
 
 Tell the person the link it prints and the file's path, that they can drag, rename and connect boxes
 there and it saves to the file, and that the page's Export menu has PNG, SVG, PowerPoint and a web
-page. Where they want it as Mermaid, BPMN, an ArchiMate model, SQL, DBML or a deck, `bd export docs/<name>.json --as mermaid` writes it beside
+page. Where they want it as Mermaid, BPMN, an ArchiMate model, SQL, DBML, a deck or an Excel sheet of its boundaries, `bd export docs/<name>.json --as mermaid` writes it beside
 the diagram; `--as help` is refused with the formats there are. On a machine with no browser of theirs, give them the path and the command instead.

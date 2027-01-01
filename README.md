@@ -118,7 +118,8 @@ have picked, so "what does this one do?" has an answer.
 
 **In VS Code**, the extension gives its chat the same tools: see [VS Code](#vs-code).
 
-**Anything else** can run the commands itself: `prompt`, `check`, `render`, `import` and `export`, and `bd-layout`. See
+**Anything else** can run the commands itself: `prompt`, `check`, `render`, `build`, `import` and `export`, `bd-layout` and
+`bd-state`. They do what the tools above do. See
 [For an agent, or a CI job](#for-an-agent-or-a-ci-job).
 
 ## Diagramming methods
@@ -2877,7 +2878,7 @@ npx bd-state history plan.json api
 `fix` keeps a kind or an icon it doesn't know, and names it: it may be your registry's. A tool of your
 own that writes diagrams back does the same with `validateTemplate(raw, ownVocabulary(raw).options)`.
 
-In VS Code, agents get the same through the `update_better_diagram_state` language-model tool,
+In VS Code and over MCP, agents get the same through the `update_better_diagram_state` tool,
 and `validate_better_diagram` takes `fix: true` to repair a file as the editor would read it.
 
 | Function | What it does |
@@ -4023,8 +4024,8 @@ docs/BetterDiagram.json` from any folder.
 
 #### For an agent, or a CI job
 
-`prompt`, `check` and `render` don't open the editor or change a diagram; `compare` changes one only with `--pick`,
-`import` makes a new one, and `export` writes beside it.
+`prompt`, `check` and `render` don't open the editor or change a diagram; `compare` changes one only with `--pick`, and
+`build` is for changing one. `import` makes a new one, and `export` writes beside it.
 
 ```bash
 npx @mosphere/better-diagrams prompt                               # the format: the prompt the editor gives its own AI
@@ -4034,6 +4035,7 @@ npx @mosphere/better-diagrams prompt --out /tmp/format.md          # into a file
 npx @mosphere/better-diagrams check docs/*.json                    # what the editor would drop or change, and what its Checks find
 npx @mosphere/better-diagrams check docs/*.json --fix              # and make each change its Checks offer
 npx @mosphere/better-diagrams render docs/Context.json             # a picture of it: docs/Context.png
+npx @mosphere/better-diagrams build docs/Context.json steps.json   # add to it or reshape it, a list of steps by box id
 npx @mosphere/better-diagrams import docs/flow.mmd                 # Mermaid, BPMN, DBML, Prisma, SQL… as a diagram: docs/flow.json
 npx @mosphere/better-diagrams import notes.md --as mind-map        # an indented list as a diagram: notes.json
 npx @mosphere/better-diagrams import numbers.csv --into docs/Context.json  # a table's numbers onto its boxes
@@ -4060,6 +4062,18 @@ says so and exits 1; an SVG needs neither.
 [rows](#rows-an-arrangement-in-words) if you give some (`--rows <rows.txt>`), the diagram as it is now, and
 the best of the editor's own arrangements, four at most. Look at the sheet, then run it again with
 `--pick B` to write the file as the one you want.
+
+`build` makes the edits a person makes in the editor, by box id, and places what is new or moved beside what it is wired
+to, with the rest left as it is arranged:
+
+```json
+[{ "op": "insert_on_line", "from": "web", "to": "api", "label": "Cache" },
+ { "op": "add_below", "id": "api", "label": "Ledger", "kind": "database" }]
+```
+
+`build --help` lists the steps, which are those of the agents' build tool: boxes, lines, groups and outlines, boxes drawn
+open, charts, maps, a plan's dates, and `fix_checks`. They go in all together, or none do and it exits 1, saying which
+couldn't and why. `-` reads them from stdin.
 
 `import` reads a file in [another format](#importing-mermaid-bpmn-dbml-and-the-rest) and says what it brought and what it
 couldn't. `export` writes one in any of the [text formats](#exports), as a deck or as a page: `--out -` prints it, and

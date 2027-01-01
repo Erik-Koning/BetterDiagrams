@@ -1,11 +1,11 @@
 /**
- * `better-diagrams prompt`, `check`, `render`, `compare`, `import`, `export` and
- * `mcp` — for an agent, or a CI job, that writes diagrams without the editor:
+ * `better-diagrams prompt`, `check`, `render`, `compare`, `build`, `import`, `export`
+ * and `mcp` — for an agent, or a CI job, that writes diagrams without the editor:
  * the format to write, what the editor would make of a file once it is written,
  * the picture it shows, and the way in from other formats and out to them.
- * None of them changes a diagram but `compare --pick` and `check --fix`, and
- * `import` makes new ones. `mcp` offers the same, and the tools that do change
- * one, to an agent that has no shell to run these in.
+ * None of them changes a diagram but `build`, `compare --pick`, `check --fix` and
+ * `import --into`, and `import` makes new ones. `mcp` offers the same to an agent that
+ * has no shell to run these in.
  *
  *   better-diagrams prompt [architecture | tasks | sequence]
  *       The system prompt the editor gives its own AI, on stdout.
@@ -41,6 +41,13 @@
  *         --pick <letter>              write the file as that one, and draw nothing
  *         --out <picture.png | .svg>   somewhere else, or as an SVG
  *         --theme light|dark           default light
+ *
+ *   better-diagrams build <file.json> <steps.json | ->
+ *       Adds to a diagram that is there, or reshapes it, by box id: a box under another or
+ *       set into a line, a group, a box drawn open, a chart's or a map's parts, a plan's
+ *       dates moved along. What is new or moved is placed, and the rest stays as the person
+ *       arranged it. All the steps go in or none do, and it says which couldn't and why.
+ *       `--help` lists the steps: they are the build tool's.
  *
  *   better-diagrams import <file>
  *       A new diagram from a file in another format, beside it as a .json: Mermaid,
@@ -89,13 +96,14 @@ import { extname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { openLink, vscodeLink } from "./open-in-vscode.mjs";
 
-export const COMMANDS = ["prompt", "check", "render", "compare", "import", "export", "mcp"];
+export const COMMANDS = ["prompt", "check", "render", "compare", "build", "import", "export", "mcp"];
 
 export const COMMAND_USAGE = [
   "better-diagrams prompt [architecture | tasks | sequence] [--clouds aws,azure,gcp] [--methods <a,b>] [--kinds <a,b>] [--no-geometry] [--out <format.md>]",
   "better-diagrams check <file.json>... [--kinds <a,b>] [--icons <a,b>] [--fix] [--json]",
   "better-diagrams render <file.json> [--out <picture.png | picture.svg>] [--level <id>] [--theme light|dark] [--look marketing|technical] [--scale <n>]",
   "better-diagrams compare <file.json> [--rows <rows.txt>] [--pick <letter>] [--out <picture.png | picture.svg>] [--theme light|dark]",
+  "better-diagrams build <file.json> <steps.json | ->",
   "better-diagrams import <file> [--pick <n>] [--as mind-map|fishbone|org-chart|boxes] [--label <words>] [--out <file.json>]",
   "better-diagrams import <numbers.csv> --into <file.json> [--partial]",
   "better-diagrams export <file.json> --as <format> [--out <file>] [--level <id>] [--theme light|dark] [--look marketing|technical] [--force]",
@@ -113,6 +121,7 @@ const FLAGS = {
   check: { lists: ["kinds", "icons"], values: [], switches: ["fix", "json", "help"] },
   render: { lists: [], values: ["out", "level", "theme", "look", "scale"], switches: ["help"] },
   compare: { lists: [], values: ["rows", "pick", "out", "theme"], switches: ["help"] },
+  build: { lists: [], values: [], switches: ["help"] },
   import: { lists: [], values: ["as", "label", "out", "pick", "into"], switches: ["partial", "help"] },
   export: { lists: [], values: ["as", "out", "level", "theme", "look"], switches: ["force", "help"] },
   mcp: { lists: [], values: [], switches: ["help"] },
@@ -410,6 +419,28 @@ async function compare(words, flags) {
   return { code: 0, out: `${resolve(out)}\n`, note: [...lines, `To keep one: better-diagrams compare ${file}${given} --pick <letter>`].join("\n") };
 }
 
+async function stdin() {
+  const chunks = [];
+  for await (const chunk of process.stdin) chunks.push(chunk);
+  return Buffer.concat(chunks).toString("utf8");
+}
+
+async function build(words) {
+  if (words.length !== 2) throw new Misuse("build wants a diagram file, and a file of steps (- for stdin): `better-diagrams build --help` lists them");
+  const { tools, documents } = await agentTools();
+  const [file, steps] = words;
+  const text = await textOf(file);
+  const ops = steps === "-" ? await stdin() : await textOf(steps);
+  const host = { ...documents, says: { confirm: "", undo: false } };
+  const result = await tools.buildDiagram(host, file, text, { ops, presentation: "marketing" }, (doc) => tools.formatDiagram(resolve(file), doc));
+  if (result.text !== undefined) {
+    // Somebody has it open, perhaps, and has just moved something.
+    if ((await textOf(file)) !== text) throw new Misuse(`${file} changed while this was being worked out, so it wasn't written. Run it again`);
+    await rewrite(file, result.text);
+  }
+  return { code: result.done ? 0 : 1, out: result.done ? `${resolve(file)}\n` : "", note: tools.inShell(result.report, file) };
+}
+
 /** What an import or an export had to say, a line each, and no more of them than anyone reads. */
 const some = (found) => [...found.slice(0, MOST).map((line) => `  ${line}`), ...(found.length > MOST ? [`  …and ${found.length - MOST} more`] : [])];
 
@@ -520,10 +551,12 @@ export async function runCommand(command, argv) {
   try {
     const { words, flags } = parse(command, argv);
     if (flags.help) {
-      await write(process.stderr, `${usageOf(command)}\n`);
+      // What a step may be is the build tool's to say, so it is said from there.
+      const more = command === "build" ? `\n${(await agentTools()).tools.buildHelp()}\n` : "";
+      await write(process.stderr, `${usageOf(command)}\n${more}`);
       return 0;
     }
-    const { code, out, note } = await { prompt, check, render, compare, import: bringIn, export: sendOut, mcp }[command](words, flags);
+    const { code, out, note } = await { prompt, check, render, compare, build, import: bringIn, export: sendOut, mcp }[command](words, flags);
     await write(process.stdout, out);
     if (note) await write(process.stderr, `${note}\n`);
     return code;

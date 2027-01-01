@@ -68,6 +68,8 @@ export interface BuildRefusal {
 }
 
 export interface BuildResult {
+  /** Whether the operations went in: false when nothing was written because something was refused. */
+  done: boolean;
   /** The new text, when everything applied and something changed. */
   text?: string;
   report: string;
@@ -213,7 +215,7 @@ const fixesSaid = (made: ReadonlyArray<{ rule: string; message: string; fix?: { 
 
 /** A sequence has rows, not boxes to build on: only its checks' fixes are made here. */
 async function fixSequence(host: AgentHost, name: string, raw: unknown, ops: unknown[], format: (doc: unknown) => string | Promise<string>): Promise<BuildResult> {
-  const none = (report: string): BuildResult => ({ report, created: [], moved: [], refused: [] });
+  const none = (report: string): BuildResult => ({ done: false, report, created: [], moved: [], refused: [] });
   const loss = host.lossOf("sequence", raw);
   if (loss.length) return none([`Nothing was changed in ${name}: the editor would repair or drop ${count(loss.length, "thing")} as it reads it. Fix them first:`, ...loss.slice(0, 12).map((line) => `- ${line}`)].join("\n"));
   let doc = host.validateDoc("sequence", raw);
@@ -228,7 +230,7 @@ async function fixSequence(host: AgentHost, name: string, raw: unknown, ops: unk
   } catch (error) {
     return none(`Nothing was changed in ${name}: ${(error as Error).message}.`);
   }
-  return { text: await format(doc), report: [`In ${name}:`, ...said.map((line, i) => `${i + 1}. fix_checks: ${line}.`)].join("\n"), created: [], moved: [], refused: [] };
+  return { done: true, text: await format(doc), report: [`In ${name}:`, ...said.map((line, i) => `${i + 1}. fix_checks: ${line}.`)].join("\n"), created: [], moved: [], refused: [] };
 }
 
 /** Each operation, applied to the document as the ones before it left it. */
@@ -756,7 +758,7 @@ export async function buildDiagram(
   request: BuildRequest,
   format: (doc: unknown) => string | Promise<string> = plainJson,
 ): Promise<BuildResult> {
-  const none = (report: string, refused: BuildRefusal[] = []): BuildResult => ({ report, created: [], moved: [], refused });
+  const none = (report: string, refused: BuildRefusal[] = []): BuildResult => ({ done: false, report, created: [], moved: [], refused });
   let ops: unknown[];
   try {
     ops = opsOf(request.ops);
@@ -830,7 +832,7 @@ export async function buildDiagram(
     lines.push('arrange_better_diagram with scope "polish" clears that by the smallest moves, keeping the arrangement.');
   }
   const written = await format(withUnplaced(result, read));
-  if (written === text) return { report: lines.join("\n"), created, moved: movedIds, refused };
+  if (written === text) return { done: true, report: lines.join("\n"), created, moved: movedIds, refused };
   if (host.says.undo) lines.push("The person can take it all back with one Undo.");
-  return { text: written, report: lines.join("\n"), created, moved: movedIds, refused };
+  return { done: true, text: written, report: lines.join("\n"), created, moved: movedIds, refused };
 }

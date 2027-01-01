@@ -21,6 +21,9 @@ All notable changes to `@mosphere/better-diagrams`. The public API is pinned in
   are answered as before.
 - **An agent sets a box into a line**, as a right-click on the line does: `insert_on_line` in the build tool. The line
   runs through the new box, and what is past it moves along where there was no room.
+- **`better-diagrams build <file.json> <steps.json>`**: every step of the agents' build tool from a shell, for Claude Code
+  and scripts, which had no way to one. All the steps go in or none do; `build --help` lists them. The Claude Code skill
+  uses it, and reports progress and puts a table's numbers on the boxes as the other agents do.
 - **`better-diagrams.mcpb`**, on each release: the server, the editor and that page in one file, which Claude Desktop
   installs when it is opened.
 - **Sequence diagrams: made and ended on the way, and told elsewhere.** `from` and `to` on a participant name the

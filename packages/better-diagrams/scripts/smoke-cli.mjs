@@ -207,10 +207,24 @@ const spelt = [agent("check", stray), agent("check", stray, "--fix"), agent("che
 if (`${spelt.map((run) => run.status)}` !== "1,0,0" || JSON.parse(readFileSync(stray, "utf8")).nodes[0].kind !== "database") fail("better-diagrams check --fix should spell a kind right", spelt.map((run) => run.stdout + run.stderr).join("\n"));
 
 // Each command says how it is used itself, every way of it.
-for (const name of ["prompt", "check", "render", "compare", "import", "export", "mcp"]) {
-  const usage = agent(name, "--help").stderr.split("\n").filter((line) => line.includes("better-diagrams "));
+for (const name of ["prompt", "check", "render", "compare", "build", "import", "export", "mcp"]) {
+  // The lines that say a way to run it. Under them, build's tells of its steps.
+  const usage = agent(name, "--help").stderr.split("\n").filter((line) => /^(usage:|      ) better-diagrams /.test(line));
   if (!usage.length || !usage.every((line) => line.includes(`better-diagrams ${name} `))) fail(`better-diagrams ${name} --help should say how ${name} is used`, usage.join("\n"));
 }
+
+// A diagram built up by steps: the box goes into the line, or nothing is written and it says why.
+writeFileSync(stray, JSON.stringify({ version: 1, nodes: [{ id: "a", label: "A", kind: "service", x: 0, y: 0 }, { id: "b", label: "B", kind: "service", x: 300, y: 0 }], edges: [{ id: "x", source: "a", target: "b" }] }));
+const steps = (list) => writeFileSync(join(work, "steps.json"), JSON.stringify(list));
+steps([{ op: "insert_on_line", from: "a", to: "b", label: "Cache", newId: "c" }]);
+const built = agent("build", stray, "steps.json");
+const through = JSON.parse(readFileSync(stray, "utf8"));
+if (built.status !== 0 || `${through.nodes.map((n) => n.id).sort()}` !== "a,b,c" || through.edges.length !== 2 || !through.nodes.every((n) => typeof n.x === "number")) fail("better-diagrams build should set a box into a line", built.stdout + built.stderr);
+steps([{ op: "add_below", id: "a", label: "New" }, { op: "add_below", id: "nobody", label: "New" }]);
+const before = readFileSync(stray, "utf8");
+const unbuilt = agent("build", stray, "steps.json");
+if (unbuilt.status !== 1 || readFileSync(stray, "utf8") !== before || !unbuilt.stderr.includes('no box has the id "nobody"')) fail("better-diagrams build should write nothing when a step can't be done, and say which", unbuilt.stdout + unbuilt.stderr);
+
 const over = agent("export", "smoke.json", "--as", "mermaid", "--out", "smoke.json", "--force");
 if (over.status !== 2 || !readFileSync(join(work, "smoke.json"), "utf8").includes('"nodes"')) fail("better-diagrams export should never write over a diagram", over.stdout + over.stderr);
 

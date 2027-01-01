@@ -47,4 +47,5 @@ export { NoRaster, fittedScale, svgToPng } from "./raster";
 export { PICTURE_LOOKS, PICTURE_THEMES, drawDiagram, type Picture, type PictureRequest } from "./render";
 export { folderServer, type FolderServerOptions } from "./serve";
 export { fileNumbers, type NumbersRequest, type NumbersResult } from "./numbers-in";
+export { buildHelp, inShell } from "./shell";
 export { MCP_INSTRUCTIONS, folderTools, servable, type FolderToolsOptions } from "./tools";
