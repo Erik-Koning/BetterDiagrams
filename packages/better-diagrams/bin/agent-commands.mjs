@@ -199,7 +199,7 @@ async function prompt(words, flags) {
   };
 }
 
-/** The checks but the one for words nobody registered: `unknown` lists those, and they fail the file. */
+/** The checks to tell of: all but the one for words nobody registered, as `unknown` lists those, and they fail the file. */
 const saidAlready = ({ BUILTIN_LINT_RULES: { "unknown-word": _, ...rules } }) => rules;
 
 /** One file: what the editor would drop or change in it, or why it can't say. */
@@ -229,10 +229,12 @@ async function look(contract, file, known, fix) {
     const { template: read, issues } = contract.validateTemplateReport(raw, options);
     const rules = saidAlready(contract);
     const frames = [...contract.CONTAINER_KINDS, ...(options.containerKinds ?? [])];
-    const { doc, made } = fix && !issues.length ? contract.applyLintFixes(read, (now) => contract.lintTemplate(now, rules)) : { doc: read, made: [] };
+    const { doc, made } = fix && !issues.length ? contract.applyLintFixes(read, (now) => contract.lintTemplate(now, { ...rules, "unknown-word": contract.unknownWordRule(known) })) : { doc: read, made: [] };
     const template = made.length ? contract.settleRoadmap(doc) : read;
     if (made.length) await rewrite(file, contract.keepUnplaced(template, raw));
-    return { file, type: "architecture", issues, unknown: { kinds, icons, notes }, checks: contract.lintTemplate(template, rules), plan: contract.planLine(template), start: startOf(contract, template, frames), leftOut: contract.leftOutByLevel(template, frames), ...(fix ? { fixed: made } : {}) };
+    // A word that was put right isn't one nobody knows any more.
+    const still = made.length ? contract.ownVocabulary(template, known) : { kinds, icons, notes };
+    return { file, type: "architecture", issues, unknown: { kinds: still.kinds, icons: still.icons, notes: still.notes }, checks: contract.lintTemplate(template, rules), plan: contract.planLine(template), start: startOf(contract, template, frames), leftOut: contract.leftOutByLevel(template, frames), ...(fix ? { fixed: made } : {}) };
   } catch (error) {
     if (error instanceof Misuse) throw error;
     return { file, error: `can't be read as a diagram: ${error.message}` };

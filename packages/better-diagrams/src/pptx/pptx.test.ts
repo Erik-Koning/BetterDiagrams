@@ -672,6 +672,23 @@ describe("a name longer than its box", () => {
     expect(onLines("🚚🚚🚚🚚", 1, 13, 30)).toMatch(/^🚚+…$/u);
   });
 
+  it("has a space for a break, where it has one line", () => {
+    const doc = validateTemplate({ version: 1, settings: { nodeLabels: "truncate" }, nodes: [{ id: "a", label: "Order\nservice", kind: "service", date: "2027-01-02", x: 0, y: 0, w: 220, h: 76 }], edges: [] } as unknown as DiagramTemplate);
+    for (const mode of ["marketing", "technical"] as const) {
+      const { deck, slides } = checkContent(doc, LIGHT_EXPORT_PALETTE, { mode });
+      expect(nameOf(shapeById(slides[0]!, deck.slides[0]!.nodeShapes.get("a")!)[0]!)).toBe("Order service");
+    }
+  });
+
+  it("is cut in a hierarchy's cell, over its description", () => {
+    const label = "Everything the warehouse does after closing time on a holiday, and who it does it for, and what comes of it in the end for them";
+    const doc = validateTemplate({ version: 1, nodes: [{ id: "a", label, kind: "service", description: "What it is for.", x: 0, y: 0 }, { id: "b", label: "B", kind: "service", x: 0, y: 300 }], edges: [{ id: "e", source: "a", target: "b", relation: "hierarchy" }] } as unknown as DiagramTemplate);
+    const deck = buildHierarchyDeck(doc, registry, LIGHT_EXPORT_PALETTE, { titleSlide: false });
+    const [cell] = shapeById(checkPackage(deck.bytes).slides[0]!, deck.slides[0]!.cellShapes.get("a")!);
+    expect(nameOf(cell!)).toMatch(/^Everything.*…$/);
+    expect(cell!.getElementsByTagNameNS(NS_P, "cNvPr")[0]!.getAttribute("descr")).toBe(`${label}. What it is for.`);
+  });
+
   it("is cut in a participant's box", () => {
     const label = "Overnight reconciliation and settlement service";
     const seq = validateSequence({ participants: [{ id: "a", label }, { id: "b", label: "Bank" }], messages: [{ from: "a", to: "b", label: "Pay" }] });

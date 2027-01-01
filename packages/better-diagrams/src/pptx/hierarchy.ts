@@ -33,7 +33,7 @@ import { kindDef, type ResolvedRegistry } from "../react/registry-types";
 import { deckSize, fitFor, levelNotes, metaDescription, packDeck, titleDeckSlide, type DeckSlide } from "./assemble";
 import { connectorFor } from "./connector";
 import type { BuiltDeck, PptxOptions } from "./deck";
-import { ASCENT, boxWidth, createKit, slideXml, titleEl, type El, type LevelTitle, type PathCmd, type SlideFit, type SlideLink, type TextCmd } from "./kit";
+import { aboutCut, ASCENT, boxWidth, createKit, onLines, slideXml, titleEl, type El, type LevelTitle, type PathCmd, type SlideFit, type SlideLink, type TextCmd } from "./kit";
 import type { Relationship } from "./package";
 import { mapSegs, type Pt, type Seg } from "./path";
 import { nearestSite, presetSites, prstGeomXml, roundRectAdj } from "./presets";
@@ -392,14 +392,16 @@ function buildHierarchySlide(input: HierarchySlideInput): BuiltHierarchySlide {
     const head = nameLines[0];
     const desc = descLines[0];
     const iconT = strokes[0]?.transform;
-    const nameText = nameLines.map((l) => l.text).join(" ");
     const badgeRun = badgeText ? `  ${badgeText.text}` : "";
-    const headW = head
-      ? boxWidth(nameText, textPx(head.size), "sans", (head.weight ?? 400) >= 600) + (badgeText ? boxWidth(badgeRun, textPx(badgeText.size), "sans", false) : 0)
-      : 0;
+    const badgeW = badgeText ? boxWidth(badgeRun, textPx(badgeText.size), "sans", false) : 0;
+    const drawn = nameLines.map((l) => l.text).join(" ");
     const centre = cell.x + cell.w / 2;
-    const clear = !iconT || centre - headW / 2 - 26 >= cell.x + CELL_PAD;
+    const widthOf = (text: string) => (head ? boxWidth(text, textPx(head.size), "sans", (head.weight ?? 400) >= 600) + badgeW : 0);
+    const clear = !iconT || centre - widthOf(drawn) / 2 - 26 >= cell.x + CELL_PAD;
     const inset = clear ? { l: 0, r: 0 } : { l: CELL_PAD + 24, r: CELL_PAD / 2 };
+    // Over its description it has the lines the picture gave it, and no more.
+    const nameText = head && desc ? onLines(drawn, nameLines.length, textPx(head.size), cell.w - inset.l - inset.r - badgeW) : drawn;
+    const headW = widthOf(nameText);
     const extras: Array<El | null> = [];
     if (iconT) {
       const iconX = clear ? centre - headW / 2 - 26 : cell.x + CELL_PAD;
@@ -417,7 +419,7 @@ function buildHierarchySlide(input: HierarchySlideInput): BuiltHierarchySlide {
       sp({
         id: cellShapes.get(cell.id),
         name,
-        descr,
+        descr: aboutCut(nameText, name, descr),
         link,
         box,
         geom: geomOf(cell, CELL_RADIUS),

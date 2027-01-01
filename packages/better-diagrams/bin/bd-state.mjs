@@ -24,6 +24,12 @@
  */
 import { readFile, rename, writeFile } from "node:fs/promises";
 
+// A reader that has seen enough, as `head` has, closes the pipe: that is no failure.
+process.stdout.on("error", (error) => {
+  if (error.code !== "EPIPE") throw error;
+  process.exit();
+});
+
 const contract = await import(new URL("../dist/contract.js", import.meta.url).href).catch((error) => {
   console.error(
     error?.code === "ERR_MODULE_NOT_FOUND"
@@ -49,7 +55,10 @@ for (let i = 0; i < args.length; i++) {
   else if (a === "--help" || a === "-h") flags.help = true;
   else if (a === "--by") flags.by = args[++i];
   else if (a.startsWith("--by=")) flags.by = a.slice(5);
-  else positional.push(a);
+  else if (a.startsWith("-") && a !== "-") {
+    console.error(`bd-state: no flag ${a}\n${USAGE}`);
+    process.exit(2);
+  } else positional.push(a);
 }
 const [command, file, ...rest] = positional;
 if (flags.help || !command || !file) {
@@ -110,7 +119,8 @@ if (command === "set" || command === "heartbeat") {
   if (result.doc !== text) await writeAtomically(file, result.doc);
   const lines = [];
   if (result.applied.length) lines.push(`Updated ${result.applied.join(", ")}; ${result.events.length} change(s) joined the history.`);
-  if (command === "heartbeat") lines.push(`Stamped ${rest.join(", ")} as alive.`);
+  const stamped = command === "heartbeat" ? rest.filter((id) => !result.refused.some((r) => r.node === id)) : [];
+  if (stamped.length) lines.push(`Stamped ${stamped.join(", ")} as alive.`);
   for (const r of result.refused) lines.push(`Refused ${r.node}: ${r.reason}`);
   if (!lines.length) lines.push("Nothing to change: each value was already as given.");
   say({ applied: result.applied, refused: result.refused, events: result.events }, lines.join("\n"));

@@ -45,6 +45,12 @@ if (help.status !== 0 || !help.stderr.includes("usage: better-diagrams")) {
   fail(`--help exited ${help.status}`, `${help.stdout}${help.stderr}`);
 }
 
+const { version } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
+const asked = spawnSync("npx", [...command, "--version"], { cwd: work, env, encoding: "utf8" });
+if (asked.status !== 0 || asked.stdout.trim() !== version) fail("--version should say which it is, and open nothing", asked.stdout + asked.stderr);
+const slip = spawnSync("npx", [...command, "--prot", "0"], { cwd: work, env, encoding: "utf8", timeout: 60_000 });
+if (slip.status !== 2 || !slip.stderr.includes("no flag --prot")) fail("a flag nobody knows should stop it", slip.stdout + slip.stderr);
+
 // 2. On a diagram, it prints the link that opens it.
 writeFileSync(
   join(work, "smoke.json"),
@@ -194,6 +200,11 @@ const count = (label) => JSON.stringify({ version: 1, nodes: [{ id: "a", label: 
 writeFileSync(stray, count("5..2"));
 const mended = [agent("check", stray), agent("check", stray, "--fix"), agent("check", stray)];
 if (`${mended.map((run) => run.status)}` !== "0,0,0" || !mended[0].stdout.includes("Fix: make it 2..5") || !mended[1].stdout.includes("Fixed one thing") || mended[2].stdout.includes("uml-count") || JSON.parse(readFileSync(stray, "utf8")).edges[0].endLabel !== "2..5") fail("better-diagrams check --fix should make the change its checks offer", mended.map((run) => run.stdout + run.stderr).join("\n"));
+
+// A kind that is one letter off is put right too, and the file passes then.
+writeFileSync(stray, JSON.stringify({ version: 1, nodes: [{ id: "a", label: "A", kind: "databse" }], edges: [] }));
+const spelt = [agent("check", stray), agent("check", stray, "--fix"), agent("check", stray)];
+if (`${spelt.map((run) => run.status)}` !== "1,0,0" || JSON.parse(readFileSync(stray, "utf8")).nodes[0].kind !== "database") fail("better-diagrams check --fix should spell a kind right", spelt.map((run) => run.stdout + run.stderr).join("\n"));
 
 // Each command says how it is used itself, every way of it.
 for (const name of ["prompt", "check", "render", "compare", "import", "export", "mcp"]) {

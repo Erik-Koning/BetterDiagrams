@@ -26,39 +26,54 @@
  * scratch live in ~/.better-diagrams (BD_HOME moves them). No checkout of
  * Better Diagrams needed — `npx @mosphere/better-diagrams` runs it.
  */
-import { existsSync, statSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { COMMANDS, COMMAND_USAGE, runCommand } from "./agent-commands.mjs";
 import { openLink, vscodeLink } from "./open-in-vscode.mjs";
 
-const USAGE = ["usage: better-diagrams [file.json | folder]... [--new] [--port <n>] [--no-open] [--vscode]", ...COMMAND_USAGE.map((line) => `       ${line}`)].join("\n");
+/** What the command that opens the editor takes, beside `--port <n>`. */
+const SWITCHES = ["new", "no-open", "vscode", "help", "version"];
+const USAGE = ["usage: better-diagrams [file.json | folder]... [--new] [--port <n>] [--no-open] [--vscode] [--version]", ...COMMAND_USAGE.map((line) => `       ${line}`)].join("\n");
 
 function parseArgs(argv) {
   const positional = [];
   const flags = {};
+  const unknown = [];
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
-    if (a === "-h" || a === "--help") flags.help = true;
+    if (a === "-h") flags.help = true;
+    else if (a === "-v") flags.version = true;
     else if (a === "--port") {
       // `--port` at the end, or before another flag, names no port: an error, not the default.
       const value = argv[i + 1];
       flags.port = value === undefined || value.startsWith("-") ? "" : argv[++i];
     } else if (a.startsWith("--port=")) flags.port = a.slice("--port=".length);
-    else if (a.startsWith("--")) flags[a.slice(2)] = true;
+    else if (a.startsWith("--") && SWITCHES.includes(a.slice(2))) flags[a.slice(2)] = true;
+    else if (a.startsWith("-") && a !== "-") unknown.push(a);
     else positional.push(a);
   }
-  return { positional, flags };
+  return { positional, flags, unknown };
 }
 
 if (COMMANDS.includes(process.argv[2])) process.exit(await runCommand(process.argv[2], process.argv.slice(3)));
 
 // Before the build is looked for: help is there whether or not it is.
-const { positional, flags } = parseArgs(process.argv.slice(2));
+const { positional, flags, unknown } = parseArgs(process.argv.slice(2));
 if (flags.help) {
   console.error(USAGE); // on stderr, like everything else this prints (scripts/smoke-cli.mjs reads it there)
   process.exit(0);
+}
+if (flags.version) {
+  console.log(JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).version);
+  process.exit(0);
+}
+// A flag nobody knows is a slip, and not a reason to start the editor without it.
+if (unknown.length) {
+  console.error(`better-diagrams: no flag ${unknown.join(", ")}`);
+  console.error(USAGE);
+  process.exit(2);
 }
 const port = flags.port === undefined ? 5199 : flags.port === "" ? NaN : Number(flags.port);
 if (!Number.isInteger(port) || port < 0 || port > 65535) {

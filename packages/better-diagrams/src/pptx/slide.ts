@@ -362,7 +362,9 @@ export function buildSlide(input: SlideInput): BuiltSlide {
     const unwrapped = oneLine && align === "ctr" && !desc;
     const own = presetTextRect(preset, boxPx.width, boxPx.height);
     const column = Math.min(to, boxPx.x + boxPx.width - own.r) - Math.max(from, boxPx.x + own.l);
-    const said = unwrapped ? (isCut(title.text, node.label) ? title.text : node.label) : title && Number.isFinite(nameLines) ? onLines(node.label, nameLines, textPx(title.size), column) : node.label;
+    // A break in a name the picture set on one line is a space there, and here.
+    const label = titleCmds.length > 1 ? node.label : node.label.replace(/\s+/g, " ");
+    const said = unwrapped ? (isCut(title.text, label) ? title.text : label) : title && Number.isFinite(nameLines) ? onLines(label, nameLines, textPx(title.size), column) : label;
     const paras: Para[] = [];
     if (node.label.trim()) {
       paras.push({
@@ -398,7 +400,7 @@ export function buildSlide(input: SlideInput): BuiltSlide {
         inset: { l: from - boxPx.x, r: boxPx.x + boxPx.width - to, ...upright },
         anchor: alone || !firstText ? "ctr" : "t",
       },
-      { about: aboutCut(said, node.label, descr), wrap: !unwrapped },
+      { about: aboutCut(said, label, descr), wrap: !unwrapped },
     );
     return { body, extras: [...iconEls, ...rest()] };
   };

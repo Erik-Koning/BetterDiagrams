@@ -327,6 +327,7 @@ export async function exportDiagram(host: AgentHost, name: string, text: string,
       // Where things stand is only in a format that draws them.
       ...(as === "bpmn" || as === "archimate" ? notes : []),
       ...(model?.notes ?? []),
+      ...(list && list !== "tasks-csv" ? [`There are no tasks in it: this is a list of its ${{ "people-csv": "people", "threats-csv": "threats", "hotspots-csv": "boxes, by their numbers" }[list]}.`] : []),
       ...(left ? [`This is the top level. ${count(deep.length, "box has an inside", "boxes have an inside")} of ${deep.length === 1 ? "its" : "their"} own (${listed(deep, 24)}): give one's id as level${id === "hotspots-csv" ? "" : ", or write markdown, which has them all"}.`] : []),
     ],
   };

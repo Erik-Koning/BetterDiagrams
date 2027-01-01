@@ -55,6 +55,12 @@
  */
 import { readFile, rename, rm, writeFile } from "node:fs/promises";
 
+// A reader that has seen enough, as `head` has, closes the pipe: that is no failure.
+process.stdout.on("error", (error) => {
+  if (error.code !== "EPIPE") throw error;
+  process.exit();
+});
+
 const contract = await import(new URL("../dist/contract.js", import.meta.url).href).catch((error) => {
   console.error(
     error?.code === "ERR_MODULE_NOT_FOUND"
