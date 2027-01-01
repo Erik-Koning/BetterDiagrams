@@ -350,7 +350,14 @@ test.describe("editing a sequence", () => {
     // After the picked message, over everyone.
     const doc = (await studio.liveDoc()) as unknown as { messages: Array<{ label: string; style: string; from: string; to: string }> };
     expect(doc.messages[1]).toMatchObject({ label: "How stock is kept", style: "ref", from: "user", to: "pay" });
-    await page.locator(".as-seq-ref").getByRole("button", { name: `Open ${ARCH_FILE}` }).click();
+    // Its ↗ is at the far end of a box over everyone: in sight first, or the canvas scrolls back from under the click.
+    await page.getByRole("button", { name: "Fit", exact: true }).click();
+    const open = page.locator(".as-seq-ref").getByRole("button", { name: `Open ${ARCH_FILE}` });
+    await expect(async () => {
+      const [canvas, at] = [await page.locator(".as-root .react-flow").boundingBox(), await open.boundingBox()];
+      expect(at!.x + at!.width).toBeLessThan(canvas!.x + canvas!.width);
+    }).toPass();
+    await open.click();
     await expect(studio.fileButton).toHaveText(new RegExp(`^${ARCH_FILE}`));
   });
 

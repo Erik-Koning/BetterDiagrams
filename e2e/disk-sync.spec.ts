@@ -190,15 +190,16 @@ for (const answer of ["at once", "late"] as const) {
 
     await saving(() => page.getByRole("button", { name: "Undo", exact: true }).first().click());
     await expect(page.locator('.react-flow__node[data-id="design"] .as-task__check--done')).toHaveCount(0);
-    expect(done()).toBeFalsy();
+    // A busy machine's save takes longer than the waits above: it is the file that says when it is there.
+    await expect.poll(done).toBeFalsy();
 
     const before = nodeOf(read(path), "ship") as { x: number };
     await saving(async () => {
       await page.locator('.react-flow__node[data-id="ship"]').click();
       await page.keyboard.press("ArrowRight");
     });
+    await expect.poll(() => (nodeOf(read(path), "ship") as { x: number }).x).toBeGreaterThan(before.x);
     expect(done()).toBe(true);
-    expect((nodeOf(read(path), "ship") as { x: number }).x).toBeGreaterThan(before.x);
     // None of it was anybody else's.
     await expect(reloadToasts(page)).toHaveCount(0);
   });
