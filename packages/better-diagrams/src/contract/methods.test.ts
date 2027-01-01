@@ -261,6 +261,7 @@ describe("the catalogue", () => {
 
   it("is what the README lists", () => {
     const readme = readFileSync(`${root}README.md`, "utf8");
+    expect(readme).toContain(`\n${METHODS.length} methods and notations, in ${new Set(METHODS.map((m) => m.family)).size} families.`);
     for (const m of METHODS) expect(readme, m.id).toContain(`| **${m.name}** | ${m.use} | ${m.how}`);
   });
 

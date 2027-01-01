@@ -46,7 +46,7 @@ vi.mock("vscode", () => {
 });
 
 const { registerExchange } = await import("./exchange");
-const { leavesWorkspace } = await import("./agent-tools");
+const { isHidden, leavesWorkspace } = await import("./agent-tools");
 registerExchange({} as never);
 
 /** What the person is asked before a tool runs: the question's title, or nothing. */
@@ -67,13 +67,11 @@ describe("a path outside the workspace", () => {
     expect(await asked("import_better_diagram", { file: "/tmp/a.mmd" })).toBe(write);
   });
 
-  it("is no more asked about than a hidden file inside it, which is a program's settings", async () => {
+  it("is never a hidden file in it, where programs keep their settings", async () => {
     for (const to of [".mcp.json", ".vscode/settings.json", "docs/../.claude/settings.json", "/work/shop/.mcp.json"]) {
-      expect(await asked("import_better_diagram", { file: "a.mmd", to }), to).toBe("Write a hidden file?");
-      expect(await asked("export_better_diagram", { file: "a.json", to }), to).toBe("Write a hidden file?");
+      await expect(tools.get("import_better_diagram").invoke({ input: { text: "flowchart LR\n a --> b", to } }), to).rejects.toThrow(/is hidden, or in a hidden folder/);
     }
-    expect(await asked("import_better_diagram", { file: "/tmp/a.mmd", to: ".mcp.json" })).toBe("Write a hidden file?");
-    expect(await asked("import_better_diagram", { file: "a.mmd", to: "./docs/v1.2/a.json" })).toBeUndefined();
+    expect(["a.json", "./docs/v1.2/a.json", "docs/../a.json", undefined].map(isHidden)).toEqual([false, false, false, false]);
   });
 
   it("is asked about before it is read, and one inside isn't", async () => {

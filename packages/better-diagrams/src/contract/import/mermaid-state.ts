@@ -61,8 +61,8 @@ export function readStates(text: MermaidText): ImportedDiagram {
   };
 
   const rows = text.rows.flatMap(({ text: row, line }) =>
-    // "state A { [*] --> b }" on one line is three.
-    (/^state\b.*\{\s*\S/.test(row) ? row.replace(/\{/, "{\n").replace(/\}\s*$/, "\n}").split("\n") : [row]).map((part) => ({ row: part.trim(), line })).filter((r) => r.row),
+    // "state A { [*] --> b }" on one line is three. A brace in a name is the name's.
+    (/^state\b(?:"[^"]*"|[^"{])*\{\s*\S/.test(row) ? row.replace(/^((?:"[^"]*"|[^"{])*)\{/, "$1{\n").replace(/\}\s*$/, "\n}").split("\n") : [row]).map((part) => ({ row: part.trim(), line })).filter((r) => r.row),
   );
   for (const { row: whole, line } of rows) {
     // A remark may follow a statement here, but not words, where it is part of them.

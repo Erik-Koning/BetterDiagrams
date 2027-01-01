@@ -218,8 +218,9 @@ async function exportCommand(given?: unknown, format?: ExportFormat): Promise<vs
   return target;
 }
 
-/** A path an agent wants written: absolute, or in the folder its source is in. */
+/** A path an agent wants written: absolute, or in the folder its source is in. Never a hidden one: programs keep their settings there. */
 function placeFor(path: string, near?: vscode.Uri): vscode.Uri {
+  if (isHidden(path)) throw new Error(`${path} is hidden, or in a hidden folder: these tools leave those alone.`);
   const fixed = fixedUri(path);
   if (fixed) return fixed;
   const folder = (near && vscode.workspace.getWorkspaceFolder(near)) ?? vscode.workspace.workspaceFolders?.[0];
@@ -227,7 +228,7 @@ function placeFor(path: string, near?: vscode.Uri): vscode.Uri {
   return vscode.Uri.joinPath(folder.uri, path);
 }
 
-/** Outside the workspace's folders the person is asked, whether a file is read there or written, and of a hidden one, which mostly is a program's settings. `beside`: written next to the one read, unless `written` says where. */
+/** Outside the workspace's folders the person is asked, whether a file is read there or written. `beside`: written next to the one read, unless `written` says where. */
 function askOutside(read: unknown, written: unknown, beside = false) {
   const from = typeof read === "string" ? read : undefined;
   const to = typeof written === "string" ? written : undefined;
@@ -236,10 +237,6 @@ function askOutside(read: unknown, written: unknown, beside = false) {
     : beside && to === undefined && leavesWorkspace(from)
       ? `Better Diagrams will read \`${from}\` for the agent, and write what it makes of it beside it.`
       : undefined;
-  if (!message && isHidden(to)) {
-    const read = leavesWorkspace(from) ? `, from \`${from}\`, which is outside the workspace` : "";
-    return { confirmationMessages: { title: "Write a hidden file?", message: new vscode.MarkdownString(`Better Diagrams will write \`${to}\` for the agent${read}. Files like it mostly hold a program's settings.`) } };
-  }
   if (!message) return askToReadOutside(from);
   return { confirmationMessages: { title: "Write a file outside the workspace?", message: new vscode.MarkdownString(message) } };
 }

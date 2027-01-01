@@ -132,6 +132,15 @@ describe("Mermaid", () => {
   });
 });
 
+describe("a state's name", () => {
+  it("may have a brace in it, and a state on one line still holds what is in its own", () => {
+    const { doc, notes } = from('stateDiagram-v2\n  state "Wait {ms}" as a\n  state "Busy {n}" as c { [*] --> b }\n  [*] --> a\n  a --> c');
+    expect(notes.map(noteText)).toEqual([]);
+    const all = boxes(doc as DiagramTemplate);
+    expect([all.a!.label, all.c!.label, all.b!.parentId]).toEqual(["Wait {ms}", "Busy {n}", "c"]);
+  });
+});
+
 describe("schemas", () => {
   it("DBML: tables, groups, lists of values, and tables with many of each other", () => {
     const doc = arch("shop.dbml");

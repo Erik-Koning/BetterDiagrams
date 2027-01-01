@@ -150,8 +150,8 @@ All notable changes to `@mosphere/better-diagrams`. The public API is pinned in
   count under the title has "2 more inside", and the check and the render tool name them. `linesLeftOut` and
   `leftOutByLevel` for scripts.
 - **Export to BPMN 2.0, SQL and DBML**, and to more of Mermaid's types: `stateDiagram-v2` for a state machine, an
-  `erDiagram` that keeps its keys, notes and groups. What an export writes reads back as the same diagram: what a format
-  has no words for goes in its comments.
+  `erDiagram` that keeps its keys, notes and groups. What Mermaid text has no words for goes in its
+  comments, so it reads back as the same boxes, lines and rows; SQL and DBML say what a schema does, and no more.
 - **`better-diagrams import` and `better-diagrams export`**, and the tools `import_better_diagram` and
   `export_better_diagram`. New entry `@mosphere/better-diagrams/formats`, with `readDiagrams`, `placeImported` and
   `diagramFormatOf`; `onInsertText` on `WelcomeModal`.
@@ -216,10 +216,20 @@ All notable changes to `@mosphere/better-diagrams`. The public API is pinned in
 
 ### Fixed
 
-- **In a PowerPoint deck**, a name too long for a dated bar, a milestone, a folded group, a lane or a participant is cut
-  short as it is in a picture; it wrapped over the dates under it. The whole name is in the shape's alternative text.
+- **In a PowerPoint deck**, a name or a description with something under it takes the lines there is room for, and is cut
+  short there, as it is in a picture; it wrapped over the dates or the rows. All of it is in the shape's alternative text.
   And a line's hollow triangle or diamond stays hollow: it was filled, so inheritance read as a plain arrow, and
   aggregation as composition.
+- **A name over rows is one line.** A SysML requirement, or a table, that was set to wrap drew the second line of its name
+  across its first row, on the canvas and in every picture.
+- **An answer from the AI goes to the file it was asked for in.** One that was still on its way when another file was opened
+  went into that one. It is given up, and says so.
+- A pasted outline or a SQL script with a long run of blanks in it is read at once; it held the page up.
+- A task list's "Not started" and "Selected for Development" are work to do, not work under way, and a status nobody here
+  knows is named, as is what was cancelled.
+- `numeric(10,2)` no longer goes to Mermaid as `numeric(102)`.
+- `better-diagrams` says its `--version`, and stops at a flag it doesn't know; it opened the editor for both. `bd-folder check`
+  passes what `bd-folder export` has just written, and `bd-state` stops at a flag it doesn't know.
 - A name with a control character in it no longer makes a picture, a BPMN file or an ArchiMate model that opens nowhere,
   and one with a carriage return in it no longer starts a new line of PlantUML or Mermaid text. A column's tag with a
   quote in it is written into Mermaid as its description is.

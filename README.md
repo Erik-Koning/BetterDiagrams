@@ -123,7 +123,7 @@ have picked, so "what does this one do?" has an answer.
 
 ## Diagramming methods
 
-33 methods and notations, in 8 families. Some are drawn with the built-in kinds. The rest have a **method pack**: the
+41 methods and notations, in 8 families. Some are drawn with the built-in kinds. The rest have a **method pack**: the
 node kinds and line kinds of that notation, ready to pick. All of them are the same document, so
 drill-down, the hierarchy view, Tidy, Checks, Compare, the timeline, folders and every export work on
 each. **Not covered** says where a notation goes further than this package does.
@@ -221,8 +221,8 @@ Petri nets.
   colour, heads, badges and `«keyword»`. Changing the kind takes off what the last one put on.
 - **For an LLM.** The base prompt says nothing about them. The copy dialogs have a row of methods to
   tick, starting with the ones the document uses; the AI panel teaches the ones it uses or that the
-  request names ("draw an IDEF0 of our intake"). In code: `promptForClouds([], { methods: ["idef0"] })`,
-  or `buildMethodPromptSections(["idef0"])` from the contract.
+  request names ("draw an IDEF0 of our intake"). In code, from the contract:
+  `buildDiagramPrompt({ methods: ["idef0"] })`, or `buildMethodPromptSections(["idef0"])` for that part alone.
 - **Always valid data.** Their kinds validate without a registry, as the cloud packs' do. A partial
   definition in `registry.nodeKinds` or `registry.relationKinds` changes one, and `null` removes it.
 - **As data.** `METHODS` is the table above. `METHOD_PACKS` is the packs, `referencedMethods(doc)` says
@@ -2919,16 +2919,18 @@ A diagram that is already in another format opens as one of ours, laid out and e
 - **From a terminal**: `better-diagrams import docs/flow.mmd` writes `docs/flow.json`. Of a Markdown page it takes every
   diagram, each into a file named after its heading, or one with `--pick 2`; of a model, every view.
 - **For an agent**: `import_better_diagram`, which `better-diagrams mcp` serves.
-- **In VS Code**: **Better Diagrams: Import Diagram…**, in the palette and on such a file in the Explorer.
+- **In VS Code**: **Better Diagrams: Import Diagram…**, in the palette, and on such a file in the Explorer but for an
+  `.xml` or a `.json`, which are mostly something else.
 - **From code**: `readDiagrams(text, { name })` in `@mosphere/better-diagrams/formats` returns `{ format, diagrams, unread }`.
   Each diagram has its `doc`, a line that says what it is, and `notes`. `placeImported(doc)` lays it out.
   `diagramFormatOf(text, name)` says which format a text is in, or `null`.
 
 **Nothing is dropped without a word.** What a format says and a diagram here has no place for, and a line that can't be
 read, are listed with their line numbers: in a bar over the canvas, in the command's output, and in the tool's answer.
-What these exports write comes back whole. Mermaid and PlantUML text carries what the format has no words for in
-comments (`%% data of orders: owner=Sales`), and BPMN and ArchiMate files in attributes and properties of our own;
-other tools pass over both.
+What these exports write comes back as the same boxes, lines and rows. Mermaid and PlantUML text carries what the format
+has no words for in comments (`%% data of orders: owner=Sales`), and BPMN and ArchiMate files in attributes and properties
+of our own; other tools pass over both. Zones, colours and column lineage aren't in Mermaid or PlantUML text. SQL and DBML
+say what a schema does, and no more: tables, columns, keys, lists of values and descriptions.
 
 ### ArchiMate models
 
@@ -3007,8 +3009,9 @@ renderSequenceToPptx(sequence, palette, { mode: "marketing" });
 ```
 
 Each returns the file's bytes. With the title slide, a deck's first level is slide 2. Hollow
-arrowheads become PowerPoint's filled ones, crow's feet stand beside their line rather than on
-it, and registered picture icons are left out. A host that hides the hierarchy view can leave
+arrowheads and crow's feet are shapes of their own beside the line, which PowerPoint has none of: move a
+box there and they stay where they were. A name or a description with no room for all of it is cut short,
+and is whole in the shape's alternative text and the notes. Registered picture icons are left out. A host that hides the hierarchy view can leave
 its deck out of the menu with `exporters: { "pptx-hierarchy": null }`.
 
 **Boundary maps (.xlsx)** is a spreadsheet of what stands round each box, for a review or an
