@@ -169,8 +169,8 @@ export const oneLineEnd = (text: string) => text.replace(/\r\n?|[\u2028\u2029]/g
  * of this editor's own, a list, prose. The file's extension decides where it
  * says something; otherwise what the text looks like.
  */
-export function diagramFormatOf(source: string, name = ""): DiagramFormat | null {
-  const text = oneLineEnd(source);
+export function diagramFormatOf(text: string, name = ""): DiagramFormat | null {
+  text = oneLineEnd(text);
   const by = DIAGRAM_FORMATS.find((f) => (f.extensions as readonly string[]).includes(extensionOf(name)))?.id;
   // Every other kind of XML is called .xml too.
   if (by === "archimate" && !looksLikeArchimateXml(text)) return formatOf(text);
