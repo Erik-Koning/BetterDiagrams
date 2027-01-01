@@ -70,6 +70,7 @@
   crossing. Swimlanes stay even and steps in their lane whatever arranges them.
 - **Fixed:** double-clicking a box could type into the inspector that opened under the pointer.
 - **Fixed:** ⌘S while a box is being named saves the name too. The file was saved without it.
+- **Fixed:** F2 or Delete pressed the instant after adding a box went to what was picked before it.
 - **Fixed:** the legend opens where no box is under it.
 - **Fixed:** in the marketing look a table's rows were half a row off the lines that meet them.
 - **Fixed:** PowerPoint reported some exported decks as damaged and lost the slide.

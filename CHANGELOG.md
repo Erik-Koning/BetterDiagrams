@@ -246,6 +246,8 @@ All notable changes to `@mosphere/better-diagrams`. The public API is pinned in
 - A picture's subtitle counts one line as "1 connection".
 - A short curved line to a very wide box no longer runs past its arrowhead and back.
 - ⌘S while a box is being named on the canvas saves the name with the rest. The key was swallowed.
+- A key pressed the instant after something is added is for what was added. For a moment the editor still held what was picked
+  before, so F2 did nothing, and Delete took the other box.
 - A double-click on a box near the foot of the canvas no longer lands its second click in the inspector that opens there.
 - A line's words are kept off the name beside an event or a gateway, and the layout check finds them there.
 - **The legend no longer opens over a box.** It takes a corner with none under it, and where there isn't one the

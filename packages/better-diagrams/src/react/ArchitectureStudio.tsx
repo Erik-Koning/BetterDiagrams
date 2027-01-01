@@ -1697,6 +1697,9 @@ function StudioInner({
     [endHistoryRun],
   );
 
+  /** What was just put on the canvas is what is picked, now: a key pressed right after it is meant for it. Lines stay as they are. */
+  const pickAdded = useCallback((...ids: string[]) => setSelection(ids, selectionRef.current.edges), [setSelection]);
+
   /** Whether the document fits names (`settings.nodeLabels`), for the resize fan-out — set where it is read off the document. */
   const fitNamesRef = useRef(true);
   const onNodesChange = useCallback(
@@ -3129,10 +3132,11 @@ function StudioInner({
       node.position = freeSpot({ x: center.x - size.w / 2, y: center.y - size.h / 2, ...size }, taken);
       // A frame is written before what it will hold.
       setNodes((current) => sortByDepth([node, ...current.map((n) => ({ ...n, selected: false }))]));
+      pickAdded();
       commitLater();
       window.setTimeout(() => fitPicture(300), 60);
     },
-    [readOnly, freshNode, flow, setNodes, commitLater, fitPicture],
+    [readOnly, freshNode, flow, setNodes, pickAdded, commitLater, fitPicture],
   );
 
   const addNode = useCallback(
@@ -3167,11 +3171,12 @@ function StudioInner({
       node.position = focusId || covers ? freeSpot(wanted, taken) : { x: wanted.x, y: wanted.y };
 
       setNodes((current) => [...current.map((n) => ({ ...n, selected: false })), node]);
+      pickAdded(node.id);
       // Inside a box it opens ready to be named, as what is added beside the frame does. A note says what it says.
       if (focusId && kind !== "text") setRenamingId(node.id);
       commitLater();
     },
-    [readOnly, freshNode, flow, setNodes, commitLater, focusId, registry, addChart],
+    [readOnly, freshNode, flow, setNodes, pickAdded, commitLater, focusId, registry, addChart],
   );
 
   /** Put a box on a chart where it was double-clicked, of the kind its neighbours are, ready to be named. */
@@ -3191,10 +3196,11 @@ function StudioInner({
       node.parentId = chartId;
       node.zIndex = LEAF_Z_INDEX + (chart.zIndex ?? 0) + 1;
       setNodes((current) => sortByDepth([...current.map((n) => ({ ...n, selected: false })), node]));
+      pickAdded(node.id);
       setRenamingId(node.id);
       commitLater();
     },
-    [readOnly, freshNode, flow, setNodes, commitLater],
+    [readOnly, freshNode, flow, setNodes, pickAdded, commitLater],
   );
 
   /** Put an event on a step's edge, ready to be named: what happens if it comes up while the step runs. */
@@ -3213,10 +3219,11 @@ function StudioInner({
       if (host.parentId) node.parentId = host.parentId;
       else delete node.parentId;
       setNodes((current) => sortByDepth([...current.map((n) => ({ ...n, selected: false })), node]));
+      pickAdded(node.id);
       setRenamingId(node.id);
       commitLater();
     },
-    [readOnly, freshNode, flow, setNodes, commitLater],
+    [readOnly, freshNode, flow, setNodes, pickAdded, commitLater],
   );
 
   /**
@@ -5782,6 +5789,7 @@ function StudioInner({
 
     // Zones must precede real nodes in the array so they paint behind them.
     setNodes((current) => [node, ...current.map((n) => ({ ...n, selected: false }))]);
+    pickAdded(node.id);
     commitLater();
     // Nowhere in view was free, so the zone went below the diagram. Pan to it
     // rather than leaving the person looking at the space it could not use.
@@ -5792,7 +5800,7 @@ function StudioInner({
       });
       showToast("No clear space in view — new zone placed below the diagram");
     }
-  }, [readOnly, flow, registry.providerOrder, setNodes, commitLater, showToast]);
+  }, [readOnly, flow, registry.providerOrder, setNodes, pickAdded, commitLater, showToast]);
 
   const setScenario = useCallback(
     (provider: string) => {
@@ -10444,6 +10452,7 @@ function StudioInner({
       // React Flow requires a parent to appear before its children.
       return sortByDepth([...next, groupNode]);
     });
+    pickAdded(groupId);
     commitLater();
     // Under the document's fold the new frame would close over its members —
     // the one thing a person wrapping a selection did not ask for. The
@@ -10454,7 +10463,7 @@ function StudioInner({
         documentFolds() ? " — group contents shown" : ""
       }`,
     );
-  }, [readOnly, selectedNodeIds, flow, setNodes, commitLater, documentFolds, showToast]);
+  }, [readOnly, selectedNodeIds, flow, setNodes, pickAdded, commitLater, documentFolds, showToast]);
 
   /** Unwrap: children go back to the group's own parent, the frame is removed. */
   const ungroupSelection = useCallback(() => {

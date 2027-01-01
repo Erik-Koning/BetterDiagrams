@@ -381,6 +381,35 @@ describe("the sequence editor's keyboard", () => {
     await waitFor(() => expect(onSave).toHaveBeenCalled());
   });
 
+  it("goes to what was just added, however soon it is pressed", async () => {
+    const line = { id: "l", source: "a", target: "b", label: "" };
+    for (const [menu, item] of [["Insert", /^Node/], ["Insert", /^Zone/]] as const) {
+      const ref = createRef<StudioHandle>();
+      const view = mount(<ArchitectureStudio ref={ref} defaultValue={validateTemplate({ version: 1, nodes: [{ id: "a", label: "Orders", kind: "service", x: 0, y: 0 }, { id: "b", label: "Stock", kind: "service", x: 400, y: 0 }], edges: [line] })} welcome={false} />);
+      fireEvent.click(await screen.findByText("Orders"));
+      await waitFor(() => expect(ref.current!.getSelection().nodes).toEqual(["a"]));
+      fireEvent.click(screen.getByRole("button", { name: menu }));
+      const entry = [...document.querySelectorAll<HTMLElement>(".as-menu__item")].find((el) => item.test(el.textContent!.trim()))!;
+      // As a browser does it: the click, and nothing waited for after it.
+      const env = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+      const was = env.IS_REACT_ACT_ENVIRONMENT;
+      env.IS_REACT_ACT_ENVIRONMENT = false;
+      try {
+        entry.click();
+        const { nodes, zones } = ref.current!.getSelection();
+        expect([nodes.includes("a"), nodes.length + zones.length], String(item)).toEqual([false, 1]);
+        if (nodes.length) {
+          window.dispatchEvent(new KeyboardEvent("keydown", { key: "F2", bubbles: true, cancelable: true }));
+          await vi.waitFor(() => expect(document.querySelector("input.as-inline-name")).not.toBeNull());
+        }
+      } finally {
+        env.IS_REACT_ACT_ENVIRONMENT = was;
+      }
+      await tick();
+      view.unmount();
+    }
+  });
+
   it("saves the name being typed on the canvas with it, and doesn't leave the key to the browser", async () => {
     const onSave = vi.fn();
     mount(<ArchitectureStudio defaultValue={validateTemplate({ version: 1, nodes: [{ id: "a", label: "Orders", kind: "service", x: 0, y: 0 }], edges: [] })} onSave={onSave} welcome={false} />);
