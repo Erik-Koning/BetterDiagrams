@@ -88,7 +88,7 @@ export const isCut = (drawn: string, whole: string) => drawn !== whole && drawn.
 /** The words' own font, as its widths are judged: names are bold. */
 export type WordsFont = "mono" | "sans" | "sans-bold";
 /** How wide the deck's own font may set a text: `titleWidthBound` is of a wider one, which Arial stays inside of by 6% in bold and 12% in regular. */
-const widthOf = (text: string, size: number, font: WordsFont) => (font === "mono" ? approxTextWidth(text, size, "mono") : titleWidthBound(text, size) * (font === "sans" ? 0.9 : 0.95));
+export const widthOf = (text: string, size: number, font: WordsFont) => (font === "mono" ? approxTextWidth(text, size, "mono") : titleWidthBound(text, size) * (font === "sans" ? 0.9 : 0.95));
 
 /** How many lines PowerPoint sets a text in: by words, and one that is too long for a line by its characters. */
 export function linesIn(text: string, size: number, width: number, font: WordsFont): number {

@@ -217,7 +217,7 @@ All notable changes to `@mosphere/better-diagrams`. The public API is pinned in
 ### Fixed
 
 - **In a PowerPoint deck**, a name or a description with something under it takes the lines there is room for, and is cut
-  short there, as it is in a picture; it wrapped over the dates or the rows. All of it is in the shape's alternative text.
+  short there, as it is in a picture; it wrapped over the dates, the rows or the rule above them. All of it is in the shape's alternative text.
   And a line's hollow triangle or diamond stays hollow: it was filled, so inheritance read as a plain arrow, and
   aggregation as composition.
 - **A name over rows is one line.** A SysML requirement, or a table, that was set to wrap drew the second line of its name

@@ -29,11 +29,11 @@ import { type Box } from "../contract/geometry";
 import { lineEndMarks, type EndMarks } from "../contract/line-ends";
 import { LANE_KINDS } from "../contract/schema";
 import { zoneCornerRadius, zoneOutline } from "../contract/zones";
-import type { DrawCmd, Emitted } from "../react/draw";
+import { LEGEND_PAD, roundedRectPath, type DrawCmd, type Emitted } from "../react/draw";
 import { kindDef, type ResolvedRegistry } from "../react/registry-types";
 import { connectorFor } from "./connector";
-import { aboutCut, ASCENT, createKit, isCut, LINE, linesIn, onLines, pieceOf, slideXml, titleEl, type CircleCmd, type El, type LevelTitle, type PathCmd, type SlideFit, type SlideLink, type TextCmd } from "./kit";
-import { mapSegs, parsePath, segsBounds, type Pt, type Seg } from "./path";
+import { aboutCut, ASCENT, createKit, isCut, LINE, linesIn, onLines, pieceOf, slideXml, titleEl, widthOf, type CircleCmd, type El, type LevelTitle, type PathCmd, type SlideFit, type SlideLink, type TextCmd } from "./kit";
+import { mapSegs, parsePath, primitiveOf, segsBounds, type Pt, type Seg } from "./path";
 import { nearestSite, nodePreset, presetSites, presetTextRect, prstGeomXml, roundRectAdj, type Preset } from "./presets";
 import { txBody, type Para } from "./text";
 import { EMU_PER_PT, parseColor } from "./xml";
@@ -344,8 +344,20 @@ export function buildSlide(input: SlideInput): BuiltSlide {
     const reach = firstText && align === "ctr" ? Math.min(firstText.x - textLeft, textRight - firstText.x) : 0;
     const [from, to] = reach > 0 ? [firstText!.x - reach, firstText!.x + reach] : [textLeft, textRight];
     // A name with a date, a row or a pill under it takes the lines there are down to that, and no more.
-    const beneath = title ? cmds.flatMap((c, i) => (c.op === "text" && !titleAt.includes(i) && !descAt.includes(i) && c.y > title.y ? [c.y - c.size * ASCENT] : [])) : [];
-    const floor = Math.min(...beneath);
+    // The rule over a table's rows is beneath too; one through the words, which strikes them out, is not.
+    const ruleAt = (c: DrawCmd) => {
+      const line = c.op === "path" && !c.transform ? primitiveOf(c.d) : null;
+      return line?.kind === "line" && line.y1 === line.y2 ? line.y1 : -Infinity;
+    };
+    const floorUnder = (first?: TextCmd, last = first) =>
+      first && last
+        ? Math.min(
+            ...cmds.flatMap((c, i) =>
+              c.op === "text" ? (!titleAt.includes(i) && !descAt.includes(i) && c.y > first.y ? [c.y - c.size * ASCENT] : []) : ruleAt(c) > last.y ? [ruleAt(c) - textPx(first.size) * (LINE - ASCENT)] : [],
+            ),
+          )
+        : Infinity;
+    const floor = floorUnder(title, lastTitle);
     /** The lines of a text there is room for, its first at `y`: the last of them stands clear of what is beneath. */
     const roomFor = (y: number, size: number, bottom = floor) => (Number.isFinite(bottom) ? 1 + Math.max(0, Math.floor((bottom - y) / (textPx(size) * LINE))) : Infinity);
     // A line of the description is worth more than another of the name.
@@ -381,7 +393,8 @@ export function buildSlide(input: SlideInput): BuiltSlide {
       // From where the slide's own lines of the name leave off. One the picture had no room for has none here: the notes have it whole.
       const from = title && lastTitle ? title.y + (linesIn(said, titlePx, column, "sans-bold") - 1) * titlePx * LINE + Math.max(want, natural) : desc.y;
       const drawn = descAt.map((i) => (cmds[i] as TextCmd).text);
-      const lines = Math.min(roomFor(from, desc.size), drawn.at(-1)!.endsWith("…") ? roomFor(from, desc.size, under) : Infinity);
+      // A requirement says its text under its rows: what stands beneath is beneath the text, not the name.
+      const lines = Math.min(roomFor(from, desc.size, floorUnder(title && desc, cmds[descAt.at(-1)!] as TextCmd)), drawn.at(-1)!.endsWith("…") ? roomFor(from, desc.size, under) : Infinity);
       paras.push({ runs: [runOf(desc, Number.isFinite(lines) ? onLines(node.description, lines, textPx(desc.size), column, desc.font === "mono" ? "mono" : "sans") : node.description)], align, spaceBefore: lastTitle ? len(Math.max(0, want - natural)) / EMU_PER_PT : 0 });
     }
     const lastText = desc ? (cmds[descAt[descAt.length - 1]!] as TextCmd) : lastTitle;
@@ -643,6 +656,21 @@ export function buildSlide(input: SlideInput): BuiltSlide {
     zones.push(group(`Zone: ${zone.label}`, parts));
   }
 
+  // The legend's card is as wide as its words are in the picture, and the slide may set those larger:
+  // it opens to the right by what the longest lacks, and the figures down its far side go with it.
+  const card = chromeAfter.flatMap((c) => (c.op === "path" && !c.transform ? [primitiveOf(c.d)] : [])).find((p) => p?.kind === "rect");
+  const lacks = (c: DrawCmd) =>
+    card?.kind === "rect" && c.op === "text" && alignOf(c) === "l" ? c.x + widthOf(c.text, textPx(c.size), c.font === "mono" ? "mono" : (c.weight ?? 400) >= 600 ? "sans-bold" : "sans") + LEGEND_PAD - card.x - card.w : 0;
+  // Never past the slide's own edge, nor half the picture's margin from it.
+  const edge = fit.px0 + (input.size.cx - fit.ox / 2 - fit.ox) / fit.k;
+  const more = card?.kind === "rect" ? Math.max(0, Math.min(edge - card.x - card.w, Math.max(0, ...chromeAfter.map(lacks)))) : 0;
+  const legend = chromeAfter.map((c): DrawCmd => {
+    if (!more || card?.kind !== "rect") return c;
+    if (c.op === "text") return alignOf(c) === "r" ? { ...c, x: c.x + more } : c;
+    const rect = c.op === "path" && !c.transform ? primitiveOf(c.d) : null;
+    return c.op === "path" && rect?.kind === "rect" && rect.x === card.x && rect.w === card.w ? { ...c, d: roundedRectPath(rect.x, rect.y, rect.w + more, rect.h, rect.tl) } : c;
+  });
+
   const tree: Array<El | null> = [
     group("Calendar", chromeBefore.map((c) => decor(c, "Calendar"))),
     ...zones,
@@ -650,7 +678,7 @@ export function buildSlide(input: SlideInput): BuiltSlide {
     ...labelLayer,
     // Column lineage runs over the tables: a line and its head a link, and one group of them all to move or delete.
     group("Column lineage", [...byTag].flatMap(([id, cmds]) => (id.startsWith("lineage:") ? [group("Lineage", cmds.map((c, i) => decor(c, i ? "Head" : "Line")))] : []))),
-    group("Legend", chromeAfter.map((c) => decor(c, c.op === "text" ? `Legend: ${c.text}` : "Legend"))),
+    group("Legend", legend.map((c) => decor(c, c.op === "text" ? `Legend: ${c.text}` : "Legend"))),
     titleEl(kit, input.title, input.size, palette),
   ];
 

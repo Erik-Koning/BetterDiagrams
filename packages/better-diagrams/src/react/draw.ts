@@ -184,7 +184,7 @@ const LEGEND_ROW_H = 18;
  * a page edge everything else clears by 48. They also have to agree with
  * `legendH`, which is computed from them before anything is drawn.
  */
-const LEGEND_PAD = 12;
+export const LEGEND_PAD = 12;
 const LEGEND_TITLE_H = 18;
 const LEGEND_INSET = 16;
 /** Between the infra key and the relationships key when the box shows both. */

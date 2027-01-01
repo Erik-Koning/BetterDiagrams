@@ -23,7 +23,7 @@ import { validateTemplate, type DiagramTemplate } from "../contract/schema";
 import { validateSequence } from "../contract/sequence";
 import { hasThreats } from "../contract/threats";
 import { createRegistry } from "../react/create-registry";
-import { drawnGeometry, LIGHT_EXPORT_PALETTE } from "../react/draw";
+import { drawnGeometry, emitOptions, emitTemplate, LIGHT_EXPORT_PALETTE } from "../react/draw";
 import { BUILTIN_EXPORTERS } from "../react/exporters";
 import { BUILTIN_SEQUENCE_EXPORTERS } from "../react/sequence-exporters";
 import { connectorFor, type ConnectorGeometry } from "./connector";
@@ -31,9 +31,9 @@ import { buildDeck } from "./deck";
 import { buildHierarchyDeck } from "./hierarchy";
 import { renderSequenceToPptx, renderTemplateToPptx } from "./index";
 import { buildSequenceDeck } from "./sequence";
-import { linesIn, onLines } from "./kit";
+import { isCut, linesIn, onLines, pieceOf } from "./kit";
 import { parsePath, primitiveOf, type Pt, type Seg } from "./path";
-import { presetSites, primitivePreset } from "./presets";
+import { presetSites, presetTextRect, primitivePreset } from "./presets";
 
 const registry = createRegistry();
 // jsdom's DOMParser: a strict, namespace-aware XML parser.
@@ -516,6 +516,57 @@ describe("every shipped diagram", () => {
   });
 });
 
+/** A deck's slides and no more: the files themselves are checked above, every example's. */
+function slidesAlone(bytes: Uint8Array): Document[] {
+  const parts = unzip(bytes);
+  const slides: Document[] = [];
+  for (let n = 1; parts.has(`ppt/slides/slide${n}.xml`); n++) slides.push(parser.parseFromString(new TextDecoder().decode(parts.get(`ppt/slides/slide${n}.xml`)!), "application/xml"));
+  return slides;
+}
+
+describe("the legend", () => {
+  it("keeps every line on its card, where the slide's text is larger than the picture's", () => {
+    let lines = 0;
+    for (const file of readdirSync(EXAMPLES, { recursive: true }) as string[]) {
+      if (!file.endsWith(".json") || !Array.isArray(read(file).nodes)) continue;
+      for (const slide of slidesAlone(buildDeck(example(file), registry, LIGHT_EXPORT_PALETTE, { mode: "marketing", titleSlide: false }).bytes)) {
+        const shapes = [...slide.getElementsByTagNameNS(NS_P, "sp")].map((sp) => {
+          const at = (tag: string, name: string) => Number(sp.getElementsByTagNameNS(NS_A, tag)[0]?.getAttribute(name)) / 12700;
+          return { sp, name: sp.getElementsByTagNameNS(NS_P, "cNvPr")[0]!.getAttribute("name")!, x: at("off", "x"), w: at("ext", "cx"), h: at("ext", "cy") };
+        });
+        const card = shapes.filter((s) => s.name === "Legend").sort((a, b) => b.w * b.h - a.w * a.h)[0];
+        for (const { sp, name, x } of shapes) {
+          if (!card || !name.startsWith("Legend: ") || (sp.getElementsByTagNameNS(NS_A, "pPr")[0]?.getAttribute("algn") ?? "l") !== "l") continue;
+          const run = sp.getElementsByTagNameNS(NS_A, "rPr")[0]!;
+          const size = Number(run.getAttribute("sz")) / 100;
+          const font = run.getElementsByTagNameNS(NS_A, "latin")[0]!.getAttribute("typeface") !== "+mn-lt" ? "mono" : run.getAttribute("b") === "1" ? "sans-bold" : "sans";
+          expect(linesIn(sp.textContent!.trim(), size, card.x + card.w - x, font), `${file}: ${name}`).toBe(1);
+          lines++;
+        }
+      }
+    }
+    expect(lines).toBeGreaterThan(100);
+  });
+
+  it("stays on a slide that can grow no more", () => {
+    const road = example("roadmap.json");
+    const copies = [...Array(8).keys()];
+    const own = (id: string | null | undefined, i: number) => (id ? `${id}-${i}` : id);
+    const doc = validateTemplate({
+      ...road,
+      nodes: copies.flatMap((i) => road.nodes.map((n) => ({ ...n, id: own(n.id, i)!, parentId: own(n.parentId, i), date: undefined, x: (n.x ?? 0) + (n.parentId ? 0 : i * 3200) }))),
+      edges: copies.flatMap((i) => road.edges.map((e) => ({ ...e, id: own(e.id, i)!, source: own(e.source, i)!, target: own(e.target, i)! }))),
+    } as unknown as DiagramTemplate);
+    const [slide] = slidesAlone(buildDeck(doc, registry, LIGHT_EXPORT_PALETTE, { mode: "marketing", titleSlide: false }).bytes);
+    const right = [...slide!.getElementsByTagNameNS(NS_P, "sp")]
+      .filter((sp) => sp.getElementsByTagNameNS(NS_P, "cNvPr")[0]!.getAttribute("name") === "Legend")
+      .map((sp) => Number(sp.getElementsByTagNameNS(NS_A, "off")[0]!.getAttribute("x")) + Number(sp.getElementsByTagNameNS(NS_A, "ext")[0]!.getAttribute("cx")));
+    // PowerPoint's largest slide is 56 inches wide.
+    expect(Math.max(...right)).toBeGreaterThan(50 * 914400);
+    expect(Math.max(...right)).toBeLessThan(56 * 914400);
+  });
+});
+
 // ─── Boundary maps ───────────────────────────────────────────────────────────
 
 describe("a box with only a boundary map", () => {
@@ -649,12 +700,80 @@ describe("a name longer than its box", () => {
     for (const mode of ["marketing", "technical"] as const) {
       const [name, text] = said(card({ kind: "table", fields: [{ id: "id", name: "id", type: "int", key: "pk" }] }), mode);
       expect(name).toEqual({ text: "Bread", lines: 1 });
-      // With the kind tucked away there is room for two over the row, and under it for one.
-      expect(text!.lines).toBe(mode === "marketing" ? 2 : 1);
+      // A second line of it would stand on the rule over the row, with the kind shown or not.
+      expect(text!.lines).toBe(1);
       expect(text!.text).toMatch(/^A baked loaf.*…$/);
       // With nothing under it, and the room, it is all there.
       expect(said(card({ wrap: true }), mode)[1]!.text).toBe(about);
     }
+  });
+
+  it("is not cut, nor is a description, where the picture has all of it", () => {
+    let texts = 0;
+    for (const file of readdirSync(EXAMPLES, { recursive: true }) as string[]) {
+      if (!file.endsWith(".json") || !Array.isArray(read(file).nodes)) continue;
+      const doc = example(file);
+      for (const mode of ["marketing", "technical"] as const) {
+        const { cmds } = emitTemplate({ ...doc, meta: { ...doc.meta, title: undefined, versionTag: undefined } }, registry, LIGHT_EXPORT_PALETTE, emitOptions({ mode }));
+        const deck = buildDeck(doc, registry, LIGHT_EXPORT_PALETTE, { mode, titleSlide: false });
+        const slide = slidesAlone(deck.bytes)[0]!;
+        const shapes = new Map([...slide.getElementsByTagNameNS(NS_P, "cNvPr")].map((c) => [Number(c.getAttribute("id")), c.parentElement!.parentElement!]));
+        for (const n of doc.nodes) {
+          const shape = shapes.get(deck.slides[0]!.nodeShapes.get(n.id) ?? -1);
+          const said = (shape ? [...shape.getElementsByTagNameNS(NS_A, "p")] : []).map((p) => p.textContent!);
+          for (const whole of [n.label, n.description]) {
+            const drawn = whole ? cmds.filter((c) => c.op === "text" && c.tag?.id === `node:${n.id}` && pieceOf(c.text, whole)) : [];
+            if (!whole || !drawn.length || drawn.some((c) => c.op === "text" && isCut(c.text, whole))) continue;
+            texts++;
+            expect(said.filter((t) => isCut(t, whole) && pieceOf(t, whole)), `${file}, ${mode}: ${whole}`).toEqual([]);
+          }
+        }
+      }
+    }
+    expect(texts).toBeGreaterThan(500);
+    // A requirement's text stands under its rows, in the two lines there are.
+    const drone = example("methods/sysml-requirements.json");
+    const { deck, slides } = checkContent(drone);
+    expect(shapeById(slides[0]!, deck.slides[0]!.nodeShapes.get("range")!)[0]!.textContent).toContain("Reach any address within 10 km and return.");
+  });
+
+  it("keeps clear of the rule over its rows, as its description does", () => {
+    let ruled = 0;
+    for (const file of readdirSync(EXAMPLES, { recursive: true }) as string[]) {
+      if (!file.endsWith(".json") || !Array.isArray(read(file).nodes)) continue;
+      const doc = example(file);
+      for (const mode of ["marketing", "technical"] as const) {
+        const deck = buildDeck(doc, registry, LIGHT_EXPORT_PALETTE, { mode, titleSlide: false });
+        const slide = slidesAlone(deck.bytes)[0]!;
+        const pt = (el: Element, tag: string, name: string) => Number(el.getElementsByTagNameNS(NS_A, tag)[0]?.getAttribute(name) ?? 0) / 12700;
+        const shapes = new Map([...slide.getElementsByTagNameNS(NS_P, "cNvPr")].map((c) => [Number(c.getAttribute("id")), c.parentElement!.parentElement!]));
+        for (const n of doc.nodes) {
+          const shape = shapes.get(deck.slides[0]!.nodeShapes.get(n.id) ?? -1);
+          const lineOf = (p: Element) => p.getElementsByTagNameNS(NS_A, "rPr")[0];
+          const words = [...(shape?.getElementsByTagNameNS(NS_A, "p") ?? [])].filter(lineOf);
+          if (!shape || !words.length || shape.getElementsByTagNameNS(NS_A, "bodyPr")[0]!.getAttribute("anchor") !== "t") continue;
+          // Where the last of its lines stands, as PowerPoint sets them: each 1.2 of its size under the one before.
+          const geom = shape.getElementsByTagNameNS(NS_A, "prstGeom")[0];
+          const adj = Object.fromEntries([...(geom?.getElementsByTagNameNS(NS_A, "gd") ?? [])].map((g) => [g.getAttribute("name")!, Number(g.getAttribute("fmla")!.slice(4))]));
+          const own = presetTextRect({ prst: geom?.getAttribute("prst") ?? "rect", adj }, pt(shape, "ext", "cx"), pt(shape, "ext", "cy"));
+          const wide = pt(shape, "ext", "cx") - own.l - own.r - pt(shape, "bodyPr", "lIns") - pt(shape, "bodyPr", "rIns");
+          let y = pt(shape, "off", "y") + own.t + pt(shape, "bodyPr", "tIns");
+          let size = 0;
+          words.forEach((p, i) => {
+            size = Number(lineOf(p)!.getAttribute("sz")) / 100;
+            y += Number(p.getElementsByTagNameNS(NS_A, "spcPts")[0]?.getAttribute("val") ?? 0) / 100 + linesIn(p.textContent!, size, wide, i ? "sans" : "sans-bold") * size * 1.2;
+          });
+          const baseline = y - size * 0.3;
+          for (const rule of [...shape.parentElement!.children].filter((c) => c !== shape && c.localName === "sp" && pt(c, "ext", "cy") === 0 && pt(c, "ext", "cx") > wide * 0.8)) {
+            // One through the words strikes them out.
+            if (pt(rule, "off", "y") < baseline - size * 0.2) continue;
+            ruled++;
+            expect(pt(rule, "off", "y"), `${file}, ${mode}: ${n.label}`).toBeGreaterThan(baseline + size * 0.1);
+          }
+        }
+      }
+    }
+    expect(ruled).toBeGreaterThan(50);
   });
 
   it("is counted in lines as PowerPoint breaks them, and cut to so many", () => {
