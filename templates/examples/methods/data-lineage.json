@@ -1,0 +1,385 @@
+{
+  "version": 1,
+  "nodes": [
+    {
+      "id": "payments",
+      "label": "raw.payments",
+      "kind": "table",
+      "icon": "none",
+      "description": "",
+      "fields": [
+        {
+          "id": "id",
+          "name": "id",
+          "type": "int",
+          "key": "pk"
+        },
+        {
+          "id": "order",
+          "name": "order_id",
+          "type": "int"
+        },
+        {
+          "id": "amount",
+          "name": "amount_cents",
+          "type": "int"
+        },
+        {
+          "id": "status",
+          "name": "status",
+          "type": "text"
+        }
+      ],
+      "parentId": null,
+      "zoneId": null,
+      "x": 0,
+      "y": 0,
+      "w": 230,
+      "h": 148,
+      "fontSize": 13
+    },
+    {
+      "id": "orders",
+      "label": "raw.orders",
+      "kind": "table",
+      "icon": "none",
+      "description": "",
+      "fields": [
+        {
+          "id": "id",
+          "name": "id",
+          "type": "int",
+          "key": "pk"
+        },
+        {
+          "id": "customer",
+          "name": "customer_id",
+          "type": "int"
+        },
+        {
+          "id": "total",
+          "name": "total_cents",
+          "type": "int"
+        },
+        {
+          "id": "currency",
+          "name": "currency",
+          "type": "text"
+        },
+        {
+          "id": "placed",
+          "name": "placed_at",
+          "type": "timestamp"
+        }
+      ],
+      "parentId": null,
+      "zoneId": null,
+      "x": 0,
+      "y": 210,
+      "w": 230,
+      "h": 172,
+      "fontSize": 13
+    },
+    {
+      "id": "customers",
+      "label": "raw.customers",
+      "kind": "table",
+      "icon": "none",
+      "description": "",
+      "fields": [
+        {
+          "id": "id",
+          "name": "id",
+          "type": "int",
+          "key": "pk"
+        },
+        {
+          "id": "country",
+          "name": "country",
+          "type": "text"
+        }
+      ],
+      "parentId": null,
+      "zoneId": null,
+      "x": 0,
+      "y": 450,
+      "w": 230,
+      "h": 100,
+      "fontSize": 13
+    },
+    {
+      "id": "stg-paid",
+      "label": "staging.paid_orders",
+      "kind": "table",
+      "icon": "none",
+      "description": "",
+      "fields": [
+        {
+          "id": "order",
+          "name": "order_id",
+          "type": "int",
+          "key": "pk"
+        },
+        {
+          "id": "paid",
+          "name": "paid_eur",
+          "type": "numeric"
+        }
+      ],
+      "parentId": null,
+      "zoneId": null,
+      "x": 400,
+      "y": 10,
+      "w": 230,
+      "h": 100,
+      "fontSize": 13
+    },
+    {
+      "id": "stg-orders",
+      "label": "staging.orders",
+      "kind": "table",
+      "icon": "none",
+      "description": "",
+      "fields": [
+        {
+          "id": "order",
+          "name": "order_id",
+          "type": "int",
+          "key": "pk"
+        },
+        {
+          "id": "amount",
+          "name": "amount_eur",
+          "type": "numeric"
+        },
+        {
+          "id": "day",
+          "name": "order_day",
+          "type": "date"
+        }
+      ],
+      "parentId": null,
+      "zoneId": null,
+      "x": 400,
+      "y": 230,
+      "w": 230,
+      "h": 124,
+      "fontSize": 13
+    },
+    {
+      "id": "revenue",
+      "label": "mart.daily_revenue",
+      "kind": "table",
+      "icon": "none",
+      "description": "",
+      "fields": [
+        {
+          "id": "day",
+          "name": "day",
+          "type": "date",
+          "key": "pk"
+        },
+        {
+          "id": "country",
+          "name": "country",
+          "type": "text",
+          "key": "pk"
+        },
+        {
+          "id": "booked",
+          "name": "booked_eur",
+          "type": "numeric"
+        },
+        {
+          "id": "paid",
+          "name": "paid_eur",
+          "type": "numeric"
+        }
+      ],
+      "parentId": null,
+      "zoneId": null,
+      "x": 800,
+      "y": 160,
+      "w": 230,
+      "h": 148,
+      "fontSize": 13
+    }
+  ],
+  "edges": [
+    {
+      "id": "orders::customer::customers",
+      "source": "orders",
+      "target": "customers",
+      "label": "",
+      "labelT": 0.5,
+      "style": "dashed",
+      "color": "slate",
+      "relation": "reference",
+      "start": {
+        "side": "left"
+      },
+      "end": {
+        "side": "left"
+      },
+      "startLabel": "*",
+      "endLabel": "0..1",
+      "startField": "customer",
+      "endField": "id"
+    },
+    {
+      "id": "payments::order::orders",
+      "source": "payments",
+      "target": "orders",
+      "label": "",
+      "labelT": 0.5,
+      "style": "dashed",
+      "color": "slate",
+      "relation": "reference",
+      "start": {
+        "side": "left"
+      },
+      "end": {
+        "side": "left"
+      },
+      "startLabel": "*",
+      "endLabel": "0..1",
+      "startField": "order",
+      "endField": "id"
+    }
+  ],
+  "meta": {
+    "title": "Daily revenue: where each column comes from",
+    "description": "Three source tables, two staging tables and the report they feed. Each dashed line runs from a column to the column made from it."
+  },
+  "settings": {
+    "lineage": "show"
+  },
+  "lineage": [
+    {
+      "id": "l1",
+      "from": {
+        "nodeId": "orders",
+        "fieldId": "id"
+      },
+      "to": {
+        "nodeId": "stg-orders",
+        "fieldId": "order"
+      },
+      "job": "stage_orders"
+    },
+    {
+      "id": "l2",
+      "from": {
+        "nodeId": "orders",
+        "fieldId": "total"
+      },
+      "to": {
+        "nodeId": "stg-orders",
+        "fieldId": "amount"
+      },
+      "transform": "total_cents / 100 * rate",
+      "job": "stage_orders"
+    },
+    {
+      "id": "l3",
+      "from": {
+        "nodeId": "orders",
+        "fieldId": "currency"
+      },
+      "to": {
+        "nodeId": "stg-orders",
+        "fieldId": "amount"
+      },
+      "transform": "looks up the day's rate",
+      "job": "stage_orders"
+    },
+    {
+      "id": "l4",
+      "from": {
+        "nodeId": "orders",
+        "fieldId": "placed"
+      },
+      "to": {
+        "nodeId": "stg-orders",
+        "fieldId": "day"
+      },
+      "transform": "date(placed_at)",
+      "job": "stage_orders"
+    },
+    {
+      "id": "l5",
+      "from": {
+        "nodeId": "payments",
+        "fieldId": "order"
+      },
+      "to": {
+        "nodeId": "stg-paid",
+        "fieldId": "order"
+      },
+      "job": "stage_paid"
+    },
+    {
+      "id": "l6",
+      "from": {
+        "nodeId": "payments",
+        "fieldId": "amount"
+      },
+      "to": {
+        "nodeId": "stg-paid",
+        "fieldId": "paid"
+      },
+      "transform": "SUM where status = 'captured'",
+      "job": "stage_paid"
+    },
+    {
+      "id": "l7",
+      "from": {
+        "nodeId": "stg-orders",
+        "fieldId": "day"
+      },
+      "to": {
+        "nodeId": "revenue",
+        "fieldId": "day"
+      },
+      "job": "daily_revenue"
+    },
+    {
+      "id": "l8",
+      "from": {
+        "nodeId": "stg-orders",
+        "fieldId": "amount"
+      },
+      "to": {
+        "nodeId": "revenue",
+        "fieldId": "booked"
+      },
+      "transform": "SUM",
+      "job": "daily_revenue"
+    },
+    {
+      "id": "l9",
+      "from": {
+        "nodeId": "stg-paid",
+        "fieldId": "paid"
+      },
+      "to": {
+        "nodeId": "revenue",
+        "fieldId": "paid"
+      },
+      "transform": "SUM",
+      "job": "daily_revenue"
+    },
+    {
+      "id": "l10",
+      "from": {
+        "nodeId": "customers",
+        "fieldId": "country"
+      },
+      "to": {
+        "nodeId": "revenue",
+        "fieldId": "country"
+      },
+      "job": "daily_revenue"
+    }
+  ]
+}

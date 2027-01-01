@@ -39,6 +39,9 @@ export interface FolderManifest {
   settings?: DiagramTemplate["settings"];
   /** The run history: what changed which node's state, when and by whom. */
   events?: DiagramTemplate["events"];
+  analyses?: DiagramTemplate["analyses"];
+  /** Which column each column comes from. */
+  lineage?: DiagramTemplate["lineage"];
   /** Node ids in document order; ids the tree lacks are ignored. */
   order?: string[];
   edgeOrder?: string[];
@@ -126,6 +129,8 @@ export const genericDialect: Dialect<GenericCtx> = {
       ...(m.paths?.length ? { paths: m.paths } : {}),
       ...(m.settings ? { settings: m.settings } : {}),
       ...(m.events?.length ? { events: m.events } : {}),
+      ...(m.analyses?.length ? { analyses: m.analyses } : {}),
+      ...(m.lineage?.length ? { lineage: m.lineage } : {}),
     };
   },
 };

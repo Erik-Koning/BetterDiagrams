@@ -24,15 +24,21 @@
  * arise; when it does, the fix is to drag the island or the node clear.
  */
 import { pointInZone } from "./zones";
-import { COLLAPSED_SIZE, CONTAINER_KINDS, hangBelow, processReads, visibleElements } from "./schema";
+import { reattach } from "./attached";
+import { COLLAPSED_SIZE, CONTAINER_KINDS, carriedBy, hangBelow, processReads, visibleElements } from "./schema";
 import type { ArrangeMode, DiagramNode, DiagramTemplate } from "./schema";
 import { DEPENDENCY_RELATION } from "./tasks";
 import { roadmapLayout } from "./roadmap";
 import { arrangeFunctionModels, hasFunctionModel } from "./function-model";
-import { hasLanes, laneLayout } from "./lanes";
-import { bilayerCrossings, cardParentIdsOf, frameResolver, isotonic, variantGroups } from "./layout-frames";
+import { arrangeUseCases, hasUseCases } from "./use-case-layout";
+import { LANE_BAND, laneRuns } from "./shapes";
+import { fitLanes, isLane, levelsIn } from "./lane-fit";
+import { tiersLayout } from "./tiers";
+import { hasLanes, laneLayout, lanesOnLevel } from "./lanes";
+import { isotonic } from "./isotonic";
+import { bilayerCrossings, cardParentIdsOf, frameResolver, variantGroups } from "./layout-frames";
 import { autoPlace, draftsWorthIt, finishLines, roomForWords, type ArrangeOptions } from "./arrange";
-import { besideOutside } from "./outside";
+import { besideOutside, standsAside } from "./outside";
 import { contextMapLayout } from "./context-map";
 import { directedLayout } from "./directed";
 import { settleLines } from "./route-lines";
@@ -789,29 +795,15 @@ function layoutUntangled(
  * their origin.
  */
 export function autoLayout(template: DiagramTemplate, options: LayoutOptions = {}): DiagramTemplate {
-  return besideOutside(template, options.frames, (doc, frames) => layOut(doc, { ...options, frames }));
+  return besideOutside(template, options.frames, (doc, frames) => layOut(doc, { ...options, frames }), options.containerKinds);
 }
 
 function layOut(template: DiagramTemplate, options: LayoutOptions): DiagramTemplate {
   const mode = options.mode ?? template.settings?.arrange ?? "auto";
-  // Swimlanes are an arrangement of their own, whichever way of arranging is
-  // asked for: a lane is as long as its process and lies against the next, which
-  // no way of ranking boxes in groups gives. A roadmap's lanes are its dates'.
-  if (mode !== "roadmap" && typeof options.frames !== "object" && hasLanes(template)) {
-    const lanes = laneLayout(template, {
-      direction: options.direction,
-      spacing: options.spacing,
-      rankGap: options.rankGap,
-      nodeGap: options.nodeGap,
-      containerKinds: options.containerKinds,
-      fitText: options.fitText,
-    });
-    if (options.frames !== "all") return lanes;
-    // Every level, then: a card's own canvas is arranged as it would be without the lanes.
-    return [...cardParentIdsOf(lanes, options.containerKinds ?? CONTAINER_KINDS)].reduce<DiagramTemplate>(
-      (doc, id) => autoLayout(doc, { ...options, frames: { drill: id } }),
-      lanes,
-    );
+  // A roadmap's lanes are its dates'.
+  if (mode !== "roadmap") {
+    const lanes = inLanes(template, options, (doc, frames) => layOut(doc, { ...options, frames }));
+    if (lanes) return lanes;
   }
   if (mode === "auto") {
     const { mode: _mode, aspect: _aspect, ...arrange } = options;
@@ -843,6 +835,38 @@ function layOut(template: DiagramTemplate, options: LayoutOptions): DiagramTempl
     containerKinds: options.containerKinds,
     frames: options.frames,
   });
+}
+
+/**
+ * Swimlanes are an arrangement of their own, whichever way of arranging is
+ * asked for: a lane is as long as its process and lies against the next, which
+ * no way of ranking boxes in groups gives. The level in scope set out in its
+ * lanes, or null when it has none; of several levels, each with none is left
+ * to `other`.
+ */
+export function inLanes(
+  template: DiagramTemplate,
+  options: ArrangeOptions,
+  other: (template: DiagramTemplate, frames: "root" | { drill: string }) => DiagramTemplate,
+): DiagramTemplate | null {
+  if (!hasLanes(template)) return null;
+  const containerKinds = options.containerKinds ?? CONTAINER_KINDS;
+  const levels = levelsIn(template, options.frames, containerKinds);
+  if (!levels.some((level) => lanesOnLevel(template, level, containerKinds))) return null;
+  return levels.reduce((doc, level) => {
+    const frames = level === null ? ("root" as const) : { drill: level };
+    if (!lanesOnLevel(doc, level, containerKinds)) return other(doc, frames);
+    return laneLayout(doc, {
+      direction: options.direction,
+      spacing: options.spacing,
+      rankGap: options.rankGap,
+      nodeGap: options.nodeGap,
+      containerKinds,
+      fitText: options.fitText,
+      frames,
+      ...(options.draft ? { draft: true } : {}),
+    });
+  }, template);
 }
 
 /** A ranked arrangement with its lines given sides and lanes, ready to be settled. */
@@ -988,6 +1012,10 @@ function facingEnds(before: DiagramTemplate, placed: DiagramTemplate, lanes: rea
  * two ranked pictures is the linter's noise, not a better picture.
  */
 const CLEARLY_BETTER = 0.6;
+/** The same for rows of groups, which readers choose over what the linter calls as good. */
+const PLAINLY_BETTER_ROWS = 0.9;
+/** A picture with this little against it is as good as any: readers would sooner have it than rows. */
+const NOTHING_AGAINST = 20;
 /**
  * Past this many boxes and lines the comparison isn't made: each is a full
  * arrangement, and Directed flow's is several. At 100 a Tidy that took a third
@@ -1016,13 +1044,19 @@ const COMPARE_ANYWAY = 250;
  * asked for.
  */
 export function bestFit(template: DiagramTemplate, options: ArrangeOptions = {}): DiagramTemplate {
-  if (template.nodes.some((n) => n.outside)) return besideOutside(template, options.frames, (doc, frames) => bestFit(doc, { ...options, frames }));
+  if (standsAside(template)) return besideOutside(template, options.frames, (doc, frames) => bestFit(doc, { ...options, frames }), options.containerKinds);
+  const lanes = inLanes(template, options, (doc, frames) => bestFit(doc, { ...options, frames }));
+  if (lanes) return lanes;
   const asked = { ...template.settings?.layout, ...options };
   const chose = (value: unknown, neutral: string) => value !== undefined && value !== neutral;
   // An IDEF0 diagram has an arrangement of its own, which its standard gives:
   // see function-model.ts. A document that asks for another family gets that.
   if (!chose(asked.algorithm, "auto") && hasFunctionModel(template, options.frames, options.containerKinds)) {
     return arrangeFunctionModels(template, options, (doc, frames) => bestFit(doc, { ...options, frames }));
+  }
+  // So has a use case diagram, by custom: see use-case-layout.ts.
+  if (!chose(asked.algorithm, "auto") && !chose(asked.direction, "auto") && hasUseCases(template, options.frames, options.containerKinds)) {
+    return arrangeUseCases(template, options, (doc, frames) => bestFit(doc, { ...options, frames }));
   }
   // A process is a directed flow, and which way it reads is settled by what
   // kind of chart it is: a flow chart down the page, a process model across
@@ -1037,10 +1071,9 @@ export function bestFit(template: DiagramTemplate, options: ArrangeOptions = {})
     });
     return { ...flow, ...(template.settings ? { settings: template.settings } : {}) };
   }
-  const alone =
-    chose(asked.algorithm, "auto") || chose(asked.direction, "auto") || chose(asked.shape, "any") || chose((asked as { inner?: string }).inner, "auto") ||
-    template.nodes.length + template.edges.length > COMPARE_ANYWAY || template.edges.length < 3;
-  if (alone) return autoPlace(template, options);
+  if (chose(asked.algorithm, "auto") || chose(asked.direction, "auto") || chose(asked.shape, "any") || chose((asked as { inner?: string }).inner, "auto") || template.edges.length < 3) {
+    return autoPlace(template, options);
+  }
   // Three pictures to compare, so each is a draft, and the one kept is finished.
   const drafts = options.draft === true || draftsWorthIt(template);
   const drafting = drafts ? { ...options, draft: true } : options;
@@ -1050,7 +1083,22 @@ export function bestFit(template: DiagramTemplate, options: ArrangeOptions = {})
     const { cost, metrics } = lintLayout(template, lintOptions);
     return { template, cost, zoom: metrics.zoom };
   };
+  // Whichever drew it, the document still says Best fit: the next Tidy compares again.
+  const finished = (best: DiagramTemplate) => {
+    const kept = best === own ? own : { ...best, ...(template.settings ? { settings: template.settings } : {}) };
+    return options.draft || !drafts ? kept : finishLines(kept, options);
+  };
+  // Past this size rows are all it could be measured against, and measuring it is slow: only where there are any.
+  const rowsOnly = template.nodes.length + template.edges.length > COMPARE_ANYWAY;
+  const found = rowsOnly ? tiersLayout(own, drafting) : null;
+  if (rowsOnly && !found) return finished(own);
   const mine = measured(own);
+  // A system of groups reads best in rows of them (see tiers.ts), which are found
+  // by trying and not by ranking: where there are any, that is what the
+  // auto-placer's own picture is measured against, and nothing else.
+  const rows = mine.cost < NOTHING_AGAINST ? null : (found ?? tiersLayout(own, drafting));
+  if (rows) return finished(measured(rows).cost < mine.cost * PLAINLY_BETTER_ROWS ? rows : own);
+  if (rowsOnly) return finished(own);
   const large = template.nodes.length + template.edges.length > COMPARE_PAST;
   const others: Array<() => DiagramTemplate> = [
     () => directedLayout(template, drafting),
@@ -1072,10 +1120,7 @@ export function bestFit(template: DiagramTemplate, options: ArrangeOptions = {})
     mine.zoom < HARD_TO_READ
       ? compared.filter((c) => c.cost <= mine.cost && c.zoom >= mine.zoom * MORE_COMPACT).sort((a, b) => b.zoom - a.zoom)[0]
       : undefined;
-  const best = (better ?? larger ?? mine).template;
-  // Whichever drew it, the document still says Best fit: the next Tidy compares again.
-  const kept = best === own ? own : { ...best, ...(template.settings ? { settings: template.settings } : {}) };
-  return options.draft || !drafts ? kept : finishLines(kept, options);
+  return finished((better ?? larger ?? mine).template);
 }
 
 /** The "flow" and "untangle" arrangements: boxes placed by rank, lines left as drawn. */
@@ -1160,8 +1205,10 @@ function placeRanked(
     // A task's assignee tabs hang below its box, so it is SPACED by box and
     // tabs together — or the card under it would sit on the tabs. Only
     // containers ever store their spacing size, so the task's own stays put.
-    const h = n.h + hangBelow(n);
-    sizes.set(n.id, chipped.has(n.id) ? { ...COLLAPSED_SIZE } : { w: n.w, h });
+    // What a box takes along (carried.ts) is round it on every side.
+    const carried = carriedBy(n);
+    const h = n.h + hangBelow(n) + (carried?.top ?? 0);
+    sizes.set(n.id, chipped.has(n.id) ? { ...COLLAPSED_SIZE } : { w: n.w + (carried ? carried.left + carried.right : 0), h });
   }
 
   // What the ranking follows. A dependency is a task graph's LONG-range link
@@ -1311,9 +1358,10 @@ function placeRanked(
     const lead = variantOf.get(node.id) ?? node.id;
     const position = locked.has(node.id) ? undefined : positions.get(lead);
     const size = sizes.get(node.id)!;
+    const carried = carriedBy(node);
     return {
       ...node,
-      ...(position ? { x: position.x, y: position.y } : {}),
+      ...(position ? { x: position.x + (carried?.left ?? 0), y: position.y + (carried?.top ?? 0) } : {}),
       // Only containers were resized; leaves keep their authored size. A
       // locked container is not resized either — the lock covers both.
       ...(containerIds.has(node.id) && !locked.has(node.id)
@@ -1372,7 +1420,7 @@ export function placeUnpositioned(
   const zones = (template.zones ?? []).map((z) => ({ ...z }));
   const zById = new Map(zones.map((z) => [z.id, z]));
   // One standing outside its parent is placed by its level, not here.
-  const pending = new Set([...wanted].filter((id) => nById.has(id) && !nById.get(id)!.outside));
+  const pending = new Set([...wanted].filter((id) => nById.has(id) && !nById.get(id)!.outside && !nById.get(id)!.attached && !nById.get(id)!.at));
 
   const depthOf = (n: DiagramNode): number => {
     let d = 0;
@@ -1432,13 +1480,27 @@ export function placeUnpositioned(
       const gid = key.slice(6);
       // Positioned siblings, in the group's parent-relative space.
       const siblings = nodes.filter((n) => n.parentId === gid && !n.outside && !pending.has(n.id));
+      const lane = nById.get(gid);
+      if (isLane(lane) && !members.some(isLane)) {
+        // A step nothing leads to goes at the end of its lane, on the lane's own line.
+        const down = laneRuns(lane!) === "down";
+        let along = Math.max(LANE_BAND + opts.padding, ...siblings.map((s) => (down ? s.y + s.h : s.x + s.w) + opts.nodeGap));
+        for (const m of members) {
+          m.x = down ? Math.round((lane!.w - m.w) / 2) : along;
+          m.y = down ? along : Math.round((lane!.h - m.h) / 2);
+          along += (down ? m.h : m.w) + opts.nodeGap;
+          pending.delete(m.id);
+        }
+        continue;
+      }
       let y = bottomOf(siblings, opts.headerGap);
       for (const m of members) {
         m.x = opts.padding;
         m.y = y;
         y += m.h + opts.nodeGap;
         pending.delete(m.id);
-        growAround(m.id);
+        // A lane's place is worked out with the others in its pool, below.
+        if (!isLane(m)) growAround(m.id);
       }
     } else if (key.startsWith("zone:")) {
       const zone = zById.get(key.slice(5))!;
@@ -1468,7 +1530,10 @@ export function placeUnpositioned(
     }
   }
 
-  return { ...template, nodes, ...(zones.length ? { zones } : {}) };
+  const doc = reattach({ ...template, nodes, ...(zones.length ? { zones } : {}) });
+  // A new lane goes after the others in its pool, and a new step leaves the lanes round it even.
+  const laned = arrivals.filter((n) => isLane(n) || isLane(nById.get(n.parentId ?? "")));
+  return laned.length ? fitLanes(doc, { containerKinds: options.containerKinds, frames: "all", last: laned.filter(isLane).map((n) => n.id), touching: new Set(laned.map((n) => n.id)) }) : doc;
 }
 
 /**
@@ -1522,7 +1587,9 @@ export function hasOverlaps(
     (n) =>
       visible.has(n.id) &&
       (!template.nodes.some((c) => c.parentId === n.id) || !containerSet.has(n.kind as string)) &&
-      n.kind !== "text",
+      n.kind !== "text" &&
+      !n.attached &&
+      !n.at,
   );
 
   // Compare only boxes that share a frame: a drilled canvas is its own

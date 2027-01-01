@@ -5,7 +5,7 @@
  * assignee tabs and picker, the People legend, the prerequisite/dependency
  * switch, dependency lines drawn only on hover, and the Task flow preset.
  */
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ArchitectureStudio } from "./ArchitectureStudio";
@@ -500,5 +500,78 @@ describe("planning", () => {
     mount(<ArchitectureStudio defaultValue={SPRINT} diffBase={before} />);
     const line = await screen.findByTitle("What moved in the plan since the baseline");
     expect(line.textContent).toBe("+1 task · 1 done · scope +3 pts");
+  });
+});
+
+describe("a plan with dates", () => {
+  /** Pack slipped to the 13th; Drive waits on it, and Moved in on Drive. Keys has time to spare. */
+  const SLIPPED = {
+    version: 1,
+    meta: { title: "Move" },
+    settings: { baseline: { set: "2027-01-04", finish: "2027-01-15" } },
+    nodes: [
+      { id: "pack", label: "Pack", kind: "task", x: 0, y: 0, startDate: "2027-01-04", date: "2027-01-13", progress: 50, baseline: { startDate: "2027-01-04", date: "2027-01-08" } },
+      { id: "drive", label: "Drive", kind: "task", x: 300, y: 0, startDate: "2027-01-11", date: "2027-01-12" },
+      { id: "keys", label: "Keys", kind: "task", x: 0, y: 200, startDate: "2027-01-04", date: "2027-01-06" },
+      { id: "in", label: "Moved in", kind: "milestone", x: 600, y: 0, date: "2027-01-15", baseline: { date: "2027-01-15" } },
+    ],
+    edges: [
+      { id: "p-d", source: "pack", target: "drive" },
+      { id: "d-i", source: "drive", target: "in", lag: 3 },
+      { id: "k-i", source: "keys", target: "in" },
+    ],
+  };
+  const open = async (more: Record<string, unknown> = {}) => {
+    const seen: DiagramTemplate[] = [];
+    const { container } = mount(<ArchitectureStudio defaultValue={doc({ ...SLIPPED, ...more })} onChange={(d) => seen.push(d)} />);
+    await waitFor(() => expect(node(container, "pack")).toBeTruthy());
+    return { container, seen, last: () => seen.at(-1)!, legend: await screen.findByRole("group", { name: "Plan" }) };
+  };
+  beforeEach(() => void vi.useFakeTimers({ now: new Date(2027, 0, 5, 12), toFake: ["Date"] }));
+  afterEach(() => void vi.useRealTimers());
+
+  it("says how late it is and why, and lights what decides it", async () => {
+    const { container, legend } = await open();
+    const status = within(legend).getByRole("button", { name: /3 days late/ });
+    expect(status.textContent).toContain("Ends Jan 18, 3 days after the baseline (Jan 15). Pack is 5 days late, and Moved in waits on it.");
+    fireEvent.click(status);
+    await waitFor(() => expect(edge(container, "p-d").classList.contains("as-path-edge")).toBe(true));
+    expect(edge(container, "k-i").classList.contains("as-path-edge")).toBe(false);
+    expect((await screen.findByRole("group", { name: "Critical path" })).textContent).toContain("15 days");
+  });
+
+  it("shows progress and the slip on the card", async () => {
+    const { container } = await open();
+    expect(card(container, "pack").textContent).toContain("50%");
+    expect(card(container, "pack").textContent).toContain("+5 d");
+    expect(card(container, "pack").querySelector<HTMLElement>(".as-node__progress > *")!.style.width).toBe("50%");
+    expect(card(container, "keys").querySelector(".as-node__progress")).toBeNull();
+  });
+
+  it("moves later work along when asked, in one undo step", async () => {
+    const { legend, last } = await open();
+    fireEvent.click(within(legend).getByRole("button", { name: "Move 2 later ones along" }));
+    await waitFor(() => expect(last()?.nodes.find((n) => n.id === "drive")).toMatchObject({ startDate: "2027-01-14", date: "2027-01-15" }));
+    expect(last().nodes.find((n) => n.id === "in")!.date).toBe("2027-01-18");
+    fireEvent.keyDown(window, { key: "z", metaKey: true });
+    await waitFor(() => expect(last().nodes.find((n) => n.id === "drive")!.date).toBe("2027-01-12"));
+  });
+
+  it("sets and clears the baseline from the View menu", async () => {
+    const { last } = await open();
+    fireEvent.click(screen.getByRole("button", { name: /^View/ }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Set baseline again" }));
+    await waitFor(() => expect(last()?.nodes.find((n) => n.id === "pack")!.baseline).toEqual({ startDate: "2027-01-04", date: "2027-01-13" }));
+    expect(last().settings!.baseline!.set).toBe("2027-01-05");
+    fireEvent.click(screen.getByRole("button", { name: /^View/ }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Clear baseline" }));
+    await waitFor(() => expect(last().settings?.baseline).toBeUndefined());
+    expect(last().nodes.every((n) => !n.baseline)).toBe(true);
+  });
+
+  it("leaves a plan without dates as it was: by points, with nothing about when it ends", async () => {
+    const { container } = mount(<ArchitectureStudio defaultValue={PLAN} />);
+    await waitFor(() => expect(node(container, "design")).toBeTruthy());
+    expect(container.querySelector(".as-legend__status")).toBeNull();
   });
 });

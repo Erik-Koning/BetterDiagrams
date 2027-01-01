@@ -3,7 +3,7 @@
  * and the two text exports. No DOM, so it is tested without one.
  */
 import type { FieldRecord } from "../contract/fields";
-import { csvText } from "../contract/csv";
+import { csvText, guarded } from "../contract/csv";
 
 export type GridColumn =
   | "key"
@@ -171,9 +171,9 @@ export function toCsv(records: readonly FieldRecord[], cols: readonly GridColumn
   return csvText(cols.map((c) => c.title), records.map((r) => cols.map((c) => cellText(r, c.id))));
 }
 
-/** Header + rows, tab-separated — what a spreadsheet pastes as a table. Tabs and newlines inside a cell become spaces. */
+/** Header + rows, tab-separated — what a spreadsheet pastes as a table. Tabs and newlines inside a cell become spaces, and none is a formula there. */
 export function toTsv(records: readonly FieldRecord[], cols: readonly GridColumnDef[] = gridColumnsFor(records)): string {
-  const clean = (text: string) => text.replace(/[\t\r\n]+/g, " ");
+  const clean = (text: string) => guarded(text.replace(/[\t\r\n]+/g, " "));
   const lines = [cols.map((c) => clean(c.title)).join("\t")];
   for (const r of records) lines.push(cols.map((c) => clean(cellText(r, c.id))).join("\t"));
   return `${lines.join("\n")}\n`;

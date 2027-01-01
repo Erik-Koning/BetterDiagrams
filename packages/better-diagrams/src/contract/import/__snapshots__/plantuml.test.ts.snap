@@ -1,0 +1,65 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`every type, as somebody might write it > classes.puml 1`] = `
+{
+  "notes": [],
+  "said": "10 classes, 1 package, 9 relationships and 3 notes",
+  "what": "PlantUML class diagram",
+}
+`;
+
+exports[`every type, as somebody might write it > components.puml 1`] = `
+{
+  "notes": [],
+  "said": "8 boxes, 3 frames and 6 lines",
+  "what": "PlantUML component diagram",
+}
+`;
+
+exports[`every type, as somebody might write it > mindmap.puml 1`] = `
+{
+  "notes": [],
+  "said": "8 topics",
+  "what": "PlantUML mind map",
+}
+`;
+
+exports[`every type, as somebody might write it > sequence.puml 1`] = `
+{
+  "notes": [],
+  "said": "4 participants and 10 messages",
+  "what": "PlantUML sequence diagram",
+}
+`;
+
+exports[`every type, as somebody might write it > states.puml 1`] = `
+{
+  "notes": [],
+  "said": "8 states, 12 transitions and 1 note",
+  "what": "PlantUML state diagram",
+}
+`;
+
+exports[`every type, as somebody might write it > tables.puml 1`] = `
+{
+  "notes": [],
+  "said": "3 entities and 2 relationships",
+  "what": "PlantUML entity diagram",
+}
+`;
+
+exports[`every type, as somebody might write it > use-cases.puml 1`] = `
+{
+  "notes": [],
+  "said": "7 boxes, 1 frame, 6 lines and 1 note",
+  "what": "PlantUML use case diagram",
+}
+`;
+
+exports[`every type, as somebody might write it > wbs.puml 1`] = `
+{
+  "notes": [],
+  "said": "7 topics",
+  "what": "PlantUML work breakdown",
+}
+`;

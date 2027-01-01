@@ -170,7 +170,7 @@ export interface TemplateEntry {
 export type WatchEvent = "add" | "change" | "unlink" | "unlinkDir";
 
 // @public
-export function writeFileAtomic(path: string, text: string): void;
+export function writeFileAtomic(path: string, text: string | Uint8Array): void;
 
 // (No @packageDocumentation comment for this package)
 

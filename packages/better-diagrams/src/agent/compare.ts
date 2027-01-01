@@ -21,6 +21,8 @@ import type { StudioMode } from "../react/theme";
 /** What the arrange tool is asked for one of these: nothing for the diagram as it stands. */
 export interface LayoutPick {
   rows?: string;
+  /** With the boxes of each row in the order that crosses fewest lines. */
+  untangle?: boolean;
   mode?: ArrangeMode;
   direction?: LayoutDirection;
 }
@@ -97,6 +99,9 @@ export async function compareLayouts(
     const own = await arranged(pick);
     if (!own.scope) return { report: own.report };
     add("Your rows", pick, own.text ?? text, 0, own.left);
+    // The same rows, each in the order that crosses fewest lines: no picture of its own where that changes nothing.
+    const untangled = await arranged({ ...pick, untangle: true });
+    if (untangled.scope) add("Your rows, untangled", { ...pick, untangle: true }, untangled.text ?? text, 0.5, untangled.left);
   }
   const first = await arranged(WAYS[0]!.pick);
   if (!first.scope) return { report: first.report };

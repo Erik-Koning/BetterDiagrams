@@ -33,15 +33,18 @@ const stop = (event: SyntheticEvent) => event.stopPropagation();
 export function QuickAddHandles({
   nodeId,
   kindLabel,
-  hangBelow = 0,
+  hang = {},
+  titles,
   tint,
   onAdd,
 }: {
   nodeId: string;
   /** What a click adds — "Service", "Table" — for the button's name. */
   kindLabel: string;
-  /** Canvas pixels of the card that hang below its box (a task's assignee tabs). */
-  hangBelow?: number;
+  /** Canvas pixels of the card that stand off its box on a side: a task's assignee tabs, a topic's fold mark. */
+  hang?: Partial<Record<QuickAddSide, number>>;
+  /** What a click on each side does, where it is not "a connected one, on that side". */
+  titles?: Record<QuickAddSide, string> | null;
   /** The colour of the frame or zone the card sits in (`containerInk`); absent, the arrows stay neutral. */
   tint?: string | null;
   onAdd: (side: QuickAddSide) => void;
@@ -69,7 +72,7 @@ export function QuickAddHandles({
           nodeId={nodeId}
           isVisible
           position={position}
-          offset={side === "bottom" ? OFFSET + hangBelow * zoom : OFFSET}
+          offset={OFFSET + (hang[side] ?? 0) * zoom}
           // `nopan`: the toolbar sits inside React Flow's zoom pane, and a
           // press on it would otherwise start a pan.
           className={`as-quick-add${tint ? " as-quick-add--tinted" : ""} nopan nodrag`}
@@ -78,8 +81,8 @@ export function QuickAddHandles({
           <button
             type="button"
             className={`as-quick-add__btn as-quick-add__btn--${side}`}
-            aria-label={`Add a connected ${kindLabel} ${where}`}
-            title={`Add a connected ${kindLabel} ${where}`}
+            aria-label={titles?.[side] ?? `Add a connected ${kindLabel} ${where}`}
+            title={titles?.[side] ?? `Add a connected ${kindLabel} ${where}`}
             onPointerDown={stop}
             onDoubleClick={stop}
             // Enter and Space press the button; the editor's own Enter is

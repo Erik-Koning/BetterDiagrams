@@ -17,6 +17,10 @@ import {
   type ValidateOptions,
 } from "./schema";
 
+import { besideOnChart, isChartKind, type ChartAt } from "./charts";
+import { standTreesClear, withBranches } from "./trees";
+import { moveTopics } from "./tree-edit";
+
 /** Marks a template as a clipboard fragment rather than a whole document. */
 export const FRAGMENT_MARKER = "better-diagrams/fragment";
 
@@ -41,6 +45,8 @@ export interface FragmentHome {
   parentId: string;
   x: number;
   y: number;
+  /** What it was worth on the chart it stood on. */
+  at?: ChartAt;
   /** The side of the parent's frame it stood on, on the parent's own level. */
   outside?: LevelSide;
   /** The lines that joined it to that frame, which a copy on a level has too. */
@@ -52,7 +58,8 @@ export interface FragmentHome {
  * that set.
  *
  * Descendants come along automatically: copying a group without its children
- * would paste an empty box, which is never what was meant. Edges with only one
+ * would paste an empty box, which is never what was meant. So does what is
+ * under a topic of a mind map or a fishbone. Edges with only one
  * end in the selection are dropped — the other end won't exist in the paste.
  *
  * `opts.zones` copies zones as SUBJECTS: the zone itself plus every node
@@ -74,7 +81,7 @@ export function copyFragment(
   const subjects = (opts.zones ?? []).filter((id) => zoneById.has(id));
   const subjectSet = new Set(subjects);
 
-  const selected = new Set(selectedIds);
+  const selected = new Set(withBranches(template, selectedIds));
   // A subject zone brings its members — before descendant growth, so a
   // member group's children come along too.
   for (const node of template.nodes) {
@@ -85,7 +92,7 @@ export function copyFragment(
   while (grew) {
     grew = false;
     for (const node of template.nodes) {
-      if (node.parentId && selected.has(node.parentId) && !selected.has(node.id)) {
+      if (((node.parentId && selected.has(node.parentId)) || (node.attached && selected.has(node.attached.to))) && !selected.has(node.id)) {
         selected.add(node.id);
         grew = true;
       }
@@ -126,10 +133,10 @@ export function copyFragment(
   // onto a box's own level: neither its place there nor the side of the frame
   // it stood on can be read off a copy that is at the root.
   const homes: Record<string, FragmentHome> = {};
-  for (const { id, parentId, x, y, outside } of template.nodes) {
+  for (const { id, parentId, x, y, outside, at } of template.nodes) {
     if (!parentId || !selected.has(id) || selected.has(parentId)) continue;
     const lines = outside ? template.edges.filter((e) => (e.source === id && e.target === parentId) || (e.source === parentId && e.target === id)) : [];
-    homes[id] = { parentId, x, y, ...(outside ? { outside } : {}), ...(lines.length ? { lines } : {}) };
+    homes[id] = { parentId, x, y, ...(at ? { at } : {}), ...(outside ? { outside } : {}), ...(lines.length ? { lines } : {}) };
   }
 
   // Carry the zones the fragment references, so pasting into an empty diagram
@@ -173,8 +180,23 @@ export function pasteFragment(
     makeId?: (prefix: string) => string;
     /** The box whose own level the copies land on; the top level when left out. */
     into?: string | null;
+    /** A topic of a mind map or a fishbone the pasted topics go under. */
+    under?: string | null;
+    /** A diagram from somewhere else, whole: its places are its own, so it goes to the right of all there is. */
+    beside?: boolean;
   } & ValidateOptions = {},
 ): PasteResult {
+  const pasted = pasteAsIs(template, fragment, options);
+  const { under } = options;
+  // A tree that lands whole stands clear of what is there; one put on another is placed by that.
+  const kinds = options.containerKinds ?? CONTAINER_KINDS;
+  const clear = standTreesClear(pasted.template, pasted.newNodeIds, kinds);
+  const grown = under ? moveTopics(clear, pasted.newNodeIds, under, "under", { containerKinds: kinds }) : null;
+  return { ...pasted, template: grown?.template ?? clear };
+}
+
+/** The paste itself: everything a step along from where it was, trees too. */
+function pasteAsIs(template: DiagramTemplate, fragment: DiagramTemplate, options: Parameters<typeof pasteFragment>[2] = {}): PasteResult {
   const offset = options.offset ?? 28;
   let counter = 0;
   const makeId =
@@ -231,11 +253,11 @@ export function pasteFragment(
   const into = options.into && template.nodes.some((n) => n.id === options.into) ? options.into : null;
   const homes = (fragment as Fragment).meta?.homes ?? {};
   const isRoot = (node: DiagramNode) => !node.parentId || !inFragment.has(node.parentId);
-  const strangers = into ? fragment.nodes.filter((n) => isRoot(n) && homes[n.id]?.parentId !== into && !homes[n.id]?.outside) : [];
-  const there = template.nodes.filter((n) => n.parentId === into && !n.outside);
+  const strangers = into || options.beside ? fragment.nodes.filter((n) => isRoot(n) && (!into || homes[n.id]?.parentId !== into) && !homes[n.id]?.outside) : [];
+  const there = [...template.nodes.filter((n) => n.parentId === into && !n.outside), ...(into ? [] : (template.zones ?? []))];
   const shift = strangers.length
     ? {
-        x: (there.length ? Math.max(...there.map((n) => n.x + n.w)) + offset : 0) - Math.min(...strangers.map((n) => n.x)),
+        x: (there.length ? Math.max(...there.map((n) => n.x + n.w)) + (options.beside ? 80 : offset) : 0) - Math.min(...strangers.map((n) => n.x)),
         y: (there.length ? Math.min(...there.map((n) => n.y)) : 0) - Math.min(...strangers.map((n) => n.y)),
       }
     : { x: 0, y: 0 };
@@ -253,26 +275,37 @@ export function pasteFragment(
     }
   }
   const rootPlace = (node: DiagramNode): Partial<DiagramNode> => {
+    if (!into && options.beside) return { x: node.x + shift.x, y: node.y + shift.y };
     if (!into) return open.get(node.id) ?? { x: node.x + offset, y: node.y + offset };
     const home = homes[node.id];
     if (home?.outside) return { x: 0, y: 0, outside: home.outside };
     return home?.parentId === into ? { x: home.x + offset, y: home.y + offset } : { x: node.x + shift.x, y: node.y + shift.y };
   };
 
+  // A box copied off a chart that is here goes back on it, a step along each scale and in the same column and row.
+  const chartOf = (source: DiagramNode): DiagramNode | undefined => {
+    const home = homes[source.id];
+    return home?.at ? template.nodes.find((n) => n.id === home.parentId && isChartKind(n.kind)) : undefined;
+  };
   const nodes = fragment.nodes.map((source) => {
-    const { outside, ...node } = source;
+    const { outside, attached, ...node } = source;
     const rooted = isRoot(source);
+    const chart = rooted ? chartOf(source) : undefined;
+    // Still on its box if the box came along; copied alone, it is put on the same one, which may not be here.
+    const host = attached && (nodeMap.get(attached.to) ?? (template.nodes.some((n) => n.id === attached.to) ? attached.to : undefined));
     return {
       ...node,
+      ...(host ? { attached: { ...attached, to: host, ...(nodeMap.has(attached.to) ? {} : { at: undefined }) } } : {}),
       ...(outside && !rooted ? { outside } : {}),
       id: nodeMap.get(node.id)!,
       // Keep the parent only if it came along; otherwise the copy is on the
       // canvas it was pasted onto.
-      parentId: rooted ? into : nodeMap.get(node.parentId!)!,
+      parentId: chart ? chart.id : rooted ? into : nodeMap.get(node.parentId!)!,
       zoneId: node.zoneId ? (zoneMap.get(node.zoneId) ?? null) : null,
       // Offset only the roots — a child is positioned relative to its parent,
       // which has already moved, so offsetting it too would double the shift.
       ...(rooted ? rootPlace(source) : {}),
+      ...(chart ? { at: besideOnChart(chart.axes, homes[source.id]!.at!) } : {}),
     };
   });
 
@@ -402,7 +435,7 @@ export function duplicateWithConnections(
 
   // Those lines are among the boundary ones here, and are not to be copied twice.
   for (const home of Object.values(fragment.meta?.homes ?? {})) delete home.lines;
-  const pasted = pasteFragment(template, fragment, options);
+  const pasted = pasteAsIs(template, fragment, options);
 
   const taken = new Set([
     ...pasted.template.nodes.map((n) => n.id),
@@ -451,9 +484,10 @@ export function duplicateWithConnections(
 
   return {
     ...pasted,
-    template: validateTemplate(
-      { ...pasted.template, meta, edges: [...pasted.template.edges, ...reattached] },
-      options,
+    template: standTreesClear(
+      validateTemplate({ ...pasted.template, meta, edges: [...pasted.template.edges, ...reattached] }, options),
+      pasted.newNodeIds,
+      options.containerKinds ?? CONTAINER_KINDS,
     ),
   };
 }

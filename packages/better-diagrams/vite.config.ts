@@ -54,6 +54,9 @@ export default defineConfig({
         // editor's own "PowerPoint (.pptx)" export reaches the same module
         // through a dynamic `import()`, so the main entry never carries it.
         pptx: `${here}src/pptx/index.ts`,
+        // Diagrams in from other formats and out to them, for a script or a
+        // server. The editor loads the same modules when a file asks for one.
+        formats: `${here}src/formats/index.ts`,
         // The agent tools behind `better-diagrams mcp` and `render`. Not in the
         // package's exports: bin/ reaches it by path, and it is no API.
         agent: `${here}src/agent/index.ts`,

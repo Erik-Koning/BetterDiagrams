@@ -282,6 +282,24 @@ test.describe("the VS Code webview", () => {
     expect(forwarded.some((k) => k.key === "s" && k.mod)).toBe(true);
   });
 
+  test("⌘S in a name being typed on the canvas keeps the name, then asks for the save behind it", async ({ webview, page }) => {
+    await webview.open();
+    await webview.init(json(ARCHITECTURE));
+    await webview.fromMenu("Insert", /^Node /);
+    await expect.poll(async () => (await webview.posted("edit")).length).toBeGreaterThan(0);
+    await page.keyboard.press("F2");
+    const field = webview.root.locator("input.as-inline-name");
+    await expect(field).toBeFocused();
+    await page.keyboard.type("Refunds");
+    await page.keyboard.press("ControlOrMeta+s");
+    await expect.poll(async () => (await webview.posted("save")).length).toBe(1);
+    const order = await page.evaluate(() => (window as unknown as { __posted: Array<{ type: string }> }).__posted.map((message) => message.type));
+    expect(order.lastIndexOf("edit")).toBeLessThan(order.lastIndexOf("save"));
+    const edits = await webview.posted("edit");
+    expect((edits.at(-1)!.doc as typeof ARCHITECTURE).nodes.map((node) => node.label)).toContain("Refunds");
+    await expect(field).toHaveCount(0);
+  });
+
   test("typing waiting to be sent goes first: when focus leaves, and before an undo", async ({ webview, page }) => {
     await webview.open();
     await webview.init(json(ARCHITECTURE));
@@ -422,6 +440,33 @@ test.describe("the VS Code webview", () => {
     await expect(shell).toHaveAttribute("data-theme", "dark");
     await webview.send({ type: "view", view: { ...VIEW_DEFAULTS, theme: "light" } });
     await expect(shell).toHaveAttribute("data-theme", "light");
+  });
+
+  test("wears VS Code's own colours while it follows them, and keeps a picture plain", async ({ webview, page }) => {
+    await webview.open({ bodyClass: "vscode-light" });
+    await webview.init(json(ARCHITECTURE));
+    const wear = (colours: Record<string, string>, bodyClass: string) =>
+      page.evaluate(([vars, name]) => {
+        document.documentElement.setAttribute("style", Object.entries(vars).map(([k, v]) => `--vscode-${k}: ${v}`).join("; "));
+        document.body.className = name;
+      }, [colours, bodyClass] as const);
+    const token = (name: string) => webview.root.evaluate((el, n) => getComputedStyle(el).getPropertyValue(n).trim(), name);
+    await wear({ "editor-background": "#fdf6e3", "editorWidget-background": "#eee8d5", "editor-foreground": "#354044", "button-background": "#605831" }, "vscode-light");
+    await expect.poll(() => token("--as-bg")).toBe("#fdf6e3");
+    expect(await token("--as-surface")).toBe("#eee8d5");
+    await expect(page.locator(".as-toolbar").first()).toHaveCSS("background-color", "rgb(238, 232, 213)");
+    // Another theme, while the diagram is open.
+    await wear({ "editor-background": "#272822", "editorWidget-background": "#1e1f1c", "editor-foreground": "#f8f8f2" }, "vscode-dark");
+    await expect.poll(() => token("--as-bg")).toBe("#272822");
+    expect(await token("--as-text")).toBe("#f8f8f2");
+    await expect(page.locator(".bd-vscode")).toHaveAttribute("data-theme", "dark");
+    // Pinned, it is the editor's own light.
+    await webview.send({ type: "view", view: { ...VIEW_DEFAULTS, theme: "light" } });
+    await expect.poll(() => token("--as-surface")).toBe("#ffffff");
+    // An accent of the reader's own goes over the theme's.
+    await webview.send({ type: "view", view: { ...VIEW_DEFAULTS, accent: "#ff5500" } });
+    await expect.poll(() => token("--as-accent")).toBe("#ff5500");
+    expect(await token("--as-bg")).toBe("#272822");
   });
 
   test("the Settings menu switches light and dark, here at once and in VS Code's settings", async ({ webview, page }) => {
@@ -597,4 +642,47 @@ test.describe("the VS Code webview", () => {
     await expect(webview.nodeTitled("Storefront")).toBeVisible();
     await expect(webview.root.getByRole("button", { name: "Insert", exact: true })).toHaveCount(0);
   });
+});
+
+test.describe("arranging a large diagram", () => {
+  const nodes = Array.from({ length: 48 }, (_, i) => ({ id: `n${i}`, label: `Part ${i}`, kind: "service", x: (i * 137) % 900, y: (i * 89) % 500 }));
+  const edges = Array.from({ length: 60 }, (_, i) => ({ id: `e${i}`, source: `n${(i * 7) % 48}`, target: `n${(i * 11 + 5) % 48}` })).filter((e) => e.source !== e.target);
+  const large = { version: 1, meta: { title: "Large" }, nodes, edges };
+  const tidy = async (webview: Webview) => {
+    await webview.root.locator(".as-toolbar").getByRole("button", { name: "Arrange", exact: true }).click();
+    await webview.root.getByRole("menuitem", { name: /^Tidy/ }).click();
+  };
+
+  test("is done by a worker the page's policy lets start, and is one edit to the file", async ({ webview, page }, info) => {
+    const started = page.waitForEvent("worker");
+    await webview.open();
+    await webview.init(json(large));
+    await expect(webview.nodeTitled("Part 1")).toBeVisible();
+    await tidy(webview);
+    await expect(webview.page.getByText(`Arranging 48 boxes and ${edges.length} lines…`)).toBeVisible();
+    expect((await started).url()).toMatch(/^blob:/);
+    await info.attach("arranging", { body: await page.screenshot(), contentType: "image/png" });
+    await expect.poll(async () => (await webview.posted("edit")).length, { timeout: 25_000 }).toBe(1);
+    const [edit] = await webview.posted("edit");
+    const placed = (edit!.doc as typeof large).nodes;
+    expect(placed.map((n) => [n.x, n.y])).not.toEqual(nodes.map((n) => [n.x, n.y]));
+  });
+});
+
+base("a page whose policy lets no worker start arranges a large diagram itself", async ({ page }) => {
+  const webview = new Webview(page);
+  await webview.open({ policy: (csp) => csp.replace(/worker-src blob:;?\s*/, "") });
+  await webview.init(
+    json({
+      version: 1,
+      nodes: Array.from({ length: 30 }, (_, i) => ({ id: `n${i}`, label: `Part ${i}`, kind: "service", x: (i * 137) % 900, y: (i * 89) % 500 })),
+      edges: Array.from({ length: 29 }, (_, i) => ({ id: `e${i}`, source: `n${Math.floor(i / 3)}`, target: `n${i + 1}` })),
+    }),
+  );
+  await expect(webview.nodeTitled("Part 1")).toBeVisible();
+  await webview.root.locator(".as-toolbar").getByRole("button", { name: "Arrange", exact: true }).click();
+  await webview.root.getByRole("menuitem", { name: /^Tidy/ }).click();
+  await expect.poll(async () => (await webview.posted("edit")).length, { timeout: 25_000 }).toBe(1);
+  expect(page.workers()).toHaveLength(0);
+  expect(webview.errors.join()).toMatch(/worker/i);
 });

@@ -177,5 +177,5 @@ it("ranks the example the README opens with", () => {
   const example = validateTemplate(JSON.parse(readFileSync(new URL("../../../../templates/examples/where-to-start.json", import.meta.url), "utf8")));
   const view = hotspotView(example);
   expect(hotspotHeadline(view)).toBe("Start with Token service: incidents 9, and 6 of the 11 others rely on it. Search has the most (12), but only 3 rely on it.");
-  expect(hotspotCsv(view).split("\r\n")[1]).toBe("1,Token service,9,6,3,Checkout; Orders; Refunds; Web shop; Mobile app; Buyer,");
+  expect(hotspotCsv(view).split("\r\n")[1]).toBe('1,Token service,9,6,3,"Checkout; Orders; Refunds; Web shop; Mobile app; Buyer",,,tokens');
 });

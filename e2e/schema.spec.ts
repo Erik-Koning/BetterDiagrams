@@ -41,9 +41,11 @@ test.describe("loading a schema", () => {
     await studio.importFile(POSTGRES);
     await expect(studio.nodeTitled("order_lines")).toBeVisible();
     await expect(studio.root.getByText(/Imported 4 tables · 4 keys from postgres\.sql/)).toBeVisible();
-    await expect.poll(async () => (await studio.liveDoc()).edges.length).toBe(4);
+    // The four keys, and a line from the column to the type that says what it may be.
+    await expect.poll(async () => (await studio.liveDoc()).edges.length).toBe(5);
     const doc = await studio.liveDoc();
     expect(doc.nodes.filter((n) => n.kind === "group").map((n) => n.label)).toEqual(["public", "sales"]);
+    expect(doc.edges.filter((e) => e.relation)).toHaveLength(4);
     expect(doc.edges.find((e) => e.source === "sales.order_lines" && e.target === "sales.orders")).toMatchObject({ relation: "composition" });
   });
 

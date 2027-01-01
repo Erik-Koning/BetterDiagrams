@@ -12,7 +12,7 @@ import { LAYOUT_FILE, OVERRIDES_FILE } from "./sidecar";
 import { OVERRIDES_FORMAT } from "./types";
 import { classifyDataModelShape, DATAMODEL_DIALECT_ID } from "./dialects/datamodel";
 import { isForensics } from "./dialects/datamodel/shapes";
-import { validateTemplate, type DiagramTemplate } from "../schema";
+import { COLLAPSED_SIZE, validateTemplate, type DiagramTemplate } from "../schema";
 import { splitTemplate } from "../presentation";
 import { autoLayout } from "../layout";
 import { keyCoverage, minimalKeyCover } from "../coverage";
@@ -489,15 +489,21 @@ describe("a big tree opens folded", () => {
     expect(big.template.nodes.find((n) => n.id === "ops/support")!.collapsed).toBeUndefined();
     // And they are SPACED as chips: the stored size stays the expanded one
     // (expanding must restore the layout), but the canvas is compact.
-    // Measured both ways: which way a band's neighbours end up is the layout's call.
-    const spread = (t: DiagramTemplate) => {
-      const roots = t.nodes.filter((n) => !n.parentId);
-      const range = (values: number[]) => Math.max(...values) - Math.min(...values);
-      return range(roots.map((n) => n.x)) * range(roots.map((n) => n.y)) + range(roots.map((n) => n.x)) + range(roots.map((n) => n.y));
+    // The room the picture takes: which way a band's neighbours end up is the layout's call.
+    const room = (t: DiagramTemplate) => {
+      const boxes = t.nodes.filter((n) => !n.parentId).map((n) => ({ ...n, ...(n.collapsed ? COLLAPSED_SIZE : {}) }));
+      const reach = (at: "x" | "y", size: "w" | "h") => Math.max(...boxes.map((n) => n[at] + n[size])) - Math.min(...boxes.map((n) => n[at]));
+      return reach("x", "w") * reach("y", "h");
     };
     const open = importFolder(await grown(AUTO_FOLD_NODES), { foldGroups: false }).template;
-    expect(spread(big.template)).toBeLessThan(spread(open) / 4);
-    expect(big.template.nodes.find((n) => n.id === "core")!.h).toBe(open.nodes.find((n) => n.id === "core")!.h);
+    expect(room(big.template)).toBeLessThan(room(open) / 4);
+    const core = big.template.nodes.find((n) => n.id === "core")!;
+    const held = big.template.nodes.filter((n) => n.parentId === "core");
+    expect(held.length).toBeGreaterThan(AUTO_FOLD_NODES);
+    for (const n of held) {
+      expect(n.x + n.w, n.id).toBeLessThanOrEqual(core.w);
+      expect(n.y + n.h, n.id).toBeLessThanOrEqual(core.h);
+    }
   });
 
   it("the caller has the last word either way", async () => {

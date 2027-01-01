@@ -1,0 +1,20 @@
+C4Component
+    title Loan service components
+    Container(api, "Loan API", "Node.js", "Loan endpoints")
+    ContainerDb(store, "Loan store", "SQL", "Loan rows")
+    Container_Boundary(svc, "Loan service") {
+        Component(ctrl, "Loan controller", "Express router", "Handles requests")
+        Component_Ext(auth, "Auth provider", "OAuth", "Checks cards")
+        ComponentDb(cache, "Cache", "Redis", "Hot loans")
+        ComponentDb_Ext(oldcache, "Old cache", "Memcached", "Retired")
+        ComponentQueue(events, "Event queue", "Kafka", "Loan events")
+        ComponentQueue_Ext(partner, "Partner queue", "SQS", "Feeds")
+    }
+    Rel(api, ctrl, "Calls")
+    Rel(ctrl, auth, "Verifies with", "OIDC")
+    Rel(ctrl, cache, "Reads from")
+    Rel(ctrl, events, "Publishes to")
+    Rel_Back(partner, events, "Feeds")
+    Rel(cache, store, "Falls back to", "SQL")
+    UpdateRelStyle(api, ctrl, $offsetY="-40")
+    UpdateRelStyle(ctrl, auth, $offsetX="-160", $offsetY="10")

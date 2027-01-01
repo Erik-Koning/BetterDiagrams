@@ -1,0 +1,385 @@
+{
+  "version": 1,
+  "nodes": [
+    {
+      "id": "guests",
+      "label": "Guests",
+      "kind": "actor",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": 47,
+      "y": 4,
+      "w": 48,
+      "h": 48,
+      "fontSize": 13
+    },
+    {
+      "id": "dns",
+      "label": "bookings.example",
+      "kind": "aws-route53",
+      "icon": "globe",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": 159,
+      "y": 0,
+      "w": 276,
+      "h": 76,
+      "fontSize": 13
+    },
+    {
+      "id": "cdn",
+      "label": "Pages and pictures",
+      "kind": "aws-cloudfront",
+      "icon": "globe",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": 499,
+      "y": 0,
+      "w": 276,
+      "h": 76,
+      "fontSize": 13
+    },
+    {
+      "id": "files",
+      "label": "Site files",
+      "kind": "aws-s3",
+      "icon": "folder",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": 839,
+      "y": 0,
+      "w": 276,
+      "h": 76,
+      "fontSize": 13
+    },
+    {
+      "id": "vpc",
+      "label": "Bookings network",
+      "kind": "aws-vpc-frame",
+      "icon": "branch",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": 340,
+      "y": 160,
+      "w": 818,
+      "h": 598,
+      "fontSize": 13
+    },
+    {
+      "id": "public",
+      "label": "Public subnets",
+      "kind": "aws-subnet-frame",
+      "icon": "branch",
+      "description": "",
+      "parentId": "vpc",
+      "zoneId": null,
+      "x": 161,
+      "y": 56,
+      "w": 387,
+      "h": 164,
+      "fontSize": 13
+    },
+    {
+      "id": "lb",
+      "label": "Entry",
+      "kind": "aws-elb",
+      "icon": "balance",
+      "description": "",
+      "parentId": "public",
+      "zoneId": null,
+      "x": 133,
+      "y": 56,
+      "w": 170,
+      "h": 76,
+      "fontSize": 13
+    },
+    {
+      "id": "private",
+      "label": "Private subnets",
+      "kind": "aws-subnet-frame",
+      "icon": "branch",
+      "description": "",
+      "parentId": "vpc",
+      "zoneId": null,
+      "x": 32,
+      "y": 292,
+      "w": 754,
+      "h": 274,
+      "fontSize": 13
+    },
+    {
+      "id": "cluster",
+      "label": "Services",
+      "kind": "aws-ecs-frame",
+      "icon": "box",
+      "description": "",
+      "parentId": "private",
+      "zoneId": null,
+      "x": 32,
+      "y": 56,
+      "w": 452,
+      "h": 186,
+      "fontSize": 13
+    },
+    {
+      "id": "api",
+      "label": "Bookings API",
+      "kind": "service",
+      "icon": "none",
+      "description": "",
+      "parentId": "cluster",
+      "zoneId": null,
+      "x": 246,
+      "y": 67,
+      "w": 174,
+      "h": 76,
+      "fontSize": 13
+    },
+    {
+      "id": "worker",
+      "label": "Reminder worker",
+      "kind": "service",
+      "icon": "none",
+      "description": "",
+      "parentId": "cluster",
+      "zoneId": null,
+      "x": 32,
+      "y": 67,
+      "w": 174,
+      "h": 76,
+      "fontSize": 13
+    },
+    {
+      "id": "db",
+      "label": "Bookings",
+      "kind": "aws-rds",
+      "icon": "database",
+      "description": "",
+      "parentId": "private",
+      "zoneId": null,
+      "x": 548,
+      "y": 166,
+      "w": 174,
+      "h": 76,
+      "fontSize": 13
+    },
+    {
+      "id": "cache",
+      "label": "Free rooms",
+      "kind": "aws-elasticache",
+      "icon": "layers",
+      "description": "",
+      "parentId": "private",
+      "zoneId": null,
+      "x": 548,
+      "y": 56,
+      "w": 174,
+      "h": 76,
+      "fontSize": 13
+    },
+    {
+      "id": "bus",
+      "label": "Booking events",
+      "kind": "aws-eventbridge",
+      "icon": "share",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": 640,
+      "y": 842,
+      "w": 276,
+      "h": 76,
+      "fontSize": 13
+    },
+    {
+      "id": "jobs",
+      "label": "Reminders to send",
+      "kind": "aws-sqs",
+      "icon": "layers",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": 300,
+      "y": 842,
+      "w": 276,
+      "h": 76,
+      "fontSize": 13
+    },
+    {
+      "id": "secrets",
+      "label": "Database password",
+      "kind": "aws-secrets-manager",
+      "icon": "lock",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": 0,
+      "y": 366,
+      "w": 276,
+      "h": 76,
+      "fontSize": 13
+    },
+    {
+      "id": "logs",
+      "label": "Logs and alarms",
+      "kind": "aws-cloudwatch",
+      "icon": "activity",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": 0,
+      "y": 476,
+      "w": 276,
+      "h": 76,
+      "fontSize": 13
+    }
+  ],
+  "edges": [
+    {
+      "id": "e1",
+      "source": "guests",
+      "target": "dns",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate"
+    },
+    {
+      "id": "e2",
+      "source": "dns",
+      "target": "cdn",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate"
+    },
+    {
+      "id": "e3",
+      "source": "cdn",
+      "target": "files",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate"
+    },
+    {
+      "id": "e4",
+      "source": "cdn",
+      "target": "lb",
+      "label": "/api",
+      "labelT": 0.16,
+      "style": "solid",
+      "color": "slate"
+    },
+    {
+      "id": "e5",
+      "source": "lb",
+      "target": "api",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate"
+    },
+    {
+      "id": "e6",
+      "source": "api",
+      "target": "db",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "start": {
+        "side": "right",
+        "t": 0.632,
+        "auto": true
+      }
+    },
+    {
+      "id": "e7",
+      "source": "api",
+      "target": "cache",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "start": {
+        "side": "right",
+        "t": 0.368,
+        "auto": true
+      }
+    },
+    {
+      "id": "e8",
+      "source": "api",
+      "target": "bus",
+      "label": "booked",
+      "labelT": 0.45,
+      "style": "solid",
+      "color": "slate"
+    },
+    {
+      "id": "e9",
+      "source": "bus",
+      "target": "jobs",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate"
+    },
+    {
+      "id": "e10",
+      "source": "jobs",
+      "target": "worker",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate"
+    },
+    {
+      "id": "e11",
+      "source": "api",
+      "target": "secrets",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "start": {
+        "side": "left",
+        "auto": true
+      },
+      "end": {
+        "side": "right",
+        "auto": true
+      },
+      "points": [
+        [
+          648,
+          585
+        ],
+        [
+          605,
+          426
+        ]
+      ]
+    },
+    {
+      "id": "e12",
+      "source": "cluster",
+      "target": "logs",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate"
+    }
+  ],
+  "meta": {
+    "title": "Bookings on AWS",
+    "description": "The public subnets hold only what the internet reaches. Everything with data in it is in the private ones."
+  }
+}

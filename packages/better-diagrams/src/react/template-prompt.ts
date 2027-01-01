@@ -142,7 +142,7 @@ export function promptForCloudSelection(
   const methods = opts?.methods ?? [];
   const taught = (method: string | undefined) => !method || methods.includes(method);
   const kinds = registry.kindOrder.filter((kind) => {
-    if (!taught(registry.nodeKinds[kind]?.method)) return false;
+    if (!taught(registry.nodeKinds[kind]?.method) || registry.nodeKinds[kind]?.frameOf) return false;
     const provider = registry.nodeKinds[kind]?.provider;
     if (!provider) return true;
     if (!clouds.includes(provider)) return false;
@@ -186,7 +186,8 @@ export function cloudResourceOptions(
   const out: CloudResourceOption[] = [];
   for (const id of registry.kindOrder) {
     const cloud = registry.nodeKinds[id]?.provider;
-    if (!cloud || !(CLOUD_PROVIDER_IDS as readonly string[]).includes(cloud)) continue;
+    // A network drawn open is the network: one row for the two.
+    if (!cloud || registry.nodeKinds[id]?.frameOf || !(CLOUD_PROVIDER_IDS as readonly string[]).includes(cloud)) continue;
     if (clouds && !clouds.includes(cloud)) continue;
     const hint = hints.get(id);
     out.push({ id, cloud, label: registry.nodeKinds[id]?.label ?? id, ...(hint ? { hint } : {}) });

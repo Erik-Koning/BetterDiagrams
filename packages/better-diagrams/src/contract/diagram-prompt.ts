@@ -8,6 +8,7 @@
  * without React, for a server or a command. A test holds the two together.
  */
 import { CLOUD_PROVIDER_IDS, buildCloudPromptSections, cloudKindIds } from "./cloud";
+import { cardKindOf } from "./open-frames";
 import { METHOD_PACK_IDS, METHOD_PACKS, buildMethodPromptSections } from "./methods";
 import { buildSystemPrompt } from "./schema";
 import { buildSequencePrompt } from "./sequence";
@@ -35,7 +36,7 @@ export function buildDiagramPrompt({ type = "architecture", clouds = [], methods
   const inClouds = CLOUD_PROVIDER_IDS.filter((id) => clouds.includes(id));
   const packs = METHOD_PACK_IDS.filter((id) => methods.includes(id)).map((id) => METHOD_PACKS[id]);
   return buildSystemPrompt({
-    kinds: [...cloudKindIds(inClouds), ...packs.flatMap((pack) => pack.kinds.map((kind) => kind.id)), ...kinds],
+    kinds: [...cloudKindIds(inClouds).filter((id) => !cardKindOf(id)), ...packs.flatMap((pack) => pack.kinds.map((kind) => kind.id)), ...kinds],
     relations: packs.flatMap((pack) => pack.relations.map((relation) => relation.id)),
     exampleProviders: inClouds,
     extraRules: [buildCloudPromptSections(inClouds), buildMethodPromptSections(packs.map((pack) => pack.id))].filter(Boolean).join("\n"),

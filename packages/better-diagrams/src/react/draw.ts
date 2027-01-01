@@ -26,6 +26,7 @@ import {
   visibleElements,
   COLLAPSED_SIZE,
   DEFAULT_CONTAINER_OPACITY,
+  OPEN_FRAME_OPACITY,
   LANE_KINDS,
   STEP_KINDS,
   isProcessKind,
@@ -36,10 +37,14 @@ import {
   DESC_FONT_SIZE,
   DESC_LINE_H,
   FIELD_ROW_H,
+  fieldRowT,
   FIELD_TAG_HIDDEN,
   fieldTagBadge,
   fieldAnchors,
+  descriptionOverRows,
   fieldListTop,
+  fieldsBoxHeight,
+  nodeTextWidth,
   resolveRouting,
   type DiagramEdge,
   rollUpLines,
@@ -61,57 +66,65 @@ import {
   type DiagramTemplate,
   type ViewEdge,
   type ViewNode,
+  captionShift,
+  markerRoom,
 } from "../contract/schema";
+import { operationsFrom } from "../contract/operations";
+import { FOLD_CHIP, PERSON_KIND, isBranch, isTopicKind, teamKey, topicStyle, treeLooks, wordsOnly } from "../contract/trees";
+import { isNonInterrupting, markerPaths } from "../contract/markers";
 import { zoneChipRadius, zoneCornerRadius, zoneOutline, type DiagramZone } from "../contract/zones";
 import { dateToDay, effectiveNodeDates, formatDiagramDate, isOverdue, laterDate, type DiagramDate } from "../contract/timeline";
 import {
   crowsFootPath,
+  dashedStroke,
   edgeGeometryFor,
   edgeHeadPath,
   endGlyphInset,
-  endLabelInset,
-  strokePath,
-  tAtDistance,
   type Box,
   type EdgeGeometry,
 } from "../contract/geometry";
 import {
-  badgeDepth,
+  endTextPlace,
+  END_TEXT_FONT,
   endBadgeSwatch,
   endInset,
   glyphPlace,
   lineEndMarks,
   placeEndBadge,
   pointIsMarked,
-  sideOfEnd,
   type EndBadge,
   type PlacedBadge,
 } from "../contract/line-ends";
 import { boundsOf, edgeWordsRect, sampleGeometry } from "../contract/layout-lint";
 import {
-  ASSIGNEE_FONT,
-  ASSIGNEE_GAP,
-  assigneeChipWidth,
   assigneeSwatch,
   assigneeSwatches,
   edgeLabelLayout,
   fitChips,
+  footBarPath,
   formatPoints,
   silhouettePath,
   teamColor,
 } from "./shapes";
 import {
+  ASSIGNEE_FONT,
+  ASSIGNEE_GAP,
+  ASSIGNEE_INSET,
   ASSIGNEE_STRIP_HEIGHT,
   MILESTONE_KIND,
   TASK_KIND,
+  assigneeChipWidth,
   blockedTasks,
   hasAssigneeStrip,
   isWorkItem,
+  lineNote,
+  nameTagsReach,
   overdueWork,
   planProgress,
   readyTasks,
   rollupFraction,
   rollupLabel,
+  slipText,
   taskAssignees,
   taskRollups,
   taskWorkload,
@@ -119,8 +132,9 @@ import {
   workDone,
   type TaskRollup,
 } from "../contract/tasks";
-import { dayX, isRoadmap, roadmapAxisOf, roadmapTicks, unscheduledEdge, type RoadmapAxis } from "../contract/roadmap";
-import { everyRelation, kindDef, iconArt, providerDef, relationDef, zoneInk, type ResolvedRegistry } from "./registry-types";
+import { BASELINE_BAR, baselineMarks, dayX, isRoadmap, roadmapAxisOf, roadmapTicks, baselineDiamond, unscheduledEdge, type RoadmapAxis } from "../contract/roadmap";
+import { dateSlip, planStatus, planStatusRows } from "../contract/schedule";
+import { everyRelation, kindDef, iconArt, providerDef, registryFor, relationDef, zoneInk, type ResolvedRegistry } from "./registry-types";
 import { loadedIconImage } from "./svg-icon";
 import { resolveStudioMode, type StudioMode } from "./theme";
 import { symbolKey, symbolsShown } from "../contract/legend";
@@ -128,6 +142,7 @@ import type { LegendSection } from "./legend-sections";
 import { TASK_DONE_INK, taskStateInk, taskStateLabel, taskStatePill, taskStatesOf } from "../contract/task-states";
 import {
   DEFAULT_RULE_FILL_OPACITY,
+  looksTitle,
   styleLegend,
   styleRuleMatches,
   type ResolvedNodeStyle,
@@ -135,11 +150,19 @@ import {
   type StyleRule,
   type StyleRuleDocument,
 } from "../contract/style-rules";
+import { linesLeftOut } from "../contract/left-out";
+import { documentNodeId, representatives } from "./path-view";
+import { drawnLineage, LINEAGE_COLOR, LINEAGE_DASH, LINEAGE_WIDTH, lineageCurve, lineageLegend, MAX_LINEAGE_DRAWN, type LineageCurve, type LineagePoint } from "../contract/lineage-lines";
+import type { FieldRef } from "../contract/fields";
+import { shadeLegend, shadeMarks, withShade } from "../contract/shade";
+import { lineThreats, threatLegend, threatMark, threatMarks, withThreatBadges } from "../contract/threats";
 
 export const PAD = 48;
 
 /** The container frame's corner, and therefore its name chip's outer corner. */
 const GROUP_RADIUS = 10;
+/** The icon in the corner of an element drawn open. */
+const FRAME_ICON = 16;
 
 export const GRID = 24;
 
@@ -161,7 +184,7 @@ const LEGEND_ROW_H = 18;
  * a page edge everything else clears by 48. They also have to agree with
  * `legendH`, which is computed from them before anything is drawn.
  */
-const LEGEND_PAD = 12;
+export const LEGEND_PAD = 12;
 const LEGEND_TITLE_H = 18;
 const LEGEND_INSET = 16;
 /** Between the infra key and the relationships key when the box shows both. */
@@ -290,6 +313,7 @@ const LIGHT_NODE_ACCENTS: Record<string, string> = {
   parallel: "#c2410c",
   inclusive: "#c2410c",
   lane: "#475569",
+  chart: "#0369a1",
   "lm-small": "#a21caf",
   "lm-medium": "#9333ea",
   llm: "#7e22ce",
@@ -622,6 +646,8 @@ export interface DrawTag {
    * else, which keeps every other picture byte-identical.
    */
   attrs?: Readonly<Record<string, string>>;
+  /** What a page says of it when it is pointed at: more than there is room to write. */
+  title?: string;
 }
 
 export type DrawCmd = RawDrawCmd & { tag?: DrawTag };
@@ -730,11 +756,14 @@ type RawDrawCmd =
 // height with the same measurement the renderer lays it out with. Re-exported
 // here so the drawing code keeps reading as one module.
 import { approxTextWidth, ellipsise, wrapText, wrappedLineCount } from "../contract/text";
-import { levelCardSide } from "../contract/boundary-views";
+import { CHART_TITLE, CHART_WASH, aimedOnChart, chartArrow, chartMarks, chartPlan, isChartKind, shiftPath, validateAxes } from "../contract/charts";
+import { levelCardSide, levelMoreSide, levelScenerySide } from "../contract/boundary-views";
 import { methodNumbers } from "../contract/method-numbers";
 import { BRIEF_ICON, BRIEF_NAME_SIZE, BRIEF_NOTE_SIZE, briefParts } from "../contract/brief";
 import { gatedWork } from "../contract/gates";
 import { metricText } from "../contract/metric";
+import { defaultFrameOutline, frameKeyword } from "../contract/open-frames";
+import { sayable } from "../contract/xml-text";
 import { CAPTION_FONT, CAPTION_GAP, CAPTION_PITCH, CAPTION_SIDE_GAP, ICON_SHAPE_FILL, captionLines, cubeDepth, documentWave, isDiamondShape, isGlyphShape, isIconShape, laneBandRect, laneRuns, octagonCut, parallelogramSkew, pipeEndRadius } from "../contract/shapes";
 import { captionSides } from "../contract/captions";
 
@@ -909,7 +938,7 @@ interface Layout {
   placed: Placed[];
   byId: Map<string, Placed>;
   zones: DiagramZone[];
-  edges: DiagramEdge[];
+  edges: ViewEdge[];
   /** The drawn edges that stand in for several lines, into a folded group or to a side's card: drawn, but none of them. */
   bundles: ReadonlySet<string>;
   legend: Array<{ provider: string; count: number }>;
@@ -924,10 +953,14 @@ function layout(template: DiagramTemplate, containerKinds?: readonly string[], o
   // or `settings.groupContents: "hide"` folding every group with contents.
   const closed = closedContainers(template, { containerKinds });
   const nodeById = new Map(template.nodes.map((n) => [n.id, n]));
+  // What a mind map's topics, and a fishbone's causes, look like where they stand (contract/trees.ts).
+  const looks = treeLooks(template.nodes, template.edges);
 
   const placed = template.nodes
     .filter((n) => visible.nodes.has(n.id) && !collapseHidden.has(n.id))
-    .map((node) => {
+    .map((n) => {
+      const topic = looks.nodes.get(n.id);
+      const node: ViewNode = topic ? { ...topicStyle(n, topic), topic } : n;
       const { x, y } = absolutePosition(node, nodeById);
       const chip = closed.has(node.id);
       const width = chip ? COLLAPSED_SIZE.w : node.w;
@@ -948,9 +981,9 @@ function layout(template: DiagramTemplate, containerKinds?: readonly string[], o
   const shown = template.edges.filter((e) => visible.edges.has(e.id) && !levelOnly.has(e.id) && (opts.hushed || (e as ViewEdge).hush !== "line"));
   // Rolled up as the canvas rolls them up (`rollUpLines`), so a PNG cannot
   // say less, or draw more, than the screen it was exported from.
-  const edges = rollUpLines(shown, (id) => visibleAnchor(id, nodeById, collapseHidden)).flatMap(({ edge: e, source, target, rerouted, summarising, label }) => {
+  const edges = rollUpLines(shown, (id) => visibleAnchor(id, nodeById, collapseHidden)).flatMap(({ edge: e, source, target, rerouted, summarising, label, under }) => {
       if (!placedIds.has(source) || !placedIds.has(target)) return [];
-      if (levelCardSide(source) || levelCardSide(target)) bundles.add(e.id);
+      if (levelScenerySide(source) || levelScenerySide(target)) bundles.add(e.id);
       if (rerouted) {
         if (summarising) bundles.add(e.id);
         // Anchors/waypoints describe the ORIGINAL endpoints' boxes — the
@@ -960,6 +993,7 @@ function layout(template: DiagramTemplate, containerKinds?: readonly string[], o
             ...e,
             source,
             target,
+            under,
             // A stand-in for several originals is none of them: no words but
             // what they all say, no step, and no relationship KIND — the rule
             // toReactFlow applies, so the picture's key counts what the
@@ -971,11 +1005,11 @@ function layout(template: DiagramTemplate, containerKinds?: readonly string[], o
           },
         ];
       }
-      return [e];
+      return [looks.edges.has(e.id) || under.length ? { ...e, ...(under.length ? { under } : {}), ...(looks.edges.has(e.id) ? { branch: looks.edges.get(e.id) } : {}) } : e];
     });
 
   const relationCounts = new Map<string, number>();
-  for (const e of edges) if (e.relation) relationCounts.set(e.relation, (relationCounts.get(e.relation) ?? 0) + 1);
+  for (const e of edges) if (e.relation && !isBranch(e.relation)) relationCounts.set(e.relation, (relationCounts.get(e.relation) ?? 0) + 1);
 
   return {
     placed,
@@ -1008,6 +1042,35 @@ export function drawnElements(
 }
 
 /**
+ * The lineage a picture draws, each link where its two rows are. A table that
+ * is folded away, or that another level holds, is met at the middle of what
+ * stands for it here, and links that come to the same two places are one line.
+ */
+function lineageInPicture(whole: Pick<WholeDocument, "nodes" | "settings" | "lineage">, placed: ReadonlyMap<string, Placed>): Array<{ id: string; curve: LineageCurve }> {
+  const links = drawnLineage(whole);
+  if (!links.length) return [];
+  const reps = representatives(whole, placed.keys());
+  const rowOf = (ref: FieldRef): (LineagePoint & { own: boolean; on: string }) | undefined => {
+    const on = reps.get(ref.nodeId);
+    const at = on === undefined ? undefined : placed.get(on);
+    if (on === undefined || !at) return undefined;
+    const own = documentNodeId(on) === ref.nodeId;
+    const t = own && !at.chip ? (fieldRowT({ ...at.node, h: at.box.height }, ref.fieldId) ?? 0.5) : 0.5;
+    return { x: at.box.x, y: at.box.y + t * at.box.height, w: at.box.width, own, on };
+  };
+  const lines = new Map<string, { id: string; curve: LineageCurve }>();
+  for (const link of links) {
+    if (lines.size >= MAX_LINEAGE_DRAWN) break;
+    const from = rowOf(link.from);
+    const to = rowOf(link.to);
+    if (!from || !to || (from.on === to.on && (!from.own || from.y === to.y))) continue;
+    const key = `${from.on} ${from.y} ${to.on} ${to.y}`;
+    if (!lines.has(key)) lines.set(key, { id: link.id, curve: lineageCurve(from, to) });
+  }
+  return [...lines.values()];
+}
+
+/**
  * What a format that draws its OWN shapes reads (the PowerPoint export): each
  * box an export places, and each line it draws with the route it takes — the
  * picture's own layout and routing, so a native connector runs exactly where
@@ -1020,6 +1083,7 @@ export function drawnGeometry(
   nodes: Array<{ node: DiagramNode; box: Box; chip: boolean }>;
   edges: Array<{ edge: DiagramEdge; geo: EdgeGeometry }>;
 } {
+  registry = registryFor(registry, template);
   const laid = layout(template, registry.containerKinds);
   const routes = routeEdges(template, registry, laid);
   return {
@@ -1047,7 +1111,7 @@ function routeEdges(
   const defaultRouting = defaultRoutingOf(template);
   const anchorNode = ({ node, box }: Placed) => ({
     fields: node.fields,
-    description: node.description,
+    description: descriptionOverRows(node),
     h: box.height,
     centerX: box.x + box.width / 2,
   });
@@ -1055,10 +1119,11 @@ function routeEdges(
     laid.edges,
     (id) => {
       const p = laid.byId.get(id);
-      return p && { fields: p.node.fields, description: p.node.description, box: p.box };
+      return p && { fields: p.node.fields, description: descriptionOverRows(p.node), box: p.box, tags: nameTagsReach(p.node) };
     },
     template.settings?.notation,
     drawnFrames(template.nodes, (id) => laid.byId.get(id)?.box),
+    template.settings?.layout?.ends,
   );
   return laid.edges.map((edge) => {
     const s = laid.byId.get(edge.source);
@@ -1069,6 +1134,7 @@ function routeEdges(
       points: edge.points,
       startShape: briefOf(s.node) ? undefined : kindDef(registry, s.node.kind).shape,
       endShape: briefOf(t.node) ? undefined : kindDef(registry, t.node.kind).shape,
+      aimed: aimedOnChart(edge, s.node, t.node),
     });
   });
 }
@@ -1186,6 +1252,9 @@ export interface Emitted {
  * PNG in next year's slide deck saying "Mar 2" is ambiguous, and the file has
  * no way to say which March it meant. (Mermaid already did this.)
  */
+/** The whole document a drawn part belongs to: what a picture reads of it. */
+type WholeDocument = StyleRuleDocument & { settings?: { assignees?: string; threats?: string; lineage?: string; shade?: DiagramSettings["shade"]; dataFields?: DiagramSettings["dataFields"] }; lineage?: DiagramTemplate["lineage"] };
+
 /** Drawn height of a date chip — the pill, not its text. */
 const DATE_CHIP_H = 15;
 
@@ -1271,7 +1340,7 @@ export interface EmitOptions {
    * ones, not what the view kept. The legend still counts only what this
    * picture draws.
    */
-  wholeDocument?: StyleRuleDocument & { settings?: { assignees?: string } };
+  wholeDocument?: WholeDocument;
 }
 
 /**
@@ -1299,7 +1368,7 @@ export interface PictureOptions {
   /** See `EmitOptions.styleRules` — the host's style rules, after the document's. */
   styleRules?: readonly StyleRule[];
   /** See `EmitOptions.wholeDocument` — the whole document a drawn part belongs to. */
-  wholeDocument?: StyleRuleDocument & { settings?: { assignees?: string } };
+  wholeDocument?: WholeDocument;
 }
 
 export function emitOptions(opts: PictureOptions): EmitOptions {
@@ -1323,6 +1392,7 @@ export function emitTemplate(
   paletteOverride: Partial<ExportPalette> = {},
   opts: EmitOptions = {},
 ): Emitted {
+  registry = registryFor(registry, template);
   const palette: ExportPalette = { ...DARK_EXPORT_PALETTE, ...paletteOverride };
   const skin = makeSkin(resolveStudioMode(opts.mode), palette, opts.gradients !== false);
   // Fixed-hex palettes re-resolve per theme: a light export darkens the edge
@@ -1333,7 +1403,10 @@ export function emitTemplate(
   // matches them — against the whole document when this is a part of it —
   // so the picture wears the look the screen did.
   const ruleSource = opts.wholeDocument && opts.wholeDocument !== template ? opts.wholeDocument : null;
-  const ruled = styleRuleMatches(ruleSource ?? template, opts.styleRules?.length ? { extraRules: opts.styleRules } : {});
+  const drawnBoxes = new Set(placed.map(({ node }) => documentNodeId(node.id) ?? node.id));
+  const threatened = threatMarks(ruleSource ?? template, drawnBoxes);
+  const shaded = shadeMarks((ruleSource ?? template) as DiagramTemplate, drawnBoxes, registry);
+  const ruled = withShade(withThreatBadges(styleRuleMatches(ruleSource ?? template, opts.styleRules?.length ? { extraRules: opts.styleRules } : {}), threatened), shaded);
   // The key counts what THIS picture draws, not the whole document.
   const drawnIds = ruleSource
     ? { node: new Set(template.nodes.map((n) => (isGhostNodeId(n.id) ? ghostSourceId(n.id) : n.id))), edge: new Set(template.edges.map((e) => e.id)) }
@@ -1344,6 +1417,12 @@ export function emitTemplate(
     for (const id of ruled.members.get(row.id) ?? []) if (drawnIds[row.target].has(id)) count++;
     return { ...row, count };
   });
+  const threatsShown = (opts.wholeDocument ?? template).settings?.threats !== "hide";
+  // Where only one of the shades, the threats and the lineage has a look of its own, the section is its.
+  const lineage = lineageInPicture(opts.wholeDocument ?? template, byId);
+  const threatRows = threatLegend(threatened);
+  const stylesTitle = looksTitle([[ruleRows.length > 0, "Styles"], [shaded.nodes.size > 0, `Shaded by ${shaded.label}`], [threatRows.length > 0, "Threats"], [lineage.length > 0, "Lineage"]]).toUpperCase();
+  ruleRows.push(...shadeLegend(shaded, !ruleRows.length && !threatRows.length && !lineage.length), ...threatRows, ...lineageLegend(lineage.length));
   /** A node's rule look; on a drilled level, a stand-in's is that of the node it is of, as on the canvas. */
   const ruleOf = (id: string) => ruled.nodes.get(isGhostNodeId(id) ? ghostSourceId(id) : id);
   // The key to the notation, when the document asks for it (read from the
@@ -1426,12 +1505,26 @@ export function emitTemplate(
       b.maxY = Math.max(b.maxY, drawn.y + drawn.h - spare);
     }
   });
+  for (const { curve } of lineage) {
+    b.minX = Math.min(b.minX, curve.minX);
+    b.maxX = Math.max(b.maxX, curve.maxX);
+  }
+  const roadmapAxis = isRoadmap(template) ? roadmapAxisOf(template) : null;
+  // What was agreed is over the cards, and can be off to one side of all of them.
+  const baselines = roadmapAxis ? baselineMarks(template, roadmapAxis) : [];
+  for (const m of baselines) {
+    b.minX = Math.min(b.minX, m.x);
+    b.maxX = Math.max(b.maxX, m.x + m.w);
+    b.minY = Math.min(b.minY, m.y);
+  }
   // The task graph: who waits on whom, and the People key. A picture has no
   // hover, so dependencies are drawn like any line and no person is picked.
   const blocked = blockedTasks(template);
   // What each work item waits on that isn't a task (gates.ts).
   const gated = gatedWork(template);
   const people = taskAssignees(template);
+  // The colour each team of an organisation chart is in, of the people drawn.
+  const teams = teamKey((opts.wholeDocument ?? template).nodes, (id) => byId.has(id));
   // The plan's state for the whole picture — what the editor's cards,
   // frames and legend show (see contract/tasks.ts).
   const ready = readyTasks(template);
@@ -1468,26 +1561,38 @@ export function emitTemplate(
   // verified sitting on the example's region border and its "Cloud Region"
   // header. Growing the page is the only way an export carries all of it.
   const tag = template.meta?.versionTag ? String(template.meta.versionTag) : "";
-  const roadmapAxis = isRoadmap(template) ? roadmapAxisOf(template) : null;
   const tagPos = template.meta?.versionTagPosition ?? "top-left";
   const tagW = tag ? approxTextWidth(tag, 10, skin.chipFont) + 20 : 0;
   // One box for both keys — the infra providers, then the relationship kinds
   // — with a title row per section it shows and a gap between two.
   // The Plan section: a progress row, and a row naming what's ready,
   // blocked and overdue (always kept in an interactive page, which changes it).
-  const planRows = hasPlan ? (plan.tasks ? 1 : 0) + (planStates || opts.taskHits ? 1 : 0) : 0;
+  // Before them, when the plan ends and what that is against: a second row
+  // names what makes it late, kept in an interactive page, where that changes.
+  const planDoc = (opts.wholeDocument ?? template) as DiagramTemplate;
+  const status = hasPlan ? planStatus(planDoc) : null;
+  const statusRows = status && planStatusRows(status, (id) => planDoc.nodes.find((n) => n.id === id)?.label ?? id, exportDate);
+  const statusRowCount = statusRows ? (statusRows.why || opts.taskHits ? 2 : 1) : 0;
+  const planRows = hasPlan ? statusRowCount + (plan.tasks ? 1 : 0) + (planStates || opts.taskHits ? 1 : 0) : 0;
   // The key is as wide as it has always been, and wider only for a style
   // rule's name: those are the document's own words, and cut short they say
   // nothing. Bounded, so a long name ellipsises rather than eats the page.
   const numbers = methodNumbers(template, registry.containerKinds);
+  // What is ready, blocked and overdue, as long as an interactive page's ticks can make it.
+  const most = template.nodes.filter((n) => n.kind === TASK_KIND).length;
+  const statesAtMost = opts.taskHits && hasPlan ? [`${most} READY`, `${most} BLOCKED`, ...(template.nodes.some((n) => n.kind === TASK_KIND && n.date) ? [`${most} OVERDUE`] : [])].join(" · ") : planStates;
   const legendW = Math.ceil(Math.min(
     240,
     Math.max(
       LEGEND_W,
+      statusRows ? LEGEND_PAD * 2 + approxTextWidth(statusRows.short, 11, "sans") * 1.1 + 12 + approxTextWidth(statusRows.end, 10, skin.chipFont) : 0,
+      // Capitals, and heavier than what is measured.
+      statesAtMost ? LEGEND_PAD * 2 + approxTextWidth(statesAtMost, 9, skin.chipFont) * 1.12 : 0,
       ...ruleRows.map(
         (row) =>
           LEGEND_PAD * 2 + (row.target === "edge" ? 30 : 20) + approxTextWidth(row.label, 11, "sans") + approxTextWidth(String(row.count), 10, skin.chipFont) + 18,
       ),
+      ...teams.map((row) => LEGEND_PAD * 2 + 18 + approxTextWidth(row.team, 11, "sans") + approxTextWidth(String(row.count), 10, skin.chipFont) + 14),
       // The key's rows are words too — a kind's name, what a line means.
       ...keyKinds.map(
         (row) => LEGEND_PAD * 2 + 25 + approxTextWidth(kindDef(registry, row.kind).label, 11, "sans") + approxTextWidth(String(row.count), 10, skin.chipFont) + 18,
@@ -1502,16 +1607,16 @@ export function emitTemplate(
   ));
   const legendSections =
     (keyKinds.length ? 1 : 0) + (keyLines.length ? 1 : 0) +
-    (legend.length ? 1 : 0) + (relations.length ? 1 : 0) + (planRows ? 1 : 0) + (people.length ? 1 : 0) + (ruleRows.length ? 1 : 0);
+    (legend.length ? 1 : 0) + (teams.length ? 1 : 0) + (relations.length ? 1 : 0) + (planRows ? 1 : 0) + (people.length ? 1 : 0) + (ruleRows.length ? 1 : 0);
   const legendH = legendSections
     ? LEGEND_PAD * 2 +
       legendSections * LEGEND_TITLE_H +
-      (keyKinds.length + keyLines.length + legend.length + relations.length + planRows + people.length + ruleRows.length) * LEGEND_ROW_H +
+      (keyKinds.length + keyLines.length + legend.length + teams.length + relations.length + planRows + people.length + ruleRows.length) * LEGEND_ROW_H +
       Math.max(0, legendSections - 1) * LEGEND_SECTION_GAP
     : 0;
-  /** How much of that the key to the notation is: its rows, titles and the gap after it. */
-  const keyRows = keyKinds.length + keyLines.length;
-  const keySections = (keyKinds.length ? 1 : 0) + (keyLines.length ? 1 : 0);
+  /** How much of that the key to the notation is, and to a chart's teams: its rows, titles and the gap after it. */
+  const keyRows = keyKinds.length + keyLines.length + teams.length;
+  const keySections = (keyKinds.length ? 1 : 0) + (keyLines.length ? 1 : 0) + (teams.length ? 1 : 0);
   const keyH = keyRows
     ? keySections * LEGEND_TITLE_H + keyRows * LEGEND_ROW_H + Math.min(keySections, legendSections - 1) * LEGEND_SECTION_GAP
     : 0;
@@ -1658,6 +1763,10 @@ export function emitTemplate(
       font: skin.chipFont,
     });
   }
+  // What was agreed, over each card, as the canvas draws it (`RoadmapBaselines`).
+  for (const m of baselines) {
+    cmds.push({ op: "path", d: m.point ? baselineDiamond(m) : roundedRectPath(m.x, m.y, Math.max(BASELINE_BAR.h, m.w), m.h, m.h / 2), fill: palette.textDim, fillAlpha: 0.55 });
+  }
 
   // Zones, back to front. The ink (override or provider colour) mirrors what
   // the canvas paints — see zoneInk; the fill is the same colour tinted.
@@ -1732,16 +1841,18 @@ export function emitTemplate(
   const DATE_SIZE = skin.marketing ? 10 : 9;
   const DATE_PAD = skin.marketing ? 7 : 6;
   // A task with a start reads as its range, start to due, as on the canvas.
-  const chipText = (date: string, start?: string) =>
-    start && start <= date ? `${exportDate(start)} – ${exportDate(date)}` : exportDate(date);
-  const dateChipW = (date: string, start?: string) =>
-    approxTextWidth(chipText(date, start), DATE_SIZE, skin.chipFont) + DATE_PAD * 2;
-  const pushDateChip = (date: string, x: number, y: number, overdue = false, start?: string) => {
-    const text = chipText(date, start);
+  const chipText = (date: string, start?: string, slip?: number, year: "always" | "never" = "always") => {
+    const said = (d: string) => formatDiagramDate(d, { year });
+    return `${start && start <= date ? `${said(start)} – ${said(date)}` : said(date)}${slip ? ` ${slipText(slip)}` : ""}`;
+  };
+  const dateChipW = (date: string, start?: string, slip?: number, year?: "always" | "never") =>
+    approxTextWidth(chipText(date, start, slip, year), DATE_SIZE, skin.chipFont) + DATE_PAD * 2;
+  const pushDateChip = (date: string, x: number, y: number, overdue = false, start?: string, slip?: number, year?: "always" | "never") => {
+    const text = chipText(date, start, slip, year);
     // Overdue — past date, element still pre-active — is the chip's one loud
     // moment: amber border and text, same as the editor.
     const ink = overdue ? (palette.overdue ?? "#f59e0b") : palette.textDim;
-    const d = roundedRectPath(x, y, dateChipW(date, start), 15, skin.marketing ? 7.5 : 4);
+    const d = roundedRectPath(x, y, dateChipW(date, start, slip, year), 15, skin.marketing ? 7.5 : 4);
     cmds.push({ op: "path", d, fill: palette.surface, fillAlpha: 0.7 });
     cmds.push({ op: "path", d, stroke: ink, strokeAlpha: overdue ? 0.65 : 0.4, strokeWidth: 1 });
     cmds.push({ op: "text", x: x + DATE_PAD, y: y + 11, text, size: DATE_SIZE, font: skin.chipFont, weight: 500, color: ink });
@@ -1949,8 +2060,11 @@ export function emitTemplate(
     // an abstract grouping box must not reappear in the PNG.
     const frameRule = ruleOf(node.id);
     const frameInk = frameRule?.border ?? accentOf(node, def.accent);
-    const frameTinted = !!node.color || node.opacity !== undefined;
-    const frameOutline = frameRule?.borderStyle ?? node.outline ?? "dashed";
+    // An element drawn open (`frameOf`) is that element: its outline, solid, its colour, its icon in the corner.
+    const own = !!def.frameOf;
+    const frameTinted = own || !!node.color || node.opacity !== undefined;
+    const frameOpacity = node.opacity ?? (own ? OPEN_FRAME_OPACITY : DEFAULT_CONTAINER_OPACITY);
+    const frameOutline = frameRule?.borderStyle ?? node.outline ?? defaultFrameOutline(node.kind as string);
     // A lifecycle stage restyles the frame exactly as it restyles a card (see
     // .as-group.as-node--status-*): its dashes win over the frame's own, and
     // the whole boundary dims. `outline: "none"` still wins over both — the
@@ -2028,7 +2142,70 @@ export function emitTemplate(
       stamp(nodeStart, `node:${node.id}`, dayOf(nodeDates.get(node.id)));
       continue;
     }
-    const frameD = roundedRectPath(box.x, box.y, box.width, box.height, skin.groupRadius);
+    if (isChartKind(node.kind)) {
+      // A chart (`.as-chart`): a plain panel, then the areas, lines and words
+      // its axes come to (`chartMarks`), the same list the canvas draws.
+      const axes = node.axes ?? validateAxes(undefined);
+      const boxes = placed.flatMap((p) => (p.node.parentId === node.id && !p.node.attached && !p.node.outside ? [{ id: p.node.id, kind: p.node.kind as string, label: p.node.label, x: p.box.x - box.x, y: p.box.y - box.y, w: p.box.width, h: p.box.height, at: p.node.at }] : []));
+      const plan = chartPlan({ label: node.label, w: box.width, h: box.height, axes }, boxes);
+      const dim = frameDim < 1 ? { alpha: frameDim } : {};
+      const lineDim = frameDim < 1 ? { strokeAlpha: frameDim } : {};
+      cmds.push({
+        op: "path",
+        d: roundedRectPath(box.x, box.y, box.width, box.height, skin.groupRadius),
+        ...(frameFill ?? (node.fill === false ? {} : (ownFill ?? { fill: palette.surface, ...(frameDim < 1 ? { fillAlpha: frameDim } : {}) }))),
+        ...(node.outline === "none" && !frameRule?.border ? {} : { stroke: frameRule?.border ?? (node.color ? frameInk : palette.border), strokeWidth: frameRule?.borderWidth ?? 1, ...lineDim, ...(frameDash && node.outline ? { dash: frameDash } : {}) }),
+      });
+      if (node.label.trim()) {
+        cmds.push({ op: "text", x: box.x + CHART_TITLE.x, y: box.y + CHART_TITLE.y, text: ellipsise(node.label, CHART_TITLE.size, "sans", box.width - 2 * CHART_TITLE.x), size: CHART_TITLE.size, font: "sans", weight: 600, color: frameRule?.text ?? palette.text, ...dim });
+      }
+      const [ox, oy] = [box.x, box.y];
+      const inkOf = (tone: "grid" | "axis" | "strong") => (tone === "grid" ? palette.border : tone === "axis" ? mix(palette.textDim, palette.border, 0.5) : palette.textDim);
+      for (const mark of chartMarks(axes, plan)) {
+        if (mark.kind === "area") {
+          cmds.push({
+            op: "path",
+            d: `M ${ox + mark.x} ${oy + mark.y} h ${mark.w} v ${mark.h} h ${-mark.w} Z`,
+            ...(mark.color ? { fill: mark.color, fillAlpha: CHART_WASH * frameDim } : { fill: palette.surface2, fillAlpha: (mark.tone === "head" ? 0.55 : 0.22) * frameDim }),
+          });
+        } else if (mark.kind === "line") {
+          const [x1, y1, x2, y2] = [ox + mark.x1, oy + mark.y1, ox + mark.x2, oy + mark.y2];
+          const ink = inkOf(mark.tone);
+          cmds.push({ op: "path", d: `M ${x1} ${y1} L ${x2} ${y2}`, stroke: ink, strokeWidth: mark.tone === "grid" ? 1 : 1.3, ...(mark.dash ? { dash: mark.dash } : {}), ...lineDim });
+          if (mark.arrow) cmds.push({ op: "path", d: chartArrow(x1, y1, x2, y2), fill: ink, ...(frameDim < 1 ? { fillAlpha: frameDim } : {}) });
+        } else if (mark.kind === "curve") {
+          cmds.push({ op: "path", d: shiftPath(mark.d, ox, oy), stroke: mark.color ?? frameInk, strokeWidth: 2.2, round: true, ...lineDim });
+        } else {
+          cmds.push({
+            op: "text",
+            x: ox + mark.x,
+            y: oy + mark.y,
+            text: mark.text,
+            size: mark.size,
+            font: "sans",
+            color: mark.color ? mix(mark.color, palette.text, 0.55) : mark.tone === "strong" ? palette.text : palette.textDim,
+            ...(mark.weight ? { weight: mark.weight } : {}),
+            ...(mark.anchor ? { anchor: mark.anchor } : {}),
+            ...(mark.rotateDeg === undefined ? {} : { rotateDeg: mark.rotateDeg }),
+            ...dim,
+          });
+        }
+      }
+      // From a box a crowd moved to where its value is.
+      for (const [id, at] of plan.marks) {
+        const p = byId.get(id);
+        if (!p) continue;
+        cmds.push({ op: "path", d: `M ${p.box.x + p.box.width / 2} ${p.box.y + p.box.height / 2} L ${ox + at.x} ${oy + at.y}`, stroke: palette.textDim, strokeWidth: 1, dash: [2, 3], ...lineDim });
+        cmds.push({ op: "circle", cx: ox + at.x, cy: oy + at.y, r: 2.5, fill: palette.textDim });
+      }
+      pushRuleMarks(frameRule, box, skin.groupRadius, "right", frameDim);
+      pushMapMark(node, box);
+      stamp(nodeStart, `node:${node.id}`, dayOf(nodeDates.get(node.id)));
+      continue;
+    }
+    const ownShape = own && def.shape && def.shape !== "card" ? silhouettePath(def.shape, box.x, box.y, box.width, box.height) : undefined;
+    const strip = ownShape?.contentTop ?? 0;
+    const frameD = ownShape?.body ?? roundedRectPath(box.x, box.y, box.width, box.height, skin.groupRadius);
     cmds.push({
       op: "path",
       d: frameD,
@@ -2042,7 +2219,7 @@ export function emitTemplate(
             ? ownFill
             : {
                 fill: frameTinted ? frameInk : palette.surface2,
-                fillAlpha: (node.opacity ?? DEFAULT_CONTAINER_OPACITY) * frameDim,
+                fillAlpha: frameOpacity * frameDim,
               }),
       ...(frameOutline === "none"
         ? {}
@@ -2053,6 +2230,9 @@ export function emitTemplate(
             ...(frameDash ? { dash: frameDash } : {}),
           }),
     });
+    if (ownShape?.detail && frameOutline !== "none") {
+      cmds.push({ op: "path", d: ownShape.detail, stroke: frameInk, strokeWidth: 1.2, ...(frameDim < 1 ? { strokeAlpha: frameDim } : {}), ...(frameDash ? { dash: frameDash } : {}) });
+    }
     if (node.status === "dark" && frameOutline !== "none") {
       // Hazard tape, the group's own two-layer form: a black ring outside the
       // frame and white dashes on it (box-shadow + dashed border in the CSS).
@@ -2064,16 +2244,20 @@ export function emitTemplate(
     // boundary has no card body to hang one under, and the chip is where a
     // reader already looks for the group's name.
     const frameStatusText = saidStatus(node.status) ? ` · ${node.status!.toUpperCase()}` : "";
-    const labelW = approxTextWidth(node.label, 11, skin.chipFont);
+    const top = box.y + strip;
+    const keyword = frameKeyword(node.kind as string);
+    const keywordW = keyword ? approxTextWidth(keyword, 11, "sans") + 5 : 0;
+    const nameX = box.x + 9 + keywordW;
+    const labelW = own ? approxTextWidth(node.label, 12.5, "sans") + 2 : approxTextWidth(node.label, 11, skin.chipFont);
     const statusW = approxTextWidth(frameStatusText, 11, skin.chipFont);
     // After the name and its stage, inside the chip — `.as-group__label`'s order.
     // Marketing sets the name in bold, which the flat per-glyph estimate runs
     // short of; the badge after it needs the true end, or it lands on the name.
     const frameDrill = drillCountOf(node.id);
-    const nameW = frameDrill && skin.marketing ? chipBoldW(node.label, 11) : labelW;
+    const nameW = frameDrill && skin.marketing && !own ? chipBoldW(node.label, 11) : labelW;
     const frameDrillW = frameDrill ? drillBadgeW(frameDrill, skin.chipFont) + 5 : 0;
-    const chipW = Math.max(60, nameW + statusW + frameDrillW + 18);
-    cmds.push({
+    const chipW = Math.max(60, keywordW + nameW + statusW + frameDrillW + 18);
+    if (!own) cmds.push({
       op: "path",
       // border-radius: 10px 0 6px 0 — the top-left is the FRAME's radius, so
       // the two curves lie on top of each other instead of crossing.
@@ -2081,15 +2265,29 @@ export function emitTemplate(
       fill: palette.surface2,
       ...(frameDim < 1 ? { fillAlpha: frameDim } : {}),
     });
-    cmds.push({ op: "text", x: box.x + 9, y: box.y + 15, text: node.label, size: 11, font: skin.chipFont, ...(skin.marketing ? { weight: 600 } : {}), color: frameRule?.text ?? (skin.marketing ? palette.text : palette.textDim), ...(frameDim < 1 ? { alpha: frameDim } : {}) });
+    if (keyword) cmds.push({ op: "text", x: box.x + 9, y: top + 16, text: keyword, size: 11, font: "sans", color: palette.textDim, ...(frameDim < 1 ? { alpha: frameDim } : {}) });
+    cmds.push(
+      own
+        ? { op: "text", x: nameX, y: top + 16, text: node.label, size: 12, font: "sans", weight: 600, color: frameRule?.text ?? palette.text, ...(frameDim < 1 ? { alpha: frameDim } : {}) }
+        : { op: "text", x: box.x + 9, y: box.y + 15, text: node.label, size: 11, font: skin.chipFont, ...(skin.marketing ? { weight: 600 } : {}), color: frameRule?.text ?? (skin.marketing ? palette.text : palette.textDim), ...(frameDim < 1 ? { alpha: frameDim } : {}) },
+    );
+    const ownArt = own ? ((frameRule?.icon ? iconArt(registry, frameRule.icon) : undefined) ?? iconArt(registry, node.icon)) : undefined;
+    if (ownArt) {
+      // In the corner across from the name, inside an open node's front.
+      const [tx, ty] = [box.x + box.width - FRAME_ICON - 9 - (def.shape === "cube" ? strip : 0), top + 6];
+      if (ownArt.image) cmds.push({ op: "image", href: ownArt.image, x: tx, y: ty, w: FRAME_ICON, h: FRAME_ICON, ...(frameDim < 1 ? { alpha: frameDim } : {}) });
+      for (const d of ownArt.paths ?? []) {
+        cmds.push({ op: "path", d, stroke: skin.iconInk(frameInk), strokeWidth: 1.8, round: true, ...(frameDim < 1 ? { strokeAlpha: frameDim } : {}), transform: { tx, ty, scale: FRAME_ICON / 24 } });
+      }
+    }
     if (frameRule?.strike) {
-      cmds.push({ op: "path", d: `M ${box.x + 9} ${box.y + 11} L ${box.x + 9 + labelW} ${box.y + 11}`, stroke: frameRule.text ?? palette.textDim, strokeWidth: 1, ...(frameDim < 1 ? { strokeAlpha: frameDim } : {}) });
+      cmds.push({ op: "path", d: `M ${nameX} ${top + 11} L ${nameX + labelW} ${top + 11}`, stroke: frameRule.text ?? palette.textDim, strokeWidth: 1, ...(frameDim < 1 ? { strokeAlpha: frameDim } : {}) });
     }
     if (frameStatusText) {
       cmds.push({
         op: "text",
-        x: box.x + 9 + labelW,
-        y: box.y + 15,
+        x: nameX + labelW,
+        y: top + 15,
         text: frameStatusText,
         size: 11,
         font: skin.chipFont,
@@ -2099,20 +2297,20 @@ export function emitTemplate(
         alpha: 0.9 * frameDim,
       });
     }
-    if (frameDrill) pushDrillBadge(frameDrill, box.x + 9 + nameW + statusW + 5, box.y + 14.5, skin.chipFont, frameDim);
+    if (frameDrill) pushDrillBadge(frameDrill, nameX + nameW + statusW + 5, top + 14.5, skin.chipFont, frameDim);
     // Beside the boundary's name chip, in the same order the editor's group
     // label renders them: date first, then the owning team.
     let cursor = box.x + chipW + 6;
     if (node.date) {
-      pushDateChip(node.date, cursor, box.y + 4, isOverdue(node.date, node.status));
+      pushDateChip(node.date, cursor, top + 4, isOverdue(node.date, node.status));
       cursor += dateChipW(node.date) + 6;
     }
     if (node.team) {
-      pushTeamPill(node.team, cursor, box.y + 3);
+      pushTeamPill(node.team, cursor, top + 3);
       cursor += teamPillW(node.team) + 6;
     }
     const frameRollup = rollups.get(node.id);
-    if (frameRollup) pushRollup(node.id, frameRollup, cursor, box.y + 3);
+    if (frameRollup) pushRollup(node.id, frameRollup, cursor, top + 3);
     pushRuleMarks(frameRule, box, skin.groupRadius, "right", frameDim);
     pushMapMark(node, box);
     stamp(nodeStart, `node:${node.id}`, dayOf(nodeDates.get(node.id)));
@@ -2136,12 +2334,12 @@ export function emitTemplate(
     if (!s || !t || !geo) continue;
     // A style rule's stroke wins over the line's own, as on the canvas.
     const edgeRule = ruled.edges.get(edge.id);
-    const color = edgeRule?.color ?? edgeHex[edge.color] ?? edgeHex.slate;
+    const color = edgeRule?.color ?? (edge as ViewEdge).branch ?? edgeHex[edge.color] ?? edgeHex.slate;
     const edgeW = edgeRule?.width ?? skin.edgeWidth;
     const edgeAlpha = edgeRule?.opacity !== undefined ? { strokeAlpha: edgeRule.opacity } : {};
     const headAlpha = edgeRule?.opacity !== undefined ? { fillAlpha: edgeRule.opacity } : {};
     // A line whose dashes flow on the canvas is a dashed line in a picture.
-    const edgeDash = edgeRule?.style
+    const ownDash = edgeRule?.style
       ? EDGE_DASH[edgeRule.style]
       : edgeRule?.animated && edge.style === "solid"
         ? EDGE_DASH.dashed
@@ -2150,9 +2348,8 @@ export function emitTemplate(
     // or the crow's foot of a stated cardinality instead, behind a badge.
     const marks = lineEndMarks(edge, template.settings?.notation);
     const at = { start: glyphPlace(geo, "start", marks.start), end: glyphPlace(geo, "end", marks.end) };
-    const depth = { start: badgeDepth(marks.start.badge, sideOfEnd(geo, "start")), end: badgeDepth(marks.end.badge, sideOfEnd(geo, "end")) };
     // The stroke stops where an end glyph takes over, as on the canvas.
-    const stroked = strokePath(geo, endInset(geo, "start", marks.start), endInset(geo, "end", marks.end));
+    const { path: stroked, dash: edgeDash } = dashedStroke(geo, endInset(geo, "start", marks.start), endInset(geo, "end", marks.end), ownDash);
     cmds.push({ op: "path", d: stroked, stroke: color, strokeWidth: edgeW, dash: edgeDash, ...edgeAlpha, ...(skin.marketing ? { round: true } : {}) });
     for (const which of ["end", "start"] as const) {
       const { head } = marks[which];
@@ -2183,10 +2380,13 @@ export function emitTemplate(
     // Wrapped and placed as the canvas does it (see edgeLabelLayout).
     // What its neighbour says for it, it doesn't say itself.
     const said = (edge as ViewEdge).hush === "words" ? { label: "", tech: undefined, date: undefined } : edge;
+    const menaces = threatsShown ? lineThreats(edge) : [];
+    const when = lineNote({ ...said, threats: menaces }, exportDate);
+    const menace = menaces.length ? threatMark({ threats: menaces }) : undefined;
     const words = edgeLabelLayout(
       geo,
       edge.labelT ?? 0.5,
-      { label: said.label, tech: skin.edgeTech ? said.tech : undefined, date: said.date ? exportDate(said.date) : undefined, seq: !!edge.seq },
+      { label: said.label, tech: skin.edgeTech ? said.tech : undefined, date: when, seq: !!edge.seq },
       skin.labelSize,
       skin.labelFont,
       edge.labelAlign ? { which: edge.labelAlign, marks: marks[edge.labelAlign] } : undefined,
@@ -2229,15 +2429,15 @@ export function emitTemplate(
     // Cardinality, a fixed distance in from each box — near the end it
     // describes rather than wherever the middle label sits.
     for (const which of ["start", "end"] as const) {
-      const { text, marker } = marks[which];
-      if (!text) continue;
-      const at = geo.at(tAtDistance(geo, endLabelInset(marker) + depth[which], which === "end"));
+      const { text } = marks[which];
+      const at = endTextPlace(geo, which, marks[which]);
+      if (!text || !at) continue;
       cmds.push({
         op: "text",
         x: at.x,
-        y: at.y - 4,
+        y: at.baseline,
         text,
-        size: 10,
+        size: END_TEXT_FONT,
         font: skin.chipFont,
         weight: 600,
         color: palette.text,
@@ -2245,16 +2445,15 @@ export function emitTemplate(
         halo: { color: palette.bg, width: 3.5 },
       });
     }
-    if (said.date) {
+    if (when) {
       cmds.push({
         op: "text",
         x: words.subX,
         y: words.dateY,
-        text: exportDate(said.date),
+        text: when,
         size: 9,
         font: skin.chipFont,
-        color: palette.textDim,
-        alpha: 0.7,
+        ...(menace ? { weight: 600, color: mix(menace.color, palette.text, 0.62) } : { color: palette.textDim, alpha: 0.7 }),
         anchor: words.anchor,
         halo: { color: palette.bg, width: 3 },
       });
@@ -2303,6 +2502,8 @@ export function emitTemplate(
       const aligned = { x: parts.x, font: "sans" as const, ...(parts.anchor === "start" ? {} : { anchor: parts.anchor }) };
       for (const { text, y } of parts.lines) cmds.push({ op: "text", ...aligned, y, text, size: BRIEF_NAME_SIZE, weight: 600, color: rule?.text ?? palette.text });
       if (parts.note) cmds.push({ op: "text", ...aligned, y: parts.note.y, text: parts.note.text, size: BRIEF_NOTE_SIZE, color: palette.textDim });
+      const rest = (node as ViewNode).more;
+      if (rest) for (const cmd of cmds.slice(leafStart)) cmd.tag = { id: `node:${node.id}`, title: rest.names.join(", ") };
       endLeaf(leafStart, node);
       continue;
     }
@@ -2472,6 +2673,8 @@ export function emitTemplate(
     // the heavy construction dash; `dark` gets a hazard-tape ring on top.
     const status = saidStatus(node.status);
     const statusDash = statusDashOf(status);
+    // A post nobody is in yet says so by its name; its dashes are enough beside it.
+    const vacancy = node.kind === PERSON_KIND && status === "planned";
     // A finished task recedes like the canvas's `.as-node--done`.
     const isTask = node.kind === TASK_KIND;
     const done = isTask && !!node.done;
@@ -2496,21 +2699,27 @@ export function emitTemplate(
     });
     const glyph = isGlyphShape(def.shape);
     // An icon on its own has no outline to paint: the icon is the whole mark.
-    const bare = !!sil.bare;
+    // Nor has a topic out along a mind map's branch, or a cause on a bone: it is its words.
+    const topic = (node as ViewNode).topic;
+    const bare = !!sil.bare || (!!topic && wordsOnly(node, topic) && !rule?.fill && !rule?.border);
     const paint = skin.card(accent, box, !!node.fields?.length);
     // Its box is still there, unpainted: what an interactive page rings when
     // the node is found or lit, and what takes the pointer between its strokes.
-    if (bare) cmds.push({ op: "path", d: sil.body, fill: "transparent" });
+    // A remark's bracket is an outline with no box, and its box is unpainted too.
+    if (bare || sil.open) cmds.push({ op: "path", d: sil.body, fill: "transparent" });
+    if (sil.open) cmds.push({ op: "path", d: sil.open, stroke: accent, strokeAlpha: 0.7 * dim, strokeWidth: 1.5 });
+    // An event that lets what it is on carry on has its rings dashed.
+    const carriesOn = glyph && isNonInterrupting(node) ? [4, 3] : undefined;
     // Base coat first, so a gradient with light stops still sits on the
     // surface rather than on the page. The shadow rides the base coat: it is
     // the SHAPE's shadow, and stacking it under both layers would double it.
-    if (!bare) cmds.push({
+    if (!bare && !sil.open) cmds.push({
       op: "path",
       d: sil.body,
       fill: palette.surface,
       ...(paint.shadow && dim >= 1 ? { shadow: paint.shadow } : {}),
     });
-    if (!bare) cmds.push({
+    if (!bare && !sil.open) cmds.push({
       op: "path",
       d: sil.body,
       // Technical washes the surface with 6% of the accent; marketing lays a
@@ -2537,12 +2746,22 @@ export function emitTemplate(
               ? ruleDashOf(rule)
                 ? { dash: ruleDashOf(rule)! }
                 : {}
-              : statusDash
-                ? { dash: statusDash }
+              : statusDash || carriesOn
+                ? { dash: statusDash ?? carriesOn }
                 : {}),
           }),
     });
-    if (sil.detail) cmds.push({ op: "path", d: sil.detail, stroke: accent, strokeAlpha: (glyph ? 0.7 : 0.35) * dim, strokeWidth: 1.2 });
+    if (sil.detail) cmds.push({ op: "path", d: sil.detail, stroke: accent, strokeAlpha: (glyph ? 0.7 : 0.35) * dim, strokeWidth: 1.2, ...(carriesOn ? { dash: carriesOn } : {}) });
+    // The marks along a step's foot: again, several, more inside.
+    if (!glyph) {
+      for (const m of markerPaths(node, { x: box.x, y: box.y, w: box.width, h: box.height })) {
+        cmds.push(
+          m.fill
+            ? { op: "path", d: m.d, fill: skin.iconInk(accent), fillAlpha: dim }
+            : { op: "path", d: m.d, stroke: skin.iconInk(accent), strokeAlpha: dim, strokeWidth: 1.4, round: true },
+        );
+      }
+    }
     // A shape's own mark, in its ink at full strength: a gateway's cross,
     // plus or ring, the dot of an end (`.as-node__silhouette-mark`).
     // The dot gives way to an icon that says how it ends (a message, an error).
@@ -2573,9 +2792,12 @@ export function emitTemplate(
           cmds.push({
             op: "path",
             d,
-            stroke: bare ? accent : skin.iconInk(accent),
+            // One that sends is filled in, its lines cut out of it (`solidIcon`).
+            ...(def.solidIcon
+              ? { fill: skin.iconInk(accent), fillAlpha: dim, stroke: palette.surface }
+              : { stroke: bare ? accent : skin.iconInk(accent) }),
             strokeAlpha: dim,
-            strokeWidth: bare ? 1.5 : 1.8,
+            strokeWidth: def.solidIcon ? 1.4 : bare ? 1.5 : 1.8,
             round: true,
             transform: { tx, ty, scale: size / 24 },
           });
@@ -2584,21 +2806,24 @@ export function emitTemplate(
       const captionSide = nameSides.get(node.id) ?? "bottom";
       const named = captionLines(node.label);
       const besideTop = box.y + box.height / 2 - (named.length * CAPTION_PITCH) / 2;
+      const shift = captionShift(node, captionSide);
       named.forEach((line, i) =>
         cmds.push({
           op: "text",
           x:
-            captionSide === "right"
+            shift.dx +
+            (captionSide === "right"
               ? box.x + box.width + CAPTION_SIDE_GAP
               : captionSide === "left"
                 ? box.x - CAPTION_SIDE_GAP
-                : box.x + box.width / 2,
+                : box.x + box.width / 2),
           y:
-            captionSide === "bottom"
+            shift.dy +
+            (captionSide === "bottom"
               ? box.y + box.height + CAPTION_GAP + (i + 1) * CAPTION_PITCH - 4
               : captionSide === "top"
                 ? box.y - CAPTION_GAP - (named.length - 1 - i) * CAPTION_PITCH - 4
-                : besideTop + (i + 1) * CAPTION_PITCH - 4,
+                : besideTop + (i + 1) * CAPTION_PITCH - 4),
           text: line,
           size: CAPTION_FONT,
           font: "sans",
@@ -2632,7 +2857,7 @@ export function emitTemplate(
     // canvas pads it (`wrappedTextBox`).
     const room = textBelow
       ? wrappedTextBox(node, box.width, box.height, !!node.icon && node.icon !== "none", def.shape ?? "card")
-      : { top: sil.contentTop, bottom: sil.contentBottom, inline: sil.contentInlinePad, centred: false };
+      : { top: sil.contentTop, bottom: sil.contentBottom + markerRoom(node), inline: sil.contentInlinePad, centred: false };
     const cTop = room.top;
     const cBottom = room.bottom;
     const icon = (rule?.icon ? iconArt(registry, rule.icon) : undefined) ?? iconArt(registry, node.icon);
@@ -2644,15 +2869,16 @@ export function emitTemplate(
     const chipInset = roomy ? 14 : 12;
     const chipGap = roomy ? 12 : 10;
     const iconBox = textBelow ? Math.min(skin.iconBox, 28) : skin.iconBox;
-    const textX = box.x + room.inline + (icon ? chipInset + iconBox + chipGap : 14);
+    const textX = box.x + room.inline + (icon ? chipInset + iconBox + chipGap : topic ? 12 : 14);
     // The shape's inset comes off the right as well as the left, as the
     // canvas's `paddingInline` does — or text runs into a diamond's corner.
-    const textW = box.width - (textX - box.x) - 10 - room.inline;
+    const textW = box.width - (textX - box.x) - (topic ? 12 : 10) - room.inline;
     const number = (node as ViewNode).number ?? numbers.get(node.id);
     const kindText = `${number ? `${number} ` : ""}${def.label.toUpperCase()}`;
     // After the kind: the lifecycle status, then a task's estimate.
     const pointsText = isTask && node.storyPoints !== undefined ? formatPoints(node.storyPoints).toUpperCase() : "";
-    const eyebrowTail = [number && !skin.kindEyebrow ? number : "", status ? status.toUpperCase() : "", pointsText].filter(Boolean).join(" · ");
+    const kindEyebrow = skin.kindEyebrow && !def.quiet;
+    const eyebrowTail = [number && !kindEyebrow ? number : "", status && !vacancy ? status.toUpperCase() : "", pointsText].filter(Boolean).join(" · ");
 
     // Text layout — mirrors the CSS classes ShapeNode applies, so an export
     // reproduces what the user arranged rather than a second interpretation.
@@ -2671,7 +2897,7 @@ export function emitTemplate(
     // A process's kinds keep it too (`.as-node--flowtext`): their boxes are
     // sized to their words at that size, and a chart of them is one text.
     const fontSize =
-      authorSize ?? (skin.marketing && !node.wrap && !isProcessKind(node.kind as string) ? skin.titleSize : DEFAULT_FONT_SIZE);
+      authorSize ?? (skin.marketing && !textBelow && !isProcessKind(node.kind as string) ? skin.titleSize : DEFAULT_FONT_SIZE);
     // Marketing tucks the kind away — the icon has already said it — and keeps
     // the row only for a lifecycle status, which the icon has not, or a pill.
     // A live milestone keeps its row even before it is reached: the page can
@@ -2679,20 +2905,21 @@ export function emitTemplate(
     // an empty row in marketing — a small, deliberate difference, so reaching
     // it in the page never lands the pill on the title.)
     const hasPills = isTask
-      ? !!node.priority || !!node.stage || !!taskStatePill(node, template.settings?.taskStates)
+      ? !!node.priority || !!node.stage || node.progress !== undefined || !!taskStatePill(node, template.settings?.taskStates)
       : reached;
     // The row's last item on the canvas is the `⊞ N` of a card with things
     // inside — which keeps the row in marketing too.
     const drillCount = drillCountOf(node.id);
-    const eyebrow = skin.kindEyebrow || !!eyebrowTail || hasPills || (live && isMilestone) || drillCount > 0;
+    const eyebrow = kindEyebrow || !!eyebrowTail || hasPills || (live && isMilestone) || drillCount > 0;
     const align = node.textAlign ?? defaultTextAlign(node.kind);
     const anchor = align === "center" ? "middle" : align === "right" ? "end" : "start";
     const anchorX = align === "center" ? textX + textW / 2 : align === "right" ? textX + textW : textX;
     const aligned = anchor === "start" ? {} : ({ anchor } as const);
 
     // A wrapped title takes as many lines as it needs; validateTemplate has
-    // already grown the box to hold them, using this same measurement.
-    const titleLines = node.wrap
+    // already grown the box to hold them, using this same measurement. Over
+    // rows it is one line: they stand where the lines to them expect them.
+    const titleLines = textBelow
       ? wrapText(node.label, fontSize, "sans", textW, Number.MAX_SAFE_INTEGER, true)
       : [ellipsise(node.label, fontSize, "sans", textW)];
     const lineH = Math.round(fontSize * 1.35);
@@ -2717,9 +2944,13 @@ export function emitTemplate(
       1,
       Math.floor((box.height - cTop - cBottom - 49 - titleOverflow) / descLineH) + 1,
     );
-    const descLines = node.description
-      ? wrapText(node.description, descSize, "sans", descW, rows.length ? 1 : node.wrap ? descRoom : 2, textBelow)
-      : [];
+    // A requirement's text stands under its rows, whole, across the card.
+    const textUnder = rows.length && node.description && !descriptionOverRows(node) ? box.y + fieldsBoxHeight(rows.length) : undefined;
+    const descLines = !node.description
+      ? []
+      : textUnder !== undefined
+        ? wrapText(node.description, DESC_FONT_SIZE, "sans", nodeTextWidth(box.width, !!icon), Math.max(1, Math.floor((box.y + box.height - textUnder) / DESC_LINE_H)), true)
+        : wrapText(node.description, descSize, "sans", descW, rows.length ? 1 : textBelow ? descRoom : 2, textBelow);
 
     // Vertical placement moves the whole text block inside the box.
     //
@@ -2749,13 +2980,15 @@ export function emitTemplate(
     const DESC_DY = (headH ? 16 + headH - titleOverflow : TITLE_DY + 14) + METRIC_H;
     // A wrapped diamond centres its date with the rest of the block, as the
     // canvas stacks it: 3px above a 17px chip.
-    const blockH =
-      DESC_DY + titleOverflow + descLines.length * descLineH + (room.centred && node.date ? 20 : 0);
+    // A topic with nothing under its name has the name itself in its middle.
+    const blockH = topic && !descLines.length && !node.date && !metric
+      ? 2 * (TITLE_DY - 0.35 * fontSize) + titleOverflow
+      : DESC_DY + titleOverflow + descLines.length * descLineH + (room.centred && node.date ? 20 : 0);
     const slack = Math.max(0, box.height - cTop - cBottom - blockH);
     // Wrapped text reads from the top, as a document does — except in a
     // diamond, which only has room for it in the middle.
-    const stepCentred = !!node.wrap && (STEP_KINDS.includes(node.kind as string) || node.kind === "io") && !node.description && !node.date;
-    const vShift = room.centred || stepCentred
+    const stepCentred = !!node.wrap && (STEP_KINDS.includes(node.kind as string) || def.quiet || node.kind === "io" || def.shape === "bracket") && !node.description && !node.date;
+    const vShift = room.centred || stepCentred || (topic && !rows.length)
       ? slack / 2
       : rows.length || textBelow
         ? 0
@@ -2814,9 +3047,9 @@ export function emitTemplate(
 
     // The kind half of the eyebrow, dropped in marketing; the status half is
     // never dropped, in either mode.
-    const eyebrowKind = skin.kindEyebrow ? kindText : "";
+    const eyebrowKind = kindEyebrow ? kindText : "";
     const tail = eyebrowTail;
-    const eyebrowSep = skin.kindEyebrow ? (tail ? ` · ${tail}` : "") : tail;
+    const eyebrowSep = kindEyebrow ? (tail ? ` · ${tail}` : "") : tail;
     const eyebrowFont = skin.marketing ? "sans" : "mono";
     // After the run, the canvas's pills in its order: a milestone's Reached,
     // or a task's priority then its stage, each a faint tint of its own ink.
@@ -2850,6 +3083,10 @@ export function emitTemplate(
         ink: STAGE_INK[node.stage] ?? ink.textDim,
         ...(interactive ? { part: { name: "stage", on: !done } } : {}),
       });
+    }
+    // How far along an open task is, in words here and as a line along its foot.
+    if (isTask && node.progress !== undefined && (!done || interactive)) {
+      fixedPills.push({ label: `${node.progress}%`, ink: "#16a34a", ...(interactive ? { part: { name: "stage", on: !done } } : {}) });
     }
     const slot: Array<{ label: string; ink: string; name: string; on: boolean }> = [];
     if (isMilestone) slot.push({ label: "REACHED", ink: "#16a34a", name: "reached", on: reached });
@@ -2924,12 +3161,35 @@ export function emitTemplate(
       pillX += pillW(p.label) + 4;
     }
     if (drillCount) {
-      const x = pillWidths.length ? pillX + 1 : rowLeft + (pillRun ? pillRunW + 5 : 0);
+      // Alone on a marketing card's top row, under a badge on that corner, it takes the row's other end, as on the canvas.
+      const clear = skin.marketing && !!rule?.badges.length && !pillRun && !pillWidths.length;
+      const x = clear ? textX + textW - drillW : pillWidths.length ? pillX + 1 : rowLeft + (pillRun ? pillRunW + 5 : 0);
       pushDrillBadge(drillCount, x, pillY, eyebrowFont, dim);
     }
     titleLines.forEach((line, i) =>
-      cmds.push({ op: "text", x: anchorX, y: ty(TITLE_DY + i * lineH), text: line, size: fontSize, font: "sans", weight: 600, color: rule?.text ?? ink.text, ...aligned, ...(dim < 1 ? { alpha: dim } : {}) }),
+      cmds.push({ op: "text", x: anchorX, y: ty(TITLE_DY + i * lineH), text: line, size: fontSize, font: "sans", weight: topic && topic.level > 1 ? 500 : 600, color: rule?.text ?? ink.text, ...aligned, ...(dim < 1 ? { alpha: dim } : {}) }),
     );
+    if (topic?.folded) {
+      // How many are folded away, on the side they would stand on.
+      const said = String(topic.folded);
+      const chipW = Math.max(FOLD_CHIP.h, approxTextWidth(said, 10, "sans") + 10);
+      const down = topic.outward === "down";
+      const chipX = down ? box.x + (box.width - chipW) / 2 : topic.outward === "left" ? box.x - FOLD_CHIP.gap - chipW : box.x + box.width + FOLD_CHIP.gap;
+      const chipY = down ? box.y + box.height - FOLD_CHIP.h / 2 : box.y + (box.height - FOLD_CHIP.h) / 2;
+      cmds.push({ op: "path", d: roundedRectPath(chipX, chipY, chipW, FOLD_CHIP.h, FOLD_CHIP.h / 2), fill: palette.surface, stroke: accent, strokeAlpha: dim, strokeWidth: 1.2 });
+      cmds.push({ op: "text", x: chipX + chipW / 2, y: chipY + 11.5, text: said, size: 10, font: "sans", weight: 700, color: palette.textDim, anchor: "middle" });
+    }
+    if (isTask && node.progress && (!done || interactive)) {
+      const foot = { x: box.x, y: box.y, w: box.width, h: box.height };
+      const along = node.progress / 100;
+      const draw = () => {
+        cmds.push({ op: "path", d: footBarPath(foot, skin.radius, 1), fill: palette.textDim, fillAlpha: 0.16 * dim });
+        const d = footBarPath(foot, skin.radius, along);
+        if (d) cmds.push({ op: "path", d, fill: "#16a34a", fillAlpha: dim });
+      };
+      if (interactive) liveParts.push({ name: "stage", on: !done, draw });
+      else draw();
+    }
     const strikeW = approxTextWidth(titleLines[0] ?? "", fontSize, "sans");
     const strikeX = align === "center" ? anchorX - strikeW / 2 : align === "right" ? anchorX - strikeW : textX;
     const strikeD = `M ${strikeX} ${ty(TITLE_DY - 4.5)} L ${strikeX + strikeW} ${ty(TITLE_DY - 4.5)}`;
@@ -2947,11 +3207,15 @@ export function emitTemplate(
       }
     }
     descLines.forEach((line, i) =>
-      cmds.push({ op: "text", x: descAnchorX, y: ty(DESC_DY + titleOverflow + i * descLineH), text: line, size: descSize, font: "sans", color: ownInk ? ownInk.textDim : skin.descColor, ...aligned, ...(dim < 1 ? { alpha: dim } : {}) }),
+      cmds.push({
+        op: "text",
+        ...(textUnder !== undefined ? { x: textX, y: textUnder + 8 + i * DESC_LINE_H } : { x: descAnchorX, y: ty(DESC_DY + titleOverflow + i * descLineH) }),
+        text: line,
+        size: textUnder !== undefined ? DESC_FONT_SIZE : descSize, font: "sans", color: ownInk ? ownInk.textDim : skin.descColor, ...aligned, ...(dim < 1 ? { alpha: dim } : {}) }),
     );
 
     // Field rows — the same list the canvas draws, from the same metrics.
-    const listTop = box.y + fieldListTop(!!node.description);
+    const listTop = box.y + fieldListTop(!!descriptionOverRows(node));
     if (rows.length) {
       const rightEdge = box.x + box.width - 10;
       cmds.push({
@@ -2961,6 +3225,12 @@ export function emitTemplate(
         strokeWidth: 1,
         strokeAlpha: dim,
       });
+      // What a class has, and under a rule what it does.
+      const firstOperation = operationsFrom(rows);
+      if (firstOperation !== null) {
+        const y = listTop + firstOperation * FIELD_ROW_H + 0.5;
+        cmds.push({ op: "path", d: `M ${textX} ${y} L ${rightEdge} ${y}`, stroke: palette.border, strokeWidth: 1, strokeAlpha: dim });
+      }
       rows.forEach((field, i) => {
         const rowTop = listTop + i * FIELD_ROW_H;
         // A hidden row prints quiet, as the canvas's `.as-node__field--hidden` does.
@@ -2995,7 +3265,8 @@ export function emitTemplate(
         // Marketing prints neither the type nor the required mark — both are
         // still in the document, the inspector and the JSON — so the name
         // takes the whole row (`.as-node__fieldtype`, `.as-node__fieldreq`).
-        const typeText = skin.fieldTypes ? (field.type ?? "") : "";
+        // A requirement's rows are its id and its risk: what they hold is what they say.
+        const typeText = skin.fieldTypes || node.kind === "sysml-requirement" ? (field.type ?? "") : "";
         const typeW = typeText ? approxTextWidth(typeText, 9.5, "mono") : 0;
         // A unique column wears a small UQ badge after its name (the canvas's
         // `.as-node__fieldflag`), then one badge per row tag (`hidden` dims
@@ -3070,7 +3341,10 @@ export function emitTemplate(
         : ty(DESC_DY - 9 + titleOverflow + descLines.length * descLineH);
       // Aligned with the text it follows, as the canvas's inline chip is: in
       // the middle of a centred node, at the end of a right-aligned one.
-      const chipW = dateChipW(node.date, node.startDate);
+      const slip = isWork ? dateSlip(node) : undefined;
+      // On a roadmap the ruler says the year, so a short card's dates leave it out.
+      const year = roadmapAxis && dateChipW(node.date, node.startDate, slip) > descW ? "never" : "always";
+      const chipW = dateChipW(node.date, node.startDate, slip, year);
       const dateX = rows.length
         ? descX
         : align === "center"
@@ -3084,10 +3358,10 @@ export function emitTemplate(
       if (live) {
         const date = node.date;
         const late = overdue.has(node.id);
-        liveParts.push({ name: "due", on: !late, draw: () => pushDateChip(date, dateX, below, false, node.startDate) });
-        liveParts.push({ name: "due-late", on: late, draw: () => pushDateChip(date, dateX, below, true, node.startDate) });
+        liveParts.push({ name: "due", on: !late, draw: () => pushDateChip(date, dateX, below, false, node.startDate, slip, year) });
+        liveParts.push({ name: "due-late", on: late, draw: () => pushDateChip(date, dateX, below, true, node.startDate, slip, year) });
       } else {
-        pushDateChip(node.date, dateX, below, isWork ? overdue.has(node.id) : isOverdue(node.date, node.status), node.startDate);
+        pushDateChip(node.date, dateX, below, isWork ? overdue.has(node.id) : isOverdue(node.date, node.status), node.startDate, slip, year);
       }
       dateBottom = below + DATE_CHIP_H;
     }
@@ -3102,7 +3376,7 @@ export function emitTemplate(
       const stripY = Math.max(box.y + box.height, dateBottom + 2);
       const teamW = node.team ? teamPillW(node.team) + ASSIGNEE_GAP : 0;
       const { shown, more } = fitChips(node.assignees!, Math.max(0, box.width - 20 - teamW));
-      let tx = box.x + 10;
+      let tx = box.x + ASSIGNEE_INSET;
       const tab = (text: string, ink: string) => {
         const w = assigneeChipWidth(text);
         const d = roundedRectCorners(tx, stripY - 1, w, ASSIGNEE_STRIP_HEIGHT - 2, { bl: 6, br: 6 });
@@ -3114,7 +3388,7 @@ export function emitTemplate(
       for (const name of shown) tab(name, assigneeInk(name));
       if (more) tab(`+${more}`, palette.textDim);
       if (node.team) pushTeamPill(node.team, box.x + box.width - 10 - teamPillW(node.team), stripY + 2);
-    } else if (node.team) {
+    } else if (node.team && !isTopicKind(node.kind)) {
       pushTeamPill(
         node.team,
         box.x + box.width - teamPillW(node.team) - 6,
@@ -3221,6 +3495,14 @@ export function emitTemplate(
   // (legend, title, version tag) paints after this.
   cmds.push(...labelCmds);
 
+  // Column lineage, over the tables it runs between, as the canvas draws it.
+  for (const { id, curve } of lineage) {
+    const start = cmds.length;
+    cmds.push({ op: "path", d: curve.stroke, stroke: LINEAGE_COLOR, strokeWidth: LINEAGE_WIDTH, strokeAlpha: 0.8, dash: [...LINEAGE_DASH] });
+    cmds.push({ op: "path", d: edgeHeadPath("arrow", curve.tip, curve.angle).d, fill: LINEAGE_COLOR });
+    stamp(start, `lineage:${id}`);
+  }
+
   // Legend — in the right-hand gutter reserved for it above, clear of the
   // drawing rather than on top of it.
   if (legendSections) {
@@ -3297,7 +3579,11 @@ export function emitTemplate(
           }
         } else if (def.shape) {
           const outline = silhouettePath(def.shape, x0 + 0.5, y0, 15, 12, { radius: 2.5 });
-          cmds.push({ op: "path", d: outline.body, fill: ink, fillAlpha: 0.22, stroke: ink, strokeWidth: Math.min(1.6, outline.weight ?? 1.2), round: true });
+          cmds.push(
+            outline.open
+              ? { op: "path", d: outline.open, stroke: ink, strokeWidth: 1.2 }
+              : { op: "path", d: outline.body, fill: ink, fillAlpha: 0.22, stroke: ink, strokeWidth: Math.min(1.6, outline.weight ?? 1.2), round: true },
+          );
           if (outline.detail) cmds.push({ op: "path", d: outline.detail, stroke: ink, strokeWidth: 1 });
           if (outline.mark) {
             cmds.push(outline.mark.fill ? { op: "path", d: outline.mark.d, fill: ink } : { op: "path", d: outline.mark.d, stroke: ink, strokeWidth: 1 });
@@ -3314,7 +3600,7 @@ export function emitTemplate(
         cursor += rowH;
       }
       closeElements();
-      if (keyLines.length || legend.length || relations.length || planRows || people.length || ruleRows.length) cursor += LEGEND_SECTION_GAP;
+      if (keyLines.length || legend.length || teams.length || relations.length || planRows || people.length || ruleRows.length) cursor += LEGEND_SECTION_GAP;
     }
     if (keyLines.length) {
       const closeLines = openSection("lines", "LINES");
@@ -3329,7 +3615,7 @@ export function emitTemplate(
         cursor += rowH;
       }
       closeLines();
-      if (legend.length || relations.length || planRows || people.length || ruleRows.length) cursor += LEGEND_SECTION_GAP;
+      if (legend.length || teams.length || relations.length || planRows || people.length || ruleRows.length) cursor += LEGEND_SECTION_GAP;
     }
     if (legend.length) {
       const closeInfra = openSection("infrastructure", "INFRASTRUCTURE");
@@ -3341,6 +3627,18 @@ export function emitTemplate(
         cursor += rowH;
       }
       closeInfra();
+      if (teams.length || relations.length || planRows || people.length || ruleRows.length) cursor += LEGEND_SECTION_GAP;
+    }
+    // The teams of an organisation chart: the colour its people are in.
+    if (teams.length) {
+      const closeTeams = openSection("teams", "TEAMS");
+      for (const { team, color, count } of teams) {
+        cmds.push({ op: "path", d: roundedRectPath(lx + LEGEND_PAD, cursor + 3.5, 11, 11, skin.marketing ? 3 : 2), fill: color, fillAlpha: 0.3, stroke: color, strokeAlpha: 0.7, strokeWidth: 1 });
+        cmds.push({ op: "text", x: lx + LEGEND_PAD + 18, y: cursor + 13, text: ellipsise(team, 11, "sans", boxW - LEGEND_PAD * 2 - 18 - 20), size: 11, font: "sans", color: palette.text });
+        if (count > 1) countAt(cursor, count);
+        cursor += rowH;
+      }
+      closeTeams();
       if (relations.length || planRows || people.length || ruleRows.length) cursor += LEGEND_SECTION_GAP;
     }
     // The relationships key: each kind's line drawn as the sample — its dash,
@@ -3377,6 +3675,22 @@ export function emitTemplate(
     // rewrites both rows as checks change — the bar's geometry rides along.
     if (planRows) {
       const closePlan = openSection("plan", "PLAN");
+      if (statusRows) {
+        // How it stands on the left, when it ends on the right; under them, why it is late.
+        const from = cmds.length;
+        const tone = statusRows.tone === "late" ? (palette.overdue ?? "#f59e0b") : statusRows.tone === "done" ? "#16a34a" : palette.text;
+        cmds.push({ op: "text", x: lx + LEGEND_PAD, y: cursor + 13, text: statusRows.short, size: 11, font: "sans", weight: 700, color: tone });
+        cmds.push({ op: "text", x: lx + boxW - LEGEND_PAD, y: cursor + 13, text: statusRows.end, size: 10, font: skin.chipFont, color: palette.textDim, anchor: "end" });
+        cursor += rowH;
+        if (statusRowCount > 1) {
+          cmds.push({ op: "text", x: lx + LEGEND_PAD, y: cursor + 11, text: ellipsise(statusRows.why, 10, "sans", boxW - LEGEND_PAD * 2), size: 10, font: "sans", color: palette.textDim });
+          cursor += rowH;
+        }
+        if (opts.taskHits) {
+          const tag: DrawTag = { id: "plan:", attrs: { "data-plan-status": "", "data-inks": `${palette.text},${palette.overdue ?? "#f59e0b"},#16a34a` } };
+          for (let i = from; i < cmds.length; i++) cmds[i].tag = tag;
+        }
+      }
       const planStart = cmds.length;
       let bar = "";
       if (plan.tasks) {
@@ -3437,7 +3751,7 @@ export function emitTemplate(
     // (or a line in its stroke, or a pill in its badge's colour), the name,
     // and how many it marks.
     if (ruleRows.length) {
-      const closeStyles = openSection("styles", "STYLES");
+      const closeStyles = openSection("styles", stylesTitle);
       for (const row of ruleRows) {
         const sw = row.swatch;
         const x0 = lx + LEGEND_PAD;
@@ -3454,7 +3768,7 @@ export function emitTemplate(
           cmds.push({
             op: "path",
             d,
-            ...(sw.fill ? { fill: sw.fill, fillAlpha: 0.35 * alpha } : {}),
+            ...(sw.fill ? { fill: sw.fill, fillAlpha: sw.fillOpacity ?? 0.35 * alpha } : {}),
             ...(sw.borderStyle === "none"
               ? {}
               : {
@@ -3482,16 +3796,23 @@ export function emitTemplate(
 
   // Title block — top-left, in the headroom reserved above the content.
   if (template.meta?.title) {
-    // A side's card and its arrow are how a level is drawn, and the lines they stand for are still on it.
+    // A side's card, a name for the rest and their arrows are how a level is drawn, and what they stand for is still on it.
     const cardCount = placed.filter(({ node }) => (node as ViewNode).card).length;
+    const moreCount = placed.filter(({ node }) => (node as ViewNode).more).length;
+    const folded = new Set(moreCount ? template.nodes.filter((n) => (n as ViewNode).folded).map((n) => n.id) : []);
+    const foldedLines = folded.size ? template.edges.filter((e) => folded.has(e.source) || folded.has(e.target)).length - edges.filter((e) => levelMoreSide(e.source) || levelMoreSide(e.target)).length : 0;
     const arrowCount = cardCount ? edges.filter((e) => levelCardSide(e.source) || levelCardSide(e.target)).length : 0;
     const keptBack = cardCount && !opts.viewerHooks ? template.edges.filter((e) => (e as ViewEdge).hush === "line" && byId.has(e.source) && byId.has(e.target)).length : 0;
+    const elementCount = placed.length - cardCount - moreCount + folded.size;
+    const lineCount = edges.length - arrowCount + keptBack + foldedLines;
+    // Lines the drawn ones stand for: the detail of them, a level further in.
+    const inside = linesLeftOut(template, registry.containerKinds).length;
     cmds.push({ op: "text", x: b.minX - PAD + 10, y: b.minY - padTop + 24, text: String(template.meta.title), size: skin.marketing ? 17 : 15, font: "sans", weight: 700, color: palette.text });
     cmds.push({
       op: "text",
       x: b.minX - PAD + 10,
       y: b.minY - padTop + 40,
-      text: `${placed.length - cardCount} elements · ${edges.length - arrowCount + keptBack} connections`,
+      text: `${elementCount} element${elementCount === 1 ? "" : "s"} · ${lineCount} connection${lineCount === 1 ? "" : "s"}${inside ? ` · ${inside} more inside` : ""}`,
       size: 10,
       font: "mono",
       color: palette.textFaint,
@@ -3700,7 +4021,7 @@ export function drawToCanvas(ctx: CanvasRenderingContext2D, cmds: DrawCmd[]): vo
  * into an HTML page other people open.
  */
 const esc = (s: string) =>
-  s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  sayable(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 export function drawToSvg(cmds: DrawCmd[], opts: { gridId?: string } = {}): string {
   // Several SVGs inlined into ONE page (the multi-view HTML export) must not
@@ -3752,7 +4073,7 @@ export function drawToSvg(cmds: DrawCmd[], opts: { gridId?: string } = {}): stri
       if (key !== null) {
         const tag = cmd.tag!;
         out.push(
-          `<g class="bd-el" data-el="${esc(tag.id)}"${tag.day !== undefined ? ` data-day="${tag.day}"` : ""}${attrsOf(tag)}>`,
+          `<g class="bd-el" data-el="${esc(tag.id)}"${tag.day !== undefined ? ` data-day="${tag.day}"` : ""}${attrsOf(tag)}>${tag.title ? `<title>${esc(tag.title)}</title>` : ""}`,
         );
       }
       openTag = key;

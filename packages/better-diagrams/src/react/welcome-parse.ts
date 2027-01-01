@@ -6,11 +6,11 @@
  * exactly like the Import button, and a document with no real coordinates
  * (validation coerces missing x/y to 0, piling every node at the origin) is
  * laid out instead of stacked. Any explicitly placed node disables the
- * layout — the author's coordinates are truth.
+ * layout — the author's coordinates are truth. Text in another format never
+ * comes here: see `read-in.ts`.
  */
+import { placedNowhere } from "../contract/trees";
 import { autoLayout, type LayoutOptions } from "../contract/layout";
-import { importSqlDdl, looksLikeSqlDdl } from "../contract/import/sql-ddl";
-import { importTaskCsv, looksLikeTaskCsv } from "../contract/import/task-csv";
 import {
   fromReactFlow,
   parseLlmTemplate,
@@ -38,7 +38,7 @@ export function layoutIfUnpositioned(
   template: DiagramTemplate,
   layout: DoorLayout = {},
 ): DiagramTemplate {
-  return template.nodes.length > 1 && template.nodes.every((n) => n.x === 0 && n.y === 0)
+  return placedNowhere(template)
     ? // Every frame, not just the visible one: a nested document arrives with
       // each drilled canvas unplaced too, and a level nobody arranged would
       // otherwise open onto a single pile at its origin.
@@ -46,34 +46,22 @@ export function layoutIfUnpositioned(
     : template;
 }
 
-export function parseArchitectureText(
-  text: string,
-  opts: ValidateOptions = {},
-  layout: DoorLayout = {},
-): DiagramTemplate {
-  const laidOut = (t: DiagramTemplate) => layoutIfUnpositioned(t, layout);
-  // A schema script: its tables and keys, as an editable data model.
-  if (looksLikeSqlDdl(text)) {
-    const imported = importSqlDdl(text);
-    if (!imported.template.nodes.some((n) => n.kind === "table")) throw new Error("No CREATE TABLE in that script could be read");
-    return laidOut(validateTemplate(imported.template, opts));
-  }
-  // A tracker's CSV export (Jira, Linear, GitHub…): its issues as a task graph.
-  if (looksLikeTaskCsv(text)) {
-    const imported = importTaskCsv(text);
-    if (!imported.stats.tasks) throw new Error("No tasks in that CSV could be read");
-    return laidOut(validateTemplate(imported.template, opts));
-  }
+export function parseArchitectureText(text: string, opts: ValidateOptions = {}, layout: DoorLayout = {}): DiagramTemplate {
+  return layoutIfUnpositioned(readArchitectureText(text, opts), layout);
+}
+
+/** The same with nothing arranged, for a caller that sees to that itself. */
+export function readArchitectureText(text: string, opts: ValidateOptions = {}): DiagramTemplate {
   // Validated here, not just downstream: on the zero-files path the result
   // goes straight to the host's onFileCreate, which is promised a validated
   // document.
   try {
     const raw = JSON.parse(text);
     if (Array.isArray(raw?.nodes) && raw.nodes[0] && "position" in raw.nodes[0]) {
-      return laidOut(validateTemplate(fromReactFlow(raw.nodes, raw.edges ?? [], opts), opts));
+      return validateTemplate(fromReactFlow(raw.nodes, raw.edges ?? [], opts), opts);
     }
   } catch {
     // Not plain JSON — parseLlmTemplate handles fences and better errors.
   }
-  return laidOut(parseLlmTemplate(text, opts));
+  return parseLlmTemplate(text, opts);
 }

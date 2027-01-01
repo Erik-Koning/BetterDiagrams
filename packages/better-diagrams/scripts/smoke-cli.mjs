@@ -45,6 +45,12 @@ if (help.status !== 0 || !help.stderr.includes("usage: better-diagrams")) {
   fail(`--help exited ${help.status}`, `${help.stdout}${help.stderr}`);
 }
 
+const { version } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
+const asked = spawnSync("npx", [...command, "--version"], { cwd: work, env, encoding: "utf8" });
+if (asked.status !== 0 || asked.stdout.trim() !== version) fail("--version should say which it is, and open nothing", asked.stdout + asked.stderr);
+const slip = spawnSync("npx", [...command, "--prot", "0"], { cwd: work, env, encoding: "utf8", timeout: 60_000 });
+if (slip.status !== 2 || !slip.stderr.includes("no flag --prot")) fail("a flag nobody knows should stop it", slip.stdout + slip.stderr);
+
 // 2. On a diagram, it prints the link that opens it.
 writeFileSync(
   join(work, "smoke.json"),
@@ -163,7 +169,7 @@ if (own.kind !== "hsm" || own.icon !== "hsm-mark") fail("bd-state fix should kee
 if (`${answer.kept?.kinds}|${answer.kept?.icons}` !== "hsm|hsm-mark" || answer.issues?.length !== 1 || answer.issues[0].code !== "missing-reference") fail("bd-state fix should list what it kept apart from what it lost", kept.stdout + kept.stderr);
 const once = readFileSync(theirs, "utf8");
 const twice = state("fix", theirs);
-if (readFileSync(theirs, "utf8") !== once || !twice.stdout.includes('Kept the kind "hsm"')) fail("bd-state fix should leave a sound file as it is, and still say what it kept", twice.stdout + twice.stderr);
+if (readFileSync(theirs, "utf8") !== once || !twice.stdout.includes('The kind "hsm" isn\'t known here: it is kept')) fail("bd-state fix should leave a sound file as it is, and still say what it kept", twice.stdout + twice.stderr);
 
 // For an agent with no editor: the prompt alone on stdout, and a check that changes nothing.
 const agent = (...args) => spawnSync("npx", [...command, ...args], { cwd: work, env, encoding: "utf8" });
@@ -189,6 +195,39 @@ writeFileSync(stray, JSON.stringify({ version: 1, nodes: [{ id: "a", label: "A",
 const checked = [agent("check", stray), agent("check", stray, "--json")];
 if (`${checked.map((run) => run.status)}` !== "0,0" || !checked[0].stdout.includes("no-cycles") || !checked[1].stdout.includes('"no-cycles"')) fail("better-diagrams check should say what the Checks find, and pass the file", checked.map((run) => run.stdout + run.stderr).join("\n"));
 
+// And puts right what they have one answer for, when it is told to.
+const count = (label) => JSON.stringify({ version: 1, nodes: [{ id: "a", label: "A", kind: "uml-class" }, { id: "b", label: "B", kind: "uml-class" }], edges: [{ id: "x", source: "a", target: "b", endLabel: label }] });
+writeFileSync(stray, count("5..2"));
+const mended = [agent("check", stray), agent("check", stray, "--fix"), agent("check", stray)];
+if (`${mended.map((run) => run.status)}` !== "0,0,0" || !mended[0].stdout.includes("Fix: make it 2..5") || !mended[1].stdout.includes("Fixed one thing") || mended[2].stdout.includes("uml-count") || JSON.parse(readFileSync(stray, "utf8")).edges[0].endLabel !== "2..5") fail("better-diagrams check --fix should make the change its checks offer", mended.map((run) => run.stdout + run.stderr).join("\n"));
+
+// A kind that is one letter off is put right too, and the file passes then.
+writeFileSync(stray, JSON.stringify({ version: 1, nodes: [{ id: "a", label: "A", kind: "databse" }], edges: [] }));
+const spelt = [agent("check", stray), agent("check", stray, "--fix"), agent("check", stray)];
+if (`${spelt.map((run) => run.status)}` !== "1,0,0" || JSON.parse(readFileSync(stray, "utf8")).nodes[0].kind !== "database") fail("better-diagrams check --fix should spell a kind right", spelt.map((run) => run.stdout + run.stderr).join("\n"));
+
+// Each command says how it is used itself, every way of it.
+for (const name of ["prompt", "check", "render", "compare", "build", "import", "export", "mcp"]) {
+  // The lines that say a way to run it. Under them, build's tells of its steps.
+  const usage = agent(name, "--help").stderr.split("\n").filter((line) => /^(usage:|      ) better-diagrams /.test(line));
+  if (!usage.length || !usage.every((line) => line.includes(`better-diagrams ${name} `))) fail(`better-diagrams ${name} --help should say how ${name} is used`, usage.join("\n"));
+}
+
+// A diagram built up by steps: the box goes into the line, or nothing is written and it says why.
+writeFileSync(stray, JSON.stringify({ version: 1, nodes: [{ id: "a", label: "A", kind: "service", x: 0, y: 0 }, { id: "b", label: "B", kind: "service", x: 300, y: 0 }], edges: [{ id: "x", source: "a", target: "b" }] }));
+const steps = (list) => writeFileSync(join(work, "steps.json"), JSON.stringify(list));
+steps([{ op: "insert_on_line", from: "a", to: "b", label: "Cache", newId: "c" }]);
+const built = agent("build", stray, "steps.json");
+const through = JSON.parse(readFileSync(stray, "utf8"));
+if (built.status !== 0 || `${through.nodes.map((n) => n.id).sort()}` !== "a,b,c" || through.edges.length !== 2 || !through.nodes.every((n) => typeof n.x === "number")) fail("better-diagrams build should set a box into a line", built.stdout + built.stderr);
+steps([{ op: "add_below", id: "a", label: "New" }, { op: "add_below", id: "nobody", label: "New" }]);
+const before = readFileSync(stray, "utf8");
+const unbuilt = agent("build", stray, "steps.json");
+if (unbuilt.status !== 1 || readFileSync(stray, "utf8") !== before || !unbuilt.stderr.includes('no box has the id "nobody"')) fail("better-diagrams build should write nothing when a step can't be done, and say which", unbuilt.stdout + unbuilt.stderr);
+
+const over = agent("export", "smoke.json", "--as", "mermaid", "--out", "smoke.json", "--force");
+if (over.status !== 2 || !readFileSync(join(work, "smoke.json"), "utf8").includes('"nodes"')) fail("better-diagrams export should never write over a diagram", over.stdout + over.stderr);
+
 // A picture: an SVG needs nothing, a PNG a browser. A machine with none is told what to install.
 const svg = agent("render", "smoke.json", "--out", "smoke.svg");
 if (svg.status !== 0 || !readFileSync(join(work, "smoke.svg"), "utf8").includes("Smoke")) fail("better-diagrams render should draw an SVG", svg.stdout + svg.stderr);
@@ -204,6 +243,8 @@ if (sheet.status !== 0 || !readFileSync(join(work, "sheet.svg"), "utf8").include
 const picked = agent("compare", "rough.json", "--rows", "rows.txt", "--pick", "a");
 const [first, second] = JSON.parse(readFileSync(rough, "utf8")).nodes;
 if (picked.status !== 0 || !(second.x + 170 <= first.x) || second.y !== first.y) fail("better-diagrams compare --pick should write the rows", `${JSON.stringify([first, second])}\n${picked.stderr}`);
+const untangled = layout("place", rough, "--rows", "rows.txt", "--untangle", "--out", join(work, "untangled.json"));
+if (untangled.status !== 0 || !untangled.stderr.includes("untangled")) fail("bd-layout place --rows --untangle failed", untangled.stdout + untangled.stderr);
 writeFileSync(join(work, "rows.txt"), "a\nb nobody\n");
 const misfit = layout("place", rough, "--rows", "rows.txt", "--write");
 if (misfit.status !== 2 || !misfit.stderr.includes("There's no box nobody")) fail("bd-layout place --rows should say what doesn't fit", misfit.stdout + misfit.stderr);
@@ -225,6 +266,25 @@ const mcp = spawnSync("npx", [...command, "mcp", "."], {
 const answers = Object.fromEntries(mcp.stdout.split("\n").filter(Boolean).map((line) => JSON.parse(line)).map((message) => [message.id, message.result]));
 if (mcp.status !== 0 || answers[1]?.serverInfo?.name !== "better-diagrams" || !answers[2]?.tools?.some((tool) => tool.name === "arrange_better_diagram") || !answers[3]?.content?.[0]?.text.includes("smoke.json") || !answers[4]?.supportedVersions?.length) {
   fail("better-diagrams mcp should answer initialize, tools/list, a call and server/discover", mcp.stdout.slice(0, 2000) + mcp.stderr);
+}
+
+// The same to a client that shows pages: the page is in the package, Edit serves the editor, and both end with the client.
+const chat = spawnSync("npx", [...command, "mcp", "."], {
+  cwd: work,
+  env,
+  encoding: "utf8",
+  maxBuffer: 2 ** 26,
+  timeout: 60_000,
+  input: lines([
+    { id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: { extensions: { "io.modelcontextprotocol/ui": { mimeTypes: ["text/html;profile=mcp-app"] } } } } },
+    { id: 2, method: "resources/read", params: { uri: "ui://better-diagrams/diagram.html" } },
+    { id: 3, method: "tools/call", params: { name: "show_better_diagram", arguments: { file: "smoke.json" } } },
+    { id: 4, method: "tools/call", params: { name: "open_better_diagram_editor", arguments: { file: "smoke.json" } } },
+  ]),
+});
+const paged = Object.fromEntries(chat.stdout.split("\n").filter(Boolean).map((line) => JSON.parse(line)).map((message) => [message.id, message.result]));
+if (chat.status !== 0 || !paged[2]?.contents?.[0]?.text.startsWith("<!DOCTYPE html>") || !paged[3]?._meta?.["better-diagrams/diagram"]?.diagram || !/^http:\/\/127\.0\.0\.1:\d+\/\?open=/.test(paged[4]?.structuredContent?.url)) {
+  fail("better-diagrams mcp should show a diagram where a chat shows pages, and serve the editor on it", chat.stdout.slice(-2000) + chat.stderr);
 }
 
 console.log(`smoke-cli: ok — ${link}`);

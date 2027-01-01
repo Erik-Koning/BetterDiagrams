@@ -209,6 +209,31 @@ describe("checks panel", () => {
   });
 });
 
+describe("fixes a notation has one answer for", () => {
+  it("makes a flow between two pools a message, and one Undo puts it back", async () => {
+    const user = userEvent.setup();
+    const changes: DiagramTemplate[] = [];
+    const step = (id: string, kind: string, parentId: string | null, x: number, y: number, w = 160, h = 80) => ({ id, label: id, kind, parentId, x, y, w, h });
+    const doc = validateTemplate({
+      version: 1,
+      nodes: [step("Shop", "group", null, 0, 0, 500, 200), step("Bank", "group", null, 0, 300, 500, 200), step("s", "bpmn-start", "Shop", 40, 80, 40, 40), step("Pay", "process", "Shop", 200, 60), step("Settle", "process", "Bank", 200, 60)],
+      edges: [{ id: "e1", source: "s", target: "Pay" }, { id: "e2", source: "Pay", target: "Settle" }],
+    });
+    mount(<ArchitectureStudio defaultValue={doc} onChange={(t) => changes.push(t)} />);
+    await user.click(screen.getByRole("button", { name: /^Checks/ }));
+    await user.click(screen.getByRole("menuitem", { name: /Show all/ }));
+    const panel = await screen.findByRole("region", { name: "Checks" });
+    const wrong = within(panel).getByRole("list", { name: "Flow in the wrong place" });
+    const fix = within(wrong).getByRole("button", { name: "Fix" });
+    expect(fix).toHaveAttribute("title", "Make it a message");
+    fireEvent.click(fix);
+    await waitFor(() => expect(changes.at(-1)?.edges[1]).toMatchObject({ id: "e2", relation: "bpmn-message", style: "dashed" }));
+    expect(await screen.findByText("Made it a message")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(changes.at(-1)!.edges[1]!.relation).toBeUndefined());
+  });
+});
+
 describe("impact panel", () => {
   it("shows what depends on a table, dims the rest, and lights the chain to a table under the pointer", async () => {
     const { container } = mount(<ArchitectureStudio defaultValue={MODEL} />);

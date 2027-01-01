@@ -1,0 +1,30 @@
+C4Deployment
+    title Library deployment
+    Deployment_Node(kiosk_node, "Kiosk", "Linux box") {
+        Container(kiosk_app, "Kiosk app", "Go", "Self-checkout UI")
+    }
+    Deployment_Node(lab, "Lab PC", "Windows") {
+        Deployment_Node(browser, "Browser", "Firefox") {
+            Container(web_ui, "Web app", "React", "Search UI")
+        }
+    }
+    Deployment_Node(dc, "Town data centre", "Ubuntu") {
+        Node(app_node, "app-01 x2", "Ubuntu 22.04") {
+            Container(api, "Loan API", "Node", "Loan endpoints")
+        }
+        Node_L(db_node, "db-01", "Ubuntu 22.04") {
+            ContainerDb(db, "Database", "PostgreSQL", "Loans")
+        }
+        Node_R(queue_node, "mq-01", "Ubuntu 22.04") {
+            ContainerQueue(mq, "Queue", "RabbitMQ", "Jobs")
+        }
+    }
+    Rel(kiosk_app, api, "Calls", "JSON/HTTPS")
+    Rel_U(web_ui, api, "Sends to")
+    Rel_D(api, db, "Reads and writes", "JDBC")
+    Rel_L(api, mq, "Enqueues")
+    Rel_R(db, mq, "Replicates")
+    UpdateElementStyle(api, $bgColor="#0b5", $fontColor="white")
+    UpdateRelStyle(api, db, "red", "blue", "-40", "60")
+    UpdateRelStyle(kiosk_app, api, $offsetY="-40")
+    UpdateLayoutConfig($c4ShapeInRow="2", $c4BoundaryInRow="2")

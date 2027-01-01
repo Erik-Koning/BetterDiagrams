@@ -1,5 +1,7 @@
+import { cardKindOf } from "./open-frames";
 import { describe, expect, it } from "vitest";
 import { blockedTasks, isTaskLink, taskAssignees, type TaskDocument } from "./tasks";
+import { criticalPath } from "./schedule";
 
 const task = (id: string, extra: Partial<TaskDocument["nodes"][number]> = {}) => ({ id, kind: "task", label: id.toUpperCase(), ...extra });
 const link = (source: string, target: string, extra: Partial<TaskDocument["edges"][number]> = {}) => ({ source, target, ...extra });
@@ -75,7 +77,6 @@ describe("taskAssignees", () => {
 });
 
 import {
-  criticalPath,
   overdueWork,
   planProgress,
   readyTasks,
@@ -192,7 +193,7 @@ describe("criticalPath", () => {
         { id: "qa-l", source: "qa", target: "launch" },
       ],
     };
-    expect(criticalPath(doc)).toEqual({ nodes: ["api", "qa", "launch"], edges: ["api-qa", "qa-l"], weight: 10 });
+    expect(criticalPath(doc)).toEqual({ nodes: ["api", "qa", "launch"], edges: ["api-qa", "qa-l"], weight: 10, by: "points" });
   });
 
   it("is null when nothing is left to do", () => {
@@ -229,9 +230,11 @@ describe("readsAsPlan", () => {
   it("counts frames, text and bare points neither way — a plan in phase frames is still a plan", () => {
     expect(readsAsPlan(doc("group", "group", "text", "point", "task"))).toBe(true);
     expect(readsAsPlan(doc("group", "text", "point"))).toBe(false);
-    // Every container and annotation kind the schema defines is neutral.
+    // Every container and annotation kind the schema defines is neutral, but
+    // an element drawn open is that element, and counts as it does closed.
     for (const kind of [...CONTAINER_KINDS, ...ANNOTATION_KINDS]) {
-      expect(readsAsPlan(doc("task", "service", kind))).toBe(true);
+      const card = cardKindOf(kind);
+      expect(readsAsPlan(doc("task", "service", kind))).toBe(card ? readsAsPlan(doc("task", "service", card)) : true);
     }
   });
 });

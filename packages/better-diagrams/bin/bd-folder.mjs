@@ -21,6 +21,12 @@ const USAGE = [
   "  bd-folder check <dir>",
 ].join("\n");
 
+// A reader that has seen enough, as `head` has, closes the pipe: that is no failure.
+process.stdout.on("error", (error) => {
+  if (error.code !== "EPIPE") throw error;
+  process.exit();
+});
+
 /** Asked for: the usage, and a clean exit. */
 const help = () => {
   console.log(USAGE);
@@ -91,7 +97,7 @@ if (!contract || !node) {
   console.error("bd-folder: the package is not built — run `npm run build` in packages/better-diagrams first.");
   process.exit(2);
 }
-const { importFolder, exportFolder, buildFolderTree, SIDECAR_DIR } = contract;
+const { importFolder, exportFolder, buildFolderTree, OVERRIDES_FILE, SIDECAR_DIR } = contract;
 const { readFolderToFileMap, writeFileMap } = node;
 
 async function importDir(dir, opts = {}) {
@@ -151,6 +157,8 @@ if (command === "import") {
     if (!path.startsWith(`${SIDECAR_DIR}/`)) continue;
     const existing = files.get(path);
     if (existing === undefined) {
+      // A full export has no file of what was changed by hand where nothing was.
+      if (path === OVERRIDES_FILE && Object.keys(JSON.parse(content)).every((key) => key === "version" || key === "format")) continue;
       console.error(`  missing: ${path}`);
       drift++;
     } else if (existing !== content) {

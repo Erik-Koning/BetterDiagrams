@@ -1,5 +1,83 @@
 # Changelog
 
+## 0.11.0 — 2026-12-31
+
+- **Export → Boundary maps (.xlsx)**, under **Data & specification**: an Excel sheet with a titled section for each
+  box or group that has a boundary map, and its sources, APIs and technology as rows. Agents can write it too, and so
+  can **Export Diagram…**. A diagram with no boundary map gets a notice that says so.
+- **A large diagram is arranged in the background**, with a small diagram sorting itself out over the canvas until it is
+  done. The tab no longer stands still meanwhile, and Stop or Esc leaves everything as it was.
+- **A diagram shown in the chat opens here.** With the `better-diagrams mcp` server added to VS Code, the agent can
+  show a diagram in the chat itself. Its **Edit** button opens the file in a tab of this extension, and the chat
+  follows what you save.
+- **A diagram drawn with another app's own kinds is kept whole.** Editing one here used to turn those boxes into
+  plain services in the file. They are now drawn as plain cards or frames under their own names, and Checks lists
+  them, with a fix for a misspelt one.
+- **BPMN 2.0.** Tasks by who does them, every kind of event, event-based gateways, data, annotations and message
+  flows, under **Diagram methods** in the node picker, and `methods: ["bpmn"]` for agents. Drag an event onto a
+  task's edge, or right-click the task, for what happens when it runs late or fails.
+- **Elements drawn open.** A UML node, a SysML block, a BPMN subprocess or an ArchiMate process can be drawn
+  round its parts, in its own outline: right-click it for **Open in place**, or press O, and again to close it.
+  `#betterDiagramsBuild` does the same for agents.
+- **Ports and junctions** for UML, SysML and ArchiMate. Right-click a component or a block to put a port on its edge.
+- **Charts.** A quadrant, a Wardley map, a customer journey and a service blueprint, under Insert. A box stands where
+  its value says: drag it to change the value, or type the value to move it. `#betterDiagramsBuild` can add one, put
+  boxes on it and change its columns and rows.
+- **Mind maps and fishbones**, under Insert, or paste an indented list on an empty canvas. Type to grow one: Tab for a
+  topic under, Enter for the next, `/` to fold; drag a topic to move its branch. `#betterDiagramsBuild` can add one and
+  change it.
+- **Organisation charts**, under Insert, from a pasted list, or from a CSV of people: right-click it for **Import
+  Diagram…**. Tab for somebody who reports to the picked person, Enter for a colleague; type `Ana Ruiz, Head of
+  Operations`; drag somebody, with their team, to another manager. `#betterDiagramsBuild` can add one and change it.
+- **Use case diagrams are arranged as such**: actors at the left, whoever the system calls on at the right.
+- **Sequence diagrams have participants made and ended on the way, and references to other sequences.** Right-click a
+  message for **Make** or **End … here**, or press R for a reference; its ↗ opens the diagram it names. Pick several
+  messages to set their style or technology together.
+- **PlantUML goes out and comes in as what it is**: classes, tables, states, use cases, components, mind maps and work
+  breakdowns, not only C4 and sequences.
+- **Plans that say when they end, and why they are late.** Percent complete, a baseline, lag and all four kinds of
+  dependency; the critical path goes by dates; drag a bar's edge to change its dates, and move later work along in one
+  step. Export a roadmap as a Mermaid Gantt chart. `#betterDiagramsBuild` can set the baseline and move work along, and
+  `#betterDiagramsUpdateState` reports progress.
+- **Too much for one view.** A level that can't be read whole says so once when it is opened, and offers to fold its
+  busiest group until it can. `#betterDiagramsValidate` tells an agent, which folds nothing unasked.
+- **The editor wears VS Code's own colours**: its panels, text, borders and accent, in any theme, high contrast too, and
+  changes with it. Pictures you export stay plain light or dark. Pin the plain look with **Light** or **Dark**.
+- **A crowded level can be read.** Inside a box seen **Compact**, more than a dozen neighbours on a side stand two abreast,
+  and past two dozen the rest fold into *and 13 more*, which opens when it is pressed.
+- **Checks that know the notation**: flow charts, state machines, BPMN, UML, ArchiMate, SysML, data flow diagrams, mind
+  maps and plans, and sequence diagrams, which had none. Many come with a **Fix**. `#betterDiagramsValidate` says which,
+  and `#betterDiagramsBuild` makes them with `fix_checks`.
+- **Import Diagram… and Export Diagram…**, in the palette and on a file in the Explorer. In: Mermaid, PlantUML, BPMN 2.0,
+  DBML, Prisma, SQL, dbt, a task list, or a Markdown page with several. Out: Mermaid, BPMN 2.0, SQL, DBML, PlantUML,
+  PowerPoint and more, without opening the diagram. Paste any of them on the canvas too. Agents have
+  `#betterDiagramsImport` and `#betterDiagramsExport`.
+- **Classes and requirements show all they hold**: long operations, a rule under the attributes, and a requirement's whole
+  text. UML's lines print their multiplicities, with no crow's feet.
+- **More cloud kinds** for AWS, Azure and Google Cloud, and networks, subnets and clusters drawn round what runs in them.
+- **Arrange → Ask the AI…**, where VS Code has a language model: it reads the names and says what should stand where,
+  and you pick between that and Best fit, both drawn. `#betterDiagramsArrange` takes `untangle` with an agent's `rows`.
+- **Threats on boxes and lines**: pick one to add what could go wrong, how bad it is and what was decided. Each wears a
+  mark with how many are open, here and in every export; **View → Threats** lists them all.
+- **ArchiMate models**: **Import Diagram…** opens a model's exchange file (`.xml`, as Archi exports it), a diagram for each
+  view, and **Export** writes one.
+- **Hotspots**: a box with no number of its own shows its parts' total. **From a CSV…** puts a table's numbers on the
+  boxes, and so does **Import Diagram…** on a `.csv` of numbers, which asks for which diagram; both say what matched
+  nothing first. **Shade the diagram** colours every box by the number. `#betterDiagramsImport` takes `into`.
+- **Column lineage in pictures**: **View → Show lineage** draws a line from each column to the one made from it, on
+  the canvas and in every export.
+- **Best fit sets out a system of groups in rows**, from what comes in down to what is kept, with far fewer lines
+  crossing. Swimlanes stay even and steps in their lane whatever arranges them.
+- **Fixed:** double-clicking a box could type into the inspector that opened under the pointer.
+- **Fixed:** ⌘S while a box is being named saves the name too. The file was saved without it.
+- **Fixed:** F2 or Delete pressed the instant after adding a box went to what was picked before it.
+- **Fixed:** the legend opens where no box is under it.
+- **Fixed:** in the marketing look a table's rows were half a row off the lines that meet them.
+- **Fixed:** PowerPoint reported some exported decks as damaged and lost the slide.
+- **Fixed:** in a PowerPoint deck a long name or description wrapped over the dates or rows under it, and a line's hollow
+  triangle or diamond came out filled, which says something else.
+- **Fixed:** the second line of a requirement's or a table's name was drawn across its first row.
+
 ## 0.10.0 — 2026-12-29
 
 - **Agents can look at a diagram.** `#betterDiagramsRender` gives the agent a picture of a file, and

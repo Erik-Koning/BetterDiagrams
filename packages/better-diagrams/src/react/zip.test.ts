@@ -3,8 +3,9 @@
  * CRC vector, header signatures at the recorded offsets, and byte-identical
  * output across builds.
  */
+import { deflateRawSync, inflateRawSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
-import { buildZip, crc32, type ZipEntry } from "./zip";
+import { buildZip, crc32, zipBytes, type ZipEntry } from "./zip";
 
 const bytes = (text: string) => new TextEncoder().encode(text);
 
@@ -91,5 +92,20 @@ describe("buildZip", () => {
     const one = await blobBytes(buildZip(entries));
     const two = await blobBytes(buildZip(entries));
     expect(one).toEqual(two);
+  });
+});
+
+describe("zipBytes with a deflate of the caller's", () => {
+  it("says so in both headers, with the sizes before and after", () => {
+    const text = bytes("the same again, ".repeat(200));
+    const zip = zipBytes([{ name: "a.txt", data: text }], (data) => deflateRawSync(data));
+    const central = u32(zip, zip.length - 22 + 16);
+    expect([u16(zip, 8), u16(zip, central + 10)]).toEqual([8, 8]);
+    const packed = u32(zip, 18);
+    expect(packed).toBeLessThan(text.length / 10);
+    expect([u32(zip, 22), u32(zip, central + 20), u32(zip, central + 24)]).toEqual([text.length, packed, text.length]);
+    expect(u32(zip, 14)).toBe(crc32(text));
+    const start = 30 + "a.txt".length;
+    expect(new Uint8Array(inflateRawSync(zip.subarray(start, start + packed)))).toEqual(text);
   });
 });

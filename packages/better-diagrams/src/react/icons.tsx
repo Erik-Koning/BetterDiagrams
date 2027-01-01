@@ -334,6 +334,26 @@ export const BUILTIN_ICON_PATHS: Record<string, IconPaths> = {
   webhook: ["M15.5 4.5a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0z", "M14 6v9a5 5 0 0 1-10 0v-3", "M1.5 14.5L4 12l2.5 2.5"],
   // A plugin, an integration, a tool an agent is given: the piece that fits.
   puzzle: ["M4 6h4.5a2.5 2.5 0 1 1 5 0H18v4.5a2.5 2.5 0 1 1 0 5V20H4z"],
+  // What an event is, as a process model marks it. Closed outlines, so that
+  // each can also be filled in, for an event that sends (`solidIcon`).
+  error: ["M4.5 20L9 4.5l5 8.5 5.5-9L15 19.5 10 11.5z"],
+  signal: ["M12 3.5L21 19.5H3z"],
+  escalation: ["M12 3l6.5 18L12 14.5 5.5 21z"],
+  compensation: ["M12 5L3 12l9 7z", "M21 5l-9 7 9 7z"],
+  condition: ["M5 3h14v18H5z", "M8 7.5h8", "M8 12h8", "M8 16.5h8"],
+  cancel: ["M6 3.5l6 6 6-6L20.5 6l-6 6 6 6-2.5 2.5-6-6-6 6L3.5 18l6-6-6-6z"],
+  "arrow-right": ["M3 9h10V4l8.5 8L13 20v-5H3z"],
+  multiple: ["M12 3l9 6.6-3.4 10.9H6.4L3 9.6z"],
+  // Who or what does a task: a hand for work done without software, a paper
+  // plane for sending, a ruled table for a decision made by rules.
+  hand: [
+    "M7 12V6.2a1.6 1.6 0 0 1 3.2 0V11",
+    "M10.2 10.5V4.1a1.6 1.6 0 0 1 3.2 0v6.4",
+    "M13.4 10.8V5.4a1.6 1.6 0 0 1 3.2 0V12",
+    "M16.6 12V8.4a1.5 1.5 0 0 1 3 0v6.1c0 4.1-2.7 7-6.6 7-3 0-4.6-1.2-6.2-3.7l-3-4.7c-1-1.7 1.2-3.2 2.5-1.7L7 12",
+  ],
+  send: ["M3 11.5L21 3l-6.5 18-3.6-7.4z", "M21 3L10.9 13.6"],
+  rules: ["M3 4h18v16H3z", "M3 9h18", "M3 14.5h18", "M9 9v11"],
   // A pipeline or an orchestration: one step handing on to the next.
   workflow: ["M3 4h6v5H3z", "M15 15h6v5h-6z", "M9 6.5h7a2 2 0 0 1 2 2v6", "M15.5 12L18 14.5l2.5-2.5"],
 };
@@ -348,13 +368,15 @@ export interface SvgIconProps {
   image?: string;
   size?: number;
   color?: string;
+  /** Filled in with `color`, its lines drawn in this colour: the one behind it. */
+  solid?: string;
   /** The stroke's weight on the 24×24 grid. 1.8, the weight of an icon in a card. */
   strokeWidth?: number;
   style?: CSSProperties;
   className?: string;
 }
 
-export function SvgIcon({ paths, image, size = 22, color = "currentColor", strokeWidth = 1.8, style, className }: SvgIconProps) {
+export function SvgIcon({ paths, image, size = 22, color = "currentColor", strokeWidth = 1.8, solid, style, className }: SvgIconProps) {
   if (image) {
     return (
       <img
@@ -375,9 +397,9 @@ export function SvgIcon({ paths, image, size = 22, color = "currentColor", strok
       width={size}
       height={size}
       viewBox="0 0 24 24"
-      fill="none"
-      stroke={color}
-      strokeWidth={strokeWidth}
+      fill={solid ? color : "none"}
+      stroke={solid ?? color}
+      strokeWidth={solid ? 1.4 : strokeWidth}
       strokeLinecap="round"
       strokeLinejoin="round"
       style={{ flexShrink: 0, ...style }}

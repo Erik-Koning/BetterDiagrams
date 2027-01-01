@@ -1,0 +1,35 @@
+---
+title: Every form of an ER diagram
+---
+erDiagram
+    direction LR
+    CUSTOMER ||--o{ ORDER : places
+    ORDER ||--|{ LINE-ITEM : contains
+    CUSTOMER }|..|{ ADDRESS : "is sent to"
+    CUSTOMER |o--o| CARD : has
+    CAR 1 to zero or more DRIVER : allows
+    PERSON many(0) optionally to 0+ DRIVER : is
+    CUSTOMER {
+        string name PK "What they are called"
+        string custNumber UK
+        string sector
+    }
+    ORDER {
+        int orderNumber PK
+        string customer FK
+        string deliveryAddress "required"
+        string(99) note
+        string[] parts
+    }
+    p[Person] {
+        string firstName PK, FK "The first one"
+    }
+    a["Customer Account"] {
+        string email
+    }
+    p ||--o| a : has
+    "Two words" ||--|| p : knows
+    ALONE
+    classDef money fill:#efe
+    class CARD,ORDER money
+    CAR:::money

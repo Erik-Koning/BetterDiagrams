@@ -1,0 +1,10 @@
+wardley-beta
+    title Tea
+    anchor Public [0.95, 0.60]
+    component "Cup of tea" [0.79, 0.61]
+    component Kettle [0.43, 0.35]
+    component Power [0.10, 0.70]
+    evolve Kettle 0.62
+    Public -> "Cup of tea"
+    "Cup of tea" -> Kettle; boils
+    Kettle -> Power

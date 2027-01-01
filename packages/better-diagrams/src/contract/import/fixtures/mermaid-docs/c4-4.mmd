@@ -1,0 +1,14 @@
+C4Dynamic
+    title Checkout sequence
+    ContainerDb(db, "Loan store", "SQL", "Loan rows")
+    Container(web, "Web app", "React", "Browser UI")
+    Container_Boundary(b, "Loan service") {
+        Component(ctrl, "Loan controller", "Express router", "Handles requests")
+        Component(auth, "Auth check", "Middleware", "Verifies card")
+    }
+    RelIndex(1, web, ctrl, "Submits loan")
+    RelIndex(2, ctrl, auth, "Checks card")
+    RelIndex(3, auth, db, "select * from cards")
+    RelIndex(4, ctrl, web, "Returns receipt", $link="https://example.com/receipt")
+    UpdateRelStyle(web, ctrl, $textColor="red", $offsetY="-40")
+    UpdateRelStyle(ctrl, auth, $textColor="red", $offsetX="-40", $offsetY="60")

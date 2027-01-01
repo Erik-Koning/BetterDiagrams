@@ -3,7 +3,7 @@
  * the rule-table override behaviour the registry relies on.
  */
 import { describe, expect, it } from "vitest";
-import { BUILTIN_LINT_RULES, lintTemplate } from "./lint";
+import { BUILTIN_LINT_RULES, unknownWordRule, lintTemplate } from "./lint";
 import type { DiagramTemplate } from "./schema";
 
 const node = (over: Record<string, unknown> = {}) =>
@@ -247,5 +247,19 @@ describe("tasks", () => {
     expect(byRule(findings, "missing-owner")).toHaveLength(0);
     expect(byRule(findings, "no-orphans").map((f) => f.nodeIds)).toEqual([["svc"]]);
     expect(byRule(findings, "no-cycles")).toHaveLength(0);
+  });
+});
+
+describe("unknown words", () => {
+  it("are listed once a word, with a fix when one is a letter away from a known word", () => {
+    const t = doc([node({ id: "a", kind: "databse" }), node({ id: "b", kind: "databse" }), node({ id: "c", kind: "robot-arm" }), node({ id: "d", icon: "gripper" })]);
+    const found = byRule(lintTemplate(t), "unknown-word");
+    expect(found.map((f) => [f.severity, f.nodeIds])).toEqual([
+      ["warning", ["a", "b"]],
+      ["info", ["c"]],
+      ["info", ["d"]],
+    ]);
+    expect(found[0]!.fix).toEqual({ kind: "respell", label: 'Change "databse" to "database" on 2 boxes', key: "kind", from: "databse", to: "database" });
+    expect(byRule(lintTemplate(t, { "unknown-word": unknownWordRule({ knownKinds: ["robot-arm"], knownIcons: ["gripper"] }) }), "unknown-word")).toHaveLength(1);
   });
 });

@@ -6,11 +6,17 @@
  *
  * Pure: a host's tools wrap it, and do the reading and writing.
  */
+import { hotspotHeadline, hotspotView } from "../contract/hotspots";
+import { placedNowhere } from "../contract/trees";
 import { parseLlmJsonReport } from "../contract/json-repair";
 import { LAYOUT_RULES, type LayoutReport, type LayoutRuleId } from "../contract/layout-lint";
+import { leftOutByLevel } from "../contract/left-out";
 import { lintTemplate } from "../contract/lint";
+import { lintSequence } from "../contract/sequence-lint";
 import type { DiagramTemplate } from "../contract/schema";
 import type { SequenceTemplate } from "../contract/sequence";
+import { messageCount } from "../contract/sequence-rows";
+import { moveLaterWork, planLine } from "../contract/schedule";
 import { applyStatePatchToText } from "../contract/state-patch";
 import { keepUnplaced } from "../contract/validation-report";
 import { ownVocabulary, type OwnVocabulary } from "../contract/schema";
@@ -18,7 +24,7 @@ import { plainJson } from "../disk/format";
 import { isDiagram } from "../disk/store";
 import { resolveRegistry } from "../react/registry";
 import { day, standingOf, type DiagramHistory, type DiagramStanding } from "./history";
-import { count, errorsIn, listed, measure, type AgentHost } from "./host";
+import { containerKinds, count, errorsIn, listed, measure, type AgentHost } from "./host";
 
 /**
  * Below this layout score a picture wants arranging, as it does with any
@@ -27,6 +33,8 @@ import { count, errorsIn, listed, measure, type AgentHost } from "./host";
  */
 export const MESSY_SCORE = 80;
 
+/** A fix that is a choice, not something put right (`LintEdit.choice`). */
+const isChoice = (fix: object) => (fix as { choice?: boolean }).choice === true;
 const isMessy = (report: LayoutReport) => report.score < MESSY_SCORE || errorsIn(report).length > 0;
 
 /**
@@ -48,7 +56,7 @@ export function unplacedIds(doc: DiagramTemplate, raw: unknown): string[] {
 export function placementOf(doc: DiagramTemplate, raw: unknown): { unplaced: string[]; none: boolean } {
   const boxes = doc.nodes.filter((n) => !n.outside);
   const unplaced = unplacedIds(doc, raw);
-  const none = boxes.length > 0 && (unplaced.length >= boxes.length || (boxes.length > 1 && boxes.every((n) => n.x === 0 && n.y === 0)));
+  const none = boxes.length > 0 && (unplaced.length >= boxes.length || placedNowhere({ nodes: boxes, edges: doc.edges }));
   return { unplaced, none };
 }
 
@@ -99,6 +107,19 @@ function arrangeAdvice(host: AgentHost, standing: DiagramStanding, { messy, unpl
     return `Next: it has been arranged once already, so keep that arrangement: ${keep} Arrange all of it again only if the person asks.`;
   }
   return `Next: keep the person's arrangement: ${keep} Arrange all of it only if the person asks; ${host.says.confirm}.`;
+}
+
+/** When a plan with dates ends, against what, and why: undefined for any other diagram. */
+export function planWords(doc: DiagramTemplate): string | undefined {
+  const line = planLine(doc);
+  return line && `Plan: ${line}${moveLaterWork(doc).moved.length ? " build_better_diagram's move_along gives them the first that work." : ""}`;
+}
+
+/** Where a diagram whose elements have been given numbers says to start; undefined for one with none, and for a plan's points, which say how much there is to do and not what is wrong. */
+export function startWords(host: AgentHost, doc: DiagramTemplate, number?: string): string | undefined {
+  const view = hotspotView(doc, { ...resolveRegistry(host.registry), number });
+  const said = view.number.counted || view.number.id === "storyPoints" ? null : hotspotHeadline(view);
+  return said === null ? undefined : `Hotspots: ${said}`;
 }
 
 /** The layout part of a check: how the picture measures, what has no position, how new it is, and what to arrange. */
@@ -157,18 +178,15 @@ export function checkDiagram(host: AgentHost, name: string, text: string, histor
   const lines: string[] = [];
   if (kind === "sequence") {
     const seq = doc as SequenceTemplate;
-    lines.push(`${name}: a sequence diagram, ${count(seq.participants.length, "participant")} and ${count(seq.messages.length, "message")}.`);
+    lines.push(`${name}: a sequence diagram, ${count(seq.participants.length, "participant")} and ${count(messageCount(seq), "message")}.`);
   } else {
     const arch = doc as DiagramTemplate;
     const zones = arch.zones?.length ? `, ${count(arch.zones.length, "zone")}` : "";
     lines.push(`${name}: an architecture diagram, ${count(arch.nodes.length, "node")}, ${count(arch.edges.length, "edge")}${zones}.`);
   }
   const loss = host.lossOf(kind, raw, own?.options);
-  // Not among the losses: the tools that write the file keep them, so there may be nothing to fix.
-  const unknown = [
-    own?.kinds.length ? `The editor doesn't know the ${own.kinds.length === 1 ? "kind" : "kinds"} ${listed(own.kinds)}: it draws a plain service, and saves one if the diagram is edited there.` : "",
-    own?.icons.length ? `The editor doesn't know the ${own.icons.length === 1 ? "icon" : "icons"} ${listed(own.icons)}: it draws none, and drops it if the diagram is edited there.` : "",
-  ].filter(Boolean);
+  // Not among the losses: the editor and the tools that write the file keep them, so there may be nothing to fix.
+  const unknown = own ? own.notes : [];
   if (loss.length) {
     lines.push("", `The editor would repair or drop ${count(loss.length, "thing")} as it opens it. Fix them in the file:`);
     for (const line of loss) lines.push(`- ${line}`);
@@ -176,17 +194,25 @@ export function checkDiagram(host: AgentHost, name: string, text: string, histor
     lines.push("", "The editor reads it exactly as written: nothing is repaired or dropped.");
   }
   if (unknown.length) lines.push("", ...unknown, "Correct it if it's a typo; leave it if another app of the person's adds it.");
-  if (kind === "architecture") {
-    const findings = lintTemplate(doc as DiagramTemplate, resolveRegistry(host.registry).lintRules);
-    if (findings.length) {
-      lines.push("", `Checks, as the editor's Checks menu lists them (fix errors; warnings may be deliberate):`);
-      for (const finding of findings) {
-        const ids = [...(finding.nodeIds ?? []), ...(finding.edgeIds ?? [])];
-        lines.push(`- ${finding.severity} ${finding.rule}: ${finding.message}${ids.length ? ` (${ids.join(", ")})` : ""}`);
-      }
-    } else {
-      lines.push("", "Checks: none.");
+  const findings = kind === "sequence" ? lintSequence(doc as SequenceTemplate) : lintTemplate(doc as DiagramTemplate, resolveRegistry(host.registry).lintRules);
+  if (findings.length) {
+    lines.push("", `Checks, as the editor's Checks menu lists them (fix errors; warnings may be deliberate):`);
+    for (const finding of findings) {
+      const ids = [...(finding.nodeIds ?? []), ...(finding.edgeIds ?? [])];
+      lines.push(`- ${finding.severity} ${finding.rule}: ${finding.message}${ids.length ? ` (${ids.join(", ")})` : ""}${finding.fix ? ` ${isChoice(finding.fix) ? "Could" : "Fix"}: ${finding.fix.label.charAt(0).toLowerCase()}${finding.fix.label.slice(1)}.` : ""}`);
     }
+    if (findings.some((f) => f.fix && !isChoice(f.fix))) lines.push('build_better_diagram\'s {"op":"fix_checks"} makes each change that follows "Fix:", or with "rule" only that rule\'s.');
+    if (findings.some((f) => f.fix && isChoice(f.fix))) lines.push('What follows "Could:" changes only what is seen, not what the diagram says. Offer it to the person, and with their yes give fix_checks that "rule".');
+  } else {
+    lines.push("", "Checks: none.");
+  }
+  if (kind === "architecture") {
+    const inside = leftOutByLevel(doc as DiagramTemplate, containerKinds(host, own));
+    if (inside.length) lines.push("", ...inside);
+    const plan = planWords(doc as DiagramTemplate);
+    if (plan) lines.push("", plan);
+    const start = startWords(host, doc as DiagramTemplate);
+    if (start) lines.push("", start);
     lines.push(...layoutLines(host, doc as DiagramTemplate, raw, history, own));
   }
   return lines.join("\n");

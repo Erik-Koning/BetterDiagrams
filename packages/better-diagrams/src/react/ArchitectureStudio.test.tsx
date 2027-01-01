@@ -209,6 +209,27 @@ describe("ArchitectureStudio", () => {
     expect(within(menu).queryByText("PDF document")).not.toBeInTheDocument();
   });
 
+  it("lists what specifies the document in a section of its own, after a host's formats", async () => {
+    const user = userEvent.setup();
+    mount(<ArchitectureStudio defaultValue={EXAMPLE_TEMPLATE} registry={{ exporters: { terraform: { label: "Terraform", run: () => undefined } } }} />);
+    await user.click(screen.getByRole("button", { name: "Export" }));
+    const labels = [...screen.getByRole("menu").querySelectorAll(".as-menu__label, .as-menu__caption")].map((el) => el.textContent);
+    expect(labels.slice(labels.indexOf("Terraform"))).toEqual(["Terraform", "Data & specification", "Boundary maps (.xlsx)"]);
+  });
+
+  it("says there is no boundary map to export, and makes no file", async () => {
+    const user = userEvent.setup();
+    const url = vi.spyOn(URL, "createObjectURL");
+    const flat: DiagramTemplate = { ...EXAMPLE_TEMPLATE, nodes: EXAMPLE_TEMPLATE.nodes.map((n) => ({ ...n, parentId: null })) };
+    mount(<ArchitectureStudio defaultValue={flat} />);
+    await user.click(screen.getByRole("button", { name: "Export" }));
+    await user.click(within(screen.getByRole("menu")).getByText("Boundary maps (.xlsx)"));
+    expect(await screen.findByText(/no boundary maps, so there is nothing to export/)).toBeInTheDocument();
+    expect(screen.queryByText(/Export failed/)).not.toBeInTheDocument();
+    expect(url).not.toHaveBeenCalled();
+    url.mockRestore();
+  });
+
   it("runs a custom exporter with the live template", async () => {
     const user = userEvent.setup();
     const run = vi.fn().mockReturnValue(undefined);
@@ -1172,6 +1193,8 @@ describe("ArchitectureStudio", () => {
     const expanded = seen.at(-1)!;
     expect(expanded.nodes).toHaveLength(EXAMPLE_TEMPLATE.nodes.length);
     expect(expanded.edges).toHaveLength(EXAMPLE_TEMPLATE.edges.length);
+    // The frame comes back at its own size round its contents, not at the chip's.
+    expect(expanded.nodes.find((n) => n.id === "vpc")).toMatchObject({ w: vpcBox.w, h: vpcBox.h });
   });
 
   it("folds every group from settings.groupContents and offers the toolbar toggle", async () => {
@@ -3196,7 +3219,7 @@ describe("ArchitectureStudio", () => {
     const browserPicker = vi.spyOn(container.querySelector('input[type="file"][accept*=".sql"]') as HTMLInputElement, "click");
     await user.click(screen.getByRole("button", { name: "Import" }));
     expect(screen.getByRole("menuitem", { name: /^Open file…/ })).toHaveTextContent(
-      "A diagram .json is linked, so edits save to it. A .sql schema, dbt manifest or tracker CSV opens here",
+      "A diagram .json is linked, so edits save to it. Mermaid, PlantUML, BPMN, DBML, Prisma, SQL, dbt, a CSV of tasks or of people, or a Markdown page opens here",
     );
     // The host linked a diagram (or the person cancelled): nothing is read in.
     await user.click(screen.getByRole("menuitem", { name: /^Open file…/ }));

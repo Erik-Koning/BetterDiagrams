@@ -1,0 +1,21 @@
+@startuml
+package "Web" {
+  [Shop front] as front
+  HTTP - [Shop front]
+}
+node "Server room" as room <<rack>> {
+  [Order service] <<Java>> as orders
+  database "Orders" as db {
+    [Tables]
+  }
+  queue Jobs
+}
+cloud "Bank" as bank
+() "Payments API" as pay
+artifact shop.jar
+front ..> orders : use
+orders --> db : SQL
+orders --> Jobs
+pay - bank
+shop.jar ..> room : <<deploy>>
+@enduml

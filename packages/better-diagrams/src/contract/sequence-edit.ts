@@ -2,11 +2,13 @@
  * sequence-edit.ts — the sequence editor's document edits that are more than
  * a field patch: a message put in at a moment in time, an arrow's end moved
  * to another lifeline, a run of messages nudged up or down, a frame put
- * around some. Pure, like `moveMessage` and `removeMessages` beside them in
+ * around some, a participant made or ended by one. Pure, like `moveMessage` and `removeMessages` beside them in
  * sequence.ts; each answers the document it was given when there is nothing
  * to do, so a caller can tell "no change" by identity.
  */
 import {
+  endsParticipant,
+  makesParticipant,
   moveMessage,
   validateSequence,
   type FragmentKind,
@@ -170,4 +172,44 @@ export function wrapMessages(
     ],
   });
   return { template, fragmentId };
+}
+
+/** The messages that could make a participant, or end it, in order: what an editor offers to choose from. */
+export function lifeChoices(t: SequenceTemplate, participant: string): { makes: SeqMessage[]; ends: SeqMessage[] } {
+  const made = t.participants.find((p) => p.id === participant)?.from;
+  const at = made === undefined ? -1 : t.messages.findIndex((m) => m.id === made);
+  return {
+    makes: t.messages.filter((m) => makesParticipant(m, participant)),
+    ends: t.messages.filter((m, i) => i > at && endsParticipant(m, participant)),
+  };
+}
+
+/**
+ * Have a participant made by a message (`from`) or ended by one (`to`), or,
+ * with `null`, there from the start or to the end. A message that can't do it,
+ * or that does already, changes nothing.
+ */
+export function setLife(t: SequenceTemplate, participant: string, end: "from" | "to", message: string | null): SequenceTemplate {
+  const p = t.participants.find((x) => x.id === participant);
+  if (!p || (p[end] ?? null) === message) return t;
+  const next = validateSequence({
+    ...t,
+    participants: t.participants.map((x) => {
+      if (x.id !== participant) return x;
+      const { [end]: _was, ...rest } = x;
+      return message === null ? rest : { ...rest, [end]: message };
+    }),
+  });
+  return message !== null && next.participants.find((x) => x.id === participant)?.[end] !== message ? t : next;
+}
+
+/**
+ * Turn a message into a reference to another sequence, over the participants it
+ * ran between, or a reference into a message. What only the one has, its
+ * technology or its link, stays behind.
+ */
+export function restyleMessage(m: SeqMessage, style: SeqMessage["style"]): SeqMessage {
+  if (m.style === style) return m;
+  const { tech, url, ...rest } = m;
+  return style === "ref" ? { ...rest, style } : { ...rest, style, ...(tech !== undefined ? { tech } : {}) };
 }

@@ -11,7 +11,7 @@
       "zoneId": null,
       "x": 0,
       "y": 0,
-      "w": 1855,
+      "w": 1809,
       "h": 1543,
       "fontSize": 13
     },
@@ -53,7 +53,7 @@
       "zoneId": null,
       "x": 508,
       "y": 30,
-      "w": 560,
+      "w": 514,
       "h": 1503,
       "fontSize": 13
     },
@@ -65,7 +65,7 @@
       "description": "",
       "parentId": "approvals",
       "zoneId": null,
-      "x": 1068,
+      "x": 1022,
       "y": 30,
       "w": 529,
       "h": 1503,
@@ -79,7 +79,7 @@
       "description": "",
       "parentId": "approvals",
       "zoneId": null,
-      "x": 1597,
+      "x": 1551,
       "y": 30,
       "w": 248,
       "h": 1503,
@@ -167,7 +167,7 @@
       "parentId": "contracts",
       "zoneId": null,
       "wrap": true,
-      "x": 329,
+      "x": 306,
       "y": 638,
       "w": 186,
       "h": 99,
@@ -227,7 +227,7 @@
       "parentId": "contracts",
       "zoneId": null,
       "wrap": true,
-      "x": 329,
+      "x": 306,
       "y": 1107,
       "w": 186,
       "h": 99,
@@ -255,8 +255,8 @@
       "description": "",
       "parentId": "contracts",
       "zoneId": null,
-      "x": 306,
-      "y": 1284,
+      "x": 35,
+      "y": 1417,
       "w": 232,
       "h": 56,
       "fontSize": 13
@@ -297,11 +297,11 @@
       "source": "submit",
       "target": "log",
       "label": "",
-      "labelT": 0.5,
       "style": "solid",
       "color": "slate",
       "start": {
         "side": "bottom",
+        "t": 0.5,
         "auto": true
       },
       "end": {
@@ -321,7 +321,6 @@
       "source": "log",
       "target": "review",
       "label": "",
-      "labelT": 0.5,
       "style": "solid",
       "color": "slate",
       "start": {
@@ -331,6 +330,7 @@
       },
       "end": {
         "side": "top",
+        "t": 0.5,
         "auto": true
       },
       "points": [
@@ -345,15 +345,16 @@
       "source": "review",
       "target": "standard",
       "label": "",
-      "labelT": 0.5,
       "style": "solid",
       "color": "slate",
       "start": {
         "side": "bottom",
+        "t": 0.5,
         "auto": true
       },
       "end": {
         "side": "top",
+        "t": 0.5,
         "auto": true
       }
     },
@@ -362,47 +363,50 @@
       "source": "standard",
       "target": "approve",
       "label": "Yes",
-      "labelT": 0.2,
       "style": "solid",
       "color": "slate",
       "start": {
         "side": "bottom",
+        "t": 0.5,
         "auto": true
       },
       "end": {
         "side": "top",
+        "t": 0.5,
         "auto": true
-      }
+      },
+      "labelT": 0.2
     },
     {
       "id": "standard-request",
       "source": "standard",
       "target": "request",
       "label": "No",
-      "labelT": 0.2,
       "style": "solid",
       "color": "slate",
       "start": {
         "side": "right",
+        "t": 0.5,
         "auto": true
       },
       "end": {
         "side": "top",
+        "t": 0.5,
         "auto": true
       },
       "points": [
         [
-          930,
+          907,
           562
         ]
-      ]
+      ],
+      "labelT": 0.2
     },
     {
       "id": "request-acceptable",
       "source": "request",
       "target": "acceptable",
       "label": "",
-      "labelT": 0.5,
       "style": "solid",
       "color": "slate",
       "start": {
@@ -417,7 +421,7 @@
       },
       "points": [
         [
-          1227,
+          1181,
           718
         ]
       ]
@@ -427,7 +431,6 @@
       "source": "acceptable",
       "target": "ok",
       "label": "Yes",
-      "labelT": 0.25,
       "style": "solid",
       "color": "slate",
       "start": {
@@ -437,15 +440,16 @@
       },
       "end": {
         "side": "top",
+        "t": 0.5,
         "auto": true
-      }
+      },
+      "labelT": 0.25
     },
     {
       "id": "acceptable-refuse",
       "source": "acceptable",
       "target": "refuse",
       "label": "No",
-      "labelT": 0.2,
       "style": "solid",
       "color": "slate",
       "start": {
@@ -455,21 +459,22 @@
       },
       "end": {
         "side": "top",
+        "t": 0.5,
         "auto": true
       },
       "points": [
         [
-          1482,
+          1436,
           875
         ]
-      ]
+      ],
+      "labelT": 0.2
     },
     {
       "id": "ok-approve",
       "source": "ok",
       "target": "approve",
       "label": "",
-      "labelT": 0.5,
       "style": "solid",
       "color": "slate",
       "start": {
@@ -484,11 +489,11 @@
       },
       "points": [
         [
-          773,
+          780,
           1032
         ],
         [
-          773,
+          780,
           1187
         ]
       ]
@@ -498,11 +503,11 @@
       "source": "refuse",
       "target": "cancel",
       "label": "",
-      "labelT": 0.5,
       "style": "solid",
       "color": "slate",
       "start": {
         "side": "bottom",
+        "t": 0.5,
         "auto": true
       },
       "end": {
@@ -512,7 +517,7 @@
       },
       "points": [
         [
-          1482,
+          1436,
           1187
         ]
       ]
@@ -522,44 +527,41 @@
       "source": "cancel",
       "target": "notified",
       "label": "",
-      "labelT": 0.5,
-      "style": "solid",
-      "color": "slate",
-      "start": {
-        "side": "left",
-        "t": 0.5051,
-        "auto": true
-      },
-      "end": {
-        "side": "right",
-        "auto": true
-      },
-      "points": [
-        [
-          787,
-          1187
-        ],
-        [
-          787,
-          1342
-        ]
-      ]
-    },
-    {
-      "id": "cancel-not-shipped",
-      "source": "cancel",
-      "target": "not-shipped",
-      "label": "",
-      "labelT": 0.5,
       "style": "solid",
       "color": "slate",
       "start": {
         "side": "bottom",
+        "t": 0.5,
         "auto": true
       },
       "end": {
         "side": "top",
+        "t": 0.5,
         "auto": true
+      },
+      "points": [
+        [
+          907,
+          1282
+        ],
+        [
+          393,
+          1282
+        ]
+      ]
+    },
+    {
+      "id": "notified-not-shipped",
+      "source": "notified",
+      "target": "not-shipped",
+      "label": "",
+      "style": "solid",
+      "color": "slate",
+      "start": {
+        "side": "bottom"
+      },
+      "end": {
+        "side": "left"
       }
     },
     {
@@ -567,25 +569,22 @@
       "source": "approve",
       "target": "pick",
       "label": "",
-      "labelT": 0.5,
       "style": "solid",
       "color": "slate",
       "start": {
         "side": "bottom",
+        "t": 0.5,
         "auto": true
       },
       "end": {
-        "side": "top",
+        "side": "left",
+        "t": 0.5051,
         "auto": true
       },
       "points": [
         [
           659,
-          1268
-        ],
-        [
-          1721,
-          1268
+          1342
         ]
       ]
     },
@@ -594,15 +593,16 @@
       "source": "pick",
       "target": "shipped",
       "label": "",
-      "labelT": 0.5,
       "style": "solid",
       "color": "slate",
       "start": {
         "side": "bottom",
+        "t": 0.5,
         "auto": true
       },
       "end": {
         "side": "top",
+        "t": 0.5,
         "auto": true
       }
     }

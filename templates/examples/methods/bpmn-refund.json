@@ -1,0 +1,588 @@
+{
+  "version": 1,
+  "nodes": [
+    {
+      "id": "shop",
+      "label": "Shop",
+      "kind": "group",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": 0,
+      "y": 0,
+      "w": 1465,
+      "h": 684,
+      "fontSize": 13
+    },
+    {
+      "id": "service",
+      "label": "Customer service",
+      "kind": "lane",
+      "icon": "none",
+      "description": "",
+      "parentId": "shop",
+      "zoneId": null,
+      "x": 10,
+      "y": 30,
+      "w": 1445,
+      "h": 394,
+      "fontSize": 13
+    },
+    {
+      "id": "finance",
+      "label": "Finance",
+      "kind": "lane",
+      "icon": "none",
+      "description": "",
+      "parentId": "shop",
+      "zoneId": null,
+      "x": 10,
+      "y": 424,
+      "w": 1445,
+      "h": 250,
+      "fontSize": 13
+    },
+    {
+      "id": "customer",
+      "label": "Customer",
+      "kind": "group",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": 0,
+      "y": 756,
+      "w": 258,
+      "h": 144,
+      "fontSize": 13
+    },
+    {
+      "id": "ask",
+      "label": "Ask for a refund",
+      "kind": "bpmn-task",
+      "icon": "user",
+      "description": "",
+      "parentId": "customer",
+      "zoneId": null,
+      "x": 30,
+      "y": 52,
+      "w": 198,
+      "h": 70,
+      "fontSize": 13
+    },
+    {
+      "id": "start",
+      "label": "Claim received",
+      "kind": "bpmn-start",
+      "icon": "mail",
+      "description": "",
+      "parentId": "service",
+      "zoneId": null,
+      "x": 86,
+      "y": 180,
+      "w": 36,
+      "h": 36,
+      "fontSize": 13
+    },
+    {
+      "id": "check",
+      "label": "Check the photos",
+      "kind": "bpmn-task",
+      "icon": "user",
+      "description": "",
+      "parentId": "service",
+      "zoneId": null,
+      "x": 281,
+      "y": 163,
+      "w": 198,
+      "h": 70,
+      "fontSize": 13
+    },
+    {
+      "id": "late",
+      "label": "2 days",
+      "kind": "bpmn-catch",
+      "icon": "clock",
+      "description": "",
+      "parentId": "service",
+      "zoneId": null,
+      "markers": [
+        "non-interrupting"
+      ],
+      "attached": {
+        "to": "check"
+      },
+      "x": 410,
+      "y": 213,
+      "w": 40,
+      "h": 40,
+      "fontSize": 13
+    },
+    {
+      "id": "chase",
+      "label": "Remind the agent",
+      "kind": "bpmn-task",
+      "icon": "send",
+      "description": "",
+      "parentId": "service",
+      "zoneId": null,
+      "x": 638,
+      "y": 299,
+      "w": 198,
+      "h": 70,
+      "fontSize": 13
+    },
+    {
+      "id": "chased",
+      "label": "Reminded",
+      "kind": "bpmn-end",
+      "icon": "none",
+      "description": "",
+      "parentId": "service",
+      "zoneId": null,
+      "x": 973,
+      "y": 316,
+      "w": 36,
+      "h": 36,
+      "fontSize": 13
+    },
+    {
+      "id": "ok",
+      "label": "Damaged?",
+      "kind": "exclusive",
+      "icon": "none",
+      "description": "",
+      "parentId": "service",
+      "zoneId": null,
+      "x": 711,
+      "y": 172,
+      "w": 52,
+      "h": 52,
+      "fontSize": 13
+    },
+    {
+      "id": "reject",
+      "label": "Explain why not",
+      "kind": "bpmn-task",
+      "icon": "send",
+      "description": "",
+      "parentId": "service",
+      "zoneId": null,
+      "x": 892,
+      "y": 163,
+      "w": 198,
+      "h": 70,
+      "fontSize": 13
+    },
+    {
+      "id": "no",
+      "label": "Turned down",
+      "kind": "bpmn-end",
+      "icon": "mail",
+      "description": "",
+      "parentId": "service",
+      "zoneId": null,
+      "x": 1213,
+      "y": 180,
+      "w": 36,
+      "h": 36,
+      "fontSize": 13
+    },
+    {
+      "id": "pay",
+      "label": "Pay back each item",
+      "kind": "bpmn-subprocess",
+      "icon": "none",
+      "description": "",
+      "parentId": "finance",
+      "zoneId": null,
+      "markers": [
+        "sequential"
+      ],
+      "x": 898,
+      "y": 22,
+      "w": 186,
+      "h": 70,
+      "fontSize": 13
+    },
+    {
+      "id": "fail",
+      "label": "Bank refuses",
+      "kind": "bpmn-catch",
+      "icon": "error",
+      "description": "",
+      "parentId": "finance",
+      "zoneId": null,
+      "attached": {
+        "to": "pay"
+      },
+      "x": 1018,
+      "y": 72,
+      "w": 40,
+      "h": 40,
+      "fontSize": 13
+    },
+    {
+      "id": "manual",
+      "label": "Settle by hand",
+      "kind": "bpmn-call",
+      "icon": "none",
+      "description": "",
+      "parentId": "finance",
+      "zoneId": null,
+      "x": 1146,
+      "y": 158,
+      "w": 170,
+      "h": 70,
+      "fontSize": 13
+    },
+    {
+      "id": "done",
+      "label": "Refunded",
+      "kind": "bpmn-end",
+      "icon": "mail",
+      "description": "",
+      "parentId": "finance",
+      "zoneId": null,
+      "x": 1372,
+      "y": 39,
+      "w": 36,
+      "h": 36,
+      "fontSize": 13
+    },
+    {
+      "id": "rules",
+      "label": "Refund policy",
+      "kind": "bpmn-store",
+      "icon": "none",
+      "description": "",
+      "parentId": "service",
+      "zoneId": null,
+      "x": 178,
+      "y": 33,
+      "w": 140,
+      "h": 70,
+      "fontSize": 13
+    },
+    {
+      "id": "note",
+      "label": "Only photos taken within a week count",
+      "kind": "bpmn-annotation",
+      "icon": "none",
+      "description": "",
+      "parentId": "service",
+      "zoneId": null,
+      "wrap": true,
+      "x": 342,
+      "y": 22,
+      "w": 240,
+      "h": 81,
+      "fontSize": 13
+    }
+  ],
+  "edges": [
+    {
+      "id": "m1",
+      "source": "ask",
+      "target": "start",
+      "label": "claim",
+      "labelT": 0.5,
+      "style": "dashed",
+      "color": "slate",
+      "relation": "bpmn-message",
+      "startHead": "circle",
+      "endHead": "triangle",
+      "start": {
+        "side": "left",
+        "auto": true
+      },
+      "end": {
+        "side": "bottom",
+        "auto": true
+      },
+      "points": [
+        [
+          -28,
+          843
+        ],
+        [
+          -28,
+          702
+        ],
+        [
+          114,
+          702
+        ]
+      ]
+    },
+    {
+      "id": "e1",
+      "source": "start",
+      "target": "check",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "start": {
+        "side": "right",
+        "auto": true
+      },
+      "end": {
+        "side": "left",
+        "auto": true
+      }
+    },
+    {
+      "id": "e2",
+      "source": "check",
+      "target": "ok",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "start": {
+        "side": "right",
+        "auto": true
+      },
+      "end": {
+        "side": "left",
+        "auto": true
+      }
+    },
+    {
+      "id": "e3",
+      "source": "ok",
+      "target": "pay",
+      "label": "yes",
+      "labelT": 0.2,
+      "style": "solid",
+      "color": "slate",
+      "start": {
+        "side": "bottom",
+        "auto": true
+      },
+      "end": {
+        "side": "left",
+        "auto": true
+      },
+      "points": [
+        [
+          747,
+          300
+        ],
+        [
+          880,
+          300
+        ],
+        [
+          880,
+          481
+        ]
+      ]
+    },
+    {
+      "id": "e4",
+      "source": "ok",
+      "target": "reject",
+      "label": "no",
+      "labelT": 0.2,
+      "style": "solid",
+      "color": "slate",
+      "relation": "bpmn-default",
+      "startHead": "slash",
+      "start": {
+        "side": "right",
+        "auto": true
+      },
+      "end": {
+        "side": "left",
+        "auto": true
+      }
+    },
+    {
+      "id": "e5",
+      "source": "reject",
+      "target": "no",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "start": {
+        "side": "right",
+        "auto": true
+      },
+      "end": {
+        "side": "left",
+        "auto": true
+      }
+    },
+    {
+      "id": "e6",
+      "source": "pay",
+      "target": "done",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "start": {
+        "side": "right",
+        "auto": true
+      },
+      "end": {
+        "side": "left",
+        "auto": true
+      }
+    },
+    {
+      "id": "e7",
+      "source": "late",
+      "target": "chase",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "start": {
+        "side": "bottom",
+        "auto": true
+      },
+      "end": {
+        "side": "left",
+        "auto": true
+      },
+      "points": [
+        [
+          440,
+          364
+        ]
+      ]
+    },
+    {
+      "id": "e8",
+      "source": "chase",
+      "target": "chased",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "start": {
+        "side": "right",
+        "auto": true
+      },
+      "end": {
+        "side": "left",
+        "auto": true
+      }
+    },
+    {
+      "id": "e9",
+      "source": "fail",
+      "target": "manual",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "start": {
+        "side": "bottom",
+        "auto": true
+      },
+      "end": {
+        "side": "left",
+        "auto": true
+      },
+      "points": [
+        [
+          1048,
+          617
+        ]
+      ]
+    },
+    {
+      "id": "e10",
+      "source": "manual",
+      "target": "done",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "start": {
+        "side": "right",
+        "auto": true
+      },
+      "end": {
+        "side": "bottom",
+        "auto": true
+      },
+      "points": [
+        [
+          1400,
+          617
+        ]
+      ]
+    },
+    {
+      "id": "d1",
+      "source": "rules",
+      "target": "check",
+      "label": "",
+      "labelT": 0.5,
+      "style": "dotted",
+      "color": "slate",
+      "relation": "bpmn-data-flow",
+      "endHead": "open",
+      "start": {
+        "side": "bottom",
+        "auto": true
+      },
+      "end": {
+        "side": "top",
+        "t": 0.4545,
+        "auto": true
+      },
+      "points": [
+        [
+          258,
+          157
+        ],
+        [
+          381,
+          157
+        ]
+      ]
+    },
+    {
+      "id": "a1",
+      "source": "note",
+      "target": "check",
+      "label": "",
+      "labelT": 0.5,
+      "style": "dotted",
+      "color": "slate",
+      "relation": "bpmn-association",
+      "direction": "none",
+      "start": {
+        "side": "bottom",
+        "auto": true
+      },
+      "end": {
+        "side": "top",
+        "t": 0.5455,
+        "auto": true
+      },
+      "points": [
+        [
+          472,
+          171
+        ],
+        [
+          399,
+          171
+        ]
+      ]
+    }
+  ],
+  "meta": {
+    "title": "Refund a damaged order",
+    "routing": "orthogonal"
+  }
+}

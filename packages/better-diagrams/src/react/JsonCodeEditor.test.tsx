@@ -35,6 +35,18 @@ describe("JsonCodeEditor", () => {
     expect(container.querySelector(".cm-placeholder")?.textContent).toContain('"version"');
   });
 
+  it("takes over from the box before it with the caret where it was", () => {
+    const { container } = render(<JsonCodeEditor value='{"version": 1}' onChange={vi.fn()} caret={{ current: { from: 0, to: 14 } }} />);
+    expect(document.activeElement).toBe(container.querySelector(".cm-content"));
+    paste(container, '{"nodes":[],"edges":[]}');
+    expect(container.querySelector(".cm-content")?.textContent).not.toContain("version");
+  });
+
+  it("leaves the focus alone when nobody was in it", () => {
+    render(<JsonCodeEditor value="" onChange={vi.fn()} caret={{ current: null }} />);
+    expect(document.activeElement).toBe(document.body);
+  });
+
   it("adopts external value changes", () => {
     const { container, rerender } = render(<JsonCodeEditor value="" onChange={vi.fn()} />);
     rerender(<JsonCodeEditor value='{"version": 1}' onChange={vi.fn()} />);

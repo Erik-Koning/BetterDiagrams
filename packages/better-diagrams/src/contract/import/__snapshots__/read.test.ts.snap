@@ -1,0 +1,437 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`Mermaid > reads the whole of architecture.mmd 1`] = `
+{
+  "notes": [],
+  "said": "5 boxes, 2 groups and 4 lines",
+}
+`;
+
+exports[`Mermaid > reads the whole of c4.mmd 1`] = `
+{
+  "notes": [],
+  "said": "6 boxes, 2 groups and 3 lines",
+}
+`;
+
+exports[`Mermaid > reads the whole of classes.mmd 1`] = `
+{
+  "notes": [],
+  "said": "16 classes, 1 package, 15 relationships and 2 notes",
+}
+`;
+
+exports[`Mermaid > reads the whole of er.mmd 1`] = `
+{
+  "notes": [],
+  "said": "12 entities and 8 relationships",
+}
+`;
+
+exports[`Mermaid > reads the whole of flow.mmd 1`] = `
+{
+  "notes": [
+    "line 22: A group that reads another way than the chart is laid out with it",
+    "line 47: What a click calls in a web page isn't brought in",
+  ],
+  "said": "38 boxes, 2 groups and 31 lines",
+}
+`;
+
+exports[`Mermaid > reads the whole of gantt.mmd 1`] = `
+{
+  "notes": [],
+  "said": "8 tasks, 2 milestones, 2 sections and 3 dependencies",
+}
+`;
+
+exports[`Mermaid > reads the whole of journey.mmd 1`] = `
+{
+  "notes": [],
+  "said": "2 stages and 5 tasks",
+}
+`;
+
+exports[`Mermaid > reads the whole of mindmap.mmd 1`] = `
+{
+  "notes": [
+    "line 5: There is no "leaf" icon here",
+    "line 13: A topic's class isn't brought in: a branch has one colour here",
+  ],
+  "said": "12 topics",
+}
+`;
+
+exports[`Mermaid > reads the whole of quadrant.mmd 1`] = `
+{
+  "notes": [],
+  "said": "4 points",
+}
+`;
+
+exports[`Mermaid > reads the whole of sequence.mmd 1`] = `
+{
+  "notes": [
+    "line 10: A box round participants isn't brought in",
+    "line 21: A cross at the end of a message isn't brought in (and 1 more like it)",
+    "line 23: A message that goes both ways goes the way it is written here (and 1 more like it)",
+    "line 53: A coloured ground behind messages isn't brought in",
+  ],
+  "said": "6 participants, 28 messages, 6 frames and 2 notes",
+}
+`;
+
+exports[`Mermaid > reads the whole of states.mmd 1`] = `
+{
+  "notes": [],
+  "said": "18 states, 26 transitions and 2 notes",
+}
+`;
+
+exports[`Mermaid > reads the whole of wardley.mmd 1`] = `
+{
+  "notes": [],
+  "said": "5 components and 4 lines",
+}
+`;
+
+exports[`Mermaid > reads what Mermaid documents: architecture-1.mmd 1`] = `
+{
+  "notes": [],
+  "said": "5 boxes and 3 groups",
+}
+`;
+
+exports[`Mermaid > reads what Mermaid documents: architecture-2.mmd 1`] = `
+{
+  "notes": [],
+  "said": "6 boxes, 2 groups and 9 lines",
+}
+`;
+
+exports[`Mermaid > reads what Mermaid documents: architecture-3.mmd 1`] = `
+{
+  "notes": [
+    "line 17: Which boxes stand in a row isn't brought in: Arrange lines them up (and 1 more like it)",
+  ],
+  "said": "8 boxes, 1 group and 6 lines",
+}
+`;
+
+exports[`Mermaid > reads what Mermaid documents: architecture-4.mmd 1`] = `
+{
+  "notes": [
+    "line 12: There is no "aws-lambda" icon here",
+    "line 13: There is no "aws-aurora" icon here",
+    "line 14: There is no "aws-s3" icon here",
+  ],
+  "said": "3 boxes, 1 group and 2 lines",
+}
+`;
+
+exports[`Mermaid > reads what Mermaid documents: c4-1.mmd 1`] = `
+{
+  "notes": [],
+  "said": "9 boxes, 3 groups and 7 lines",
+}
+`;
+
+exports[`Mermaid > reads what Mermaid documents: c4-2.mmd 1`] = `
+{
+  "notes": [
+    "line 24: What a relationship says beside its label and its technology isn't brought in",
+  ],
+  "said": "8 boxes, 1 group and 8 lines",
+}
+`;
+
+exports[`Mermaid > reads what Mermaid documents: c4-3.mmd 1`] = `
+{
+  "notes": [],
+  "said": "8 boxes, 1 group and 6 lines",
+}
+`;
+
+exports[`Mermaid > reads what Mermaid documents: c4-4.mmd 1`] = `
+{
+  "notes": [
+    "line 12: A relationship's link isn't brought in",
+  ],
+  "said": "4 boxes, 1 group and 4 lines",
+}
+`;
+
+exports[`Mermaid > reads what Mermaid documents: c4-5.mmd 1`] = `
+{
+  "notes": [],
+  "said": "5 boxes, 7 groups and 5 lines",
+}
+`;
+
+exports[`Mermaid > reads what Mermaid documents: class-1.mmd 1`] = `
+{
+  "notes": [],
+  "said": "4 classes",
+}
+`;
+
+exports[`Mermaid > reads what Mermaid documents: class-2.mmd 1`] = `
+{
+  "notes": [],
+  "said": "43 classes and 31 relationships",
+}
+`;
+
+exports[`Mermaid > reads what Mermaid documents: class-3.mmd 1`] = `
+{
+  "notes": [],
+  "said": "11 classes, 8 packages, 6 relationships and 2 notes",
+}
+`;
+
+exports[`Mermaid > reads what Mermaid documents: class-4.mmd 1`] = `
+{
+  "notes": [
+    "line 26: What a click calls in a web page isn't brought in (and 1 more like it)",
+  ],
+  "said": "9 classes, 1 relationship and 2 notes",
+}
+`;
+
+exports[`Mermaid > reads what Mermaid documents: er-1.mmd 1`] = `
+{
+  "notes": [],
+  "said": "11 entities and 16 relationships",
+}
+`;
+
+exports[`Mermaid > reads what Mermaid documents: er-2.mmd 1`] = `
+{
+  "notes": [],
+  "said": "5 entities and 4 relationships",
+}
+`;
+
+exports[`Mermaid > reads what Mermaid documents: er-3.mmd 1`] = `
+{
+  "notes": [],
+  "said": "10 entities, 8 groups and 8 relationships",
+}
+`;
+
+exports[`Mermaid > reads what Mermaid documents: er-4.mmd 1`] = `
+{
+  "notes": [],
+  "said": "7 entities and 3 relationships",
+}
+`;
+
+exports[`Mermaid > reads what Mermaid documents: flow-1.mmd 1`] = `
+{
+  "notes": [],
+  "said": "23 boxes and 9 lines",
+}
+`;
+
+exports[`Mermaid > reads what Mermaid documents: flow-2.mmd 1`] = `
+{
+  "notes": [],
+  "said": "60 boxes and 36 lines",
+}
+`;
+
+exports[`Mermaid > reads what Mermaid documents: flow-3.mmd 1`] = `
+{
+  "notes": [
+    "line 32: What a click calls in a web page isn't brought in (and 1 more like it)",
+  ],
+  "said": "5 boxes and 7 lines",
+}
+`;
+
+exports[`Mermaid > reads what Mermaid documents: flow-4.mmd 1`] = `
+{
+  "notes": [
+    "line 21: A group that reads another way than the chart is laid out with it (and 3 more like it)",
+  ],
+  "said": "26 boxes, 10 groups and 21 lines",
+}
+`;
+
+exports[`Mermaid > reads what Mermaid documents: flow-5.mmd 1`] = `
+{
+  "notes": [
+    "line 3: There is no "fab:github" icon here",
+    "line 5: A picture from the web isn't brought in: its place is kept, with its name (and 1 more like it)",
+    "line 18: There is no "cloud" shape here, so n_cloud is a plain box",
+  ],
+  "said": "150 boxes",
+}
+`;
+
+exports[`Mermaid > reads what Mermaid documents: gantt-1.mmd 1`] = `
+{
+  "notes": [],
+  "said": "2 tasks and 2 sections",
+}
+`;
+
+exports[`Mermaid > reads what Mermaid documents: gantt-2.mmd 1`] = `
+{
+  "notes": [
+    "line 17: Couldn't read the end "3dX"",
+  ],
+  "said": "22 tasks, 1 milestone, 2 sections and 7 dependencies",
+}
+`;
+
+exports[`Mermaid > reads what Mermaid documents: gantt-3.mmd 1`] = `
+{
+  "notes": [
+    "line 16: What a click calls in a web page isn't brought in (and 1 more like it)",
+  ],
+  "said": "3 tasks, 2 milestones, 1 section and 2 dependencies",
+}
+`;
+
+exports[`Mermaid > reads what Mermaid documents: gantt-4.mmd 1`] = `
+{
+  "notes": [
+    "line 15: What a click calls in a web page isn't brought in",
+    "This chart is by the hour, and a plan here is by the day: its tasks have no dates, only what each waits for",
+  ],
+  "said": "3 tasks, 4 milestones and 1 dependency",
+}
+`;
+
+exports[`Mermaid > reads what Mermaid documents: journey-1.mmd 1`] = `
+{
+  "notes": [],
+  "said": "2 stages and 5 tasks",
+}
+`;
+
+exports[`Mermaid > reads what Mermaid documents: journey-2.mmd 1`] = `
+{
+  "notes": [],
+  "said": "2 stages and 4 tasks",
+}
+`;
+
+exports[`Mermaid > reads what Mermaid documents: mindmap-1.mmd 1`] = `
+{
+  "notes": [],
+  "said": "8 topics",
+}
+`;
+
+exports[`Mermaid > reads what Mermaid documents: mindmap-2.mmd 1`] = `
+{
+  "notes": [
+    "line 5: There is no "bread-slice" icon here",
+    "line 10: A topic's class isn't brought in: a branch has one colour here (and 1 more like it)",
+  ],
+  "said": "7 topics",
+}
+`;
+
+exports[`Mermaid > reads what Mermaid documents: mindmap-3.mmd 1`] = `
+{
+  "notes": [],
+  "said": "7 topics",
+}
+`;
+
+exports[`Mermaid > reads what Mermaid documents: mindmap-4.mmd 1`] = `
+{
+  "notes": [],
+  "said": "6 topics",
+}
+`;
+
+exports[`Mermaid > reads what Mermaid documents: quadrant-1.mmd 1`] = `
+{
+  "notes": [],
+  "said": "3 points",
+}
+`;
+
+exports[`Mermaid > reads what Mermaid documents: quadrant-2.mmd 1`] = `
+{
+  "notes": [],
+  "said": "7 points",
+}
+`;
+
+exports[`Mermaid > reads what Mermaid documents: quadrant-3.mmd 1`] = `
+{
+  "notes": [],
+  "said": "1 point",
+}
+`;
+
+exports[`Mermaid > reads what Mermaid documents: quadrant-4.mmd 1`] = `
+{
+  "notes": [],
+  "said": "no points yet",
+}
+`;
+
+exports[`Mermaid > reads what Mermaid documents: sequence-1.mmd 1`] = `
+{
+  "notes": [],
+  "said": "15 participants, 8 messages and 1 note",
+}
+`;
+
+exports[`Mermaid > reads what Mermaid documents: sequence-3.mmd 1`] = `
+{
+  "notes": [
+    "line 62: A coloured ground behind messages isn't brought in (and 1 more like it)",
+  ],
+  "said": "9 participants, 27 messages, 10 frames and 4 notes",
+}
+`;
+
+exports[`Mermaid > reads what Mermaid documents: sequence-4.mmd 1`] = `
+{
+  "notes": [
+    "line 10: A box round participants isn't brought in (and 6 more like it)",
+    "line 32: Numbers start at 1 and go up by 1 here",
+    "line 38: A cross at the end of a message isn't brought in",
+    "line 41: A participant's menu of links isn't brought in (and 2 more like it)",
+    "line 37: I is ended with no message to end it, so it stays to the end",
+  ],
+  "said": "10 participants, 5 messages and 1 note",
+}
+`;
+
+exports[`Mermaid > reads what Mermaid documents: sequence-5.mmd 1`] = `
+{
+  "notes": [],
+  "said": "2 participants and 19 messages",
+}
+`;
+
+exports[`Mermaid > reads what Mermaid documents: state-1.mmd 1`] = `
+{
+  "notes": [],
+  "said": "7 states and 8 transitions",
+}
+`;
+
+exports[`Mermaid > reads what Mermaid documents: state-2.mmd 1`] = `
+{
+  "notes": [],
+  "said": "26 states, 33 transitions and 2 notes",
+}
+`;
+
+exports[`Mermaid > reads what Mermaid documents: state-3.mmd 1`] = `
+{
+  "notes": [
+    "line 20: A state that reads another way than the diagram is laid out with it",
+  ],
+  "said": "8 states and 10 transitions",
+}
+`;

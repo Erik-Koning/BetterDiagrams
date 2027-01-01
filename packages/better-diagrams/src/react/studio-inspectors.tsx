@@ -4,6 +4,8 @@
  * Split out of ArchitectureStudio.tsx; each is a plain component fed by the
  * editor's state and patch callbacks.
  */
+import { METHOD_SITS_ON } from "../contract/methods";
+import { cardKindOf, defaultFrameOutline } from "../contract/open-frames";
 import {
   useEffect,
   useLayoutEffect,
@@ -36,6 +38,7 @@ import {
   NODE_TEXT_VALIGNS,
   defaultTextAlign,
   DEFAULT_CONTAINER_OPACITY,
+  OPEN_FRAME_OPACITY,
   DEFAULT_FONT_SIZE,
   type NodeOutline,
   type NodeTextAlign,
@@ -54,6 +57,8 @@ import {
   type FieldKey,
   type NodeField,
   type NodeStatus,
+  TAKES_MARKS,
+  canSitOn,
 } from "../contract/schema";
 import {
   DEFAULT_POLYGON_POINTS,
@@ -70,7 +75,14 @@ import { UiIcon, type UiIconName } from "./ui-icons";
 import {
   DEPENDENCY_RELATION,
   MILESTONE_KIND,
+  TASK_DEPENDENCIES,
+  TASK_DEPENDENCY_CODES,
+  TASK_DEPENDENCY_LABELS,
   TASK_KIND,
+  isWorkItem,
+  normalizeLag,
+  normalizeProgress,
+  type TaskDependency,
 } from "../contract/tasks";
 import {
   DEFAULT_TASK_STATES,
@@ -84,7 +96,7 @@ import { assigneeSwatch, swatchColor } from "./shapes";
 import { KindSelect } from "./KindSelect";
 import { SearchSelect, type SearchOption } from "./SearchSelect";
 import type { ResolvedRegistry } from "./registry-types";
-import { everyRelation, iconArt, kindDef, providerDef, relationDef, zoneInk } from "./registry-types";
+import { everyRelation, iconArt, kindDef, knowsKind, providerDef, relationDef, zoneInk } from "./registry-types";
 import { isGlyphShape, isIconShape } from "../contract/shapes";
 import { SvgIcon } from "./icons";
 import { END_BADGE_SHAPES, MAX_END_BADGE_TEXT, type EndBadge, type EndBadgeShape, type LabelAlign } from "../contract/line-ends";
@@ -95,10 +107,36 @@ import { methodOfKind, methodOfRelation } from "../contract/methods";
 import { useStudio } from "./context";
 import { isNodeLocked, type AlignMode, type EdgePatch, type NodePatch, type PatchOptions, type StudioDataField } from "./studio-shared";
 import type { NodeLink } from "../contract/schema";
+import { ATTACHED_SIDES } from "../contract/attached";
+import { isChartKind, type ChartAxes } from "../contract/charts";
+import { ChartFields, ChartValueFields } from "./chart-inspector";
+import { markerPath, validateMarkers, type NodeMarker } from "../contract/markers";
 import type { NodeGate } from "../contract/gates";
 import type { StateEvent } from "../contract/events";
+import { lookup } from "../contract/lookup";
 
 const EMPTY_NAMES: readonly string[] = [];
+
+/** The marks a step can be given by hand (contract/markers.ts), in BPMN's words and in plain ones. */
+const STEP_MARKS: ReadonlyArray<{ marker: NodeMarker; name: string; title: string }> = [
+  { marker: "loop", name: "Loop", title: "Loop: done again until a condition holds" },
+  { marker: "parallel", name: "Several at once", title: "Several at once: one for each item, side by side" },
+  { marker: "sequential", name: "Several in turn", title: "Several in turn: one for each item, one after another" },
+  { marker: "ad-hoc", name: "In any order", title: "In any order: its steps are done as they come, or not at all" },
+  { marker: "compensation", name: "Undoes another", title: "Undoes another step, when what it did has to be taken back" },
+];
+
+/** How strong a frame's fill is when it doesn't say. */
+const frameOpacityOf = (kind: string): number => (cardKindOf(kind) ? OPEN_FRAME_OPACITY : DEFAULT_CONTAINER_OPACITY);
+
+function MarkerGlyph({ marker }: { marker: NodeMarker }) {
+  const { d, fill } = markerPath(marker, 1, 1);
+  return (
+    <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
+      <path d={d} fill={fill ? "currentColor" : "none"} stroke={fill ? "none" : "currentColor"} strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
 
 // ─── Inspectors ──────────────────────────────────────────────────────────────
 
@@ -346,6 +384,7 @@ export function MultiInspector({
   onPatchEdges,
   onPatchZone,
   onSwapEnds,
+  onChart,
   leavesGroup,
   onClearRoutes,
   onAlign,
@@ -359,6 +398,8 @@ export function MultiInspector({
   dataFields,
   currentUser,
 }: {
+  /** The axes of the chart they all stand on — see NodeInspector. */
+  onChart?: ChartAxes;
   /** The custom fields to offer for the selection — see NodeInspector. */
   dataFields?: readonly StudioDataField[];
   /** Who is editing: the name an approval records. */
@@ -461,6 +502,7 @@ export function MultiInspector({
           relevantProviders={relevantProviders}
           relevantMethods={relevantMethods}
           lock={false}
+          onChart={onChart}
           onPatch={onPatchNodes}
           assigneeOptions={assigneeOptions}
           taskStates={taskStates}
@@ -952,6 +994,8 @@ export function NodeInspector({
   onPatch,
   editFieldId,
   onEditFieldFocused,
+  hosts = [],
+  onChart,
   viewFieldsCount = 0,
   onViewFields,
   assigneeOptions = EMPTY_NAMES,
@@ -962,6 +1006,7 @@ export function NodeInspector({
   currentUser,
   history,
   onShowMoment,
+  planNote,
   compact = false,
 }: {
   /**
@@ -978,6 +1023,8 @@ export function NodeInspector({
   history?: readonly StateEvent[];
   /** Show the diagram as it stood at a moment of its history. */
   onShowMoment?: (at: string) => void;
+  /** What the plan's dates make of this one task or milestone (`workStatusText`). */
+  planNote?: string;
   /** Name the states of every task in the diagram (`settings.taskStates`); null goes back to the default pair. Absent hides the offer. */
   onSetDiagramTaskStates?: (states: string[] | null, nodeIds: readonly string[]) => void;
   /** The host's own fields, each editing one key of `node.data` — see `StudioDataField`. */
@@ -991,6 +1038,10 @@ export function NodeInspector({
   /** The row whose name input should take the cursor — the field menu's Edit…. */
   editFieldId?: string;
   onEditFieldFocused?: () => void;
+  /** The steps on this canvas an event can be put on the edge of. */
+  hosts?: ReadonlyArray<{ id: string; label: string }>;
+  /** The axes of the chart these boxes stand on, when it is one chart. */
+  onChart?: ChartAxes;
   /** Field records on the single selected node; > 0 offers the grid. */
   viewFieldsCount?: number;
   onViewFields?: (nodeId: string) => void;
@@ -1008,6 +1059,7 @@ export function NodeInspector({
   lock?: boolean;
   onPatch: (ids: readonly string[], patch: NodePatch, options?: PatchOptions) => void;
 }) {
+  const { changeChartBands } = useStudio();
   const ids = nodes.map((n) => n.id);
   const datas = nodes.map((n) => n.data as DiagramNodeData);
   const single = nodes.length === 1;
@@ -1024,6 +1076,10 @@ export function NodeInspector({
 
   // Which sections the selection qualifies for — ALL of it, or none.
   const allContainers = defs.every((d) => d.container);
+  /** A chart sets its own words, and is no phase of a plan. */
+  const anyCharts = datas.some((d) => isChartKind(d.kind));
+  /** What sits on any box's edge, a port, rather than an event on a step's. */
+  const ports = datas.every((d) => METHOD_SITS_ON[d.kind] === "box");
   const allAnnotations = defs.every((d) => d.annotation);
   const noAnnotations = defs.every((d) => !d.annotation);
   const allPlainBoxes = defs.every((d) => !d.container && !d.annotation);
@@ -1034,6 +1090,8 @@ export function NodeInspector({
   const allGlyphs = defs.every((d) => isGlyphShape(d.shape));
   const allIcons = defs.every((d) => isIconShape(d.shape));
   const captionSide = read((d) => d.captionSide ?? "auto");
+  const edgeSide = read((d) => d.attached?.side ?? "bottom");
+  const carriesOn = datas.every((d) => d.markers?.includes("non-interrupting"));
   const iconSize = sharedField(nodes, (n) => Math.round(Math.min(n.width ?? n.measured?.width ?? 0, n.height ?? n.measured?.height ?? 0)));
   // Inside the studio's provider: the plan-wide colours the cards wear.
   const { assigneeColorOf, resizeIcons } = useStudio();
@@ -1073,7 +1131,7 @@ export function NodeInspector({
   const textAlign = read((d) => d.textAlign ?? defaultTextAlign(d.kind));
   const textVAlign = read((d) => d.textVAlign ?? "middle");
   const wrap = read((d) => !!d.wrap);
-  const outline = read((d) => d.outline ?? "dashed");
+  const outline = read((d) => d.outline ?? defaultFrameOutline(d.kind));
   const fill = read((d) => d.fill !== false);
   const trust = read((d) => !!d.trustBoundary);
   const color = read((d) => d.color ?? "");
@@ -1082,7 +1140,7 @@ export function NodeInspector({
   // show for a box that keeps its kind's wash.
   const fillColor = read((d) => d.fillColor ?? "");
   const fillAlpha = read((d): number | null =>
-    d.fillColor ? (d.opacity ?? 1) : kindDef(registry, d.kind).container ? (d.opacity ?? DEFAULT_CONTAINER_OPACITY) : null,
+    d.fillColor ? (d.opacity ?? 1) : kindDef(registry, d.kind).container ? (d.opacity ?? frameOpacityOf(d.kind)) : null,
   );
   /**
    * A new background colour for the whole selection. A frame that was tinted
@@ -1097,7 +1155,7 @@ export function NodeInspector({
         ...(alpha !== undefined
           ? { opacity: alpha }
           : !d.fillColor && kindDef(registry, d.kind).container && d.opacity === undefined
-            ? { opacity: DEFAULT_CONTAINER_OPACITY }
+            ? { opacity: frameOpacityOf(d.kind) }
             : {}),
       }),
       continuous ? { continuous, typing: "fillColor" } : undefined,
@@ -1132,6 +1190,7 @@ export function NodeInspector({
   const assigneeUnion = [...new Set([...assigneeOptions, ...datas.flatMap((d) => d.assignees ?? [])])];
   const assigneesOnAll = assigneeUnion.filter((name) => datas.every((d) => d.assignees?.includes(name)));
   const storyPoints = read((d) => d.storyPoints);
+  const progress = read((d) => d.progress);
   const done = read((d) => !!d.done);
   const stage = read((d) => (d.done ? "done" : (d.stage ?? "todo")));
   // The states the selection can be in: a task's own, else the document's.
@@ -1196,6 +1255,11 @@ export function NodeInspector({
             patch({ kind: next, icon: kindDef(registry, next).icon });
           }}
         />
+        {!kind.mixed && !knowsKind(registry, kind.value) ? (
+          <span className="as-inspector__unknown" title={`The document says "${kind.value}". It is kept as it is written; pick a kind here to change it.`}>
+            Not a kind this editor has
+          </span>
+        ) : null}
         {noAnnotations ? (
           <SearchSelect
             value={status.value}
@@ -1211,6 +1275,32 @@ export function NodeInspector({
         ) : null}
       </InspectorSection>
 
+      {single && isChartKind(data.kind) ? (
+        <ChartFields
+          key={ids[0]}
+          axes={data.axes}
+          onAxes={(axes, continuous) => patch({ axes }, continuous ? { continuous, typing: "axes" } : undefined)}
+          onBands={(which, change) => changeChartBands(ids[0]!, which, change)}
+        />
+      ) : null}
+      {onChart && datas.every((d) => !d.attached) ? <ChartValueFields axes={onChart} ats={datas.map((d) => d.at)} onChange={(at) => patch((d) => ({ at: { ...d.at, ...at } }))} /> : null}
+
+      {allContainers && defs.every((d) => d.frameOf) ? (
+        <InspectorSection caption="Style">
+          <SearchSelect
+            value={icon.value}
+            mixed={icon.mixed}
+            options={registry.iconNames.map((name) => ({
+              value: name,
+              label: name === "none" ? "no icon" : name,
+              keywords: iconKeywords(name),
+              icon: <SvgIcon paths={iconArt(registry, name)?.paths} image={iconArt(registry, name)?.image} size={14} className="as-searchselect__icon" />,
+            }))}
+            onChange={(value) => patch({ icon: value })}
+            aria-label="Node icon"
+          />
+        </InspectorSection>
+      ) : null}
       {allPlainBoxes ? (
         <InspectorSection caption="Style">
           {/* Each icon shows its glyph, and the search knows what it stands
@@ -1363,6 +1453,20 @@ export function NodeInspector({
             aria-label="Story points"
             title="Estimate in story points — shown in the card's header"
           />
+          {done.value && !done.mixed ? null : (
+            <input
+              className="as-input as-inspector__points as-inspector__points--wide"
+              type="number"
+              min={0}
+              max={100}
+              step={5}
+              value={progress.mixed ? "" : (progress.value ?? "")}
+              placeholder={progress.mixed ? "Mixed" : "% done"}
+              onChange={(event) => patch({ progress: normalizeProgress(event.target.value) })}
+              aria-label="Progress"
+              title="How far along the work is, 0 to 100 — a line along the card's foot, and what the plan's end is worked out from"
+            />
+          )}
           <SearchSelect
             value={priority.value}
             mixed={priority.mixed}
@@ -1463,7 +1567,68 @@ export function NodeInspector({
           />
         </InspectorSection>
       ) : null}
-      {noAnnotations && !allGlyphs ? (
+      {datas.every((d) => TAKES_MARKS.includes(d.kind as string)) ? (
+        <InspectorSection caption="Marks">
+          {/* What BPMN draws along a step's foot: how often it is done, and how. */}
+          <div className="as-toolbar__group" role="group" aria-label="Marks">
+            {STEP_MARKS.map(({ marker, name, title }) => {
+              const on = datas.every((d) => d.markers?.includes(marker));
+              return (
+                <button
+                  key={marker}
+                  type="button"
+                  className={`as-btn as-btn--icon${on ? " as-btn--on" : ""}`}
+                  aria-pressed={on}
+                  aria-label={name}
+                  title={title}
+                  onClick={() =>
+                    patch((d) => ({ markers: validateMarkers(on ? (d.markers ?? []).filter((m) => m !== marker) : [...(d.markers ?? []), marker]) }))
+                  }
+                >
+                  <MarkerGlyph marker={marker} />
+                </button>
+              );
+            })}
+          </div>
+        </InspectorSection>
+      ) : null}
+      {datas.every((d) => d.attached || canSitOn(d.kind as string, "process")) ? (
+        <InspectorSection caption={ports ? "On a box's edge" : "On a step's edge"}>
+          {single ? (
+            <SearchSelect
+              value={data.attached?.to ?? ""}
+              options={[{ value: "", label: "on its own" }, ...hosts.map((h) => ({ value: h.id, label: `on: ${h.label}` }))]}
+              onChange={(value) => patch({ attached: value ? { to: value } : undefined })}
+              aria-label={ports ? "Which box it is on" : "Which step it is on"}
+              title={ports ? "A port stands on the edge of the box it belongs to: where something else connects to it" : "An event on a step's edge says what happens if it comes up while the step runs"}
+            />
+          ) : null}
+          {datas.every((d) => d.attached) ? (
+            <SearchSelect
+              value={edgeSide.value}
+              mixed={edgeSide.mixed}
+              options={ATTACHED_SIDES.map((side) => ({ value: side, label: `side: ${side}` }))}
+              onChange={(value) =>
+                patch((d) => (d.attached ? { attached: { to: d.attached.to, ...(value === "bottom" ? {} : { side: value as (typeof ATTACHED_SIDES)[number] }) } } : {}))
+              }
+              aria-label="Which side it is on"
+              title="Which side it is on. Drag it to put it anywhere along the edge"
+            />
+          ) : null}
+          {ports ? null : (
+          <button
+            type="button"
+            className={`as-btn${carriesOn ? " as-btn--on" : ""}`}
+            aria-pressed={carriesOn}
+            title="The step carries on when this happens; without it, the step is broken off"
+            onClick={() => patch({ markers: carriesOn ? undefined : ["non-interrupting"] })}
+          >
+            Step carries on
+          </button>
+          )}
+        </InspectorSection>
+      ) : null}
+      {noAnnotations && !allGlyphs && !anyCharts ? (
         <InspectorSection caption="Text">
           <SearchSelect
             value={textAlign.value}
@@ -1515,7 +1680,7 @@ export function NodeInspector({
       ) : null}
 
       {/* A sprint's or phase's capacity — what its task roll-up is weighed against. */}
-      {allContainers ? (
+      {allContainers && !anyCharts ? (
         <InspectorSection caption="Capacity">
           <input
             className="as-input as-inspector__points"
@@ -1544,8 +1709,8 @@ export function NodeInspector({
             mixed={outline.mixed}
             options={NODE_OUTLINES.map((o) => ({ value: o, label: `outline: ${o}` }))}
             onChange={(value) =>
-              // `dashed` is the group default and never stored.
-              patch({ outline: value === "dashed" ? undefined : (value as NodeOutline) })
+              // The kind's own default is never stored: dashed for a group, solid for an element drawn open.
+              patch((d) => ({ outline: value === defaultFrameOutline(d.kind) ? undefined : (value as NodeOutline) }))
             }
             aria-label="Frame outline style"
             title="Outline — solid, dashed, dotted, or none"
@@ -1836,6 +2001,11 @@ export function NodeInspector({
           }
           onChange={(next) => patch({ startDate: next })}
         />
+      ) : null}
+      {allWork && planNote ? (
+        <InspectorSection caption="Plan">
+          <span className="as-inspector__note">{planNote}</span>
+        </InspectorSection>
       ) : null}
 
       {single && noAnnotations ? (
@@ -2722,6 +2892,10 @@ export function EdgeInspector({
     if (id === DEPENDENCY_RELATION) return false;
     return !methodLines || anyEndRows || !(id in RELATION_KINDS);
   };
+  /** Between tasks and milestones: how one waits on the other, and how long. */
+  const allWorkLinks = !!kindOf && edges.every((e) => isWorkItem({ kind: kindOf(e.source) }) && isWorkItem({ kind: kindOf(e.target) }));
+  const dependency = read((d) => d.dependency ?? "finish-start");
+  const lag = read((d) => d.lag ?? 0);
   const allTaskLinks =
     !!kindOf && edges.every((e) => kindOf(e.source) === TASK_KIND && kindOf(e.target) === TASK_KIND);
   const routed = edges.filter((e) => (e.data as DiagramEdgeData | undefined)?.points?.length);
@@ -2926,6 +3100,29 @@ export function EdgeInspector({
         />
       ) : null}
 
+      {allWorkLinks ? (
+        <InspectorSection caption="Waits">
+          <SearchSelect
+            value={dependency.value}
+            mixed={dependency.mixed}
+            options={TASK_DEPENDENCIES.map((value) => ({ value, label: TASK_DEPENDENCY_LABELS[value], keywords: `${value} ${TASK_DEPENDENCY_CODES[value]}` }))}
+            onChange={(value) => patch({ dependency: value === "finish-start" ? undefined : (value as TaskDependency) })}
+            aria-label="How it waits"
+            title="How the task the arrow points at waits on the one it comes from"
+          />
+          <input
+            className="as-input as-inspector__points as-inspector__points--wide"
+            type="number"
+            step={1}
+            value={lag.mixed ? "" : lag.value || ""}
+            placeholder={lag.mixed ? "Mixed" : "0 days"}
+            onChange={(event) => patch({ lag: normalizeLag(event.target.value) })}
+            aria-label="Days between"
+            title="Days that pass between the two; negative lets them overlap"
+          />
+        </InspectorSection>
+      ) : null}
+
       {/* Cardinality and the rows each end attaches to. Offered where it means
           something — either endpoint has rows, or this edge already carries
           end labels — rather than on every architecture connection. */}
@@ -2944,11 +3141,11 @@ export function EdgeInspector({
                 .filter(offered)
                 .map((id) => ({
                   value: id,
-                  label: registry.relationKinds[id]?.label ?? id,
+                  label: lookup(registry.relationKinds, id)?.label ?? id,
                   title: registry.relationKinds[id]?.description,
                 })),
               // A kind the document names that nobody registered stays pickable rather than reading as "none".
-              ...(!relation.mixed && relation.value && !registry.relationKinds[relation.value]
+              ...(!relation.mixed && relation.value && !lookup(registry.relationKinds, relation.value)
                 ? [{ value: relation.value, label: relationDef(registry, relation.value).label }]
                 : []),
             ]}
@@ -2957,7 +3154,7 @@ export function EdgeInspector({
               // Line by line: what comes off is what that line wore of its last kind.
               for (const e of edges) {
                 const was = (e.data ?? {}) as DiagramEdgeData;
-                const prev = was.relation ? registry.relationKinds[was.relation] : undefined;
+                const prev = lookup(registry.relationKinds, was.relation);
                 const ends = kindOf ? { source: kindOf(e.source) ?? "", target: kindOf(e.target) ?? "" } : undefined;
                 onPatch([e.id], { relation: id, ...relationChange(was, relationDef(registry, id), prev, ends) });
               }

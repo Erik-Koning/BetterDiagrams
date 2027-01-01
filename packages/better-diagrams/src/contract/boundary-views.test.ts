@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { levelCardId, levelCardSide } from "./boundary-views";
+import { levelCardId, levelCardSide, levelMoreId } from "./boundary-views";
 import { addOutside, dropOnLevel } from "./level-edit";
 import { liftScopedReactFlow, scopedView } from "./scope";
 import {
@@ -8,6 +8,7 @@ import {
   lineEndSlots,
   toReactFlow,
   validateTemplate,
+  visibleElements,
   type BoundaryView,
   type DiagramTemplate,
   type LevelSide,
@@ -168,12 +169,97 @@ describe("focus", () => {
     expect(edgeOf(seen, "e5").hush).toBeUndefined();
   });
 
-  it.each([9, 30, 50])("keeps %i on one side apart", (count) => {
-    const t = many("focus", count);
-    const at = scopedView(t, "shop").nodes.filter((n) => (n as ViewNode).brief) as ViewNode[];
+  it.each([9, 20, 24])("keeps %i on one side apart", (count) => {
+    const at = named(scopedView(many("focus", count), "shop"));
     expect(at).toHaveLength(count);
-    for (const [i, a] of at.entries()) for (const b of at.slice(i + 1)) expect(overlaps(a, b), `${a.id} on ${b.id}`).toBe(false);
-    expect(new Set(at.map((n) => n.x)).size).toBe(count === 50 ? 2 : 1);
+    apart(at);
+    expect(new Set(at.map((n) => n.x)).size).toBe(count === 9 ? 1 : 2);
+  });
+
+  it("draws the lines of the ones behind straight past the ones in front, in the space between them", () => {
+    const view = scopedView(many("focus", 20), "shop");
+    const at = named(view);
+    const front = at.filter((n) => n.x === Math.min(...at.map((a) => a.x)));
+    const behind = at.filter((n) => !front.includes(n));
+    expect(behind).toHaveLength(10);
+    for (const n of behind) {
+      const line = view.edges.find((e) => e.target === n.id)!;
+      expect(line.points).toHaveLength(3);
+      const [y] = new Set(line.points!.map((p) => p[1]));
+      expect(new Set(line.points!.map((p) => p[1])).size).toBe(1);
+      for (const f of front) expect(y! < f.y - 2 || y! > f.y + f.h + 2, `${n.id} past ${f.id}`).toBe(true);
+      // Out of the frame, past the front ones, and then to it.
+      expect(line.points!.map((p) => p[0])).toEqual([...line.points!.map((p) => p[0])].sort((a, b) => a - b));
+    }
+  });
+});
+
+const named = (t: DiagramTemplate) => t.nodes.filter((n) => (n as ViewNode).brief && !(n as ViewNode).folded && !(n as ViewNode).more) as ViewNode[];
+const apart = (at: readonly ViewNode[]) => {
+  for (const [i, a] of at.entries()) for (const b of at.slice(i + 1)) expect(overlaps(a, b), `${a.id} on ${b.id}`).toBe(false);
+};
+
+describe("focus, with more on a side than can be read", () => {
+  const more = (t: DiagramTemplate, side: LevelSide = "right") => t.nodes.find((n) => n.id === levelMoreId(side)) as ViewNode | undefined;
+
+  it.each(["left", "right", "bottom"] as const)("folds the rest of the %s into one name, which stands clear of the others", (side) => {
+    const view = scopedView(many("focus", 36, side), "shop");
+    expect(named(view)).toHaveLength(23);
+    expect(more(view, side)).toMatchObject({ label: "and 13 more", more: { side } });
+    expect(more(view, side)!.more!.names).toHaveLength(13);
+    apart([...named(view), more(view, side)!]);
+    expect(view.edges.filter((e) => e.source === levelMoreId(side) || e.target === levelMoreId(side))).toHaveLength(1);
+  });
+
+  it("keeps the ones with the most lines", () => {
+    const t = many("focus", 30);
+    const last = t.nodes.at(-1)!;
+    const busy = validateTemplate({ ...t, edges: [...t.edges, { id: "again", source: "cart", target: last.id, label: "asks" }, { id: "back", source: last.id, target: "cart", label: "tells" }] });
+    expect(nodeOf(scopedView(t, "shop"), last.id).folded).toBe(true);
+    expect(nodeOf(scopedView(busy, "shop"), last.id).folded).toBeUndefined();
+  });
+
+  it("draws none of what is folded, and loses none of it", () => {
+    const t = many("focus", 36);
+    const view = scopedView(t, "shop");
+    const folded = view.nodes.filter((n) => (n as ViewNode).folded).map((n) => n.id);
+    expect(folded).toHaveLength(13);
+    const seen = visibleElements(view);
+    for (const id of folded) expect(seen.nodes.has(id)).toBe(false);
+    const rf = toReactFlow(view);
+    expect(rf.nodes.filter((n) => n.hidden).map((n) => n.id).sort()).toEqual([...folded].sort());
+    expect(rf.edges.filter((e) => e.hidden)).toHaveLength(13);
+    expect(JSON.stringify(lift(t))).toBe(JSON.stringify(t));
+  });
+
+  it("deletes only what is deleted from the canvas", () => {
+    const t = many("focus", 36);
+    const gone = named(scopedView(t, "shop"))[0]!.id;
+    const after = lift(t, (rf) => {
+      rf.nodes = rf.nodes.filter((n) => n.id !== gone);
+      rf.edges = rf.edges.filter((e) => e.source !== gone && e.target !== gone);
+    });
+    expect(t.nodes.filter((n) => !after.nodes.some((m) => m.id === n.id)).map((n) => n.id)).toEqual([gone]);
+  });
+
+  it("shows them all once the side is opened, with a way to shut it, and only that side", () => {
+    const t = many("focus", 36);
+    const open = scopedView(t, "shop", { opened: ["right"] });
+    expect(named(open)).toHaveLength(36);
+    apart([...named(open), more(open)!]);
+    expect(more(open)).toMatchObject({ label: "show fewer", more: { side: "right", names: [] } });
+    expect(more(scopedView(t, "shop", { opened: ["left"] }))!.label).toBe("and 13 more");
+    expect(more(scopedView(many("focus", 24), "shop", { opened: ["right"] }))).toBeUndefined();
+  });
+
+  it("keeps a very long side apart when it is opened", () => {
+    apart(named(scopedView(many("focus", 90), "shop", { opened: ["right"] })));
+  });
+
+  it("is nothing a document can say of itself", () => {
+    const t = validateTemplate({ version: 1, nodes: [{ id: "a", label: "A", kind: "service", folded: true, more: { side: "left", names: ["b"] } }], edges: [] });
+    expect(t.nodes[0]).not.toHaveProperty("folded");
+    expect(t.nodes[0]).not.toHaveProperty("more");
   });
 });
 

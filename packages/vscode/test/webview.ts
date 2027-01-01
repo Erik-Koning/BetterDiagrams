@@ -50,8 +50,8 @@ export class Webview {
     page.on("pageerror", (error) => this.errors.push(error.message));
   }
 
-  /** Open the page as VS Code would, with `bodyClass` for its colour theme. */
-  async open({ bodyClass = "vscode-dark" } = {}): Promise<void> {
+  /** Open the page as VS Code would, with `bodyClass` for its colour theme and, for a host stricter than the extension, another `policy`. */
+  async open({ bodyClass = "vscode-dark", policy = (csp: string) => csp } = {}): Promise<void> {
     const html = webviewHtml({
       cspSource: ORIGIN,
       scriptUri: `${ORIGIN}/dist/webview.js`,
@@ -59,6 +59,7 @@ export class Webview {
       nonce: "testnonce",
       title: "shop.json",
     })
+      .replace(/(Content-Security-Policy" content=")([^"]*)/, (_, before: string, csp: string) => before + policy(csp))
       // What VS Code's preload adds: its theme's class on the body, its default stylesheet in the head.
       .replace("<body>", `<body class="${bodyClass}">`)
       .replace("<head>", '<head><style id="_defaultStyles">body { padding: 0 20px; }</style>');

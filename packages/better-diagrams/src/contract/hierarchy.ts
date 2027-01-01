@@ -63,6 +63,7 @@ import {
 } from "./schema";
 import { routeRound, type Route, type RouteBox, type RoutePoint } from "./hierarchy-route";
 import { titleWidthBound } from "./text";
+import { topicsOf, treesOf } from "./trees";
 
 // ─── What a caller sets ──────────────────────────────────────────────────────
 
@@ -526,8 +527,10 @@ function shift(items: readonly Item[], dx: number, dy: number): Item[] {
  * spread across it, top to bottom when they are stacked. The hierarchy's
  * rows then read in the order the diagram already taught.
  */
-function inCanvasOrder(units: readonly Unit[]): Unit[] {
+function inCanvasOrder(units: readonly Unit[], topics: ReadonlyMap<string, number>): Unit[] {
   if (units.length < 2) return [...units];
+  // The topics of a map have an order of their own: down one side of its middle, then down the other.
+  if (units.every((u) => topics.has(u.node.id))) return [...units].sort((a, b) => topics.get(a.node.id)! - topics.get(b.node.id)!);
   const cx = (u: Unit) => u.node.x + u.node.w / 2;
   const cy = (u: Unit) => u.node.y + u.node.h / 2;
   const xs = units.map(cx);
@@ -547,6 +550,7 @@ function inCanvasOrder(units: readonly Unit[]): Unit[] {
  * deterministic — the same document and options give the same view.
  */
 export function hierarchyView(template: DiagramTemplate, opts: HierarchyOptions = {}): HierarchyView {
+  const topics = new Map(treesOf(template.nodes, template.edges).flatMap((tree) => topicsOf(tree)).map((id, i) => [id, i]));
   const m: HierarchyMetrics = { ...HIERARCHY_METRICS };
   for (const [key, value] of Object.entries(opts.metrics ?? {})) {
     if (key in m && typeof value === "number" && Number.isFinite(value) && value > 0) {
@@ -1072,6 +1076,7 @@ export function hierarchyView(template: DiagramTemplate, opts: HierarchyOptions 
     const t = vertexOf(frame.frame, line.t);
     const row = inCanvasOrder(
       (a.kids.get(frame.id) ?? []).filter((id) => a.inn.get(id)!.every((from) => from === frame.id)).map((id) => beside.get(id)!),
+      topics,
     );
     const at = row.findIndex((unit) => unit.id === t);
     if (at < 0) return null;
@@ -1204,7 +1209,7 @@ export function hierarchyView(template: DiagramTemplate, opts: HierarchyOptions 
     };
     for (const child of children) stepOf(child, new Set());
 
-    let row = inCanvasOrder(children.filter((c) => !step.get(c)).map((c) => g.units.get(c)!)).map((u) => u.id);
+    let row = inCanvasOrder(children.filter((c) => !step.get(c)).map((c) => g.units.get(c)!), topics).map((u) => u.id);
     const shelves: string[][] = [];
     for (const child of children) {
       const at = step.get(child)!;

@@ -150,4 +150,4 @@ jobs:
           # This version's section of the extension's changelog.
           awk -v h="## $VERSION" '/^## /{p = ($0 == h || index($0, h " ") == 1); next} p' packages/vscode/CHANGELOG.md > notes.md
           [ -s notes.md ] || echo "Better Diagrams for VS Code $VERSION." > notes.md
-          gh release create "vscode-v$VERSION" better-diagrams.vsix --target "$GITHUB_SHA" --title "VS Code extension $VERSION" --notes-file notes.md
+          gh release create "vscode-v$VERSION" better-diagrams.vsix --target "$GITHUB_SHA" --title "VS Code extension $VERSION" --notes-file notes.md --latest=false

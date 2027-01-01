@@ -28,7 +28,7 @@ import type { DiagramNodeData, DiagramTemplate } from "../contract/schema";
 import { isGlyphShape } from "../contract/shapes";
 import { actorKindsOf, hierarchyRowSiblings, type HierarchyAddPlace, type HierarchyNameKey, type HierarchyNextBox, type HierarchyNextEvent } from "./HierarchyCanvas";
 import { isMac } from "./keys";
-import { kindDef, registryValidateOptions, type ResolvedRegistry } from "./registry-types";
+import { kindDef, documentOptions, type ResolvedRegistry } from "./registry-types";
 import { modeLayoutOptions, type StudioMode } from "./theme";
 
 /** What the editor lends the hierarchy's building. */
@@ -73,6 +73,8 @@ export interface HierarchyBuildingHost {
   deleteSelection: () => void;
   /** Whether a key or a paste is this editor's to answer: the pointer or the focus is in it. */
   ownsKeyboard: () => boolean;
+  /** Take a pasted text that is a diagram in another format; false when it isn't one. */
+  pasteOther: (text: string) => boolean;
   /** Whether the hierarchy is up and editable, for the paste listener. */
   active: boolean;
 }
@@ -583,17 +585,18 @@ export function useHierarchyBuilding(host: HierarchyBuildingHost) {
    *  - Boxes copied in this editor (here or in the diagram): copies of them,
    *    hung under the picked box and placed beside it.
    *  - Text: an outline — each line a box, indented lines under the line
-   *    above them; one line is one box, named by it.
+   *    above them; one line is one box, named by it. Mermaid and the like
+   *    come in as the diagram they are.
    */
   const paste = useCallback(
     (text: string | null, underId: string | null) => {
       if (readOnly) return;
       const current = templateRef.current;
       const under = underId && current.nodes.some((n) => n.id === underId) ? underId : null;
-      const fragment = text ? parseFragment(text, registryValidateOptions(registry)) : hostRef.current.localClipboard.current;
+      const fragment = text ? parseFragment(text, documentOptions(registry)) : hostRef.current.localClipboard.current;
       const level = under ? (current.nodes.find((n) => n.id === under)?.parentId ?? null) : focus();
       if (fragment?.nodes.length) {
-        const pasted = pasteFragment(current, fragment, { ...registryValidateOptions(registry), offset: 0 });
+        const pasted = pasteFragment(current, fragment, { ...documentOptions(registry), offset: 0 });
         const fresh = new Set(pasted.newNodeIds);
         const roots = pasted.newNodeIds.filter((id) => {
           const parent = pasted.template.nodes.find((n) => n.id === id)?.parentId;
@@ -617,6 +620,7 @@ export function useHierarchyBuilding(host: HierarchyBuildingHost) {
         showToast(`Pasted ${what}${under ? ` under ${labelOf(under)}` : ""} · ${undoKey} to undo`);
         return;
       }
+      if (text && hostRef.current.pasteOther(text)) return;
       const items = text ? parseOutline(text) : [];
       if (!items.length) {
         showToast("Nothing on the clipboard to paste here");

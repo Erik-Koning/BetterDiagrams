@@ -24,7 +24,9 @@
 import { gatedWork } from "../contract/gates";
 import type { DiagramTemplate } from "../contract/schema";
 import { CONTAINER_KINDS, isBoundaryNodeId, isGhostNodeId } from "../contract/schema";
-import { MILESTONE_KIND, TASK_KIND, isTaskLink, isWorkItem, planProgress, taskRollups } from "../contract/tasks";
+import { MILESTONE_KIND, TASK_KIND, dependencyOf, isStarted, isTaskLink, isWorkItem, planProgress, taskRollups, type TaskDocument } from "../contract/tasks";
+import { isDatedPlan } from "../contract/schedule";
+import { PLAN_RUNTIME } from "./html-plan-runtime.generated";
 import { documentNodeId, keptOnCanvas, representatives } from "./path-view";
 import type { ExplorerLevel } from "./html-explorer";
 import type { ExportPalette } from "./draw";
@@ -49,8 +51,25 @@ export interface HtmlTaskData {
   /** Every task and milestone: what the page recomputes Ready, Blocked, Reached and late from. */
   tasks: Record<
     string,
-    { label: string; kind?: "milestone"; assignees: string[]; prereqs: string[]; points?: number; date?: string; stage?: string; gated?: true }
+    {
+      label: string;
+      kind?: "milestone";
+      assignees: string[];
+      /** What has to be finished before it can start (or, a milestone, be reached). */
+      prereqs: string[];
+      /** What has only to have started. */
+      after?: string[];
+      points?: number;
+      date?: string;
+      /** Under way when the page was made: in a stage, or part done. */
+      started?: true;
+      /** 0–100, while it isn't ticked. */
+      progress?: number;
+      gated?: true;
+    }
   >;
+  /** What the page works out when the plan ends from (schedule.ts), for a plan with dates. */
+  plan?: TaskDocument;
   /** Containers holding tasks: which tasks, and any capacity — their roll-ups. */
   rollups: Record<string, { tasks: string[]; capacity?: number }>;
   /** Each person's capacity, from `settings.capacity`. */
@@ -103,7 +122,8 @@ export function htmlTaskData(
       prereqs: [],
       ...(n.storyPoints !== undefined ? { points: n.storyPoints } : {}),
       ...(n.date ? { date: n.date } : {}),
-      ...(n.stage ? { stage: n.stage } : {}),
+      ...(isStarted({ stage: n.stage, progress: n.progress }) ? { started: true as const } : {}),
+      ...(n.progress ? { progress: n.progress } : {}),
       // Open gates at export: the page can't tick them, so they hold.
       ...(gated.has(n.id) ? { gated: true as const } : {}),
     };
@@ -117,8 +137,13 @@ export function htmlTaskData(
   for (const e of template.edges) {
     if (e.source === e.target || !isTaskLink(e)) continue;
     const to = tasks[e.target];
-    if (!tasks[e.source] || !to || to.prereqs.includes(e.source)) continue;
-    to.prereqs.push(e.source);
+    if (!tasks[e.source] || !to) continue;
+    // One that waits only for a start, and one that has only to finish with the other (tasks.ts).
+    const kind = dependencyOf(e);
+    if (to.kind !== "milestone" && (kind === "finish-finish" || kind === "start-finish")) continue;
+    const onStart = kind === "start-start" || kind === "start-finish";
+    const list = onStart ? (to.after ??= []) : to.prereqs;
+    if (!list.includes(e.source)) list.push(e.source);
   }
 
   const edgeById = new Map(template.edges.map((e) => [e.id, e]));
@@ -202,6 +227,32 @@ export function htmlTaskData(
     byPoints: planProgress(template).points > 0,
     inks: opts.inks ?? { faint: "#94a3b8", warn: "#fa8072" },
     views,
+    ...(isDatedPlan(template) ? { plan: planOnly(template) } : {}),
+  };
+}
+
+/** What the schedule reads of a document, and nothing else: the work, its dates and links. */
+function planOnly(template: DiagramTemplate): TaskDocument {
+  const work = template.nodes.filter(isWorkItem);
+  const ids = new Set(work.map((n) => n.id));
+  const gated = gatedWork(template);
+  return {
+    nodes: work.map((n) => ({
+      id: n.id,
+      kind: n.kind,
+      ...(n.stage ? { stage: n.stage } : {}),
+      ...(n.storyPoints !== undefined ? { storyPoints: n.storyPoints } : {}),
+      ...(n.progress !== undefined ? { progress: n.progress } : {}),
+      ...(n.date ? { date: n.date } : {}),
+      ...(n.startDate ? { startDate: n.startDate } : {}),
+      ...(n.baseline ? { baseline: n.baseline } : {}),
+      // Its gates as they stood: the page can't tick them.
+      ...(gated.has(n.id) ? { gates: [{ id: "open", label: "open" }] } : {}),
+    })),
+    edges: template.edges
+      .filter((e) => isTaskLink(e) && ids.has(e.source) && ids.has(e.target))
+      .map((e) => ({ source: e.source, target: e.target, ...(e.dependency ? { dependency: e.dependency } : {}), ...(e.lag ? { lag: e.lag } : {}) })),
+    ...(template.settings?.baseline ? { settings: { baseline: template.settings.baseline } } : {}),
   };
 }
 
@@ -304,25 +355,26 @@ const TASK_JS = `
     if (t.kind !== "milestone") return !!done[id];
     if (id in reachedMemo) return reachedMemo[id];
     reachedMemo[id] = false; // a loop is never reached
-    var p = t.prereqs, all = p.length > 0 && !t.gated;
+    var p = t.prereqs, q = t.after || [], all = p.length + q.length > 0 && !t.gated;
     for (var i = 0; i < p.length; i++) if (!finished(p[i])) { all = false; break; }
+    for (var j = 0; all && j < q.length; j++) if (!begun(q[j])) all = false;
     reachedMemo[id] = all;
     return all;
   }
-  function blocked(id) {
-    if (finished(id)) return false;
-    if (TASKS[id].gated) return true;
-    var p = TASKS[id].prereqs;
-    for (var i = 0; i < p.length; i++) if (!finished(p[i])) return true;
-    return false;
+  function begun(id) { return finished(id) || !!TASKS[id].started; }
+  /** What it waits on now: what isn't finished, and what hasn't started where that is all it asks. */
+  function waits(id) {
+    var t = TASKS[id], out = t.prereqs.filter(function (p) { return !finished(p); });
+    (t.after || []).forEach(function (p) { if (!begun(p) && out.indexOf(p) < 0) out.push(p); });
+    return out;
   }
-  function ready(id) { var t = TASKS[id]; return t.kind !== "milestone" && !done[id] && !t.stage && !blocked(id); }
+  function blocked(id) { return !finished(id) && (!!TASKS[id].gated || waits(id).length > 0); }
+  function ready(id) { var t = TASKS[id]; return t.kind !== "milestone" && !done[id] && !t.started && !blocked(id); }
   function late(id) { var t = TASKS[id]; return !!t.date && t.date < TODAY && !finished(id); }
   function isCheck(part) { return part === "check-open" || part === "check-done" || part === "check-blocked"; }
   /** "Blocked — waiting on Design, Infra", from what is unfinished now. */
   function waitingOn(id) {
-    return "Blocked — waiting on " + TASKS[id].prereqs
-      .filter(function (p) { return !finished(p); })
+    return "Blocked — waiting on " + waits(id)
       .map(function (p) { return TASKS[p].label; })
       .join(", ");
   }
@@ -351,18 +403,33 @@ const TASK_JS = `
     path.setAttribute("d", rr(geom[0], geom[1], Math.max(0.01, geom[2] * frac), geom[3], geom[3] / 2));
   }
   function tally(ids) {
-    var t = 0, d = 0, pts = 0, dpts = 0;
+    var t = 0, d = 0, pts = 0, dpts = 0, w = 0, wpts = 0;
     ids.forEach(function (id) {
       var task = TASKS[id];
       if (!task || task.kind === "milestone") return;
       var p = task.points || 0;
-      t += 1; pts += p;
+      // One part done counts for its part of the bar.
+      var part = done[id] ? 1 : (task.progress || 0) / 100;
+      t += 1; pts += p; w += part; wpts += part * p;
       if (done[id]) { d += 1; dpts += p; }
     });
-    return { label: pts > 0 ? dpts + "/" + pts + " pts" : d + "/" + t + " tasks", frac: pts > 0 ? dpts / pts : t ? d / t : 0 };
+    return { label: pts > 0 ? dpts + "/" + pts + " pts" : d + "/" + t + " tasks", frac: pts > 0 ? wpts / pts : t ? w / t : 0 };
   }
   var rollupParts = [].slice.call(document.querySelectorAll('.bd-el[data-part="rollup"]'));
   var planRows = [].slice.call(document.querySelectorAll(".bd-el[data-plan]"));
+  var statusRows = [].slice.call(document.querySelectorAll(".bd-el[data-plan-status]"));
+  // When the plan ends, worked out as the editor does it, from what is ticked now.
+  function planStatus() {
+    if (!statusRows.length || !DATA.plan || typeof BDPlan === "undefined") return;
+    var said = BDPlan.statusRows(DATA.plan, done, TODAY, function (id) { return TASKS[id] ? TASKS[id].label : id; });
+    if (!said) return;
+    statusRows.forEach(function (g) {
+      var texts = g.querySelectorAll("text"), inks = (g.getAttribute("data-inks") || "").split(",");
+      if (texts[0]) { texts[0].textContent = said.short; texts[0].setAttribute("fill", inks[said.tone === "late" ? 1 : said.tone === "done" ? 2 : 0]); }
+      if (texts[1]) texts[1].textContent = said.end;
+      if (texts[2]) texts[2].textContent = said.why.length > 34 ? said.why.slice(0, 33) + "…" : said.why;
+    });
+  }
   function render() {
     reachedMemo = {};
     bodies.forEach(function (b) { flag(b.g, "data-done", TASKS[b.id].kind !== "milestone" && !!done[b.id]); });
@@ -403,6 +470,7 @@ const TASK_JS = `
       var last = texts[texts.length - 1];
       if (last && (!g.hasAttribute("data-bar") || texts.length > 1)) last.textContent = states;
     });
+    planStatus();
     rows.forEach(function (r) {
       var name = personOf(r), texts = r.querySelectorAll("text"), count = texts[texts.length - 1];
       if (!count) return;
@@ -421,13 +489,16 @@ const TASK_JS = `
     });
   }
   parts.forEach(function (p) {
-    if (!isCheck(p.part)) return;
+    if (!isCheck(p.part) || document.body.hasAttribute("data-still")) return;
     p.g.setAttribute("tabindex", "0");
     p.g.setAttribute("role", "checkbox");
     p.g.setAttribute("aria-label", TASKS[p.id].label + " — done");
     if (p.part === "check-blocked") p.g.setAttribute("aria-disabled", "true");
   });
+  // Shown, not kept: a page that says so of itself (the one in a chat) has nowhere to keep a tick.
+  var still = document.body.hasAttribute("data-still");
   function toggle(id, from) {
+    if (still) return;
     // A task waiting on unfinished work can't be checked yet.
     if (!done[id] && blocked(id)) return;
     if (done[id]) delete done[id]; else done[id] = true;
@@ -667,7 +738,8 @@ export function htmlTaskScripts(data: HtmlTaskData): string {
   const { done: _done, ...pageData } = data;
   return `<script type="application/json" id="bd-task-data">${scriptJson(pageData)}</script>
 ${htmlTaskStateBlock(data)}
-<script>
+${data.plan ? `<script>${PLAN_RUNTIME}</script>
+` : ""}<script>
 (function () {
 ${TASK_JS}
 })();

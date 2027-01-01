@@ -2,7 +2,7 @@
   "name": "better-diagrams-vscode",
   "displayName": "Better Diagrams",
   "description": "Open Better Diagrams architecture and sequence diagrams in VS Code, in the same editor as the web app, and give agents the format to write them in.",
-  "version": "0.10.0",
+  "version": "0.11.0",
   "private": true,
   "type": "module",
   "publisher": "mosphere",
@@ -48,6 +48,8 @@
     "onLanguageModelTool:build_better_diagram",
     "onLanguageModelTool:render_better_diagram",
     "onLanguageModelTool:compare_better_diagram_layouts",
+    "onLanguageModelTool:import_better_diagram",
+    "onLanguageModelTool:export_better_diagram",
     "onUri"
   ],
   "extensionKind": [
@@ -118,6 +120,7 @@
               "items": {
                 "type": "string",
                 "enum": [
+                  "bpmn",
                   "idef0",
                   "dfd",
                   "archimate",
@@ -131,10 +134,14 @@
                   "gsn",
                   "fault-tree",
                   "causal-loop",
-                  "discovery"
+                  "discovery",
+                  "chart",
+                  "mind-map",
+                  "fishbone",
+                  "org-chart"
                 ]
               },
-              "description": "Diagramming methods whose elements and lines the diagram may use. dfd also covers STRIDE threat models. Default: the ones the file already uses, else none."
+              "description": "Diagramming methods whose elements and lines the diagram may use. bpmn draws a process to the BPMN standard; dfd also covers STRIDE threat models. Default: the ones the file already uses, else none."
             },
             "geometry": {
               "type": "boolean",
@@ -188,6 +195,7 @@
               "items": {
                 "type": "string",
                 "enum": [
+                  "bpmn",
                   "idef0",
                   "dfd",
                   "archimate",
@@ -201,10 +209,14 @@
                   "gsn",
                   "fault-tree",
                   "causal-loop",
-                  "discovery"
+                  "discovery",
+                  "chart",
+                  "mind-map",
+                  "fishbone",
+                  "org-chart"
                 ]
               },
-              "description": "Diagramming methods whose elements and lines the prompt teaches. dfd also covers STRIDE threat models. Default: the ones the file already uses, else none."
+              "description": "Diagramming methods whose elements and lines the prompt teaches. bpmn draws a process to the BPMN standard; dfd also covers STRIDE threat models. Default: the ones the file already uses, else none."
             },
             "geometry": {
               "type": "boolean",
@@ -258,7 +270,7 @@
           "diagrams"
         ],
         "userDescription": "Report progress on a Better Diagrams diagram's elements without rewriting the file.",
-        "modelDescription": "Reports progress on elements of a Better Diagrams diagram without rewriting the file: give the nodes by id and what their state is now — values in data (status, attempts, agentValidated…), a task's stage or done, a gate's met, links to add. Only those nodes change in the file; each change joins the diagram's history, and each changed node is stamped data.updatedAt (its heartbeat). Use \"increment\" for counters (attempts), \"expect\" to refuse the change if someone moved the node on, and \"heartbeat\": [ids] while a step is still running with nothing new. A person's approval (humanValidated) or a person-only gate is never an agent's to set: the tool refuses it. Prefer this to editing the JSON whenever only state changes.",
+        "modelDescription": "Reports progress on elements of a Better Diagrams diagram without rewriting the file: give the nodes by id and what their state is now — values in data (status, attempts, agentValidated…), a task's stage, done or progress (0 to 100), a gate's met, links to add. Only those nodes change in the file; each change joins the diagram's history, and each changed node is stamped data.updatedAt (its heartbeat). Use \"increment\" for counters (attempts), \"expect\" to refuse the change if someone moved the node on, and \"heartbeat\": [ids] while a step is still running with nothing new. A person's approval (humanValidated) or a person-only gate is never an agent's to set: the tool refuses it. Prefer this to editing the JSON whenever only state changes.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -268,7 +280,7 @@
             },
             "patch": {
               "type": "object",
-              "description": "{ \"by\": \"agent:<name>\", \"note\"?: \"why\", \"nodes\": { \"<id>\": { \"expect\"?: { \"stage\": \"build\" }, \"stage\"?: \"review\", \"done\"?: true, \"data\"?: { \"status\": \"passed\", \"agentValidated\": true }, \"increment\"?: { \"attempts\": 1 }, \"gates\"?: { \"<gate id>\": { \"met\": true } }, \"links\"?: { \"add\": [{ \"url\": \"https://…\", \"label\": \"PR #412\", \"kind\": \"pr\" }] } } }, \"heartbeat\"?: [\"<id>\"] }"
+              "description": "{ \"by\": \"agent:<name>\", \"note\"?: \"why\", \"nodes\": { \"<id>\": { \"expect\"?: { \"stage\": \"build\" }, \"stage\"?: \"review\", \"done\"?: true, \"progress\"?: 60, \"data\"?: { \"status\": \"passed\", \"agentValidated\": true }, \"increment\"?: { \"attempts\": 1 }, \"gates\"?: { \"<gate id>\": { \"met\": true } }, \"links\"?: { \"add\": [{ \"url\": \"https://…\", \"label\": \"PR #412\", \"kind\": \"pr\" }] } } }, \"heartbeat\"?: [\"<id>\"] }"
             }
           },
           "required": [
@@ -337,7 +349,11 @@
             },
             "rows": {
               "type": "string",
-              "description": "Where everything goes, said as rows of box ids, like CSS grid-template-areas: boxes on one line stand side by side, a name repeated spans, a dot is an empty cell. Lines before any [frame] are the top level, where a group or zone is one name; [groupId] starts the rows inside that one. Example: \"web api\\ncore core\\n[core]\\norders billing\\n. ledger\". The sizes, gaps and lines are worked out for you. A frame without rows keeps its arrangement; a box left out goes beside what it's wired to. Put what is joined next to each other: a line between two boxes in one row runs behind any box between them. Aim for five or six boxes across the whole picture, counting those side by side inside groups."
+              "description": "Where everything goes, said as rows of box ids, like CSS grid-template-areas: boxes on one line stand side by side, a name repeated spans, a dot is an empty cell. Lines before any [frame] are the top level, where a group or zone is one name; [groupId] starts the rows inside that one. Example: \"web api\\ncore core\\n[core]\\norders billing\\n. ledger\". The sizes, gaps and lines are worked out for you. A frame without rows keeps its arrangement; a swimlane takes none (its pool's rows say the order of the lanes); a box left out goes beside what it's wired to. Put what is joined next to each other: a line between two boxes in one row runs behind any box between them. Aim for five or six boxes across the whole picture, counting those side by side inside groups."
+            },
+            "untangle": {
+              "type": "boolean",
+              "description": "With rows: true keeps what your rows put over what, and where the groups stand, and puts the boxes side by side in the order that crosses fewest lines. Start a row with > to keep its order. Working out which of six boxes goes first is a sum: leave it to this unless the order says something."
             }
           },
           "required": [
@@ -356,7 +372,7 @@
           "diagrams"
         ],
         "userDescription": "Build up a Better Diagrams diagram box by box, as in the hierarchy view: boxes beside or below others, boxes moved under others, an outline, each placed beside what it hangs from.",
-        "modelDescription": "Builds up a Better Diagrams architecture diagram or task flow the way a person does in the editor's hierarchy view, and writes it back as one edit (one Undo); answers with what each operation did, the new box ids, what moved, and the layout score before and after, not the file. A line runs from what uses to what is used, so a box hangs under the boxes that lead to it. Each operation names boxes by id: add_beside (a sibling: a new box fed by what feeds id, before or after it), add_below (a new box id leads to: its child), move_under (hang id under parent: its lines in from boxes are replaced by one from parent, which keeps the first one's label; its branch comes with it), reorder (put sibling boxes in the order of ids), connect (a line from from to to), group (frame ids in a new group), add_outline (an indented list, one box per line, each line under the one it's indented under: Markdown bullets, numbers, checkboxes, headings or plain indented lines; under a box, in a frame, or at the top). Every new or moved box is placed on the canvas beside what it hangs from, after its siblings; nothing else moves but to make room. Prefer this to editing the JSON for adding to or reshaping an existing diagram's hierarchy: it keeps the person's arrangement. The operations apply all together or not at all: when one can't be done (a box that isn't there, a box hung under its own branch, an id that's taken) nothing is written, and the answer says which and why; fix it and send the whole list again. A later operation may name a box an earlier one made: give it newId. Not for sequence diagrams.",
+        "modelDescription": "Builds up a Better Diagrams architecture diagram or task flow the way a person does in the editor's hierarchy view, and writes it back as one edit (one Undo); answers with what each operation did, the new box ids, what moved, and the layout score before and after, not the file. A line runs from what uses to what is used, so a box hangs under the boxes that lead to it. Each operation names boxes by id: add_beside (a sibling: a new box fed by what feeds id, before or after it), add_below (a new box id leads to: its child), move_under (hang id under parent: its lines in from boxes are replaced by one from parent, which keeps the first one's label; its branch comes with it), reorder (put sibling boxes in the order of ids), connect (a line from from to to), insert_on_line (a new box set into the line from from to to, which then runs through it), group (frame ids in a new group), add_outline (an indented list, one box per line, each line under the one it's indented under: Markdown bullets, numbers, checkboxes, headings or plain indented lines; under a box, in a frame, or at the top), open (draw box id open, with what is inside it drawn in it on this canvas: a UML node, package or component, a SysML block, a BPMN sub-process or an ArchiMate element keeps its own outline, and any other box with something in it opens as a group), close (draw box id as one box again, with what is inside it one level down), put_inside (move the boxes ids into the box frame, whether it is drawn open or closed), add_chart (a frame whose boxes stand on values: a quadrant, a Wardley map, a journey map, a service blueprint, or axes of its own), put_on_chart (a new box, or the one with id, worth at on a chart), change_bands (add, rename, move or remove a chart's columns or rows, its boxes going along), add_map (a mind map, a fishbone or an organisation chart from an indented list, which places itself), change_map (draw a map in another style, move its branches to one side, or fold it to a number of levels). In a map, add_below, add_beside, move_under, reorder and add_outline grow and change its branches, and open and close unfold and fold what is under a topic. In an organisation chart a line or a label is \"Name, Job\", and \"Vacant, Job\" is a post nobody is in. fix_checks makes the change each check offers (what validate_better_diagram ends with \"Fix:\"), all of them, or one rule's, or one box's; it alone works on a sequence diagram too. In a plan with dates, move_along gives each task that starts before what it waits on is done the first dates that work, set_baseline keeps the dates as they are to measure slips against, and connect takes how one task waits on another (dependency, lag). Every new or moved box is placed on the canvas beside what it hangs from, after its siblings; nothing else moves but to make room. Prefer this to editing the JSON for adding to or reshaping an existing diagram's hierarchy: it keeps the person's arrangement. The operations apply all together or not at all: when one can't be done (a box that isn't there, a box hung under its own branch, an id that's taken) nothing is written, and the answer says which and why; fix it and send the whole list again. A later operation may name a box an earlier one made: give it newId. On a sequence diagram only fix_checks works.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -378,25 +394,37 @@
                       "move_under",
                       "reorder",
                       "connect",
+                      "insert_on_line",
                       "group",
-                      "add_outline"
+                      "add_outline",
+                      "open",
+                      "close",
+                      "put_inside",
+                      "add_chart",
+                      "put_on_chart",
+                      "change_bands",
+                      "add_map",
+                      "change_map",
+                      "move_along",
+                      "set_baseline",
+                      "fix_checks"
                     ]
                   },
                   "id": {
                     "type": "string",
-                    "description": "add_beside, add_below: the box to add beside or below. move_under: the box to move."
+                    "description": "add_beside, add_below: the box to add beside or below. move_under: the box to move. open, close: the box to draw open or closed, or the topic to unfold or fold. change_map: any topic of the map. insert_on_line: the line's id, where from and to have more than one between them. fix_checks: only what is found about this box or line."
                   },
                   "label": {
                     "type": "string",
-                    "description": "add_beside, add_below: the new box's name (required). connect: the line's words. group: the group's name."
+                    "description": "add_beside, add_below, insert_on_line: the new box's name (required). connect: the line's words. group: the group's name. add_chart: its title. put_on_chart: the new box's name. add_map: what is in the middle (a fishbone's problem, who heads an organisation chart); without it, the list's one top line is."
                   },
                   "kind": {
                     "type": "string",
-                    "description": "add_beside, add_below, add_outline: the new boxes' kind (see get_better_diagrams_schema). Default: for add_beside and add_below the box's own kind if it's a plain box, for add_outline the kind most of the diagram's boxes are."
+                    "description": "add_beside, add_below, insert_on_line, add_outline: the new boxes' kind (see get_better_diagrams_schema). Default: for add_beside, add_below and insert_on_line the box's own kind (the line's end) if it's a plain box, for add_outline the kind most of the diagram's boxes are. close: what a plain group becomes, such as system; an element drawn open goes back to its own kind."
                   },
                   "newId": {
                     "type": "string",
-                    "description": "add_beside, add_below, group: the new box's id, for a later operation to name. Default: made from its label."
+                    "description": "add_beside, add_below, insert_on_line, group, add_chart, put_on_chart, add_map (its middle): the new box's id, for a later operation to name. Default: made from its label."
                   },
                   "side": {
                     "type": "string",
@@ -415,19 +443,19 @@
                     "items": {
                       "type": "string"
                     },
-                    "description": "reorder: sibling boxes in their new order. group: the boxes to frame, all in one frame."
+                    "description": "reorder: sibling boxes in their new order. group: the boxes to frame, all in one frame. put_inside: the boxes to move."
                   },
                   "from": {
                     "type": "string",
-                    "description": "connect: the box the line leads from (the one that uses)."
+                    "description": "connect, insert_on_line: the box the line leads from (the one that uses)."
                   },
                   "to": {
                     "type": "string",
-                    "description": "connect: the box the line leads to (the one used)."
+                    "description": "connect, insert_on_line: the box the line leads to (the one used)."
                   },
                   "text": {
                     "type": "string",
-                    "description": "add_outline: the indented list, one box per line."
+                    "description": "add_outline: the indented list, one box per line. add_map: the map as an indented list, one topic per line (\"Ana Ruiz, Head of Operations\" in an organisation chart); a fishbone without one starts with its style's usual categories."
                   },
                   "under": {
                     "type": "string",
@@ -435,7 +463,101 @@
                   },
                   "frame": {
                     "type": "string",
-                    "description": "add_outline without under: the group or box whose inside the new top boxes go in. Default: the top of the diagram."
+                    "description": "add_outline without under: the group or box whose inside the new top boxes go in. Default: the top of the diagram. put_inside: the box to move them into. Default: the top canvas. add_chart, add_map: the box to put it in. Default: the top canvas."
+                  },
+                  "axes": {
+                    "type": [
+                      "string",
+                      "object"
+                    ],
+                    "description": "add_chart: quadrant, wardley, journey, blueprint, or { \"use\"?, \"x\", \"y\", \"quadrants\"? }, each of x and y a scale { \"label\"?, \"from\"?, \"to\"?, \"min\"?, \"max\"? } or named columns or rows { \"bands\": [\"…\"] }. With \"use\": \"journey\" or \"blueprint\", give x's bands: the stages."
+                  },
+                  "chart": {
+                    "type": "string",
+                    "description": "put_on_chart, change_bands: the chart. put_on_chart leaves it out for a box that is on one already."
+                  },
+                  "at": {
+                    "type": "object",
+                    "description": "put_on_chart: what the box is worth, { \"x\", \"y\", \"level\"? }: a number on a scale (0 to 1 unless the axis says otherwise, y going up), a column's or row's name on bands, and in a row with a curve a level from 0 to 1. What it leaves out stays as it was."
+                  },
+                  "axis": {
+                    "type": "string",
+                    "enum": [
+                      "x",
+                      "y"
+                    ],
+                    "description": "change_bands: x for columns, y for rows."
+                  },
+                  "change": {
+                    "type": "string",
+                    "enum": [
+                      "add",
+                      "rename",
+                      "move",
+                      "remove"
+                    ],
+                    "description": "change_bands: what to do."
+                  },
+                  "band": {
+                    "type": "string",
+                    "description": "change_bands: the column or row to rename, move or remove, by name."
+                  },
+                  "name": {
+                    "type": "string",
+                    "description": "change_bands: the new name, for add and rename."
+                  },
+                  "after": {
+                    "type": "string",
+                    "description": "change_bands: the column or row it goes after, for add and move. Default: add at the end, move to the start."
+                  },
+                  "style": {
+                    "type": "string",
+                    "enum": [
+                      "mind-map",
+                      "fishbone",
+                      "fishbone-service",
+                      "fishbone-support",
+                      "org-chart"
+                    ],
+                    "description": "add_map: mind-map, fishbone (people, process, equipment, materials, measurement, environment), fishbone-service (policy, process, people, place), fishbone-support (surroundings, suppliers, systems, skills) or org-chart. Default mind-map. change_map: mind-map, fishbone or org-chart."
+                  },
+                  "sides": {
+                    "type": "string",
+                    "enum": [
+                      "both",
+                      "left",
+                      "right"
+                    ],
+                    "description": "change_map: where a mind map's main branches go."
+                  },
+                  "dependency": {
+                    "type": "string",
+                    "enum": [
+                      "finish-start",
+                      "start-start",
+                      "finish-finish",
+                      "start-finish"
+                    ],
+                    "description": "connect, between tasks: how the later one waits. finish-start: it starts once the other is done (the default). start-start: once the other has started. finish-finish: it is done no sooner than the other. start-finish: it is done no sooner than the other starts."
+                  },
+                  "lag": {
+                    "type": "integer",
+                    "description": "connect, between tasks: days that pass between the two; negative lets them overlap. Given for a line that is there already, dependency and lag change how it waits."
+                  },
+                  "clear": {
+                    "type": "boolean",
+                    "description": "set_baseline: true takes the baseline off instead."
+                  },
+                  "levels": {
+                    "type": [
+                      "integer",
+                      "string"
+                    ],
+                    "description": "change_map: how many levels to show, the rest folded away, or \"all\"."
+                  },
+                  "rule": {
+                    "type": "string",
+                    "description": "fix_checks: only that check's findings, by the name validate_better_diagram gives it. Default: every finding with a fix."
                   }
                 },
                 "required": [
@@ -506,7 +628,7 @@
           "diagrams"
         ],
         "userDescription": "Show the agent a diagram arranged several ways, side by side, for it to pick one.",
-        "modelDescription": "Returns one picture of a Better Diagrams architecture diagram or task flow arranged up to four ways, lettered, with how each measures and what to ask arrange_better_diagram for to get it: the rows you give, the diagram as it stands, and the best of the editor's own arrangements. Changes nothing. Look at it and choose by eye: which one shows what belongs together, reads in order, and keeps its words clear. The score finds what is wrong with a picture, not which one says it best.",
+        "modelDescription": "Returns one picture of a Better Diagrams architecture diagram or task flow arranged up to four ways, lettered, with how each measures and what to ask arrange_better_diagram for to get it: the rows you give, those rows untangled, the diagram as it stands, and the best of the editor's own arrangements. Changes nothing. Look at it and choose by eye: which one shows what belongs together, reads in order, and keeps its words clear. The score finds what is wrong with a picture, not which one says it best.",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -516,7 +638,7 @@
             },
             "rows": {
               "type": "string",
-              "description": "Where everything goes, said as rows of box ids, like CSS grid-template-areas: boxes on one line stand side by side, a name repeated spans, a dot is an empty cell. Lines before any [frame] are the top level, where a group or zone is one name; [groupId] starts the rows inside that one. Example: \"web api\\ncore core\\n[core]\\norders billing\\n. ledger\". The sizes, gaps and lines are worked out for you. A frame without rows keeps its arrangement; a box left out goes beside what it's wired to. Put what is joined next to each other: a line between two boxes in one row runs behind any box between them. Aim for five or six boxes across the whole picture, counting those side by side inside groups."
+              "description": "Where everything goes, said as rows of box ids, like CSS grid-template-areas: boxes on one line stand side by side, a name repeated spans, a dot is an empty cell. Lines before any [frame] are the top level, where a group or zone is one name; [groupId] starts the rows inside that one. Example: \"web api\\ncore core\\n[core]\\norders billing\\n. ledger\". The sizes, gaps and lines are worked out for you. A frame without rows keeps its arrangement; a swimlane takes none (its pool's rows say the order of the lanes); a box left out goes beside what it's wired to. Put what is joined next to each other: a line between two boxes in one row runs behind any box between them. Aim for five or six boxes across the whole picture, counting those side by side inside groups."
             },
             "theme": {
               "type": "string",
@@ -525,6 +647,138 @@
                 "dark"
               ],
               "description": "Default light."
+            }
+          },
+          "required": [
+            "file"
+          ]
+        }
+      },
+      {
+        "name": "import_better_diagram",
+        "displayName": "Import a Better Diagram",
+        "toolReferenceName": "betterDiagramsImport",
+        "canBeReferencedInPrompt": true,
+        "icon": "$(sign-in)",
+        "tags": [
+          "better-diagrams",
+          "diagrams"
+        ],
+        "userDescription": "Make a diagram from Mermaid, PlantUML, BPMN, DBML, Prisma, SQL, dbt, a CSV of tasks or of people, a Markdown page or an indented list; or put a CSV of numbers on the boxes of one.",
+        "modelDescription": "Makes a new diagram from a file or a text in another format: Mermaid, PlantUML, BPMN 2.0, DBML, Prisma schema, SQL schema, dbt manifest, Task list (CSV), People list (CSV), Markdown with diagrams in it, and an indented list. Use it rather than redrawing one by hand: it keeps names, links, groups, colours and the kind of each box, places everything, and lists by line what couldn't be brought. A Markdown file may hold several diagrams: each becomes a file. Never writes over a file. With into it does something else: a table of numbers (CSV: a row for each box, by its id or name, and columns such as incidents, cost or coverage) goes onto the boxes of the diagram you name, to rank and shade them by; when a row matches nothing it says which and changes nothing, unless partial is true.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "file": {
+              "type": "string",
+              "description": "The file to read, by its path in the workspace, or absolute: docs/flow.mmd, README.md, db/schema.sql. Or give text."
+            },
+            "text": {
+              "type": "string",
+              "description": "The source itself, instead of file: a Mermaid diagram, SQL, an indented list, a table."
+            },
+            "to": {
+              "type": "string",
+              "description": "The .json to write. Default: beside file, under its name. Needed with text. Several diagrams of one file each add their own name to it."
+            },
+            "pick": {
+              "type": "integer",
+              "description": "Only the nth diagram of a Markdown file, or view of a model. Default: all of them, a file each."
+            },
+            "as": {
+              "type": "string",
+              "enum": [
+                "mind-map",
+                "fishbone",
+                "org-chart",
+                "boxes"
+              ],
+              "description": "Read it as an indented list, or Markdown's headings and bullets, and draw it as this. Without it, a list is a mind-map."
+            },
+            "label": {
+              "type": "string",
+              "description": "For a list: what is in the middle, or the problem."
+            },
+              "into": {
+                "type": "string",
+                "description": "For a table of numbers: the diagram .json whose boxes they are about. It is changed; nothing else is written."
+              },
+              "partial": {
+                "type": "boolean",
+                "description": "With into: true to bring in what matches, though some rows or cells of the table do not. Default false."
+              }
+          }
+        }
+      },
+      {
+        "name": "export_better_diagram",
+        "displayName": "Export a Better Diagram",
+        "toolReferenceName": "betterDiagramsExport",
+        "canBeReferencedInPrompt": true,
+        "icon": "$(sign-out)",
+        "tags": [
+          "better-diagrams",
+          "diagrams"
+        ],
+        "userDescription": "Write a diagram as Mermaid, Markdown, PlantUML, BPMN, an ArchiMate model, SQL, DBML, a task or field list, an Excel sheet of its boundary maps, PowerPoint or a web page.",
+        "modelDescription": "Writes a diagram in another format: mermaid (the type that suits the diagram: flow chart, ER, class, state, Gantt, mind map, quadrant, journey or sequence), markdown (a page with a Mermaid diagram for each level), plantuml (likewise the type that suits it: classes, entities, states, use cases, components, a mind map, a WBS for an organisation chart, a sequence, and C4 for a system), bpmn (a process, with its drawing), archimate (an ArchiMate model in The Open Group's exchange file, for Archi and other tools that keep models), sql or dbml (a data model's tables and keys), tasks-csv, tasks-md, people-csv (who reports to whom), threats-csv (what threatens each box and line, and what was decided), hotspots-csv (every box by the number it has, the worst first, with what relies on it), dictionary-md, dictionary-csv, boundary-xlsx (an Excel sheet of what each box and group is connected to outside it: sources, APIs, technology), pptx (a deck with a slide per level) or html (an interactive page). Without to, answers with the text, to paste into a README or a pull request. Mermaid, PlantUML, BPMN and the ArchiMate file carry, in comments, attributes or a property, what the format has no words for, so import_better_diagram gives the same diagram back: leave those lines in.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "file": {
+              "type": "string",
+              "description": "The diagram's path: in the workspace, or absolute."
+            },
+            "as": {
+              "type": "string",
+              "enum": [
+                "mermaid",
+                "markdown",
+                "plantuml",
+                "bpmn",
+                "archimate",
+                "sql",
+                "dbml",
+                "tasks-csv",
+                "tasks-md",
+                "people-csv",
+                "threats-csv",
+                "hotspots-csv",
+                "dictionary-md",
+                "dictionary-csv",
+                "boundary-xlsx",
+                "pptx",
+                "html"
+              ],
+              "description": "The format. Default: what the ending of to asks for."
+            },
+            "to": {
+              "type": "string",
+              "description": "The file to write, by its path in the workspace, or absolute. Without it the answer is the text itself; pptx, html and boundary-xlsx need it."
+            },
+            "replace": {
+              "type": "boolean",
+              "description": "true to write over a file that is there already."
+            },
+            "level": {
+              "type": "string",
+              "description": "For mermaid, plantuml and hotspots-csv: the id of a box to write the inside of. Default: the top level."
+            },
+            "theme": {
+              "type": "string",
+              "enum": [
+                "light",
+                "dark"
+              ],
+              "description": "For pptx and html. Default light."
+            },
+            "look": {
+              "type": "string",
+              "enum": [
+                "marketing",
+                "technical"
+              ],
+              "description": "For pptx and html. Default marketing."
             }
           },
           "required": [
@@ -578,6 +832,16 @@
         "category": "Better Diagrams"
       },
       {
+        "command": "betterDiagrams.import",
+        "title": "Import Diagram…",
+        "category": "Better Diagrams"
+      },
+      {
+        "command": "betterDiagrams.export",
+        "title": "Export Diagram…",
+        "category": "Better Diagrams"
+      },
+      {
         "command": "betterDiagrams.deriveSequence",
         "title": "Derive Sequence…",
         "category": "Better Diagrams"
@@ -623,6 +887,16 @@
           "command": "betterDiagrams.open",
           "when": "resourceExtname == .json",
           "group": "navigation@20"
+        },
+        {
+          "command": "betterDiagrams.export",
+          "when": "resourceExtname == .json",
+          "group": "navigation@21"
+        },
+        {
+          "command": "betterDiagrams.import",
+          "when": "resourceExtname =~ /^\\.(mmd|mermaid|puml|plantuml|iuml|pu|bpmn|bpmn2|dbml|prisma|sql|ddl|csv|tsv|md|markdown|mdx)$/i",
+          "group": "navigation@20"
         }
       ],
       "commandPalette": [
@@ -647,6 +921,10 @@
           "when": "betterDiagrams.activeIsDiagram || activeCustomEditorId == betterDiagrams.editor"
         },
         {
+          "command": "betterDiagrams.export",
+          "when": "betterDiagrams.activeIsDiagram || activeCustomEditorId == betterDiagrams.editor"
+        },
+        {
           "command": "betterDiagrams.copySchema",
           "when": "betterDiagrams.activeIsDiagram || activeCustomEditorId == betterDiagrams.editor"
         },
@@ -667,7 +945,7 @@
             "dark"
           ],
           "enumDescriptions": [
-            "Light or dark, following VS Code's colour theme.",
+            "VS Code's own colours: its panels, text, borders and accent. Exported pictures stay plain light or dark.",
             "Always the light theme.",
             "Always the dark theme."
           ],

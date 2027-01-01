@@ -14,11 +14,13 @@ import {
   forwardRef,
   useCallback,
   useEffect,
+  useId,
   useImperativeHandle,
   useMemo,
   useRef,
   useState,
   type CSSProperties,
+  type InputHTMLAttributes,
   type MouseEvent as ReactMouseEvent,
   type ReactNode,
   type Ref,
@@ -43,6 +45,7 @@ import {
 import {
   ACT_ID_PREFIX,
   EMPTY_SEQUENCE,
+  BRANCHING_FRAGMENTS,
   FRAGMENT_KINDS,
   FRAG_ID_PREFIX,
   MESSAGE_STYLES,
@@ -74,14 +77,16 @@ import {
 } from "../../contract/sequence";
 import {
   insertMessage,
+  lifeChoices,
   messageSlotAt,
   noteAcrossAt,
   nudgeMessages,
+  restyleMessage,
   retargetMessage,
+  setLife,
   wrapMessages,
 } from "../../contract/sequence-edit";
 import {
-  BAR_OVERHANG,
   BAR_W,
   COLUMN_SPACING,
   HEADER_H,
@@ -91,14 +96,17 @@ import {
   columnAt,
   messageRowAt,
 } from "../../contract/sequence-layout";
-import { fragmentRowsAt, headsUnder, sequenceRows } from "../../contract/sequence-rows";
+import { activationRowsAt, fragmentRowsAt, sequenceRows } from "../../contract/sequence-rows";
 import {
   DIAGRAM_SYSTEM_PROMPT,
+  FILE_LINK_PREFIX,
   NODE_STATUSES,
   buildSystemPrompt,
   type NodeStatus,
   type VersionTagPosition,
 } from "../../contract/schema";
+import { OPENS, otherFormat } from "../read-in";
+import { useReadIn } from "../use-read-in";
 import { parseArchitectureText } from "../welcome-parse";
 import type { AiModelOption, DiagramGenerator, GenerateTurn } from "../../contract/llm";
 import { sequenceReplyLosses } from "../../contract/reply-losses";
@@ -129,7 +137,9 @@ import {
   ToolbarMenu,
   VersionTagChip,
   handOffImportReport,
+  ImportNotesBar,
   takeImportReport,
+  type ImportReport,
   LINK_FILE_HINT,
   NEW_FILE_HINT,
   copyNote,
@@ -147,6 +157,9 @@ import {
 } from "../WelcomeModal";
 import { SequenceContext, type SequenceContextValue, type SequenceMenuTarget } from "./context";
 import { bringIntoView } from "./into-view";
+import { showBox } from "../show-box";
+import { CHECKS_MENU_CAP, ChecksPanel, fixDone, type ChecksState } from "../ChecksPanel";
+import { SEQUENCE_LINT_RULES, applySequenceFix, ignoreSequenceFinding, lintSequence, type SequenceFinding, type SequenceRuleDef } from "../../contract/sequence-lint";
 import { SequenceMenu, type SequenceMenuActions, type SequenceMenuState } from "./SequenceMenu";
 import { CONTROLS_FIT, FIT_MARGIN, clampMenu } from "../studio-utils";
 import { SEQUENCE_NODE_TYPES } from "./SequenceNodes";
@@ -271,12 +284,14 @@ export interface SequenceStudioProps {
   readOnly?: boolean;
   /** Design tokens: one theme, or one per scheme — same contract as the architecture editor. */
   theme?: ThemeInput;
+  /** What pictures are drawn in, when that isn't what the editor wears — same contract as the architecture editor. */
+  exportTheme?: ThemeInput;
   /** The host's light or dark, or `"system"` — same contract as the architecture editor. */
   colorScheme?: ColorSchemeSetting;
   /**
    * Which of the editor's own controls to show — same contract as the
    * architecture editor. This editor has `toolbar`, `brand`, `ai`, `insert`,
-   * `history`, `view`, `timeline`, `zoom`, `export`, `import`, `save`,
+   * `history`, `view`, `checks`, `timeline`, `zoom`, `export`, `import`, `save`,
    * `inspector`, `contextMenu`, `canvasControls` and `hints`; the other names
    * are the architecture editor's alone, and do nothing here.
    */
@@ -312,6 +327,8 @@ export interface SequenceStudioProps {
   onFileCreate?: (init?: StudioFileInit) => void;
   onFileRename?: (id: string, name: string) => void;
   onFileDelete?: (id: string) => void;
+  /** Follow a reference to another diagram (`file:Name`) — same contract as the architecture editor. */
+  onNavigateFile?: (ref: string) => void;
   /** Deleted documents the host still holds, offered for recovery. */
   removedFiles?: StudioFile[];
   onFileRestore?: (id: string) => void;
@@ -334,6 +351,8 @@ export interface SequenceStudioProps {
    */
   onSelectionChange?: (selection: SequenceSelection) => void;
   toolbarExtras?: ReactNode;
+  /** Checks of the host's own, beside the built-in ones; null takes a built-in one away. */
+  lintRules?: Readonly<Record<string, SequenceRuleDef | null>>;
   inspectorExtras?: ReactNode;
   className?: string;
   style?: CSSProperties;
@@ -345,7 +364,7 @@ export interface SequenceStudioProps {
  * but a run of them in one field undoes as one step; a pick from a list, a
  * swap, a branch added, stays a step of its own.
  */
-const TYPED_FIELDS = new Set(["label", "description", "team", "tech", "text"]);
+const TYPED_FIELDS = new Set(["label", "description", "team", "tech", "text", "url"]);
 
 /** The coalescing key for an inspector patch of element `id`, or nothing when it is not a typing run. */
 function typingRunKey(id: string, patch: object): string | undefined {
@@ -371,6 +390,19 @@ function download(blob: Blob, filename: string): void {
 }
 
 /** Per-node decorations the adapter can't know about (drag constraints). */
+/** A message with an inspector's change made: a new style takes what only the old one had with it. */
+function patchedMessage(m: SeqMessage, patch: Partial<SeqMessage>): SeqMessage {
+  const { style, ...rest } = patch;
+  const next = { ...m, ...rest };
+  return style ? restyleMessage(next, style) : next;
+}
+
+/** "2 participants and 3 messages". */
+function severalSummary({ participants, messages }: { participants: readonly unknown[]; messages: readonly unknown[] }): string {
+  const count = (n: number, what: string) => (n ? [`${n} ${what}${n === 1 ? "" : "s"}`] : []);
+  return [...count(participants.length, "participant"), ...count(messages.length, "message")].join(" and ");
+}
+
 /** What the collapsed inspector pill calls the selection. */
 function seqSelectionSummary(node: Node | undefined, edge: Edge | undefined): string {
   if (node) {
@@ -393,9 +425,9 @@ function seqSelectionSummary(node: Node | undefined, edge: Edge | undefined): st
 function decorate(nodes: SeqRFNode[]): Node[] {
   return nodes.map((n) =>
     n.type === "participant"
-      ? // Pin participants to y = 0: the extent bounds the node RECT, so the
-        // max edge is y + height.
-        ({ ...n, extent: [[-1e6, 0], [1e6, HEADER_H]] } as unknown as Node)
+      ? // Participants only move sideways: the extent bounds the node RECT, so
+        // the max edge is y + height.
+        ({ ...n, extent: [[-1e6, n.position.y], [1e6, n.position.y + HEADER_H]] } as unknown as Node)
       : (n as unknown as Node),
   );
 }
@@ -427,6 +459,7 @@ function SequenceInner({
   onAiModelChange,
   readOnly = false,
   theme: themeInput,
+  exportTheme: exportThemeInput,
   colorScheme,
   controls,
   mode,
@@ -439,6 +472,7 @@ function SequenceInner({
   onFileCreate,
   onFileRename,
   onFileDelete,
+  onNavigateFile,
   removedFiles,
   onFileRestore,
   onLinkFile,
@@ -449,6 +483,7 @@ function SequenceInner({
   hostHistory,
   onSelectionChange: onHostSelectionChange,
   toolbarExtras,
+  lintRules,
   inspectorExtras,
   className,
   style,
@@ -458,6 +493,7 @@ function SequenceInner({
   // The theme to draw with, and which controls this host shows — as in the
   // architecture editor.
   const theme = useResolvedTheme(themeInput, colorScheme);
+  const pictureTheme = useResolvedTheme(exportThemeInput ?? themeInput, colorScheme);
   const decidedControls = resolveControls(controls);
   const controlsKey = STUDIO_CONTROLS.map((key) => (decidedControls[key] ? "1" : "0")).join("");
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -494,7 +530,7 @@ function SequenceInner({
   );
   const [selectedNodeIds, setSelectedNodeIds] = useState<string[]>([]);
   const [selectedEdgeIds, setSelectedEdgeIds] = useState<string[]>([]);
-  const [openMenu, setOpenMenu] = useState<"files" | "insert" | "view" | "export" | "import" | null>(null);
+  const [openMenu, setOpenMenu] = useState<"files" | "insert" | "view" | "checks" | "export" | "import" | null>(null);
   /** The `?` shortcuts sheet — the same one the architecture editor shows. */
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [toast, setToast] = useState("");
@@ -506,6 +542,7 @@ function SequenceInner({
   const [saving, setSaving] = useState(false);
   const [zoom, setZoom] = useState(1);
   const [panelOpen, setPanelOpen] = useState(false);
+  const [checksPanel, setChecksPanel] = useState<ChecksState | null>(null);
   const [busy, setBusy] = useState(false);
   const [genError, setGenError] = useState("");
   /** What the last reply asked for that isn't in the picture, a sentence each. */
@@ -551,6 +588,8 @@ function SequenceInner({
     hasRedo,
   } = history;
 
+  const [importNotes, setImportNotes] = useState<string[]>([]);
+  const [dropActive, setDropActive] = useState(false);
   const showToast = useCallback((message: string) => {
     setToast(message);
     // Long enough to read: a sentence of advice needs longer than "Saved".
@@ -560,7 +599,9 @@ function SequenceInner({
   // which a host keyed per file has just unmounted; say it here.
   useEffect(() => {
     const report = takeImportReport();
-    if (report) showToast(report.message);
+    if (!report) return;
+    showToast(report.message);
+    setImportNotes(report.notes ?? []);
   }, [showToast]);
 
   /** Re-materialize the canvas from a validated document. The one write path. */
@@ -689,10 +730,13 @@ function SequenceInner({
       const isBar = nodeId.startsWith(ACT_ID_PREFIX);
       const { x, y } = node.position;
       const h = (node.height ?? Number(node.style?.height)) || MIN_BAR_H;
-      const at = sequenceRows(templateRef.current);
+      const t = templateRef.current;
+      const at = sequenceRows(t);
+      // A bar's place is told from its participant's box, wherever that stands.
+      const top = y + (isBar ? (at.heads.get(node.parentId ?? "")?.y ?? 0) : 0);
       const span = isBar
-        ? { from: messageRowAt(y + BAR_OVERHANG, at.y), to: messageRowAt(y + h - BAR_OVERHANG, at.y) }
-        : fragmentRowsAt({ x, y, w: node.width ?? 0, h }, at, headsUnder(templateRef.current, (node.data as { fragment: SeqFragment }).fragment));
+        ? activationRowsAt(t, (node.data as { activation: SeqActivation }).activation.participant, top, top + h, at)
+        : fragmentRowsAt(t, (node.data as { fragment: SeqFragment }).fragment, { x, y, w: node.width ?? 0, h }, at);
       const fromIdx = Math.min(rows.length - 1, span.from);
       const toIdx = Math.max(fromIdx, Math.min(rows.length - 1, span.to));
       const fromId = (rows[fromIdx].data as { message: SeqMessage }).message.id;
@@ -747,7 +791,7 @@ function SequenceInner({
                 ...n,
                 position: {
                   x: (HEADER_W - BAR_W) / 2,
-                  y: Math.max(HEADER_H + 8, n.position.y),
+                  y: Math.max(HEADER_H, n.position.y),
                 },
               }
             : n,
@@ -892,7 +936,6 @@ function SequenceInner({
     },
     [setNodes, setEdges],
   );
-
   /**
    * The lifelines left to right, in flow x, as the canvas has them now: the
    * ones on show, or with `all` also those the timeline hides, whose columns
@@ -974,7 +1017,7 @@ function SequenceInner({
 
   /** Put a new message in at `index`, picked and open for its label. */
   const putMessage = useCallback(
-    (message: Omit<SeqMessage, "id" | "style" | "label"> & { label?: string }, index: number) => {
+    (message: Omit<SeqMessage, "id" | "style" | "label"> & { label?: string; style?: MessageStyle }, index: number) => {
       const id = nextId("m");
       applyTemplate(
         insertMessage(
@@ -1037,6 +1080,27 @@ function SequenceInner({
       );
     },
     [putMessage, selectedEdgeIds, selectedNodeIds, selectedParticipantId],
+  );
+
+  /**
+   * A row that stands for another sequence, picked and open for that one's
+   * name: over the picked participants, or the picked message's, else over
+   * everyone, which is what most of them are about.
+   */
+  const addReference = useCallback(
+    (place?: { index: number; from: string; to: string }) => {
+      const t = templateRef.current;
+      if (!t.participants.length) return;
+      const rows = new Map(t.messages.map((m, i) => [m.id, i]));
+      const anchor = Math.max(-1, ...selectedEdgeIds.flatMap((id) => rows.get(id) ?? []));
+      const picked = t.participants.filter((p) => selectedNodeIds.includes(p.id));
+      const over = picked.length ? picked : t.participants;
+      putMessage(
+        { from: place?.from ?? over[0]!.id, to: place?.to ?? over[over.length - 1]!.id, label: "Another sequence", style: "ref" },
+        place?.index ?? (anchor >= 0 ? anchor + 1 : t.messages.length),
+      );
+    },
+    [putMessage, selectedEdgeIds, selectedNodeIds],
   );
 
   /**
@@ -1391,7 +1455,18 @@ function SequenceInner({
       rename: () => {
         if (id) setRenamingId(id);
       },
-      setMessageStyle: (style: MessageStyle) => patchMessages((m) => (m.style === style ? m : { ...m, style })),
+      setMessageStyle: (style: MessageStyle) => patchMessages((m) => restyleMessage(m, style)),
+      addReferenceHere: () => {
+        const pair = columnsAround(at.x);
+        const only = lifelines()[0]?.id;
+        const [from, to] = pair ?? [only, only];
+        if (from && to) addReference({ index: messageSlotAt(at.y, sequenceRows(doc()).y), from, to });
+      },
+      setLife: (participant, end, message) => {
+        const t = doc();
+        const next = setLife(t, participant, end, message);
+        if (next !== t) applyTemplate(next);
+      },
       reverseMessage: () => patchMessages((m) => (m.from === m.to ? m : { ...m, from: m.to, to: m.from })),
       insertMessageBelow: () => {
         const m = message();
@@ -1438,6 +1513,7 @@ function SequenceInner({
     applyTemplate,
     addParticipant,
     addMessage,
+    addReference,
     addNote,
     addFragment,
     lifelines,
@@ -1457,6 +1533,30 @@ function SequenceInner({
   // Declared above the key handler on purpose: the handler names
   // `timelineActive` in its dependency array, which is evaluated during render.
   const template = templateRef.current;
+
+  const rules = useMemo(
+    () => Object.fromEntries(Object.entries({ ...SEQUENCE_LINT_RULES, ...lintRules }).filter((entry): entry is [string, SequenceRuleDef] => entry[1] !== null)),
+    [lintRules],
+  );
+  const findings = useMemo(() => (ui.checks ? lintSequence(template, rules) : []), [template, rules, ui.checks]);
+  /** Pick what a finding is about and bring it into view, at the zoom it is read at. */
+  const jumpToFinding = useCallback(
+    (finding: SequenceFinding) => {
+      const t = templateRef.current;
+      const messages = finding.edgeIds ?? [];
+      selectOnly(messages.length ? [] : (finding.nodeIds ?? []), messages);
+      const ids = new Set(messages.length ? t.messages.flatMap((m) => (messages.includes(m.id) ? [m.from, m.to] : [])) : finding.nodeIds);
+      const box = flow.getNodesBounds(flow.getNodes().filter((n) => ids.has(n.id)));
+      const rows = sequenceRows(t).y;
+      const ys = t.messages.flatMap((m, i) => (messages.includes(m.id) ? [rows[i]!] : []));
+      // A message is a line under its label; who it is between is up at the top, and may be far off.
+      const row = (from: number, to: number) => ({ ...box, y: from - 40, height: to - from + 60 });
+      const canvas = rootRef.current?.querySelector(".as-canvas");
+      if (ys.length) showBox(flow, canvas, row(Math.min(...ys), Math.max(...ys)), row(ys[0]!, ys[0]!));
+      else showBox(flow, canvas, box);
+    },
+    [flow, selectOnly],
+  );
   const autonumber = template.meta?.autonumber === true;
   const versionTag = template.meta?.versionTag;
   const versionTagPosition: VersionTagPosition = template.meta?.versionTagPosition ?? "top-left";
@@ -1700,7 +1800,20 @@ function SequenceInner({
   }, [studioId]);
 
   /** A dialog is up, so the canvas is not what the keyboard is aimed at. */
-  const modalOpen = welcomeOpen || !!pendingExport || !!pendingDelete;
+  /** `landImport`, declared further down with what it needs. */
+  const landRef = useRef<(doc: SequenceTemplate, name: string, report: ImportReport) => void>(() => undefined);
+  const reading = useReadIn({
+    draws: "sequence",
+    onFileCreate,
+    showToast,
+    setNotes: setImportNotes,
+    arrange: () => modeLayoutOptions(mode),
+    land: (one, _source, report) => landRef.current(one.doc as SequenceTemplate, one.name, report),
+  });
+  const { bringIn } = reading;
+  const modalOpen = welcomeOpen || reading.asking || !!pendingExport || !!pendingDelete || shortcutsOpen;
+  const modalOpenRef = useRef(modalOpen);
+  modalOpenRef.current = modalOpen;
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -1869,6 +1982,7 @@ function SequenceInner({
           n: () => addParticipant("service"),
           a: () => addParticipant("actor"),
           m: () => addMessage(false),
+          r: () => addReference(),
           t: () => addNote(),
         };
         const run = insert[event.key.toLowerCase()];
@@ -1908,7 +2022,7 @@ function SequenceInner({
   }, [openMenu]);
 
   const toggleMenu = useCallback(
-    (id: "files" | "insert" | "view" | "export" | "import") =>
+    (id: "files" | "insert" | "view" | "checks" | "export" | "import") =>
       setOpenMenu((cur) => (cur === id ? null : id)),
     [],
   );
@@ -1917,7 +2031,7 @@ function SequenceInner({
 
   // Worked out when a picture is made, inside the editor: a host's `var()`
   // follows its own container, as it stands at that moment.
-  const exportPalette = useCallback(() => paletteFromTheme(theme, rootRef.current ?? undefined), [theme]);
+  const exportPalette = useCallback(() => paletteFromTheme(pictureTheme, rootRef.current ?? undefined), [pictureTheme]);
   /**
    * Run one exporter on what the screen shows and hand back what it made —
    * the menu's export and the `ref`'s `exportAs` are both this. Throws what
@@ -2021,50 +2135,101 @@ function SequenceInner({
   );
 
   /**
-   * Import a sequence document. Once this diagram has more than one
-   * participant it is work of its own, so — when the host can make files —
-   * the import opens as a new file beside it, as the architecture editor's
-   * does. Otherwise it replaces this one (undoably).
+   * Put an imported sequence diagram where it goes. Once this one has more
+   * than one participant it is work of its own, so — when the host can make
+   * files — the import opens as a new file beside it, as the architecture
+   * editor's does. Otherwise it replaces this one (undoably).
    */
+  const landImport = useCallback(
+    (doc: SequenceTemplate, name: string, report: ImportReport) => {
+      if (onFileCreate && templateRef.current.participants.length > 1) {
+        const landed = { message: `${report.message} · in a new file`, notes: report.notes ?? [] };
+        handOffImportReport(landed);
+        setImportNotes(landed.notes);
+        showToast(landed.message);
+        const title = typeof doc.meta?.title === "string" ? doc.meta.title.trim() : "";
+        onFileCreate({ name: title || name, kind: "sequence", doc });
+        return;
+      }
+      applyTemplate(doc);
+      setImportNotes(report.notes ?? []);
+      showToast(report.message);
+    },
+    [applyTemplate, showToast, onFileCreate],
+  );
+  landRef.current = landImport;
+
   const loadFile = useCallback(
     async (file: File) => {
       try {
         const text = await file.text();
+        // A .json is one of ours, broken or not; anything else is read as what it looks like.
+        if (otherFormat(text, file.name) || (!/\.json$/i.test(file.name) && !/^\s*[[{]/.test(text))) {
+          await bringIn(text, { source: file.name, file: file.name });
+          return;
+        }
         const raw = JSON.parse(text);
-        // With a way to edit the file itself on offer, say this isn't it (this editor has no notes bar).
-        const copy = onLinkFile ? ` — ${copyNote(file.name)}` : "";
+        // With a way to edit the file itself on offer, say this isn't it.
+        const notes = onLinkFile ? [copyNote(file.name)] : [];
         // An architecture diagram isn't this editor's to draw: the host opens
         // it in the one that does, as a new file, as the start screen has it.
         if (Array.isArray(raw?.nodes) && !Array.isArray(raw.participants)) {
           if (!onFileCreate) throw new Error("it is an architecture diagram, which this editor doesn't draw");
           const other = parseArchitectureText(text, {}, modeLayoutOptions(mode));
-          const message = `Loaded ${file.name} · in a new file${copy}`;
-          handOffImportReport({ message });
+          const message = `Loaded ${file.name} · in a new file`;
+          handOffImportReport({ message, notes });
           showToast(message);
           const title = typeof other.meta?.title === "string" ? other.meta.title.trim() : "";
           onFileCreate({ name: title || file.name.replace(/\.json$/i, ""), kind: "architecture", doc: other });
           return;
         }
-        const doc = validateSequence(raw);
-        if (onFileCreate && templateRef.current.participants.length > 1) {
-          const message = `Loaded ${file.name} · in a new file${copy}`;
-          handOffImportReport({ message });
-          showToast(message);
-          const title = typeof doc.meta?.title === "string" ? doc.meta.title.trim() : "";
-          onFileCreate({ name: title || file.name.replace(/\.json$/i, ""), kind: "sequence", doc });
-          return;
-        }
-        applyTemplate(doc);
-        showToast(`Loaded ${file.name}${copy}`);
+        landImport(validateSequence(raw), file.name.replace(/\.json$/i, ""), { message: `Loaded ${file.name}`, notes });
       } catch (err) {
         showToast(`Could not load ${file.name}: ${(err as Error).message}`);
       }
     },
-    [applyTemplate, showToast, onFileCreate, onLinkFile, mode],
+    [bringIn, landImport, showToast, onFileCreate, onLinkFile, mode],
   );
   importFileRef.current = (file) => {
     if (!readOnly) void loadFile(file);
   };
+
+  /** ⌘V off the clipboard, of a sequence diagram as text: Mermaid, PlantUML, a page with some in it. */
+  const pasteRef = useRef<(text: string) => boolean>(() => false);
+  pasteRef.current = (text) => {
+    const other = otherFormat(text);
+    if (!other) return false;
+    bringIn(text, { source: "the clipboard" }).catch((err: unknown) => showToast(`Couldn't read that as ${other.label}: ${(err as Error).message}`));
+    return true;
+  };
+  useEffect(() => {
+    if (readOnly || !ui.import) return;
+    const onPaste = (event: ClipboardEvent) => {
+      if (modalOpenRef.current || isTypingTarget(event.target) || !ownsKeyboardOf(rootRef.current, studioId)) return;
+      if (pasteRef.current(event.clipboardData?.getData("text/plain") ?? "")) event.preventDefault();
+    };
+    window.addEventListener("paste", onPaste);
+    return () => window.removeEventListener("paste", onPaste);
+  }, [readOnly, ui.import, studioId]);
+
+  /** The start screen's box held another format: read, it goes where a document typed there would. */
+  const handleWelcomeText = useCallback(
+    (text: string, name: string) => {
+      const typed = name !== welcomeName || !/^Untitled/.test(name) ? name : undefined;
+      return bringIn(text, {
+        source: "",
+        ...(typed ? { name: typed } : {}),
+        land: (one, _source, report) => {
+          if (zeroFiles && onFileCreate) handOffImportReport(report);
+          setImportNotes(report.notes ?? []);
+          showToast(report.message);
+          handleWelcomeInsert(one.doc, typed ?? one.name);
+        },
+        then: () => setWelcomeOpen(false),
+      });
+    },
+    [bringIn, welcomeName, zeroFiles, onFileCreate, showToast, handleWelcomeInsert],
+  );
 
   const patchMeta = useCallback(
     (patch: Record<string, unknown>) => {
@@ -2215,6 +2380,7 @@ function SequenceInner({
       renameTo,
       drawMessage,
       moveMessageEnd,
+      ...(onNavigateFile ? { navigateFile: onNavigateFile } : {}),
       openContextMenu,
     }),
     [
@@ -2227,6 +2393,7 @@ function SequenceInner({
       renameTo,
       drawMessage,
       moveMessageEnd,
+      onNavigateFile,
       openContextMenu,
     ],
   );
@@ -2248,14 +2415,28 @@ function SequenceInner({
     (edgeId: string, patch: Partial<SeqMessage>) => {
       setEdges((cur) =>
         cur.map((e) =>
-          e.id === edgeId
-            ? { ...e, data: { ...e.data, message: { ...(e.data as { message: SeqMessage }).message, ...patch } } }
-            : e,
+          e.id === edgeId ? { ...e, data: { ...e.data, message: patchedMessage((e.data as { message: SeqMessage }).message, patch) } } : e,
         ),
       );
       commitLater(typingRunKey(edgeId, patch));
     },
     [setEdges, commitLater],
+  );
+
+  /** Several participants, or several messages, picked: what they share is set for all of them. */
+  const several = useMemo(() => {
+    const chosen = new Set([...selectedNodeIds, ...selectedEdgeIds]);
+    const participants = template.participants.filter((p) => chosen.has(p.id));
+    const messages = template.messages.filter((m) => chosen.has(m.id));
+    return participants.length + messages.length > 1 ? { participants, messages } : null;
+  }, [template, selectedNodeIds, selectedEdgeIds]);
+  const patchSeveral = useCallback(
+    (family: "participants" | "messages", ids: ReadonlySet<string>, patch: (item: SeqParticipant & SeqMessage) => object, run?: string) => {
+      const t = templateRef.current;
+      const list = (t[family] as Array<SeqParticipant & SeqMessage>).map((x) => (ids.has(x.id) ? patch(x) : x));
+      adopt(validateSequence({ ...t, [family]: list }), { record: true, emit: true, ...(run ? { coalesce: `several:${run}` } : {}) });
+    },
+    [adopt],
   );
 
   const singleNode =
@@ -2308,7 +2489,10 @@ function SequenceInner({
             <button
               type="button"
               className={`as-btn ${panelOpen ? "as-btn--on" : "as-btn--primary"}`}
-              onClick={() => setPanelOpen((open) => !open)}
+              onClick={() => {
+                setPanelOpen((open) => !open);
+                setChecksPanel(null);
+              }}
             >
               <UiIcon name="sparkle" />
               AI
@@ -2351,6 +2535,16 @@ function SequenceInner({
                 >
                   <div className="as-menu__label">Self-message</div>
                   <div className="as-menu__hint">A participant calling itself</div>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="as-menu__item"
+                  disabled={!template.participants.length}
+                  onClick={() => { addReference(); setOpenMenu(null); }}
+                >
+                  <div className="as-menu__label">Reference</div>
+                  <div className="as-menu__hint">Steps told in another sequence diagram</div>
                 </button>
                 <button
                   type="button"
@@ -2434,6 +2628,60 @@ function SequenceInner({
           </div>
           ) : null}
 
+          {ui.checks ? (
+          <div className="as-toolbar__group">
+            <ToolbarMenu
+              label={findings.length ? `Checks (${findings.length})` : "Checks"}
+              icon={findings.length ? "warning" : "shield"}
+              title="Checks: calls nobody answers, bars that never end, frames that cross"
+              open={openMenu === "checks"}
+              onToggle={() => toggleMenu("checks")}
+              menuClassName="as-menu--left"
+            >
+              {findings.length === 0 ? (
+                <div className="as-menu__caption">All checks pass</div>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="as-menu__item"
+                    onClick={() => {
+                      setChecksPanel({ kind: "checks", severity: "all", query: "" });
+                      setPanelOpen(false);
+                      setOpenMenu(null);
+                    }}
+                  >
+                    <div className="as-menu__label">Show all {findings.length} in a panel</div>
+                    <div className="as-menu__hint">Grouped by rule, filtered, ignored, fixed, downloaded</div>
+                  </button>
+                  {findings.slice(0, CHECKS_MENU_CAP).map((finding) => (
+                    <button
+                      key={`${finding.rule}:${finding.about}`}
+                      type="button"
+                      role="menuitem"
+                      className="as-menu__item"
+                      onClick={() => {
+                        jumpToFinding(finding);
+                        setOpenMenu(null);
+                      }}
+                    >
+                      <div className="as-menu__label">
+                        <span className={`as-lint as-lint--${finding.severity}`} aria-hidden="true">
+                          ●
+                        </span>{" "}
+                        {rules[finding.rule]?.label ?? finding.rule}
+                      </div>
+                      <div className="as-menu__hint">{finding.message}</div>
+                    </button>
+                  ))}
+                  {findings.length > CHECKS_MENU_CAP ? <div className="as-menu__caption">… and {findings.length - CHECKS_MENU_CAP} more in the panel</div> : null}
+                </>
+              )}
+            </ToolbarMenu>
+          </div>
+          ) : null}
+
           {toolbarExtras}
 
           <div className="as-toolbar__group as-toolbar__spacer">
@@ -2489,7 +2737,9 @@ function SequenceInner({
                     >
                       <div className="as-menu__label">Open file…</div>
                       <div className="as-menu__hint">
-                        {onOpenFile ? "A sequence .json is linked, so edits save to it" : `${importLanding}: a sequence .json, read in as a copy`}
+                        {onOpenFile
+                          ? `A diagram .json is linked, so edits save to it. Mermaid, PlantUML or a Markdown page ${importLanding.toLowerCase()}`
+                          : `${importLanding}: a sequence .json, Mermaid, PlantUML or a Markdown page, read in as a copy`}
                       </div>
                     </button>
                     {onLinkFile ? (
@@ -2525,7 +2775,7 @@ function SequenceInner({
                   <button
                     type="button"
                     className="as-btn"
-                    title={`${importLanding}: a sequence .json`}
+                    title={`${importLanding}: a sequence .json, Mermaid, PlantUML or a Markdown page`}
                     onClick={() => fileInputRef.current?.click()}
                   >
                     Import
@@ -2534,7 +2784,7 @@ function SequenceInner({
                 <input
                   ref={fileInputRef}
                   type="file"
-                  accept="application/json,.json"
+                  accept={OPENS}
                   className="as-sr-only"
                   onChange={(event) => {
                     const file = event.target.files?.[0];
@@ -2566,7 +2816,45 @@ function SequenceInner({
           />
         ) : null}
 
-        <div className="as-canvas">
+        <div
+          className={`as-canvas${dropActive ? " as-canvas--dropping" : ""}`}
+          onDrop={(event) => {
+            event.preventDefault();
+            setDropActive(false);
+            const file = event.dataTransfer?.files?.[0];
+            if (file && !readOnly && ui.import) void loadFile(file);
+          }}
+          onDragOver={(event) => {
+            if (readOnly || !ui.import || !event.dataTransfer?.types.includes("Files")) return;
+            event.preventDefault();
+            setDropActive(true);
+          }}
+          onDragLeave={() => setDropActive(false)}
+        >
+          <ImportNotesBar notes={importNotes} onDismiss={() => setImportNotes([])} />
+          {checksPanel && ui.checks ? (
+            <ChecksPanel
+              state={checksPanel}
+              findings={findings}
+              ruleInfo={(rule) => rules[rule] ?? { label: rule }}
+              nodeLabel={(id) => template.participants.find((p) => p.id === id)?.label ?? id}
+              canEdit={!readOnly}
+              ignoreTitle={(f) => `Not this one: ${f.rule} is kept for the others`}
+              onChange={(patch) => setChecksPanel((now) => now && { ...now, ...patch })}
+              onJump={jumpToFinding}
+              onIgnore={(f) => {
+                applyTemplate(ignoreSequenceFinding(templateRef.current, f));
+                showToast(`Ignored: ${rules[f.rule]?.label ?? f.rule}`);
+              }}
+              onFix={(f) => {
+                if (!f.fix) return;
+                applyTemplate(applySequenceFix(templateRef.current, f.fix));
+                showToast(fixDone(f.fix.label));
+              }}
+              onDownload={ui.export ? (csv) => download(new Blob([csv], { type: "text/csv" }), "checks.csv") : undefined}
+              onClose={() => setChecksPanel(null)}
+            />
+          ) : null}
           {panelOpen && generate && !readOnly ? (
             <div className="as-panel">
               <div className="as-panel__head">
@@ -2700,15 +2988,30 @@ function SequenceInner({
             ) : null}
           </ReactFlow>
 
-          {(singleNode || singleEdge) && !readOnly && ui.inspector ? (
+          {(singleNode || singleEdge || several) && !readOnly && ui.inspector ? (
             <InspectorBar
               collapsed={inspectorCollapsed}
               onToggle={() => setInspectorCollapsed((c) => !c)}
-              summary={seqSelectionSummary(singleNode, singleEdge)}
+              summary={several ? severalSummary(several) : seqSelectionSummary(singleNode, singleEdge)}
             >
+              {several ? <InspectorSection caption="Selected"><span className="as-inspector__caption">{severalSummary(several)}</span></InspectorSection> : null}
+              {several?.participants.length ? (
+                <ParticipantInspector
+                  participants={several.participants}
+                  onPatch={(patch) => patchSeveral("participants", new Set(several.participants.map((p) => p.id)), (p) => ({ ...p, ...patch }), typingRunKey("participants", patch))}
+                />
+              ) : null}
+              {several?.messages.length ? (
+                <MessageInspector
+                  messages={several.messages}
+                  participants={template.participants}
+                  onPatch={(patch) => patchSeveral("messages", new Set(several.messages.map((m) => m.id)), (m) => patchedMessage(m, patch), typingRunKey("messages", patch))}
+                />
+              ) : null}
               {singleNode?.type === "participant" ? (
                 <ParticipantInspector
-                  node={singleNode}
+                  participants={[(singleNode.data as { participant: SeqParticipant }).participant]}
+                  life={lifeChoices(template, singleNode.id)}
                   onPatch={(patch) =>
                     patchNodeData(
                       singleNode.id,
@@ -2767,8 +3070,10 @@ function SequenceInner({
               ) : null}
               {singleEdge ? (
                 <MessageInspector
-                  edge={singleEdge}
+                  messages={[(singleEdge.data as { message: SeqMessage }).message]}
                   participants={template.participants}
+                  files={files?.filter((file) => file.id !== activeFileId)}
+                  onOpen={onNavigateFile}
                   onPatch={(patch) => patchMessage(singleEdge.id, patch)}
                 />
               ) : null}
@@ -2800,6 +3105,7 @@ function SequenceInner({
             systemPrompt={sequencePrompt}
             parse={parseLlmSequence}
             onInsert={handleWelcomeInsert}
+            onInsertText={handleWelcomeText}
             parseOther={
               onFileCreate
                 ? (text) => parseArchitectureText(text, {}, modeLayoutOptions(studioMode))
@@ -2817,6 +3123,7 @@ function SequenceInner({
           />
         ) : null}
 
+        {reading.dialog}
         {pendingExport ? (
           <ExportStatesModal
             format={pendingExport}
@@ -2916,6 +3223,12 @@ function applySequenceTimelineView(
     }
   };
 
+  /** Until the message that ends it has landed, a participant is there to the end. */
+  const lasting = (node: Node): Node => {
+    const { participant, floor } = node.data as { participant?: SeqParticipant; floor?: number };
+    return node.type === "participant" && participant?.to && future.messages.has(participant.to) ? { ...node, data: { ...node.data, lifeEnd: floor } } : node;
+  };
+
   function mark<T extends { className?: string; hidden?: boolean; selected?: boolean }>(
     item: T,
     isFuture: boolean,
@@ -2926,7 +3239,7 @@ function applySequenceTimelineView(
   }
 
   return {
-    nodes: nodes.map((n) => mark(n, nodeIsFuture(n))),
+    nodes: nodes.map((n) => mark(lasting(n), nodeIsFuture(n))),
     edges: edges.map((e) => {
       const isFuture = future.messages.has(e.id);
       // The label renders through a portal, outside the edge's own group, so a
@@ -2939,29 +3252,71 @@ function applySequenceTimelineView(
 
 // ─── Inspectors ──────────────────────────────────────────────────────────────
 
+/** A field read across what is picked: its value, and whether they all have it. */
+function shared<D, T>(items: readonly D[], pick: (item: D) => T): { value: T; mixed: boolean } {
+  const value = pick(items[0]!);
+  return { value, mixed: items.some((item) => pick(item) !== value) };
+}
+
+/** A picker over several things says Mixed until one answer is picked for all of them. */
+const MIXED = "\u0000mixed";
+const mixedOption = (mixed: boolean) =>
+  mixed ? (
+    <option value={MIXED} disabled>
+      Mixed
+    </option>
+  ) : null;
+
+/**
+ * A field whose text the document keeps trimmed. Each keystroke is an edit, so
+ * the space before a next word came back gone: while what is typed is that same
+ * text, it is shown as typed.
+ */
+function TypedInput({ value, onChange, ...rest }: Omit<InputHTMLAttributes<HTMLInputElement>, "value" | "onChange"> & { value: string; onChange: (value: string) => void }) {
+  const [draft, setDraft] = useState(value);
+  return (
+    <input
+      {...rest}
+      value={draft.trim() === value ? draft : value}
+      onChange={(event) => {
+        setDraft(event.target.value);
+        onChange(event.target.value);
+      }}
+      onBlur={() => setDraft(value)}
+    />
+  );
+}
+
+/** One participant's settings, or what several share. */
 function ParticipantInspector({
-  node,
+  participants,
+  life,
   onPatch,
 }: {
-  node: Node;
+  participants: readonly SeqParticipant[];
+  /** The messages that could make or end the one: nothing to choose for several. */
+  life?: { makes: SeqMessage[]; ends: SeqMessage[] };
   onPatch: (patch: Partial<SeqParticipant>) => void;
 }) {
-  const p = (node.data as { participant: SeqParticipant }).participant;
+  const p = participants[0]!;
+  const single = participants.length === 1;
+  const kind = shared(participants, (x) => x.kind);
+  const status = shared(participants, (x) => x.status ?? "active");
+  const team = shared(participants, (x) => x.team ?? "");
+  const date = shared(participants, (x) => x.date);
   return (
     <>
-      <InspectorSection caption="Participant">
-        <input
-          className="as-input as-inspector__name"
-          value={p.label}
-          onChange={(e) => onPatch({ label: e.target.value })}
-          aria-label="Participant label"
-        />
+      <InspectorSection caption={single ? "Participant" : "Participants"}>
+        {single ? (
+          <input className="as-input as-inspector__name" value={p.label} onChange={(e) => onPatch({ label: e.target.value })} aria-label="Participant label" />
+        ) : null}
         <select
           className="as-select"
-          value={p.kind}
+          value={kind.mixed ? MIXED : kind.value}
           onChange={(e) => onPatch({ kind: e.target.value as SeqParticipant["kind"] })}
           aria-label="Participant kind"
         >
+          {mixedOption(kind.mixed)}
           {PARTICIPANT_KINDS.map((k) => (
             <option key={k} value={k}>
               {k}
@@ -2970,13 +3325,14 @@ function ParticipantInspector({
         </select>
         <select
           className="as-select"
-          value={p.status ?? "active"}
+          value={status.mixed ? MIXED : status.value}
           onChange={(e) => {
             const v = e.target.value as NodeStatus;
             onPatch({ status: v === "active" ? undefined : v });
           }}
           aria-label="Lifecycle status"
         >
+          {mixedOption(status.mixed)}
           {NODE_STATUSES.map((s) => (
             <option key={s} value={s}>
               {s}
@@ -2984,29 +3340,64 @@ function ParticipantInspector({
           ))}
         </select>
       </InspectorSection>
-      <InspectorSection caption="Info">
-        <input
-          className="as-input as-inspector__desc"
-          value={p.description ?? ""}
-          placeholder="Description…"
-          onChange={(e) => onPatch({ description: e.target.value || undefined })}
-          aria-label="Participant description"
-        />
-      </InspectorSection>
+      {single ? (
+        <InspectorSection caption="Info">
+          <TypedInput
+            className="as-input as-inspector__desc"
+            value={p.description ?? ""}
+            placeholder="Description…"
+            onChange={(description) => onPatch({ description: description || undefined })}
+            aria-label="Participant description"
+          />
+        </InspectorSection>
+      ) : null}
       <InspectorSection caption="Team">
-        <input
+        <TypedInput
           className="as-input as-inspector__team"
-          value={p.team ?? ""}
-          placeholder="Owning team…"
-          onChange={(e) => onPatch({ team: e.target.value || undefined })}
+          value={team.mixed ? "" : team.value}
+          placeholder={team.mixed ? "Mixed" : "Owning team…"}
+          onChange={(next) => onPatch({ team: next || undefined })}
           aria-label="Owning team"
         />
       </InspectorSection>
+      {life && (life.makes.length || life.ends.length) ? (
+        <InspectorSection caption="There">
+          <select
+            className="as-select as-inspector__life"
+            value={p.from ?? ""}
+            onChange={(e) => onPatch({ from: e.target.value || undefined })}
+            aria-label="Made by"
+            title="The message that makes it. Its box stands level with that message."
+          >
+            <option value="">from the start</option>
+            {life.makes.map((m) => (
+              <option key={m.id} value={m.id}>
+                from: {m.label || m.id}
+              </option>
+            ))}
+          </select>
+          <select
+            className="as-select as-inspector__life"
+            value={p.to ?? ""}
+            onChange={(e) => onPatch({ to: e.target.value || undefined })}
+            aria-label="Ended by"
+            title="The message that ends it. Its lifeline stops there, at a cross."
+          >
+            <option value="">to the end</option>
+            {life.ends.map((m) => (
+              <option key={m.id} value={m.id}>
+                to: {m.label || m.id}
+              </option>
+            ))}
+          </select>
+        </InspectorSection>
+      ) : null}
       <SeqDateSection
-        date={p.date}
+        date={date.mixed ? undefined : date.value}
+        clearable={participants.some((x) => !!x.date)}
         what="Participant"
-        label="When this participant joins the flow. Undated means always present."
-        onChange={(date) => onPatch({ date })}
+        label={date.mixed ? "Mixed — pick one date for all" : "When this participant joins the flow. Undated means always present."}
+        onChange={(next) => onPatch({ date: next })}
       />
     </>
   );
@@ -3021,11 +3412,14 @@ function ParticipantInspector({
  */
 function SeqDateSection({
   date,
+  clearable = !!date,
   what,
   label,
   onChange,
 }: {
   date?: string;
+  /** Any of what is picked has a date: several that disagree show none. */
+  clearable?: boolean;
   /** What carries the date — "Participant", "Message". Names the control. */
   what: string;
   label: string;
@@ -3042,7 +3436,7 @@ function SeqDateSection({
         aria-label={`${what} date`}
         title={label}
       />
-      {date ? (
+      {clearable ? (
         <button
           type="button"
           className="as-btn as-btn--icon"
@@ -3064,22 +3458,29 @@ function SeqDateSection({
  */
 const ENVIRONMENT = "";
 
+/** One message's settings, or what several share. */
 function MessageInspector({
-  edge,
+  messages,
   participants,
+  files,
+  onOpen,
   onPatch,
 }: {
-  edge: Edge;
+  messages: readonly SeqMessage[];
   participants: SeqParticipant[];
+  /** The workspace's other diagrams, to offer a reference. */
+  files?: readonly StudioFile[];
+  onOpen?: (ref: string) => void;
   onPatch: (patch: Partial<SeqMessage>) => void;
 }) {
-  const m = (edge.data as { message: SeqMessage }).message;
-  const endpoint = (
-    value: string | null,
-    other: string | null,
-    label: string,
-    apply: (end: string | null) => void,
-  ) => (
+  const m = messages[0]!;
+  const single = messages.length === 1;
+  const names = useId();
+  const style = shared(messages, (x) => x.style);
+  const tech = shared(messages, (x) => x.tech ?? "");
+  const date = shared(messages, (x) => x.date);
+  const isRef = m.style === "ref";
+  const endpoint = (value: string | null, other: string | null, label: string, apply: (end: string | null) => void) => (
     <select
       className="as-select"
       value={value ?? ENVIRONMENT}
@@ -3093,74 +3494,104 @@ function MessageInspector({
       ))}
       {/* Both ends in the environment is not a message — validation drops it
           — so the option is offered only while the other end is a real
-          participant. */}
-      <option value={ENVIRONMENT} disabled={other === null}>
-        (environment)
-      </option>
+          participant. A reference is over lifelines, and has no outside. */}
+      {isRef ? null : (
+        <option value={ENVIRONMENT} disabled={other === null}>
+          (environment)
+        </option>
+      )}
     </select>
   );
   return (
     <>
-      <InspectorSection caption="Message">
-        <input
-          className="as-input as-inspector__name"
-          value={m.label}
-          onChange={(e) => onPatch({ label: e.target.value })}
-          aria-label="Message label"
-        />
-        <input
-          className="as-input as-inspector__tech"
-          value={m.tech ?? ""}
-          placeholder="Tech: JSON/HTTPS"
-          onChange={(e) => onPatch({ tech: e.target.value || undefined })}
-          aria-label="Message technology"
-        />
-      </InspectorSection>
-      <InspectorSection caption="Ends">
-        {endpoint(m.from, m.to, "Message from", (from) => onPatch({ from }))}
-        <span className="as-inspector__caption">→</span>
-        {endpoint(m.to, m.from, "Message to", (to) => onPatch({ to }))}
-        <button
-          type="button"
-          className="as-btn as-btn--icon"
-          disabled={m.from === m.to}
-          onClick={() => onPatch({ from: m.to, to: m.from })}
-          title="Swap direction"
-          aria-label="Swap message direction"
-        >
-          <UiIcon name="swap" />
-        </button>
-      </InspectorSection>
-      <InspectorSection caption="Style">
+      {single ? (
+        <InspectorSection caption={isRef ? "Reference" : "Message"}>
+          <input
+            className="as-input as-inspector__name"
+            value={m.label}
+            onChange={(e) => onPatch({ label: e.target.value })}
+            aria-label={isRef ? "Name of the other sequence" : "Message label"}
+          />
+          {isRef ? (
+            <>
+              <TypedInput
+                className="as-input as-inspector__url"
+                value={m.url ?? ""}
+                placeholder="file:Name or https://…"
+                list={files?.length ? names : undefined}
+                onChange={(url) => onPatch({ url: url || undefined })}
+                aria-label="Where the other sequence is"
+                title="file:Name opens that diagram of your workspace"
+              />
+              {files?.length ? (
+                <datalist id={names}>
+                  {files.map((file) => (
+                    <option key={file.id} value={`${FILE_LINK_PREFIX}${file.name}`} />
+                  ))}
+                </datalist>
+              ) : null}
+              {m.url?.startsWith(FILE_LINK_PREFIX) && onOpen ? (
+                <button type="button" className="as-btn as-btn--icon" onClick={() => onOpen(m.url!.slice(FILE_LINK_PREFIX.length))} title={`Open ${m.url.slice(FILE_LINK_PREFIX.length)}`} aria-label="Open the other sequence">
+                  <UiIcon name="externalLink" />
+                </button>
+              ) : null}
+            </>
+          ) : null}
+        </InspectorSection>
+      ) : null}
+      {single ? (
+        <InspectorSection caption={isRef ? "Over" : "Ends"}>
+          {endpoint(m.from, m.to, isRef ? "Reference from" : "Message from", (from) => onPatch({ from }))}
+          <span className="as-inspector__caption">{isRef ? "to" : "→"}</span>
+          {endpoint(m.to, m.from, isRef ? "Reference to" : "Message to", (to) => onPatch({ to }))}
+          {isRef ? null : (
+            <button
+              type="button"
+              className="as-btn as-btn--icon"
+              disabled={m.from === m.to}
+              onClick={() => onPatch({ from: m.to, to: m.from })}
+              title="Swap direction"
+              aria-label="Swap message direction"
+            >
+              <UiIcon name="swap" />
+            </button>
+          )}
+        </InspectorSection>
+      ) : null}
+      <InspectorSection caption={single ? "Style" : "Messages"}>
         <select
           className="as-select"
-          value={m.style}
+          value={style.mixed ? MIXED : style.value}
           onChange={(e) => onPatch({ style: e.target.value as SeqMessage["style"] })}
           aria-label="Message style"
         >
+          {mixedOption(style.mixed)}
           {MESSAGE_STYLES.map((s) => (
             <option key={s} value={s}>
               {s}
             </option>
           ))}
         </select>
+        {messages.every((x) => x.style !== "ref") ? (
+          <TypedInput
+            className="as-input as-inspector__tech"
+            value={tech.mixed ? "" : tech.value}
+            placeholder={tech.mixed ? "Mixed" : "Tech: JSON/HTTPS"}
+            onChange={(next) => onPatch({ tech: next || undefined })}
+            aria-label="Message technology"
+          />
+        ) : null}
       </InspectorSection>
       <SeqDateSection
-        date={m.date}
+        date={date.mixed ? undefined : date.value}
+        clearable={messages.some((x) => !!x.date)}
         what="Message"
-        label="When this step enters the flow. It is never shown before either participant."
-        onChange={(date) => onPatch({ date })}
+        label={date.mixed ? "Mixed — pick one date for all" : "When this step enters the flow. It is never shown before either participant."}
+        onChange={(next) => onPatch({ date: next })}
       />
     </>
   );
 }
-
-/**
- * Kinds that can carry a branch divider. Mermaid takes `else` only inside
- * `alt` and `and` only inside `par`; a divider anywhere else exports as text
- * no renderer will parse, so it is not offered.
- */
-const BRANCHING_KINDS: ReadonlyArray<SeqFragment["kind"]> = ["alt", "par"];
 
 function FragmentInspector({
   node,
@@ -3174,7 +3605,7 @@ function FragmentInspector({
 }) {
   const f = (node.data as { fragment: SeqFragment }).fragment;
   const branches = f.elses ?? [];
-  const canBranch = BRANCHING_KINDS.includes(f.kind);
+  const canBranch = BRANCHING_FRAGMENTS.includes(f.kind);
   const index = new Map(messages.map((m, i) => [m.id, i]));
   const fromIdx = index.get(f.from) ?? 0;
   const toIdx = index.get(f.to) ?? fromIdx;
@@ -3195,7 +3626,7 @@ function FragmentInspector({
             // A loop with an `else` in it is not exportable, so the branches
             // leave with the kind that could hold them.
             onPatch(
-              BRANCHING_KINDS.includes(kind) ? { kind } : { kind, elses: undefined },
+              BRANCHING_FRAGMENTS.includes(kind) ? { kind } : { kind, elses: undefined },
             );
           }}
           aria-label="Fragment kind"

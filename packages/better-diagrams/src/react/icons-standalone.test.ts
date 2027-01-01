@@ -14,7 +14,7 @@ import { diagramJsonSchema } from "../contract/json-schema";
 import { BUILTIN_ICON_PATHS } from "./icons";
 import { ICON_KEYWORDS, suggestIcons } from "./icon-suggest";
 import { createRegistry } from "./create-registry";
-import { iconArt, iconPaths, kindDef, registryValidateOptions } from "./registry-types";
+import { documentOptions, iconArt, iconPaths, kindDef, registryValidateOptions } from "./registry-types";
 import { renderTemplateToSvg, renderTemplateToC4Puml } from "./exporters";
 import { scopedView } from "../contract/scope";
 import { silhouettePath } from "./shapes";
@@ -82,7 +82,7 @@ describe("captionSide", () => {
 });
 
 describe("the icons that come with it", () => {
-  const STANDALONE = ICON_NAMES.slice(ICON_NAMES.indexOf("actor"));
+  const STANDALONE = ICON_NAMES.slice(ICON_NAMES.indexOf("actor"), ICON_NAMES.indexOf("error"));
 
   it("include a set for what is not a box: people, places, devices, vehicles, the network, things", () => {
     expect(STANDALONE.length).toBeGreaterThanOrEqual(40);
@@ -320,11 +320,11 @@ describe("a host's own icons", () => {
     expect(registry.iconNames).not.toContain("broken");
     expect(registry.iconNames).not.toContain("flask");
     expect(registry.iconNames.filter((n) => n === "globe")).toHaveLength(1);
-    const doc = validateTemplate(
-      { version: 1, nodes: [{ id: "a", label: "A", kind: "service", icon: "crest", x: 0, y: 0 }, { id: "b", label: "B", kind: "service", icon: "broken", x: 300, y: 0 }], edges: [] },
-      registryValidateOptions(registry),
-    );
-    expect(doc.nodes.map((n) => n.icon)).toEqual(["crest", "none"]);
+    const raw = { version: 1, nodes: [{ id: "a", label: "A", kind: "service", icon: "crest", x: 0, y: 0 }, { id: "b", label: "B", kind: "service", icon: "broken", x: 300, y: 0 }], edges: [] };
+    expect(validateTemplate(raw, registryValidateOptions(registry)).nodes.map((n) => n.icon)).toEqual(["crest", "none"]);
+    // In an open document a refused one is a word like any other the editor lacks: kept, and drawn as nothing.
+    expect(validateTemplate(raw, documentOptions(registry)).nodes.map((n) => n.icon)).toEqual(["crest", "broken"]);
+    expect(iconArt(registry, "broken")).toBeUndefined();
   });
 
   it("are drawn in a picture export: in a card, and as an icon on its own at the node's size", () => {

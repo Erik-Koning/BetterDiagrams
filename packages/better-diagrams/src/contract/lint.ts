@@ -22,7 +22,11 @@
  * "queue", "group", "text") directly — the contract half has no registry, and
  * custom kinds are the host's own to lint.
  */
-import { PROCESS_KINDS, type DiagramNode, type DiagramTemplate } from "./schema";
+import { isTopicKind } from "./trees";
+import { cardKindOf } from "./open-frames";
+import { CONTAINER_KINDS, ICON_NAMES, PROCESS_KINDS, builtInKinds, ownVocabulary, type DiagramNode, type DiagramTemplate, type ValidateOptions } from "./schema";
+import { nearestWord } from "./nearest";
+import { documentNumbers } from "./numbers";
 import { edgeFieldIds, type FieldRef } from "./fields";
 import { dataModelLintRules } from "./data-model-lint";
 import { taskLintRules } from "./task-lint";
@@ -30,6 +34,7 @@ import { TASK_KIND } from "./tasks";
 import { methodLintRules } from "./method-lint";
 import { methodOfKind } from "./methods";
 import { ACTOR_KIND, ICON_KIND, c4LevelMismatches, type C4Options } from "./c4";
+import { crowdedLevels, type CrowdedOptions } from "./crowded";
 
 export type LintSeverity = "error" | "warning" | "info";
 
@@ -38,11 +43,35 @@ const NOT_SOFTWARE: ReadonlySet<string> = new Set([ACTOR_KIND, ICON_KIND]);
 
 /**
  * A fix for a finding, applied as one undoable edit: draw the reference a
- * column's name implies, to that table's key; or give a column a tag.
+ * column's name implies, to that table's key; give a column a tag; or put a
+ * known kind or icon where a misspelt one stands, on every box that has it; or
+ * change fields of the boxes and lines it names.
  */
 export type LintFix =
   | { kind: "draw-reference"; label: string; from: FieldRef; to: string }
-  | { kind: "tag-field"; label: string; field: FieldRef; tag: string };
+  | { kind: "tag-field"; label: string; field: FieldRef; tag: string }
+  | { kind: "respell"; label: string; key: "kind" | "icon"; from: string; to: string }
+  | LintEdit;
+
+/**
+ * A fix that is a change to boxes and lines, by id: each field given takes the
+ * place of what is there, and null takes it away. `applyLintFix` makes it.
+ */
+export interface LintEdit {
+  kind: "edit";
+  /** What it does, as a button says it: "Turn it round". */
+  label: string;
+  nodes?: Readonly<Record<string, Readonly<Record<string, unknown>>>>;
+  edges?: Readonly<Record<string, Readonly<Record<string, unknown>>>>;
+  /** Fields of the document's settings, put or (null) taken away. */
+  settings?: Readonly<Record<string, unknown>>;
+  /**
+   * A change of what is seen rather than something put right, such as folding
+   * a group: offered to a person, and made with the rest (`applyLintFixes`)
+   * only where it is asked for.
+   */
+  choice?: true;
+}
 
 /** One problem a rule found. The rule id and default severity are stamped on by `lintTemplate`. */
 export interface LintIssue {
@@ -75,7 +104,7 @@ const SEVERITY_RANK: Record<LintSeverity, number> = { error: 0, warning: 1, info
 
 /** Kinds that are not architecture elements for linting purposes. */
 const isAnnotation = (n: DiagramNode) => n.kind === "text";
-const isContainer = (n: DiagramNode) => n.kind === "group" || n.kind === "lane";
+const isContainer = (n: DiagramNode) => CONTAINER_KINDS.includes(n.kind as string);
 /** The bare dot at the end of a dangling arrow — notation, not a component. */
 const isPoint = (n: DiagramNode) => n.kind === "point";
 /** A number about the step it is in: nothing calls it, and no team runs it. */
@@ -114,6 +143,7 @@ const isSunset = (n: DiagramNode) => n.status === "deprecated" || n.status === "
 // (the data-model rules) share it without importing this one.
 export { LINT_IGNORE_TAG, lintIgnored } from "./lint-ignore";
 import { lintIgnored } from "./lint-ignore";
+import { isBanded, isChartKind, scaleOf, valueProblem } from "./charts";
 
 function nodeMap(template: DiagramTemplate): Map<string, DiagramNode> {
   return new Map(template.nodes.map((n) => [n.id, n]));
@@ -139,6 +169,8 @@ const ARCHITECTURE_RULES: Record<string, LintRuleDef> = {
         connected.add(link.to.nodeId);
       }
       const parents = new Set(t.nodes.map((n) => n.parentId).filter(Boolean));
+      // Drawn inside an open element, a part is joined to it: that is what the nesting says.
+      const wholes = new Set(t.nodes.filter((n) => cardKindOf(n.kind as string)).map((n) => n.id));
       return t.nodes
         .filter(
           (n) =>
@@ -147,9 +179,33 @@ const ARCHITECTURE_RULES: Record<string, LintRuleDef> = {
             !connected.has(n.id) &&
             !parents.has(n.id) &&
             !(nested && n.parentId) &&
+            !(n.parentId && wholes.has(n.parentId)) &&
+            // On a chart, what a box says is its value.
+            !n.at &&
             !lintIgnored(n, "no-orphans"),
         )
         .map((n) => ({ message: `"${n.label}" has no connections`, nodeIds: [n.id] }));
+    },
+  },
+
+  "chart-values": {
+    label: "Not on the chart",
+    description: "A box in a chart whose value the chart doesn't have: a column nobody named, or a number past the end of the scale.",
+    severity: "warning",
+    check(t) {
+      const charts = new Map(t.nodes.flatMap((n) => (isChartKind(n.kind) && n.axes ? [[n.id, n] as const] : [])));
+      return t.nodes.flatMap((n) => {
+        const chart = n.at && n.parentId ? charts.get(n.parentId) : undefined;
+        if (!chart) return [];
+        return (["x", "y"] as const).flatMap((which) => {
+          const axis = chart.axes![which];
+          const value = n.at![which];
+          const problem = valueProblem(axis, value);
+          if (problem !== "unknown" && problem !== "outside") return [];
+          const where = isBanded(axis) ? `no ${which === "x" ? "column" : "row"} called "${value}"` : problem === "unknown" ? `no "${value}" on the scale ${which === "x" ? "across" : "up"}` : `${value} is off the scale ${which === "x" ? "across" : "up"}, ${scaleOf(axis).min} to ${scaleOf(axis).max}`;
+          return [{ message: `"${n.label}": ${where}`, nodeIds: [n.id] }];
+        });
+      });
     },
   },
 
@@ -291,6 +347,8 @@ const ARCHITECTURE_RULES: Record<string, LintRuleDef> = {
           s?.team &&
           target?.team &&
           s.team !== target.team &&
+          // Who somebody reports to is all that line says.
+          !(isTopicKind(s.kind) && isTopicKind(target.kind)) &&
           !lintIgnored(s, "unlabeled-cross-team") &&
           !lintIgnored(target, "unlabeled-cross-team")
         ) {
@@ -333,8 +391,70 @@ const ARCHITECTURE_RULES: Record<string, LintRuleDef> = {
     },
   },
 
+  "unknown-word": unknownWordRule(),
+
+  "shade-number": {
+    label: "Shaded by a number nothing has",
+    description: "settings.shade names the number the boxes are shaded by: a number in their data, a metric, or storyPoints. When no box has it, the picture is drawn without shades and without saying why.",
+    severity: "warning",
+    check(t) {
+      const by = t.settings?.shade?.by;
+      if (!by) return [];
+      const { ids } = documentNumbers(t);
+      if (ids.includes(by)) return [];
+      const near = ids.length === 1 ? ids[0]! : nearestWord(by, ids);
+      return [
+        {
+          message: `The boxes are to be shaded by "${by.replace(/^data\./, "")}", and none has that number${near ? `. Did you mean "${near.replace(/^data\./, "")}"?` : ""}`,
+          fix: near
+            ? { kind: "edit", label: `Shade by "${near.replace(/^data\./, "")}"`, settings: { shade: { ...t.settings!.shade, by: near } } }
+            : { kind: "edit", label: "Turn the shading off", settings: { shade: null } },
+        },
+      ];
+    },
+  },
+
   "c4-level": c4LevelRule(),
+
+  "crowded-level": crowdedLevelRule(),
 };
+
+/** What the `unknown-word` check takes for known, beyond the built-in vocabulary: a registry's own. */
+export type KnownWords = Pick<ValidateOptions, "knownKinds" | "knownIcons">;
+
+/**
+ * The `unknown-word` check: a kind or an icon nobody registered, once a word.
+ * The document keeps it, since it may be another editor's; one a letter away
+ * from a known word is more likely a slip, and has a fix.
+ */
+export function unknownWordRule(known: KnownWords = {}): LintRuleDef {
+  return {
+    label: "Kind or icon this editor doesn't have",
+    description:
+      "The word stays in the document as it is written, and the box is drawn as a plain card, or without its icon. Pick another for it, or register it if it is your own.",
+    severity: "warning",
+    check(t) {
+      // Only what they are, not what they'd be read as: the document has been validated already.
+      const { kinds, icons, options } = ownVocabulary(t, { knownKinds: known.knownKinds, knownIcons: known.knownIcons });
+      const words = [...kinds.map((word) => ({ key: "kind" as const, word })), ...icons.map((word) => ({ key: "icon" as const, word }))];
+      if (!words.length) return [];
+      const vocabulary = { kind: [...builtInKinds(), ...(known.knownKinds ?? [])], icon: [...ICON_NAMES, ...(known.knownIcons ?? [])] };
+      return words.flatMap(({ key, word }): LintIssue[] => {
+        const nodes = t.nodes.filter((n) => n[key] === word && !lintIgnored(n, "unknown-word"));
+        if (!nodes.length) return [];
+        const near = nearestWord(word, vocabulary[key]);
+        const drawnAs = key === "icon" ? "not drawn" : `drawn as a plain ${options.containerKinds?.includes(word) ? "frame" : options.annotationKinds?.includes(word) ? "note" : "card"}`;
+        return [
+          {
+            message: `"${word}" isn't ${key === "kind" ? "a kind" : "an icon"} this editor has${near ? `. Did you mean "${near}"?` : `: ${drawnAs}`}`,
+            nodeIds: nodes.map((n) => n.id),
+            ...(near ? { fix: { kind: "respell" as const, label: `Change "${word}" to "${near}"${nodes.length > 1 ? ` on ${nodes.length} boxes` : ""}`, key, from: word, to: near } } : { severity: "info" as const }),
+          },
+        ];
+      });
+    },
+  };
+}
 
 /**
  * The `c4-level` check, with a registry's own kinds: its frames (a box in
@@ -355,6 +475,28 @@ export function c4LevelRule(opts: C4Options = {}): LintRuleDef {
           return node && !lintIgnored(node, "c4-level");
         })
         .map((m) => ({ message: m.message, nodeIds: [m.nodeId] }));
+    },
+  };
+}
+
+/**
+ * The `crowded-level` check, with a registry's own frames: a level with more
+ * on it than can be read at once, and its busiest group to fold.
+ */
+export function crowdedLevelRule(opts: Pick<CrowdedOptions, "containerKinds"> = {}): LintRuleDef {
+  return {
+    label: "Too much for one view",
+    description:
+      "Seen whole, the names on this level are too small to read, and its lines go round too many ways to follow in pieces. Folding a group leaves one box where its contents were, with its outside lines merged; opening it brings them back.",
+    severity: "info",
+    check(t) {
+      const byId = nodeMap(t);
+      const named = (id: string) => `"${byId.get(id)?.label.trim() || id}"`;
+      return crowdedLevels(t, { ...opts, settled: (n) => lintIgnored(n, "crowded-level") }).map(({ level, boxes, lines, fold, hub }): LintIssue => ({
+        message: `${boxes} boxes and ${lines} lines ${level === null ? "on the top level" : `inside ${named(level)}`}: more than can be read at once${fold ? "" : ". Put what belongs together in a group, or on a level inside a box"}`,
+        nodeIds: [fold?.id ?? hub],
+        ...(fold ? { fix: { kind: "edit" as const, label: `Fold ${named(fold.id)}, leaving ${fold.boxes} boxes and ${fold.lines} lines`, nodes: { [fold.id]: { collapsed: true } }, choice: true as const } } : {}),
+      }));
     },
   };
 }

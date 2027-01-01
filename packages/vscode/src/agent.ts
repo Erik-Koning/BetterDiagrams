@@ -15,12 +15,22 @@ export {
   ARRANGE_SCOPES,
   BUILD_OPS,
   CLOUDS,
+  DIAGRAM_FORMATS,
   NoRaster,
   PICTURE_LOOKS,
   PICTURE_THEMES,
   DIAGRAM_KINDS,
+  EXPORT_FORMATS,
+  IMPORT_FORMATS,
   committedAt,
+  diagramFormatOf,
+  fileNameFor,
   fittedScale,
+  formatFor,
+  importReport,
+  importSource,
+  notForExport,
+  isNumberTable,
   optionLines,
   standingOf,
   svgToPng,
@@ -34,6 +44,9 @@ export {
   type DiagramHistory,
   type DiagramKind,
   type DiagramStanding,
+  type ExportFormat,
+  type ImportArgs,
+  type ImportedFile,
   type LayoutOption,
   type PictureRequest,
   type SchemaRequest,
@@ -66,6 +79,11 @@ export const arrangeDiagram = here(tools.arrangeDiagram);
 export const buildDiagram = here(tools.buildDiagram);
 export const drawDiagram = here(tools.drawDiagram);
 export const compareLayouts = here(tools.compareLayouts);
+export const importDiagrams = here(tools.importDiagrams);
+export const planImport = here(tools.planImport);
+export const fileNumbers = here(tools.fileNumbers);
+export const formatsOf = here(tools.formatsOf);
+export const exportDiagram = here(tools.exportDiagram);
 
 /**
  * The one stretch of text `longer` adds to `base`: the task-flow prompt is
@@ -169,7 +187,8 @@ When you write or edit one:
   \`"all"\` lays out the whole diagram, scope \`"new"\` places just the boxes you name beside what
   they're wired to. \`#betterDiagramsValidate\` measures the layout and says how new the file is.
   \`#betterDiagramsBuild\` adds to an existing diagram's hierarchy by box id (and an indented
-  outline as boxes), placing what it adds without moving the rest.
+  outline as boxes), placing what it adds without moving the rest, and draws a box open with
+  what is inside it, or closed again.
   Elsewhere, \`npx -p @mosphere/better-diagrams bd-layout best <file> --write\` lays out a new
   diagram (keeping its placement if that already measures well), \`bd-layout add <file> --write\`
   places just the boxes that have no position, and \`bd-layout lint <file>\` measures one.

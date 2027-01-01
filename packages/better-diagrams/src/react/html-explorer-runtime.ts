@@ -38,6 +38,7 @@ import {
 } from "../contract/fields";
 import { computeRouteView, litRoutes, ROUTE_CAP, shownRouteIndices, type RouteView } from "./field-routes";
 import { documentNodeId, keptOnCanvas, representatives } from "./path-view";
+import { lineageCurve } from "../contract/lineage-lines";
 import { cellText, fileSlug, filterRecords, gridColumnsFor, sortRecords, toCsv, type GridColumn } from "./field-grid";
 import {
   fieldUsage,
@@ -56,6 +57,7 @@ import {
   checksPanel,
   coveragePanel,
   governancePanel,
+  threatsPanel,
   impactPanel,
   neighbourhoodPanel,
   structurePanel,
@@ -273,6 +275,8 @@ export function mountExplorer(doc: Document, data: HtmlExplorerData): void {
     doc.dispatchEvent(new CustomEvent("bd:show", { detail: key }));
     return state.view === key;
   }
+  /** The level a jump left close up, out of fit-to-window. */
+  let closeUpAt: string | null = null;
   doc.addEventListener("bd:view", (event) => {
     const key = (event as CustomEvent<string>).detail;
     if (key === state.view) return;
@@ -280,6 +284,13 @@ export function mountExplorer(doc: Document, data: HtmlExplorerData): void {
     // A drill clears the selection on the way — never the marks or the pins.
     state.selection = [];
     closeContext();
+    // A jump on the last level left it close up; this one is seen whole, until the next jump.
+    const fit = $("bd-fit") as HTMLInputElement | null;
+    if (closeUpAt !== null && fit && !fit.checked) {
+      fit.checked = true;
+      fit.dispatchEvent(new Event("change"));
+    }
+    closeUpAt = null;
     paint();
   });
 
@@ -394,24 +405,29 @@ export function mountExplorer(doc: Document, data: HtmlExplorerData): void {
     marker.appendChild(svgEl("path", { d: "M 0 0 L 10 5 L 0 10 z", class: "bd-x-lineage-arrow" }));
     defs.appendChild(marker);
     svg.appendChild(defs);
+    // Among the boxes: the picture's own corner is a margin away from where they count from.
+    const layer = lvl.groups.values().next().value?.[0]?.parentNode ?? svg;
     for (const l of links) {
       const a = rowPoint(lvl, l.from);
       const b = rowPoint(lvl, l.to);
       if (!a || !b || (a.x === b.x && a.y === b.y)) continue;
-      const rightward = b.x + b.w / 2 >= a.x + a.w / 2;
-      const x1 = rightward ? a.x + a.w : a.x;
-      const x2 = rightward ? b.x : b.x + b.w;
-      const bend = Math.max(40, Math.abs(x2 - x1) / 2) * (rightward ? 1 : -1);
-      svg.appendChild(svgEl("path", {
+      layer.appendChild(svgEl("path", {
         class: `bd-x-lineage${l.emphasis ? " bd-x-lineage--on" : ""}`,
         "data-lineage": l.id,
-        d: `M ${x1} ${a.y} C ${x1 + bend} ${a.y}, ${x2 - bend} ${b.y}, ${x2} ${b.y}`,
+        d: lineageCurve(a, b).d,
         "marker-end": "url(#bd-x-lineage-arrow)",
       }));
     }
   }
 
+  let said = "";
   function paint(): void {
+    // For a page inside something else (src/chat) to follow, as it follows `bd:view`.
+    const picks = state.selection.join("\u0000");
+    if (picks !== said) {
+      said = picks;
+      doc.dispatchEvent(new CustomEvent("bd:picked", { detail: [...state.selection] }));
+    }
     for (const el of added) el.remove();
     for (const [el, cls] of classed) el.classList.remove(cls);
     added = [];
@@ -477,6 +493,10 @@ export function mountExplorer(doc: Document, data: HtmlExplorerData): void {
     // Column lineage: lines row to row, drawn over the picture.
     const lineageLinks = state.panel === "analysis" ? (state.analysis?.links?.() ?? []) : [];
     if (lineageLinks.length) drawLineage(lvl, lineageLinks);
+    // The picture's own, all of it, makes way for one column's.
+    if (lineageLinks.length || kept) {
+      for (const [el, groups] of lvl.groups) if (el.startsWith("lineage:")) for (const g of groups) addClass(g, lineageLinks.length ? "bd-x-away" : "bd-x-dim");
+    }
 
     if (keepEdges) {
       for (const line of lvl.lines) {
@@ -612,6 +632,7 @@ export function mountExplorer(doc: Document, data: HtmlExplorerData): void {
       if (drawnW > 0 && ownW > 0 && drawnW / ownW < 0.9) {
         fit.checked = false;
         fit.dispatchEvent(new Event("change"));
+        closeUpAt = state.view;
       }
     }
     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
@@ -1958,6 +1979,19 @@ export function mountExplorer(doc: Document, data: HtmlExplorerData): void {
     });
   }
 
+  // What threatens the model is offered where it names something.
+  const threatsButton = $("bd-threatsbtn") as HTMLButtonElement | null;
+  if (threatsButton && data.threats?.length) {
+    const threats = data.threats;
+    const open = threats.filter((t) => !t.status).length;
+    threatsButton.textContent = open ? `Threats (${open} open)` : "Threats";
+    threatsButton.hidden = false;
+    threatsButton.addEventListener("click", () => {
+      if (state.panel === "analysis" && state.analysis?.label === "Threats") closeAnalysis();
+      else openAnalysis(threatsPanel(kit, threats));
+    });
+  }
+
   // Checks are offered where the export found something.
   if (checksButton && data.findings?.length) {
     const total = data.findings.length + (data.findingsTruncated ?? 0);
@@ -1975,6 +2009,7 @@ export function mountExplorer(doc: Document, data: HtmlExplorerData): void {
     usageButton.addEventListener("click", toggleUsagePanel);
   }
 
+  if (data.trace) openAnalysis(lineagePanel(kit, data.trace));
   renderAll();
   renderSearch();
   openLinked();

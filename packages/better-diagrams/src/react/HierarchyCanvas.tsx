@@ -32,6 +32,8 @@ import {
   type PointerEvent as ReactPointerEvent,
   type SyntheticEvent,
 } from "react";
+import { flushSync } from "react-dom";
+import { isGlobalChord } from "./keys";
 import {
   Background,
   BackgroundVariant,
@@ -647,6 +649,7 @@ function NextBox({
           else onNext({ kind: "cancel" });
         }}
         onKeyDown={(event) => {
+          if (isGlobalChord(event.nativeEvent)) return flushSync(() => finish(draft));
           event.stopPropagation();
           if (event.key === "Enter" && !event.nativeEvent.isComposing) {
             event.preventDefault();

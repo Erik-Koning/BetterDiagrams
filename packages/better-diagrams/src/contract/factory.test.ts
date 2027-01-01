@@ -320,3 +320,27 @@ describe("layouts keep room for a gate's bubble", () => {
     expect(clear(polishLayout(doc))).toBeGreaterThan(0);
   });
 });
+
+describe("a task's progress", () => {
+  const plan = { version: 1, nodes: [{ id: "a", label: "A", kind: "task", x: 0, y: 0 }, { id: "s", label: "S", kind: "service", x: 0, y: 0 }], edges: [] };
+  const patch = (progress: unknown, id = "a") => applyStatePatch(plan as never, { by: "agent:x", nodes: { [id]: { progress } } } as never, { now: 0 });
+
+  it("is state an agent reports, and joins the history", () => {
+    const { doc, events, refused } = patch(62.4);
+    expect(refused).toEqual([]);
+    expect((doc as unknown as typeof plan).nodes[0]).toMatchObject({ progress: 62 });
+    expect(events[0]).toMatchObject({ node: "a", set: { progress: 62 } });
+  });
+
+  it("goes with a stage every plan knows, whether or not it names states of its own", () => {
+    const { doc, refused } = applyStatePatch(plan as never, { nodes: { a: { stage: "in-progress", progress: 35 } } } as never, { now: 0 });
+    expect(refused).toEqual([]);
+    expect((doc as unknown as typeof plan).nodes[0]).toMatchObject({ stage: "in-progress", progress: 35 });
+    expect(applyStatePatch(plan as never, { nodes: { a: { stage: "nearly" } } } as never, { now: 0 }).refused[0]!.reason).toContain("isn't one of a's states");
+  });
+
+  it("is refused off the scale, and on a box that isn't a task", () => {
+    expect(patch(140).refused[0]!.reason).toContain("a number from 0 to 100");
+    expect(patch(40, "s").refused[0]!.reason).toContain("only a task");
+  });
+});

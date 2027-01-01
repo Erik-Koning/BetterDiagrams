@@ -26,7 +26,7 @@
 import { BUILTIN_ICON_PATHS } from "./icons";
 import { CLOUD_KIND_ORDER, CLOUD_NODE_KINDS } from "./cloud-kinds";
 import { METHOD_KIND_ORDER, METHOD_NODE_KINDS } from "./method-kinds";
-import { BUILTIN_LINT_RULES, c4LevelRule } from "../contract/lint";
+import { BUILTIN_LINT_RULES, c4LevelRule, crowdedLevelRule, unknownWordRule } from "../contract/lint";
 import type { LintRuleDef } from "../contract/lint";
 import { resolveRelationKinds } from "../contract/relations";
 import {
@@ -53,6 +53,8 @@ export type {
 } from "./registry-types";
 export {
   kindDef,
+  knowsKind,
+  learnKinds,
   iconPaths,
   iconArt,
   providerDef,
@@ -129,6 +131,7 @@ export const BUILTIN_NODE_KINDS: Record<string, NodeKindDef> = {
   subprocess: { label: "Subprocess", fill: "#083344", accent: "#22d3ee", text: "#a5f3fc", icon: "none", shape: "subroutine" },
   document: { label: "Document", fill: "#1e293b", accent: "#94a3b8", text: "#e2e8f0", icon: "none", shape: "document" },
   state: { label: "State", fill: "#3b0764", accent: "#c084fc", text: "#e9d5ff", icon: "none", shape: "rounded" },
+  "state-frame": { label: "State, open", fill: "#3b0764", accent: "#c084fc", text: "#e9d5ff", icon: "none", shape: "rounded", container: true, frameOf: "state" },
   // Glyphs: a mark with its name under it. Green starts, rose ends, amber
   // happens on the way, and a gateway wears a decision's orange.
   start: { label: "Start event", fill: "#052e16", accent: "#4ade80", text: "#bbf7d0", icon: "none", shape: "circle" },
@@ -139,6 +142,8 @@ export const BUILTIN_NODE_KINDS: Record<string, NodeKindDef> = {
   inclusive: { label: "Inclusive gateway", fill: "#431407", accent: "#fb923c", text: "#fed7aa", icon: "none", shape: "diamond-ring" },
   // A swimlane: a frame like a group, drawn as a band with its name along one end.
   lane: { label: "Swimlane", fill: "transparent", accent: "#475569", text: "#94a3b8", icon: "none", container: true },
+  // A frame whose boxes stand on their values: a quadrant, a Wardley map, a journey map.
+  chart: { label: "Chart", fill: "transparent", accent: "#38bdf8", text: "#94a3b8", icon: "none", container: true },
   // A work item. Indigo, the one hue no other built-in wears; no icon — the
   // corner check and the assignee tabs already say what it is.
   task: { label: "Task", fill: "#1e1b4b", accent: "#818cf8", text: "#c7d2fe", icon: "none" },
@@ -180,6 +185,7 @@ const BUILTIN_KIND_ORDER = [
   "subprocess",
   "document",
   "state",
+  "state-frame",
   "start",
   "end",
   "event",
@@ -187,6 +193,7 @@ const BUILTIN_KIND_ORDER = [
   "parallel",
   "inclusive",
   "lane",
+  "chart",
   "task",
   "milestone",
   "metric",
@@ -310,6 +317,8 @@ export function resolveRegistry(
   // The C4 check counts with this registry's kinds, as the level pill does.
   const lintRules: Record<string, LintRuleDef> = {
     ...BUILTIN_LINT_RULES,
+    "unknown-word": unknownWordRule({ knownKinds: kindOrder, knownIcons: iconNames }),
+    "crowded-level": crowdedLevelRule({ containerKinds: kindOrder.filter((k) => nodeKinds[k]?.container) }),
     "c4-level": c4LevelRule({
       containerKinds: kindOrder.filter((k) => nodeKinds[k]?.container),
       annotationKinds: kindOrder.filter((k) => nodeKinds[k]?.annotation),

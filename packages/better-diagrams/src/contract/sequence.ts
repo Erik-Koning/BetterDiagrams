@@ -19,7 +19,7 @@
  *   - AUXILIARY refs (activation.to, fragment else markers, note.at/across)
  *     dangling → the field degrades (deleted), the construct survives.
  */
-import { NODE_STATUSES, VERSION_TAG_POSITIONS, hiddenInline, visibleAnchor } from "./schema";
+import { NODE_STATUSES, VERSION_TAG_POSITIONS, hiddenInline, safeUrl, visibleAnchor } from "./schema";
 import type { DiagramTemplate, Migration, NodeStatus, VersionTagPosition } from "./schema";
 import { normalizeDate, type DiagramDate } from "./timeline";
 import { parseLlmJsonReport } from "./json-repair";
@@ -32,7 +32,7 @@ import {
   rowY,
   slotX,
 } from "./sequence-layout";
-import { activationBox, dividerY, fragmentBox, participantOrder, sequenceRows } from "./sequence-rows";
+import { activationBox, dividerY, fragmentBox, madeInside, messageNumbers, participantOrder, sequenceRows } from "./sequence-rows";
 
 // ─── Vocabulary ──────────────────────────────────────────────────────────────
 
@@ -44,12 +44,22 @@ export const SEQ_MIGRATIONS: Record<number, Migration> = {};
 export const PARTICIPANT_KINDS = ["actor", "service", "database", "queue", "external"] as const;
 export type ParticipantKind = (typeof PARTICIPANT_KINDS)[number];
 
-/** Semantic, not visual: sync = filled arrow, async = open arrow, reply = dashed open. */
-export const MESSAGE_STYLES = ["sync", "async", "reply"] as const;
+/**
+ * Semantic, not visual: sync = filled arrow, async = open arrow, reply = dashed
+ * open. A `ref` is a row like the others, and no arrow: a box over the lifelines
+ * from its `from` to its `to`, naming the sequence that happens there.
+ */
+export const MESSAGE_STYLES = ["sync", "async", "reply", "ref"] as const;
 export type MessageStyle = (typeof MESSAGE_STYLES)[number];
 
-export const FRAGMENT_KINDS = ["loop", "alt", "opt", "par", "break"] as const;
+export const FRAGMENT_KINDS = ["loop", "alt", "opt", "par", "break", "critical"] as const;
 export type FragmentKind = (typeof FRAGMENT_KINDS)[number];
+/**
+ * The frames that are divided into branches: one of several, all at once, or
+ * what has to happen and what is done when it can't. A divider in any other
+ * exports as text no renderer will parse, so none is offered.
+ */
+export const BRANCHING_FRAGMENTS: readonly FragmentKind[] = ["alt", "par", "critical"];
 
 export const NOTE_SIDES = ["left", "right", "over"] as const;
 export type NoteSide = (typeof NOTE_SIDES)[number];
@@ -71,6 +81,16 @@ export interface SeqParticipant {
    * runs on the distinct dates in the document.
    */
   date?: DiagramDate;
+  /**
+   * The message that makes it, by id: one sent to it. Its box stands level with
+   * that message, and its lifeline starts there. Absent = it is there from the start.
+   */
+  from?: string;
+  /**
+   * The message that ends it, by id: one it is sent, or the last it sends. Its
+   * lifeline stops there, at a cross. Absent = it is there to the end.
+   */
+  to?: string;
 }
 
 export interface SeqMessage {
@@ -83,6 +103,8 @@ export interface SeqMessage {
   style: MessageStyle;
   /** Protocol/format, C4 style — rendered as a [bracketed] sub-label. */
   tech?: string;
+  /** On a `ref`: where the sequence it names is, `file:Name` for another diagram of the workspace. */
+  url?: string;
   /**
    * When this step enters the flow, `YYYY-MM-DD`. A message is never shown
    * before either participant it runs between, so this only pushes it later.
@@ -100,7 +122,7 @@ export interface SeqActivation {
   to?: string;
 }
 
-/** A combined fragment (loop/alt/opt/par/break) framing a message range. */
+/** A combined fragment (loop/alt/opt/par/break/critical) framing a message range. */
 export interface SeqFragment {
   id: string;
   kind: FragmentKind;
@@ -108,7 +130,7 @@ export interface SeqFragment {
   label: string;
   from: string;
   to: string;
-  /** alt/par branch dividers: `at` = first message of that branch. */
+  /** alt/par/critical branch dividers: `at` = first message of that branch. */
   elses?: Array<{ label: string; at: string }>;
 }
 
@@ -129,7 +151,7 @@ export interface SequenceTemplate {
     title?: string;
     versionTag?: string;
     versionTagPosition?: VersionTagPosition;
-    /** Number every message, Mermaid autonumber-style. */
+    /** Number every message, Mermaid autonumber-style. A reference is not one. */
     autonumber?: boolean;
     [key: string]: unknown;
   };
@@ -166,6 +188,8 @@ const PARTICIPANT_KEY_MAP: Record<keyof SeqParticipant, true> = {
   team: true,
   status: true,
   date: true,
+  from: true,
+  to: true,
 };
 export const PARTICIPANT_KEYS: readonly string[] = Object.keys(PARTICIPANT_KEY_MAP);
 
@@ -176,6 +200,7 @@ const MESSAGE_KEY_MAP: Record<keyof SeqMessage, true> = {
   label: true,
   style: true,
   tech: true,
+  url: true,
   date: true,
 };
 export const MESSAGE_KEYS: readonly string[] = Object.keys(MESSAGE_KEY_MAP);
@@ -361,8 +386,11 @@ function readSequence(raw: unknown, issue: OnIssue): SequenceTemplate {
 
   // -- participants ----------------------------------------------------------
   const usedIds = new Set<string>();
+  /** The messages each is said to be made and ended by, to be looked up once the messages are read. */
+  const lives = new Map<string, { from: unknown; to: unknown; at: string }>();
   out.participants = entries("participants", "A participant").map(({ el: p, at }, i) => {
     const id = named(p.id, "p", i, at, "participant");
+    if (given(p.from) || given(p.to)) lives.set(id, { from: p.from, to: p.to, at });
     const on = `participant "${id}"`;
     unknownKeys(p, PARTICIPANT_KEYS, at, "participant", ` on ${on}`);
     texts(p, ["label", "description", "team"], at, on);
@@ -416,21 +444,50 @@ function readSequence(raw: unknown, issue: OnIssue): SequenceTemplate {
     vocab(m, "style", MESSAGE_STYLES, at, on, "it is drawn as a sync call");
     const tech = trimmed(m.tech);
     const enters = date(m, at, on);
+    const style = MESSAGE_STYLES.includes(m.style as MessageStyle) ? (m.style as MessageStyle) : "sync";
+    const isRef = style === "ref";
+    const url = safeUrl(m.url);
+    if (given(m.url) && !isRef) issue("not-applicable", `${at}/url`, `Only a ref says where another diagram is, so the url of ${on} was dropped.`);
+    else if (given(m.url) && !url) issue("unknown-value", `${at}/url`, `${show(m.url)}, the url of ${on}, isn't a link this opens, so it was dropped.`);
+    if (isRef && tech) issue("not-applicable", `${at}/tech`, `A ref is sent over nothing, so the tech of ${on} was dropped.`);
     return [
       {
         id,
-        from: from.id,
-        to: to.id,
+        // A ref is over lifelines: told only one of its two ends, it is over that one.
+        from: isRef ? (from.id ?? to.id) : from.id,
+        to: isRef ? (to.id ?? from.id) : to.id,
         label: str(m.label),
-        style: MESSAGE_STYLES.includes(m.style as MessageStyle)
-          ? (m.style as MessageStyle)
-          : "sync",
-        ...(tech ? { tech } : {}),
+        style,
+        ...(tech && !isRef ? { tech } : {}),
+        ...(isRef && url ? { url } : {}),
         ...(enters ? { date: enters } : {}),
       },
     ];
   });
   const messageIndex = new Map(out.messages.map((m, i) => [m.id, i]));
+
+  // Who is made by a message, and who is ended by one.
+  if (lives.size) {
+    const says = (m: SeqMessage) => (m.label.trim() ? `"${m.label.trim()}"` : `"${m.id}"`);
+    out.participants = out.participants.map((p) => {
+      const life = lives.get(p.id);
+      if (!life) return p;
+      const made = out.messages[messageIndex.get(trimmed(life.from)) ?? -1];
+      const from = made && makesParticipant(made, p.id) ? made.id : undefined;
+      if (given(life.from) && !from) {
+        const why = made ? `${says(made)} isn't sent to it by another` : `${show(life.from)} names no message`;
+        issue(made ? "not-applicable" : "missing-reference", `${life.at}/from`, `The "from" of participant "${p.id}", the message that makes it, was dropped: ${why}. It is there from the start.`);
+      }
+      const last = out.messages[messageIndex.get(trimmed(life.to)) ?? -1];
+      const to = last && endsParticipant(last, p.id) && (from === undefined || messageIndex.get(last.id)! > messageIndex.get(from)!) ? last.id : undefined;
+      if (given(life.to) && !to) {
+        const why = !last ? `${show(life.to)} names no message` : endsParticipant(last, p.id) ? `${says(last)} comes before it is made` : `${says(last)} neither goes to it nor comes from it`;
+        issue(last ? "not-applicable" : "missing-reference", `${life.at}/to`, `The "to" of participant "${p.id}", the message that ends it, was dropped: ${why}. It is there to the end.`);
+      }
+      return { ...p, ...(from ? { from } : {}), ...(to ? { to } : {}) };
+    });
+  }
+
   /** The refs an element can't do without that name nothing: "from "m9"". */
   const dangling = (el: Raw, refs: ReadonlyArray<readonly [key: string, known: { has(id: string): boolean }]>) =>
     refs.filter(([key, known]) => !known.has(trimmed(el[key]))).map(([key]) => (given(el[key]) ? `its "${key}", ${show(el[key])}, names nothing` : `it has no "${key}"`));
@@ -559,6 +616,12 @@ function readSequence(raw: unknown, issue: OnIssue): SequenceTemplate {
   return out;
 }
 
+/** Whether a message can be the one that makes a participant: sent to it, by another. */
+export const makesParticipant = (m: SeqMessage, participant: string): boolean => m.style !== "ref" && m.to === participant && m.from !== participant;
+
+/** Whether a message can be the one that ends a participant: sent to it, or by it. */
+export const endsParticipant = (m: SeqMessage, participant: string): boolean => m.style !== "ref" && (m.to === participant || m.from === participant);
+
 // ─── Structural edits that keep spans meaning what they meant ────────────────
 //
 // Activations, fragments and their branch dividers anchor to MESSAGE IDS, and
@@ -623,13 +686,43 @@ function reanchorSpans(
 
   const activations = (t.activations ?? []).flatMap((a) => {
     const kept = survivors(a.from, a.to ?? a.from);
-    const from = kept[0] ?? (alive.has(a.from) ? a.from : null);
+    // What sets somebody to work, and what they answer with, are the ends of
+    // their bar wherever they go, as long as the rest of what they do is between
+    // them. Letting go of one, as a frame does, left the bar a row short once
+    // that message was moved up and back.
+    const isOwn = (id: string) => {
+      const m = nextMessages[rank.get(id) ?? -1];
+      return !!m && (m.from === a.participant || m.to === a.participant);
+    };
+    const own = kept.filter(isOwn);
+    /** Where an end goes: `id` itself while it is beyond the rest, `next` when it isn't. */
+    const endOf = (id: string, next: string | undefined, side: 1 | -1) => (isOwn(id) && next && (rank.get(next)! - rank.get(id)!) * side > 0 ? id : next);
+    const from = endOf(a.from, (isOwn(a.from) ? own[0] : undefined) ?? kept[0], 1) ?? (alive.has(a.from) ? a.from : null);
     if (!from) return [];
     // An open-ended bar stays open-ended; a bounded one stays bounded, on the
     // last row it still covers.
     if (a.to === undefined) return [{ ...a, from }];
-    const to = kept[kept.length - 1] ?? from;
-    return [{ ...a, from, to }];
+    return [{ ...a, from, to: endOf(a.to, (isOwn(a.to) ? own[own.length - 1] : undefined) ?? kept[kept.length - 1], -1) ?? from }];
+  });
+
+  // One made or ended by a message that is gone is made, or ended, by the first
+  // or the last still there of those it had, when that one could: the message
+  // before it was the only thing that said otherwise. One that has only moved
+  // still makes it, wherever it stands now.
+  const participants = t.participants.map((p) => {
+    const lost = { from: p.from !== undefined && !alive.has(p.from), to: p.to !== undefined && !alive.has(p.to) };
+    if (!lost.from && !lost.to) return p;
+    const own = coveredIds(before, p.from ?? before[0]!, p.to ?? before[before.length - 1]!)
+      .filter((id) => alive.has(id))
+      .map((id) => nextMessages[rank.get(id)!]!)
+      .filter((m) => endsParticipant(m, p.id));
+    const { from, to, ...rest } = p;
+    const [first, last] = [own[0], own[own.length - 1]];
+    return {
+      ...rest,
+      ...(lost.from ? (first && makesParticipant(first, p.id) ? { from: first.id } : {}) : from ? { from } : {}),
+      ...(lost.to ? (last ? { to: last.id } : {}) : to ? { to } : {}),
+    };
   });
 
   const notes = (t.notes ?? []).map((n) => {
@@ -643,6 +736,7 @@ function reanchorSpans(
 
   return validateSequence({
     ...t,
+    participants,
     messages: nextMessages,
     activations,
     fragments,
@@ -741,12 +835,18 @@ export type SeqRFEdge = {
   zIndex?: number;
   className?: string;
   /**
+   * `number` is what it is numbered, when the diagram numbers its messages.
+   * `lines` are a message's words, broken where they have only the space up to
+   * the box it makes, or a reference's name in its `box`; `stop` how far short
+   * of its receiver's lifeline it ends, at the box it makes or at a cross;
+   * `crosses` who it ends, and how far under its row each one's cross stands.
+   *
    * `future` is set only by the read-only timeline scrubber. It rides in the
    * data rather than on `className` alone because a message's label renders
    * through `EdgeLabelRenderer` — a portal outside the edge's own `<g>`, which
    * a wrapper class cannot reach.
    */
-  data: { message: SeqMessage; index: number; y: number; future?: boolean };
+  data: { message: SeqMessage; index: number; y: number; number?: number; lines?: string[]; stop?: number; box?: { w: number; h: number }; crosses?: Array<{ participant: string; dy: number }>; future?: boolean };
 };
 
 /** Materialize a validated document as React Flow state. Pure. */
@@ -763,6 +863,8 @@ export function toSequenceFlow(t: SequenceTemplate): { nodes: SeqRFNode[]; edges
       const y = dividerY(t, branch.at, rows);
       return y === null ? [] : [{ label: branch.label, at: branch.at, dy: y - box.y }];
     });
+    // The boxes made inside it, for its wash to leave clear.
+    const inside = madeInside(box, rows);
     nodes.push({
       id: `${FRAG_ID_PREFIX}${frag.id}`,
       type: "fragment",
@@ -778,20 +880,22 @@ export function toSequenceFlow(t: SequenceTemplate): { nodes: SeqRFNode[]; edges
       // message, which is what keeps the frame scenery.
       zIndex: 650,
       dragHandle: ".as-seq-frag__tab",
-      data: { fragment: frag, elseOffsets },
+      data: { fragment: frag, elseOffsets, ...(inside.length ? { inside } : {}) },
     });
   }
 
   t.participants.forEach((p, i) => {
+    const head = rows.heads.get(p.id)!;
     nodes.push({
       id: p.id,
       type: "participant",
-      position: { x: slotX(i), y: 0 },
+      // At the top, or level with the message that makes it.
+      position: { x: slotX(i), y: head.y },
       width: HEADER_W,
       height: HEADER_H,
       style: { width: HEADER_W, height: HEADER_H },
       zIndex: 500,
-      data: { participant: p, order: i, diagramHeight: rows.end },
+      data: { participant: p, order: i, lifeEnd: head.lifeEnd, floor: rows.end, /** What `floor` was called up to 0.10. */ diagramHeight: rows.end },
     });
   });
 
@@ -801,9 +905,8 @@ export function toSequenceFlow(t: SequenceTemplate): { nodes: SeqRFNode[]; edges
     nodes.push({
       id: `${ACT_ID_PREFIX}${act.id}`,
       type: "activation",
-      // Parent-relative; the participant sits at y = 0, so relative y equals
-      // absolute y and the bar follows its column when participants reorder.
-      position: { x: box.x - colX, y: box.y },
+      // Parent-relative, so the bar follows its column when participants reorder.
+      position: { x: box.x - colX, y: box.y - rows.heads.get(act.participant)!.y },
       width: BAR_W,
       height: box.h,
       style: { width: BAR_W, height: box.h },
@@ -827,6 +930,9 @@ export function toSequenceFlow(t: SequenceTemplate): { nodes: SeqRFNode[]; edges
     });
   }
 
+  const numbers = messageNumbers(t);
+  const crosses = new Map<string, string[]>();
+  for (const p of t.participants) if (p.to !== undefined) crosses.set(p.to, [...(crosses.get(p.to) ?? []), p.id]);
   const edges: SeqRFEdge[] = t.messages.map((m, i) => ({
     id: m.id,
     type: "message",
@@ -835,7 +941,16 @@ export function toSequenceFlow(t: SequenceTemplate): { nodes: SeqRFNode[]; edges
     source: m.from ?? m.to!,
     target: m.to ?? m.from!,
     zIndex: 800,
-    data: { message: m, index: i, y: rows.y[i]! },
+    data: {
+      message: m,
+      index: i,
+      y: rows.y[i]!,
+      ...(numbers.has(m.id) ? { number: numbers.get(m.id)! } : {}),
+      ...(rows.lines.has(m.id) ? { lines: [...rows.lines.get(m.id)!] } : {}),
+      ...(rows.stops.has(m.id) ? { stop: rows.stops.get(m.id)! } : {}),
+      ...(rows.refs.has(m.id) ? { box: { w: rows.refs.get(m.id)!.w, h: rows.refs.get(m.id)!.h }, lines: [...rows.refs.get(m.id)!.lines] } : {}),
+      ...(crosses.has(m.id) ? { crosses: crosses.get(m.id)!.map((participant) => ({ participant, dy: rows.heads.get(participant)!.lifeEnd - rows.y[i]! })) } : {}),
+    },
   }));
 
   return { nodes, edges };
@@ -1001,14 +1116,16 @@ export function buildSequencePrompt(): string {
   const sides = NOTE_SIDES.join("|");
   return `You produce and edit SEQUENCE DIAGRAM documents for a visual editor. Return ONLY a JSON object matching:
 
-{"version":1,"meta":{"title":"Name","autonumber":true},"participants":[{"id":"slug","label":"Name","kind":"${kinds}","description":"one short line or empty","team":"","status":"${NODE_STATUSES.join("|")}","date":"YYYY-MM-DD"}],"messages":[{"id":"m1","from":"participantId","to":"participantId","label":"what is sent","style":"${styles}","tech":"JSON/HTTPS","date":"YYYY-MM-DD"}],"activations":[{"id":"a1","participant":"participantId","from":"messageId","to":"messageId"}],"fragments":[{"id":"f1","kind":"${frags}","label":"guard condition","from":"messageId","to":"messageId","elses":[{"label":"else guard","at":"messageId"}]}],"notes":[{"id":"n1","text":"...","side":"${sides}","participant":"participantId","at":"messageId"}]}
+{"version":1,"meta":{"title":"Name","autonumber":true},"participants":[{"id":"slug","label":"Name","kind":"${kinds}","description":"one short line or empty","team":"","status":"${NODE_STATUSES.join("|")}","date":"YYYY-MM-DD","from":"messageId","to":"messageId"}],"messages":[{"id":"m1","from":"participantId","to":"participantId","label":"what is sent","style":"${styles}","tech":"JSON/HTTPS","date":"YYYY-MM-DD"}],"activations":[{"id":"a1","participant":"participantId","from":"messageId","to":"messageId"}],"fragments":[{"id":"f1","kind":"${frags}","label":"guard condition","from":"messageId","to":"messageId","elses":[{"label":"else guard","at":"messageId"}]}],"notes":[{"id":"n1","text":"...","side":"${sides}","participant":"participantId","at":"messageId"}]}
 
 Rules:
 - Message ARRAY ORDER is time: earlier entries happen first. There are no coordinates anywhere.
 - "from"/"to" are participant ids. from === to is a self-message. null "from" = a message arriving from outside the system (found); null "to" = one leaving it (lost).
 - "style": sync = a blocking call (solid, filled arrow), async = fire-and-forget (dashed, open arrow), reply = a response (dashed).
 - "tech" = protocol/format ("JSON/HTTPS", "gRPC", "SQL"); omit when obvious.
-- Activations mark the span a participant is busy: "from"/"to" are MESSAGE ids (the call that starts the work and the reply that ends it). Fragments frame a message range; "elses" split alt/par branches, where "at" is the first message of that branch.
+- A participant that comes into being part way (a worker started for one request, a session, a temporary file) has "from", the id of the message that makes it: one sent TO it, and the first it has a part in. One that is gone before the end has "to", the id of the message that ends it: the last it is sent or sends. Omit both for what is there throughout, which is most participants: being called for the first time is not being made.
+- Steps told in another diagram are one row, a message with "style":"ref": "label" is that sequence's name, and "from" and "to" are the first and last participant it is over (the same one for one alone). It is a box, not an arrow, and takes no reply. "url":"file:Name" opens it, when the user has named a diagram that exists.
+- Activations mark the span a participant is busy: "from"/"to" are MESSAGE ids (the call that starts the work and the reply that ends it). Fragments frame a message range; "elses" split alt/par branches, where "at" is the first message of that branch. "critical" is what has to be done as one, its "elses" what is done instead when something stops it.
 - Notes sit beside the message named in "at", or above the first one without it; rows make room for them. "across" (a second participant's id) stretches a note over both and everyone between; use it for something that concerns them together.
 - Participant "status" = lifecycle stage when stated ("stubbed" scaffolding only, "dark" built but not enabled, "deprecated" being sunset); omit for normal active participants.
 - "date" ("YYYY-MM-DD") is WHEN a participant or step joins the flow, not where it sits in it — ordering is still array order. Set it only when the user describes a rollout, phases, or a migration; omit it otherwise. Undated means always present, so date the new steps and leave the existing flow undated.

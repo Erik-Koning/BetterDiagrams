@@ -10,7 +10,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { transform } from "lightningcss";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { ArchitectureStudio } from "./ArchitectureStudio";
 import { SequenceStudio } from "./sequence/SequenceStudio";
 import { LIGHT_THEME, colorSchemeOf } from "./theme";
@@ -76,6 +76,24 @@ describe.each(Object.entries(studios))("%s studio", (_, studio) => {
     unmount();
     const light = mount(studio({ theme: LIGHT_THEME }));
     expect(light.container.querySelector(".as-root")?.getAttribute("data-color-scheme")).toBe("light");
+  });
+});
+
+describe("what pictures are drawn in", () => {
+  const brown = { ...LIGHT_THEME, bg: "#fdf6e3", surface: "#eee8d5" };
+  const exported = async (props: Record<string, unknown>) => {
+    const run = vi.fn(async () => null);
+    mount(studios.architecture({ registry: { exporters: { mine: { label: "Mine", run } } }, ...props }));
+    fireEvent.click(screen.getByRole("button", { name: /^Export/ }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: /Mine/ }));
+    await waitFor(() => expect(run).toHaveBeenCalled());
+    return (run.mock.calls[0] as unknown as [{ palette?: Record<string, string> }])[0].palette;
+  };
+
+  it("is what the editor wears, unless the host says otherwise", async () => {
+    expect(await exported({ theme: brown })).toMatchObject({ bg: "#fdf6e3", surface: "#eee8d5" });
+    cleanup();
+    expect(await exported({ theme: brown, exportTheme: LIGHT_THEME })).toMatchObject({ bg: LIGHT_THEME.bg, surface: "#ffffff" });
   });
 });
 

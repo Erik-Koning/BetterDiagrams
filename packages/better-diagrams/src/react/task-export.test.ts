@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { createRegistry } from "./create-registry";
-import { emitTemplate, type DrawCmd } from "./draw";
+import { approxTextWidth, emitTemplate, type DrawCmd } from "./draw";
 import { validateTemplate, type DiagramTemplate } from "../contract/schema";
 
 const registry = createRegistry();
@@ -62,5 +62,23 @@ describe("task export", () => {
       (c) => c.op === "path" && !c.fill && c.stroke && /^M [\d.-]+ [\d.-]+ L [\d.-]+ [\d.-]+$/.test(c.d) && Math.abs(Number(c.d.split(" ")[2]) - (title.y - 4.5)) < 0.01,
     );
     expect(strike).toBeTruthy();
+  });
+});
+
+describe("the legend's line of states", () => {
+  const LATE = doc({
+    nodes: [
+      { id: "a", label: "Design", kind: "task", x: 0, y: 0, date: "2020-01-01" },
+      { id: "b", label: "Build", kind: "task", x: 300, y: 0 },
+    ],
+    edges: [{ id: "ab", source: "a", target: "b" }],
+  });
+
+  it.each([undefined, true] as const)("ends inside the panel (an interactive page: %s)", (taskHits) => {
+    const drawn = emitTemplate(LATE, registry, undefined, { mode: "marketing", taskHits });
+    const line = drawn.cmds.filter((c): c is TextCmd => c.op === "text").find((c) => c.text === "1 READY · 1 BLOCKED · 1 OVERDUE")!;
+    const track = drawn.cmds.filter((c): c is TextCmd => c.op === "text").find((c) => /^0\/2/.test(c.text))!;
+    // What stands at the panel's right edge, inside its padding: the count beside the bar.
+    expect(line.x + approxTextWidth(line.text, line.size, line.font)).toBeLessThanOrEqual(track.x);
   });
 });

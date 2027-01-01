@@ -4,7 +4,8 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ArchitectureStudio, type ArchitectureStudioProps } from "./ArchitectureStudio";
-import { arrangeOffer, wasAnswered } from "./arrange-offer";
+import { arrangeOffer, openedOver, wasAnswered } from "./arrange-offer";
+import { arrangeBest } from "../contract/arrange";
 import { lintLayout } from "../contract/layout-lint";
 import { validateTemplate, type DiagramTemplate } from "../contract/schema";
 
@@ -151,5 +152,99 @@ describe("a trust boundary", () => {
     fireEvent.click(await waitFor(() => document.querySelector('.react-flow__node[data-id="g"]')!));
     expect(await screen.findByRole("checkbox", { name: "Fill" })).toBeTruthy();
     expect(screen.queryByRole("checkbox", { name: "Trust boundary" })).toBeNull();
+  });
+});
+
+describe("the offer to fold", () => {
+  /** Six groups of six, each box joined to two others in its group and each group to the next: more than can be read. */
+  const CROWDED = validateTemplate({
+    version: 1,
+    nodes: Array.from({ length: 6 }, (_, g) => [
+      { id: `g${g}`, label: `Group ${g}`, kind: "group", x: (g % 3) * 1100, y: Math.floor(g / 3) * 900, w: 960, h: 760 },
+      ...Array.from({ length: 6 }, (_, i) => ({ id: `g${g}n${i}`, label: `Box ${g}.${i}`, kind: "service", parentId: `g${g}`, x: 40 + (i % 3) * 300, y: 60 + Math.floor(i / 3) * 200, w: 170, h: 76 })),
+    ]).flat(),
+    edges: Array.from({ length: 6 }, (_, g) => [
+      ...[1, 2].flatMap((k) => Array.from({ length: 6 }, (_, i) => ({ id: `i${g}-${i}-${k}`, source: `g${g}n${i}`, target: `g${g}n${(i + k) % 6}`, label: "" }))),
+      ...Array.from({ length: 2 + g }, (_, k) => ({ id: `a${g}-${k}`, source: `g${g}n${k % 6}`, target: `g${(g + 1) % 6}n0`, label: "" })),
+    ]).flat(),
+  });
+  const fold = () => screen.queryByText(/more than can be read at once\. Fold/);
+  const press = (name: string) => fireEvent.click(within(fold()!.parentElement!).getByRole("button", { name }));
+  const folded = (doc: DiagramTemplate) => doc.nodes.filter((n) => n.collapsed).map((n) => n.id);
+
+  it("names the busiest group, folds it in one undo step, and goes on to the next until the level can be read", async () => {
+    const { latest, onChange } = open(CROWDED);
+    await waitFor(() => expect(fold()?.textContent).toContain("Fold “Group 5”?"), { timeout: 3000 });
+    expect(onChange).not.toHaveBeenCalled();
+    press("Fold");
+    await waitFor(() => expect(folded(latest())).toEqual(["g5"]));
+    fireEvent.click(screen.getByRole("button", { name: /^Undo: Folded “Group 5”/ }));
+    await waitFor(() => expect(folded(latest())).toEqual([]));
+    for (let i = 0; i < 6 && fold(); i++) {
+      const before = folded(latest()).length;
+      press("Fold");
+      await waitFor(() => expect(folded(latest())).toHaveLength(before + 1));
+      await settle();
+    }
+    expect(fold()).toBeNull();
+    expect(folded(latest()).length).toBeLessThan(5);
+    // What was folded left room: closing it up is what makes the names larger.
+    const across = (doc: DiagramTemplate) => Math.max(...doc.nodes.filter((n) => !n.parentId).map((n) => n.x + (n.collapsed ? 180 : n.w))) - Math.min(...doc.nodes.filter((n) => !n.parentId).map((n) => n.x));
+    const wide = across(latest());
+    const gaps = () => screen.queryByText(/With the gaps closed/);
+    fireEvent.click(within(gaps()!.parentElement!).getByRole("button", { name: "Arrange" }));
+    await waitFor(() => expect(across(latest())).toBeLessThan(wide));
+    expect(gaps()).toBeNull();
+    // Opened again, one would lie over what has moved up: the next test.
+    const shut = folded(latest());
+    expect(shut).toEqual(["g3", "g4", "g5"]);
+    expect(openedOver({ ...latest(), nodes: latest().nodes.map((n) => (n.id === shut[0] ? { ...n, collapsed: false } : n)) }, new Set(shut))).toMatchObject({ id: shut[0] });
+  });
+
+  it("offers room, once, for a group opened over what moved up while it was closed, and the group closed again needs none", async () => {
+    // As the test before leaves it: three groups folded, and the gaps closed.
+    const shut = ["g3", "g4", "g5"];
+    const closed = arrangeBest(validateTemplate({ ...CROWDED, nodes: CROWDED.nodes.map((n) => (shut.includes(n.id) ? { ...n, collapsed: true } : n)) })).template;
+    const { latest } = open(closed);
+    const over = () => screen.queryByText(/opens over what is beside it/);
+    const name = closed.nodes.find((n) => n.id === shut[0])!.label;
+    const chevron = (to: string) => fireEvent.click(screen.getByRole("button", { name: `${to} ${name}` }));
+    await settle();
+    expect(over()).toBeNull();
+    chevron("Expand");
+    await waitFor(() => expect(over()?.textContent).toContain(`“${name}”`));
+    chevron("Collapse");
+    await waitFor(() => expect(over()).toBeNull());
+    chevron("Expand");
+    await waitFor(() => expect(over()).toBeTruthy());
+    fireEvent.click(within(over()!.parentElement!).getByRole("button", { name: "Arrange" }));
+    await waitFor(() => expect(over()).toBeNull());
+    expect(openedOver(latest(), new Set(shut))).toBeNull();
+    expect(folded(latest())).toEqual(shut.slice(1));
+  });
+
+  it("takes no for an answer, and stays in Checks", async () => {
+    open(CROWDED);
+    await waitFor(() => expect(fold()).toBeTruthy(), { timeout: 3000 });
+    press("Leave this level as it is");
+    expect(fold()).toBeNull();
+    expect(wasAnswered(CROWDED, null)).toBe(true);
+    cleanup();
+    open(CROWDED);
+    await settle();
+    expect(fold()).toBeNull();
+    expect(screen.getByRole("button", { name: /Checks/ }).textContent).toMatch(/[1-9]/);
+  });
+
+  it("isn't made to a viewer, who has no way to open it again, nor where the check is taken away", async () => {
+    // One of its own: what is answered is remembered for as long as the page is.
+    const mine = validateTemplate({ ...CROWDED, nodes: CROWDED.nodes.map((n) => ({ ...n, id: `v${n.id}`, parentId: n.parentId && `v${n.parentId}` })), edges: CROWDED.edges.map((e) => ({ ...e, source: `v${e.source}`, target: `v${e.target}` })) });
+    open(mine, { readOnly: true });
+    await settle();
+    expect(fold()).toBeNull();
+    cleanup();
+    open(mine, { registry: { lintRules: { "crowded-level": null } } });
+    await settle();
+    expect(fold()).toBeNull();
   });
 });

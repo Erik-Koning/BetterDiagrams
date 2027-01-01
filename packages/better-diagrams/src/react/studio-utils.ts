@@ -22,7 +22,10 @@ import {
   type DiagramTemplate,
   type GroupContents,
 } from "../contract/schema";
-import { levelCardSide } from "../contract/boundary-views";
+import { levelCardSide, levelMoreSide, levelScenerySide } from "../contract/boundary-views";
+import { isChartKind } from "../contract/charts";
+import { hasTrees, isBranch, isTopicKind, topicsOf, treesOf } from "../contract/trees";
+import { topTopics } from "../contract/tree-edit";
 import { documentNodeId } from "./path-view";
 import {
   type TimelineFuture,
@@ -107,6 +110,8 @@ export function viewSignatureOf(
   viewFold: GroupContents | null = null,
   /** Their own way of seeing the inside of a box, likewise. */
   viewLevel: string | null = null,
+  /** The topics of a map they folded or unfolded, likewise. */
+  viewTopics: ReadonlyMap<string, boolean> = new Map(),
 ): string {
   const zones = (template.zones ?? []).map((z) => `${z.id}:${z.provider}`).join("|");
   // Every container drawn closed — its own flag, or the document's fold. The
@@ -118,7 +123,7 @@ export function viewSignatureOf(
   // splits on it to separate edits (provider switch, collapse → commit) from
   // pure view changes (ghost toggle, drill focus → no undo entry). Anything
   // document-derived added later must go BEFORE that marker; view state after.
-  return `${zones}|collapsed:${collapsed}|hidden:${showHidden}|focus:${focusId ?? ""}|fold:${viewFold ?? ""}|boundary:${viewLevel ?? ""}`;
+  return `${zones}|collapsed:${collapsed}|hidden:${showHidden}|focus:${focusId ?? ""}|fold:${viewFold ?? ""}|boundary:${viewLevel ?? ""}|topics:${[...viewTopics].join(";")}`;
 }
 
 /** The longest prefix of the focus stack whose nodes still exist in `doc`. */
@@ -169,7 +174,7 @@ export function pruneFocusStack(doc: DiagramTemplate, stack: readonly string[]):
  * later it is read (`shownFrom`).
  *
  * A side's card (`levelCardSide`) is a backdrop: a press on it lands on the
- * canvas, as one beside it would.
+ * canvas, as one beside it would. The name for the rest of a side is a button.
  *
  * A line that stands for several says so (`bundle`): the rest are lines of the
  * document, `own`, and are edited here as themselves. Each derived line is read
@@ -189,7 +194,9 @@ export function decorateLevel(
         ? n
         : levelCardSide(n.id)
           ? { ...n, selectable: false, draggable: false, connectable: false, focusable: false, style: { ...n.style, pointerEvents: "none" } }
-          : { ...n, selectable: false, draggable: false, data: { ...n.data, shownFrom: doc, ...(viewed ? { viewed } : {}) } },
+          : levelMoreSide(n.id)
+            ? { ...n, selectable: false, draggable: false, connectable: false, focusable: false, style: { ...n.style, pointerEvents: "all" } }
+            : { ...n, selectable: false, draggable: false, data: { ...n.data, shownFrom: doc, ...(viewed ? { viewed } : {}) } },
     ),
     edges: canvas.edges.map((line) => {
       if (!isGhostEdgeId(line.id)) return line;
@@ -197,7 +204,7 @@ export function decorateLevel(
       if (own.has(e.id)) return e;
       const bundle = { ...e, data: { ...e.data, bundle: true } };
       // A card's arrow is a side's, and no line of the document's at all.
-      return levelCardSide(e.source) || levelCardSide(e.target) ? { ...bundle, selectable: false, focusable: false, className: "as-edge--side" } : bundle;
+      return levelScenerySide(e.source) || levelScenerySide(e.target) ? { ...bundle, selectable: false, focusable: false, className: "as-edge--side" } : bundle;
     }),
   };
 }
@@ -308,4 +315,81 @@ export function freeSpot(wanted: Spot, taken: readonly Spot[]): { x: number; y: 
     .sort((a, b) => a.far - b.far || b.y - a.y || b.x - a.x);
   const free = spots.find((s) => !taken.some((t) => s.x < t.x + t.w && t.x < s.x + wanted.w && s.y < t.y + t.h && t.y < s.y + wanted.h));
   return { x: free?.x ?? wanted.x, y: free?.y ?? wanted.y };
+}
+
+/** The boxes of a document's charts, and the charts, as the canvas has them this moment; the same document when that is where they are. */
+export function canvasBoxes(nodes: readonly Node[], doc: DiagramTemplate): DiagramTemplate {
+  const at = new Map(nodes.map((n) => [n.id, n]));
+  const charts = new Set(doc.nodes.flatMap((n) => (isChartKind(n.kind) ? [n.id] : [])));
+  let moved = false;
+  const out = doc.nodes.map((n) => {
+    if (!charts.has(n.id) && !(n.parentId && charts.has(n.parentId))) return n;
+    const drawn = at.get(n.id);
+    // One drawn closed is a chip there, by its own fold, the document's or the level's: that size says nothing of the chart.
+    const look = drawn?.data as { collapsed?: boolean; folded?: boolean } | undefined;
+    if (!drawn || n.collapsed || look?.collapsed || look?.folded) return n;
+    // What is on a chart is placed from its corner whatever the canvas is a view of; where the chart is, is the edit's to say.
+    const place = charts.has(n.id) && !n.at ? { x: n.x, y: n.y } : { x: Math.round(drawn.position.x), y: Math.round(drawn.position.y) };
+    const box = { ...place, w: Math.round(drawn.width ?? n.w), h: Math.round(drawn.height ?? n.h) };
+    if (box.x === n.x && box.y === n.y && box.w === n.w && box.h === n.h) return n;
+    moved = true;
+    return { ...n, ...box };
+  });
+  return moved ? { ...doc, nodes: out } : doc;
+}
+
+/** Of some boxes just made, those to leave picked: a branch by its top, so that the next key acts on that. */
+export function topicsPicked(doc: DiagramTemplate, ids: readonly string[]): string[] {
+  const tops = new Set(topTopics(doc, ids));
+  const topics = new Set(doc.nodes.flatMap((n) => (isTopicKind(n.kind) ? [n.id] : [])));
+  return ids.filter((id) => !topics.has(id) || tops.has(id));
+}
+
+/**
+ * Whether the canvas draws the mind maps and fishbones of a document as it has
+ * them: every topic where it stands from the middle of its tree, at its size.
+ * A tree places itself, so most edits to one move what nobody touched.
+ */
+export function drawsTrees(nodes: readonly Node[], was: DiagramTemplate, doc: DiagramTemplate): boolean {
+  if (!hasTrees(doc.nodes)) return !hasTrees(was.nodes);
+  const at = new Map(nodes.map((n) => [n.id, n]));
+  const topics = (t: DiagramTemplate) => new Map(t.nodes.flatMap((n) => (isTopicKind(n.kind) ? [[n.id, n] as const] : [])));
+  const branches = (t: DiagramTemplate) => JSON.stringify(t.edges.flatMap((e) => (isBranch(e.relation) || topicLines.has(e.id) ? [[e.id, e.source, e.target, e.relation]] : [])));
+  const [old, now] = [topics(was), topics(doc)];
+  const topicLines = new Set([...was.edges, ...doc.edges].flatMap((e) => (now.has(e.source) && now.has(e.target) ? [e.id] : [])));
+  if (branches(was) !== branches(doc) || old.size !== now.size) return false;
+  for (const tree of treesOf(doc.nodes, doc.edges)) {
+    const [root, middle] = [now.get(tree.root)!, at.get(tree.root)];
+    if (!middle) continue; // not on the level on screen
+    for (const id of topicsOf(tree)) {
+      const [n, drawn, before] = [now.get(id)!, at.get(id), old.get(id)];
+      if (!before || !!before.collapsed !== !!n.collapsed || before.color !== n.color) return false;
+      if (!drawn || drawn.hidden) continue; // folded away
+      if (Math.round(drawn.position.x - middle.position.x) !== n.x - root.x || Math.round(drawn.position.y - middle.position.y) !== n.y - root.y) return false;
+      if (drawn.width !== n.w || drawn.height !== n.h) return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * Whether the canvas draws every box as big as the document has it. A longer
+ * name, or a longer row, widens its box in the document and moves what is
+ * beside it along; the canvas has the size it had before the edit.
+ */
+export function drawsSizes(nodes: readonly Node[], doc: DiagramTemplate): boolean {
+  const now = new Map(doc.nodes.map((n) => [n.id, n]));
+  return !nodes.some((n) => {
+    const box = n.type === "shape" && !n.hidden ? now.get(n.id) : undefined;
+    return !!box && !isTopicKind(box.kind) && (box.w > Math.ceil(n.width ?? box.w) || box.h > Math.ceil(n.height ?? box.h));
+  });
+}
+
+/** Whether two documents' charts are the same, with what stands on them where it stands. */
+export function sameCharts(a: DiagramTemplate, b: DiagramTemplate): boolean {
+  const said = (doc: DiagramTemplate) => {
+    const charts = new Set(doc.nodes.flatMap((n) => (isChartKind(n.kind) ? [n.id] : [])));
+    return JSON.stringify(doc.nodes.flatMap((n) => (charts.has(n.id) || (n.parentId && charts.has(n.parentId)) ? [[n.id, n.parentId, n.x, n.y, n.w, n.h, n.at, n.axes]] : [])));
+  };
+  return said(a) === said(b);
 }

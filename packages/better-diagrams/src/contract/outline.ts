@@ -28,6 +28,9 @@
 import { layoutGaps } from "./arrange";
 import { addEdge, uniqueId } from "./edit";
 import { branchFlow, placeBranch, type Axis } from "./place-branch";
+import { placeAdded } from "./place-added";
+import { addTopics, movedBetween, newTree } from "./tree-edit";
+import { treeStyleOf } from "./trees";
 import {
   ANNOTATION_KINDS,
   CONTAINER_KINDS,
@@ -99,6 +102,8 @@ function indentOf(line: string): { indent: number; text: string } {
  * Underscores inside a word (`snake_case`) are part of it.
  */
 function plainWords(text: string): string {
+  // Nobody's name for anything, and each mark in it would be looked for to its end.
+  if (text.length > 2000) return text.replace(/\s+/g, " ").trim();
   return text
     .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
     .replace(/`+([^`]*)`+/g, "$1")
@@ -113,8 +118,14 @@ function plainWords(text: string): string {
 
 /** A heading's level and words; null for a line that isn't one. */
 function headingOf(text: string): { level: number; label: string } | null {
-  const match = /^(#{1,6})(?:\s+(.*?))?\s*#*\s*$/.exec(text);
-  return match ? { level: match[1]!.length, label: match[2] ?? "" } : null;
+  const level = /^#{1,6}(?=\s|$)/.exec(text)?.[0].length;
+  if (!level) return null;
+  let label = text.slice(level).trim();
+  // Signs that close it stand apart from its words: the one in "C#" is part of them.
+  let end = label.length;
+  while (label[end - 1] === "#") end -= 1;
+  if (!end || /\s/.test(label[end - 1]!)) label = label.slice(0, end).trim();
+  return { level, label };
 }
 
 /** A list item's words with its bullet, number or checkbox taken off. */
@@ -141,7 +152,7 @@ export function parseOutline(text: string): OutlineItem[] {
   const childrenOf = (parent: OutlineItem | undefined) => (parent ? parent.children : roots);
 
   for (const raw of text.split(/\r\n|\r|\n/)) {
-    const { indent, text: body } = indentOf(raw.replace(/\s+$/, ""));
+    const { indent, text: body } = indentOf(raw.trimEnd());
     if (!body || isFurniture(body)) continue;
     const heading = headingOf(body);
     if (heading) {
@@ -213,6 +224,17 @@ export function addOutline(template: DiagramTemplate, items: readonly OutlineIte
   const under = options.under ? byId.get(options.under) : undefined;
   if (options.under && !under) return null;
   if (!under && options.frame && !byId.has(options.frame)) return null;
+  // Under a topic an outline is more of its mind map, and one of topics is a map of its own (tree-edit.ts).
+  const style = treeStyleOf(options.kind ?? under?.kind);
+  if (under && style && treeStyleOf(under.kind) === style) {
+    const grown = addTopics(template, items, under.id, options);
+    return grown && { ...grown, moved: movedBetween(template, grown.template) };
+  }
+  if (!under && style) {
+    const made = newTree(template, style, items, { ...(options.containerKinds ? { containerKinds: options.containerKinds } : {}), parentId: options.frame ?? null });
+    const placed = template.nodes.length ? placeAdded(made.template, [made.rootId], options).template : made.template;
+    return { template: placed, nodeIds: made.nodeIds, edgeIds: made.edgeIds, moved: movedBetween(template, placed) };
+  }
   const parentId = under ? (under.parentId && byId.has(under.parentId) ? under.parentId : null) : (options.frame ?? null);
   const containerKinds = options.containerKinds ?? CONTAINER_KINDS;
   const kind = options.kind ?? usualKind(template, containerKinds, options.actorKinds ?? ["actor"]);

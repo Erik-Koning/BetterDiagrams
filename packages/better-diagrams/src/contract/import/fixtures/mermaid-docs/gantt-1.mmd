@@ -1,0 +1,28 @@
+---
+title: Bakery opening frontmatter
+displayMode: compact
+config:
+  themeVariables:
+    activeTaskBkgColor: CadetBlue
+    vertLineColor: red
+  gantt:
+    useWidth: 400
+    rightPadding: 0
+    topAxis: true
+    numberSectionStyles: 2
+---
+gantt
+    title Bakery opening plan
+    dateFormat YYYY-MM-DD
+    axisFormat %d/%m
+    tickInterval 1week
+    weekday monday
+    excludes weekends
+    excludes sunday
+    weekend friday
+    todayMarker stroke-width:5px,stroke:#0f0,opacity:0.5
+    %% comment line, ignored
+    section Fit-out
+    Paint shop :done, paint, 2026-03-02, 5d
+    section Staffing
+    Hire baker :active, hire, 2026-03-09, 2w

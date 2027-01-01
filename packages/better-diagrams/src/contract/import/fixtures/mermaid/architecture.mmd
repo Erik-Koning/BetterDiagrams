@@ -1,0 +1,12 @@
+architecture-beta
+    group api(cloud)[API]
+    group private(cloud)[Private] in api
+    service db(database)[Database] in private
+    service disk1(disk)[Storage] in api
+    service server(server)[Server] in api
+    service web(internet)[Web]
+    junction mid in api
+    db:L -- R:server
+    disk1:T --> B:server
+    web:R <--> L:mid
+    mid:R --> L:server

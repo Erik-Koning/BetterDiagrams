@@ -24,6 +24,8 @@ export function webviewHtml({ cspSource, scriptUri, styleUri, nonce, title }: We
     `style-src ${cspSource} 'unsafe-inline'`,
     `font-src ${cspSource} data:`,
     `script-src 'nonce-${nonce}'`,
+    // A large diagram is arranged off the page's own thread, by a worker the bundle holds.
+    "worker-src blob:",
     // An export is read back from its blob: URL to hand to the extension.
     "connect-src blob: data:",
   ].join("; ");

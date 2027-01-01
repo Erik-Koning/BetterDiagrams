@@ -213,3 +213,35 @@ describe("after a box is moved", () => {
     expect(squareToEnds(after)).toBe(true);
   });
 });
+
+describe("boxes that stand near each other", () => {
+  const near = (gap: number, dx: number) =>
+    validateTemplate({
+      version: 1,
+      meta: { routing: "orthogonal" },
+      nodes: [
+        { id: "a", label: "A", kind: "service", x: dx, y: 0, w: 200, h: 80 },
+        { id: "b", label: "B", kind: "service", x: 0, y: 80 + gap, w: 200, h: 80 },
+      ],
+      edges: [{ id: "e", source: "a", target: "b" }],
+    });
+
+  it("are joined across the gap between them, turning in the middle of it", () => {
+    for (const gap of [26, 32, 40]) {
+      const [e] = settleLines(near(gap, 90)).edges;
+      expect(e!.start?.side, `gap ${gap}`).toBe("bottom");
+      expect(e!.end?.side, `gap ${gap}`).toBe("top");
+      for (const [, y] of e!.points ?? []) expect(Math.abs(y - 80 - gap / 2)).toBeLessThanOrEqual(2);
+    }
+  });
+
+  it("never through the box the line goes to and back into it from behind", () => {
+    for (const gap of [14, 20, 26, 32, 40, 60]) {
+      for (const dx of [40, 90, 150]) {
+        const [e] = settleLines(near(gap, dx)).edges;
+        // A corner past B's far side, with the line having started above B, went through or round it.
+        for (const [x, y] of e!.points ?? []) expect(y > 80 + gap + 80 && x > 0 && x < 200, `gap ${gap}, ${dx} across: ${x},${y}`).toBe(false);
+      }
+    }
+  });
+});

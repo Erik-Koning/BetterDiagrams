@@ -133,6 +133,33 @@ export interface AddSiblingResult {
 }
 
 // @public
+export function addTopic(template: DiagramTemplate, at: string, place: TopicPlace, node?: NodeInput, options?: TreeEditOptions & {
+    side?: TreeSide;
+}): AddTopicResult | null;
+
+// @public (undocumented)
+export interface AddTopicResult {
+    edgeId?: string;
+    // (undocumented)
+    nodeId: string;
+    // (undocumented)
+    template: DiagramTemplate;
+}
+
+// @public
+export function addTopics(template: DiagramTemplate, items: readonly OutlineItem[], at: string, options?: TreeEditOptions): AddTopicsResult | null;
+
+// @public (undocumented)
+export interface AddTopicsResult {
+    // (undocumented)
+    edgeIds: string[];
+    // (undocumented)
+    nodeIds: string[];
+    // (undocumented)
+    template: DiagramTemplate;
+}
+
+// @public
 export function addZone(template: DiagramTemplate, input?: ZoneInput): DiagramTemplate;
 
 // @public
@@ -164,6 +191,31 @@ export function analysisId(title: string, existing: readonly Pick<SavedAnalysis,
 
 // @public
 export const ANNOTATION_KINDS: readonly string[];
+
+// @public
+export function applyLintFix(doc: DiagramTemplate, fix: LintFix, options?: LintFixOptions): DiagramTemplate;
+
+// @public
+export const applyLintFixes: (doc: DiagramTemplate, check: (doc: DiagramTemplate) => readonly LintFinding[], options?: LintFixOptions) => {
+    doc: DiagramTemplate;
+    made: LintFinding[];
+};
+
+// @public
+export function applyNumbers(doc: DiagramTemplate, read: NumbersRead, pick?: (column: NumbersColumn) => boolean): {
+    template: DiagramTemplate;
+    ids: string[];
+    left: string[];
+};
+
+// @public
+export function applySequenceFix(t: SequenceTemplate, fix: SequenceFix): SequenceTemplate;
+
+// @public
+export const applySequenceFixes: (t: SequenceTemplate, check?: (t: SequenceTemplate) => readonly SequenceFinding[]) => {
+    doc: SequenceTemplate;
+    made: SequenceFinding[];
+};
 
 // @public
 export function applyStatePatch<D extends PatchableDoc>(doc: D, patchRaw: unknown, opts?: StatePatchOptions): StatePatchResult<D>;
@@ -199,6 +251,7 @@ export interface ArchitectureStudioProps {
     defaultView?: StudioView;
     diffBase?: DiagramTemplate;
     edgesOnHover?: boolean | "structure";
+    exportTheme?: ThemeInput;
     filename?: string;
     files?: StudioFile[];
     generate?: DiagramGenerator;
@@ -274,8 +327,51 @@ export interface ArchitectureStudioProps {
 // @public
 export const ARRANGE_MODES: readonly ["auto", "flow", "untangle", "directed", "roadmap", "context-map"];
 
+// @public (undocumented)
+export const ARRANGE_PROMPT = "You arrange diagrams so that a person can read them. You are given a diagram's boxes, groups and lines. You answer with where everything goes, as rows of ids. The editor works out the sizes, the gaps and the routes of the lines.\n\nTHE FORMAT\nOne line of text is one row. The ids on a line stand side by side in that order, with spaces between them. A dot is an empty cell. An id repeated in neighbouring cells spans them; the cells of one id must make one rectangle.\nThe first rows are the canvas itself, where a whole group is one id. A line with [groupId] starts the rows inside that group. A zone is a group too, and so is any box that is listed with boxes in it.\nExample, of a canvas with a phone app, a group \"core\" and two outside services:\n# The app at the top, what it calls below it, outside services down the right.\napp app mail\ncore core mail\ncore core bank\n[core]\norders billing\n. ledger\n\nWHAT READS WELL\n- Say what the diagram is about: who or what starts it stands at the top or the left, and what it relies on further down or to the right.\n- Put what is joined next to each other. A line between two boxes in one row runs behind any box between them, so join neighbours, or put them in different rows.\n- Let lines run straight down or straight across: stand a box under the one it answers to.\n- Keep things of one sort together: the databases, the outside services, the clients.\n- Make the whole picture about the shape of a screen. Aim for no more than five or six boxes across, counting the ones side by side inside groups, and put a group's boxes in two or three rows rather than one long one.\n- Where the boxes of a row stand in no particular order, the editor may change places among them, so that fewer lines cross. Start the row with > where its order, left to right, is to stay as you give it: the person asked for it, or it says something.\n- A note goes beside what it is about. A box marked large takes the room of several: give it a row to itself, or repeat its id.\n\nTHE RULES\n- Use every id exactly once in the rows of the place it is listed under (\"On the canvas\", or \"In [groupId]\"), written as it is given, and nowhere else. Repeating it to span cells counts as once.\n- Give rows for the canvas and for every group that is listed with its boxes.\n- Where lanes are listed, the rows of what holds them say their order, one lane a row, and the lanes themselves take no rows.\n\nYOUR ANSWER\nThe first line is # and one plain sentence for the person looking at it, saying how it is laid out. Then the rows. Nothing else: no JSON, no code fence, no explanation.";
+
+// @public
+export function arrangeAsSaid(template: DiagramTemplate, said: SaidArrangement, scope?: ArrangementScope, options?: ArrangeOptions): Pick<ArrangementAnswer, "template" | "left" | "locked">;
+
 // @public
 export function arrangeBest(template: DiagramTemplate, options?: ArrangeOptions): ArrangeResult;
+
+// @public (undocumented)
+export interface ArrangementAnswer extends SaidArrangement {
+    idea: string;
+    left: string[];
+    // (undocumented)
+    locked: string[];
+    rows: string;
+    template: DiagramTemplate;
+}
+
+// @public (undocumented)
+export interface ArrangementBrief {
+    boxes: number;
+    // (undocumented)
+    lines: number;
+    names: ReadonlyMap<string, string>;
+    text: string;
+}
+
+// @public
+export function arrangementBrief(template: DiagramTemplate, scope?: ArrangementScope): ArrangementBrief;
+
+// @public (undocumented)
+export interface ArrangementRequest extends ArrangementScope {
+    history?: GenerateTurn[];
+    model?: string;
+    options?: ArrangeOptions;
+    wish?: string;
+}
+
+// @public (undocumented)
+export interface ArrangementScope {
+    // (undocumented)
+    containerKinds?: readonly string[];
+    frame?: string | null;
+}
 
 // @public (undocumented)
 export type ArrangeMode = (typeof ARRANGE_MODES)[number];
@@ -313,13 +409,18 @@ export interface ArrangeResult {
 }
 
 // @public
-export function arrangeSelection(template: DiagramTemplate, ids: readonly string[], options?: ArrangeOptions): DiagramTemplate;
+export function arrangeSelection(whole: DiagramTemplate, ids: readonly string[], options?: ArrangeOptions): DiagramTemplate;
 
 // @public (undocumented)
 export type ArrangeSource = "kept" | "polished" | "placed";
 
 // @public
 export function asC4Level(value: unknown): C4Level | undefined;
+
+// @public
+export function askForArrangement(generate: DiagramGenerator, template: DiagramTemplate, request: ArrangementRequest, signal: AbortSignal): Promise<ArrangementAnswer & {
+    history: GenerateTurn[];
+}>;
 
 // @public
 export const ASSIGNEE_DISPLAYS: readonly ["show", "hide"];
@@ -333,6 +434,25 @@ export function assignZonesByGeometry(template: DiagramTemplate, opts?: {
 }): DiagramTemplate;
 
 // @public
+export function attachedPoint(host: Box_2, mark: {
+    w: number;
+    h: number;
+}, side: EdgeAnchorSide, at: number): {
+    x: number;
+    y: number;
+};
+
+// @public (undocumented)
+export const attachedSide: (attached: AttachedTo) => EdgeAnchorSide;
+
+// @public (undocumented)
+export interface AttachedTo {
+    at?: number;
+    side?: EdgeAnchorSide;
+    to: string;
+}
+
+// @public
 export const AUTO_FOLD_NODES = 40;
 
 // @public
@@ -343,6 +463,31 @@ export function autoPlace(template: DiagramTemplate, options?: ArrangeOptions): 
 
 // @public
 export function badgeText(template: string, read: (path: string) => unknown): string | null;
+
+// @public
+export function balanceTree(template: DiagramTemplate, id: string, how?: "both" | "right" | "left", options?: TreeEditOptions): DiagramTemplate;
+
+// @public (undocumented)
+export type BandChange = {
+    type: "add"; /** After this one; absent, at the end. */
+    after?: number;
+    name?: string;
+} | {
+    type: "rename";
+    index: number;
+    name: string;
+} | {
+    type: "move";
+    index: number;
+    to: number;
+} | {
+    type: "remove";
+    index: number;
+} | {
+    type: "set";
+    index: number;
+    band: Partial<Omit<ChartBand, "name" | "until">>;
+};
 
 // @public
 export function between(doc: GraphDocument, a: FieldEndpoint, b: FieldEndpoint, opts?: BetweenOptions): BetweenResult;
@@ -496,6 +641,9 @@ export interface C4Options {
 export function canJoinLevel(t: DiagramTemplate, focusId: string, nodeId: string): boolean;
 
 // @public
+export function canSitOn(mark: string, box: string): boolean;
+
+// @public
 export const CAPTION_SIDES: readonly ["bottom", "top", "right", "left"];
 
 // @public
@@ -540,6 +688,12 @@ export function captionSize(label: string): {
     h: number;
 };
 
+// @public
+export function cardKindOf(kind: string): string | undefined;
+
+// @public
+export function changeBands(template: DiagramTemplate, chartId: string, which: "x" | "y", change: BandChange): DiagramTemplate | null;
+
 // @public (undocumented)
 export interface ChangedEntry {
     fields: string[];
@@ -550,6 +704,71 @@ export interface ChangedEntry {
 // @public (undocumented)
 export type ChangeImpact = "breaking" | "caution" | "safe";
 
+// @public (undocumented)
+export const CHART_KIND = "chart";
+
+// @public
+export const CHART_STARTERS: ReadonlyArray<{
+    use: ChartUse;
+    label: string;
+    hint: string;
+    axes: ChartAxes;
+}>;
+
+// @public (undocumented)
+export const CHART_USES: readonly ["quadrant", "wardley", "journey", "blueprint"];
+
+// @public
+export interface ChartAt {
+    level?: number;
+    // (undocumented)
+    x?: number | string;
+    // (undocumented)
+    y?: number | string;
+}
+
+// @public (undocumented)
+export interface ChartAxes {
+    quadrants?: string[];
+    use?: ChartUse;
+    // (undocumented)
+    x: ChartAxis;
+    // (undocumented)
+    y: ChartAxis;
+}
+
+// @public (undocumented)
+export interface ChartAxis {
+    // (undocumented)
+    bands?: ChartBand[];
+    from?: string;
+    label?: string;
+    // (undocumented)
+    max?: number;
+    min?: number;
+    // (undocumented)
+    to?: string;
+}
+
+// @public (undocumented)
+export interface ChartBand {
+    color?: string;
+    curve?: boolean;
+    line?: string;
+    // (undocumented)
+    name: string;
+    until?: number;
+}
+
+// @public
+export function chartFromLanes(template: DiagramTemplate): DiagramTemplate | null;
+
+// @public (undocumented)
+export type ChartUse = (typeof CHART_USES)[number];
+
+// @public
+export function clearBaseline<T extends TaskDocument>(doc: T): T;
+
 // @public
 export interface Clock {
     // (undocumented)
@@ -557,6 +776,9 @@ export interface Clock {
     // (undocumented)
     today: string;
 }
+
+// @public
+export function closeToCard(t: DiagramTemplate, nodeId: string, opts?: NestOptions): OpenedOrClosed | null;
 
 // @public (undocumented)
 export const CLOUD_PROVIDER_IDS: readonly ["aws", "azure", "gcp"];
@@ -688,7 +910,7 @@ export function comboLabel(axes: StateAxes, combo: StateCombo): string;
 export function comboSlug(axes: StateAxes, combo: StateCombo): string;
 
 // @public
-export const COMPUTED_NODE_FIELDS: readonly ["$state", "$blocked", "$ready", "$overdue", "$reached", "$children", "$in", "$out", "$degree", "$gated", "$stale", "$sinceUpdate", "$quietFor"];
+export const COMPUTED_NODE_FIELDS: readonly ["$state", "$blocked", "$ready", "$overdue", "$reached", "$children", "$in", "$out", "$degree", "$gated", "$critical", "$slack", "$slip", "$stale", "$sinceUpdate", "$quietFor"];
 
 // @public
 export function connectBoxes(template: DiagramTemplate, sourceId: string, targetId: string): ConnectBoxesResult | null;
@@ -776,11 +998,42 @@ export function createProxyGenerator(options: ProxyGeneratorOptions): DiagramGen
 export function createRegistry(extensions?: RegistryExtensions): ResolvedRegistry;
 
 // @public
-export function criticalPath(doc: TaskDocument): {
-    nodes: string[];
+export interface CriticalPath {
+    by: "dates" | "points";
     edges: string[];
+    nodes: string[];
     weight: number;
-} | null;
+}
+
+// @public
+export function criticalPath(doc: TaskDocument, opts?: ScheduleOptions): CriticalPath | null;
+
+// @public (undocumented)
+export interface CrowdedLevel {
+    boxes: number;
+    fold?: {
+        id: string;
+        boxes: number;
+        lines: number;
+    };
+    hub: string;
+    level: string | null;
+    // (undocumented)
+    lines: number;
+}
+
+// @public
+export function crowdedLevel(t: DiagramTemplate, level: string | null, input?: CrowdedOptions): CrowdedLevel | null;
+
+// @public
+export function crowdedLevels(t: DiagramTemplate, options?: CrowdedOptions): CrowdedLevel[];
+
+// @public (undocumented)
+export interface CrowdedOptions {
+    // (undocumented)
+    containerKinds?: readonly string[];
+    settled?: (node: DiagramNode) => boolean;
+}
 
 // @public
 export function csvText(header: readonly string[], rows: ReadonlyArray<readonly string[]>): string;
@@ -841,7 +1094,7 @@ export interface DataField {
     visible?: boolean;
 }
 
-// @public
+// @public (undocumented)
 export function dataFieldLabel(key: string): string;
 
 // @public
@@ -934,7 +1187,15 @@ export function DateChip(input: {
     inline?: boolean;
     prefix?: string;
     overdue?: boolean;
+    slip?: number;
+    year?: "auto" | "never";
 }): JSX_2.Element | null;
+
+// @public
+export function dateSlip(n: {
+    date?: string;
+    baseline?: WorkBaseline;
+}): number | undefined;
 
 // @public (undocumented)
 export interface DbtArtifacts {
@@ -984,6 +1245,17 @@ export const DEFAULT_TYPE_ALIASES: Readonly<Record<string, string>>;
 export const DEPENDENCY_RELATION = "dependency";
 
 // @public
+export function dependencyOf(edge: {
+    dependency?: string;
+}): TaskDependency;
+
+// @public
+export function dependencyText(edge: {
+    dependency?: string;
+    lag?: number;
+}): string;
+
+// @public
 export function detectDialect(tree: FolderTree): {
     dialect: Dialect<unknown>;
     tree: FolderTree;
@@ -1010,6 +1282,7 @@ export interface DiagramEdge {
     color: EdgeColor;
     data?: Record<string, unknown>;
     date?: DiagramDate;
+    dependency?: TaskDependency;
     direction?: EdgeDirection;
     end?: EdgeAnchor;
     // (undocumented)
@@ -1025,6 +1298,7 @@ export interface DiagramEdge {
     label: string;
     labelAlign?: LabelAlign;
     labelT?: number;
+    lag?: number;
     points?: Array<[number, number]>;
     providers?: string[];
     relation?: string;
@@ -1046,6 +1320,7 @@ export interface DiagramEdge {
     // (undocumented)
     targetPart?: string;
     tech?: string;
+    threats?: Threat[];
 }
 
 // @public (undocumented)
@@ -1060,6 +1335,8 @@ export type DiagramEdgeData = {
     relation?: string;
     hush?: EdgeHush;
     bundle?: boolean;
+    threatsInside?: Threat[];
+    branch?: string;
     secondary?: boolean;
     direction?: EdgeDirection;
     startHead?: EdgeHead;
@@ -1068,6 +1345,9 @@ export type DiagramEdgeData = {
     endBadge?: EndBadge;
     sourcePart?: string;
     targetPart?: string;
+    dependency?: TaskDependency;
+    lag?: number;
+    threats?: Threat[];
     seq?: number;
     date?: DiagramDate;
     routing?: EdgeRouting;
@@ -1096,6 +1376,10 @@ export function diagramJsonSchema(options?: JsonSchemaOptions): JsonSchema;
 // @public (undocumented)
 export interface DiagramNode {
     assignees?: string[];
+    at?: ChartAt;
+    attached?: AttachedTo;
+    axes?: ChartAxes;
+    baseline?: WorkBaseline;
     capacity?: number;
     captionSide?: CaptionSide;
     collapsed?: boolean;
@@ -1118,6 +1402,7 @@ export interface DiagramNode {
     label: string;
     links?: NodeLink[];
     locked?: boolean;
+    markers?: NodeMarker[];
     opacity?: number;
     // (undocumented)
     outline?: NodeOutline;
@@ -1125,6 +1410,7 @@ export interface DiagramNode {
     parentId: string | null;
     plain?: boolean;
     priority?: TaskPriority_2;
+    progress?: number;
     providers?: string[];
     stage?: TaskStage | (string & {});
     startDate?: DiagramDate;
@@ -1135,6 +1421,7 @@ export interface DiagramNode {
     team?: string;
     textAlign?: NodeTextAlign;
     textVAlign?: NodeTextVAlign;
+    threats?: Threat[];
     trustBoundary?: boolean;
     url?: string;
     // (undocumented)
@@ -1158,11 +1445,13 @@ export type DiagramNodeData = {
     outside?: LevelSide;
     brief?: NodeBrief;
     card?: LevelCard;
+    more?: LevelMore;
     providers?: string[];
     tags?: string[];
     url?: string;
     links?: NodeLink[];
     gates?: NodeGate[];
+    threats?: Threat[];
     team?: string;
     assignees?: string[];
     storyPoints?: number;
@@ -1178,9 +1467,15 @@ export type DiagramNodeData = {
     trustBoundary?: boolean;
     date?: DiagramDate;
     startDate?: DiagramDate;
+    progress?: number;
+    baseline?: WorkBaseline;
     textAlign?: NodeTextAlign;
     textVAlign?: NodeTextVAlign;
     captionSide?: CaptionSide;
+    markers?: NodeMarker[];
+    attached?: AttachedTo;
+    axes?: ChartAxes;
+    at?: ChartAt;
     wrap?: boolean;
     fill?: boolean;
     outline?: NodeOutline;
@@ -1190,6 +1485,7 @@ export type DiagramNodeData = {
     data?: Record<string, unknown>;
     ghost?: boolean;
     folded?: boolean;
+    topic?: TopicLook;
 };
 
 // @public (undocumented)
@@ -1231,6 +1527,7 @@ export type DiagramPromptType = (typeof DIAGRAM_PROMPT_TYPES)[number];
 export interface DiagramSettings {
     arrange?: ArrangeMode;
     assignees?: AssigneeDisplay;
+    baseline?: PlanBaseline;
     boundaryView?: BoundaryView;
     capacity?: Record<string, number>;
     contextMap?: ContextMapPreferences;
@@ -1246,11 +1543,14 @@ export interface DiagramSettings {
     inferBoundary?: boolean;
     layout?: LayoutPreferences;
     legend?: LegendSettings;
+    lineage?: LineageDisplay;
     nodeLabels?: NodeLabelMode;
     notation?: Notation;
     roadmap?: RoadmapAxis;
+    shade?: ShadeSettings;
     styleRules?: StyleRule[];
     taskStates?: string[];
+    threats?: ThreatDisplay;
 }
 
 // @public (undocumented)
@@ -1312,7 +1612,7 @@ export interface Dialect<TCtx = unknown> {
     baseline?(node: DiagramNode): NodeBaseline | null;
     detect(tree: FolderTree): boolean;
     extraNodes?(ctx: TCtx, opts: FolderImportOptions): FolderNode[];
-    extras?(tree: FolderTree, ctx: TCtx): Pick<DiagramTemplate, "zones" | "paths" | "settings" | "events">;
+    extras?(tree: FolderTree, ctx: TCtx): Pick<DiagramTemplate, "zones" | "paths" | "settings" | "events" | "analyses" | "lineage">;
     // (undocumented)
     id: string;
     isNode(entry: FolderEntry, ctx: TCtx): boolean;
@@ -1462,6 +1762,16 @@ export interface DocumentDataField {
 // @public
 export function documentFieldRecords(doc: FieldDocument): Map<string, FieldRecord[]>;
 
+// @public
+export interface DocumentNumbers {
+    ids: string[];
+    of(id: string, nodeId: string, together: PartsTogether): ElementNumber | undefined;
+    unitOf(id: string): string | undefined;
+}
+
+// @public (undocumented)
+export function documentNumbers(template: NumberDocument, kinds?: NumberKinds): DocumentNumbers;
+
 // @public (undocumented)
 export interface Domain {
     // (undocumented)
@@ -1492,6 +1802,7 @@ export interface DrawTag {
     day?: number;
     // (undocumented)
     id: string;
+    title?: string;
 }
 
 // @public
@@ -1839,6 +2150,7 @@ export interface ExportContext<TDoc = DiagramTemplate> {
     registry: ResolvedRegistry;
     styleRules?: readonly StyleRule[];
     template: TDoc;
+    trace?: FieldRef;
     view?: "diagram" | "hierarchy";
     wholeDocument?: TDoc;
 }
@@ -1848,12 +2160,14 @@ export interface ExporterDef<TDoc = DiagramTemplate> {
     available?(ctx: {
         template: TDoc;
         diffBase?: TDoc;
+        registry?: ResolvedRegistry;
     }): boolean;
     dressed?: boolean;
     fullDocument?: boolean;
     hint?: string;
     label: string;
     run(ctx: ExportContext<TDoc>): ExportResult | void | Promise<ExportResult | void>;
+    section?: string;
 }
 
 // @public (undocumented)
@@ -2094,6 +2408,7 @@ export interface FieldRef {
 
 // @public
 export function fieldRowT(node: {
+    kind?: string;
     fields?: readonly NodeField[];
     description?: string;
     h: number;
@@ -2283,6 +2598,8 @@ export interface FolderImportResult {
 // @public (undocumented)
 export interface FolderManifest {
     // (undocumented)
+    analyses?: DiagramTemplate["analyses"];
+    // (undocumented)
     dialect?: string;
     // (undocumented)
     edgeOrder?: string[];
@@ -2290,6 +2607,7 @@ export interface FolderManifest {
     // (undocumented)
     format: typeof FOLDER_FORMAT;
     kinds?: string[];
+    lineage?: DiagramTemplate["lineage"];
     // (undocumented)
     meta?: DiagramTemplate["meta"];
     order?: string[];
@@ -2328,6 +2646,9 @@ export interface FolderTree {
     // (undocumented)
     root: FolderEntry;
 }
+
+// @public
+export function foldTopics(template: DiagramTemplate, ids: readonly string[], folded: boolean, options?: TreeEditOptions): DiagramTemplate;
 
 // @public (undocumented)
 export interface ForeignKey {
@@ -2385,13 +2706,16 @@ export interface Fragment extends DiagramTemplate {
 }
 
 // @public (undocumented)
-export const FRAGMENT_KINDS: readonly ["loop", "alt", "opt", "par", "break"];
+export const FRAGMENT_KINDS: readonly ["loop", "alt", "opt", "par", "break", "critical"];
 
 // @public
 export const FRAGMENT_MARKER = "better-diagrams/fragment";
 
 // @public (undocumented)
 export type FragmentKind = (typeof FRAGMENT_KINDS)[number];
+
+// @public
+export function frameKindOf(kind: string): string | undefined;
 
 // @public
 export function fromReactFlow(nodes: readonly RFNodeLike[], edges: readonly RFEdgeLike[], opts?: ValidateOptions & {
@@ -2450,7 +2774,7 @@ export interface GenerateRequest {
     current?: DiagramTemplate | DiagramContent;
     history?: GenerateTurn[];
     input: string;
-    mode: "create" | "refine";
+    mode: "create" | "refine" | "arrange";
     model?: string;
     systemPrompt: string;
 }
@@ -2631,6 +2955,9 @@ export function hangBelow(node: {
 }): number;
 
 // @public
+export function hasBaseline(doc: TaskDocument): boolean;
+
+// @public
 export function hasField(doc: FieldDocument, ref: Pin): boolean;
 
 // @public
@@ -2638,6 +2965,9 @@ export function hasHierarchy(template: DiagramTemplate, opts?: HierarchyOptions)
 
 // @public
 export function hasLanes(template: DiagramTemplate): boolean;
+
+// @public
+export const hasNumbers: (template: NumberDocument) => boolean;
 
 // @public
 export function hasOpenGate(node: {
@@ -2653,6 +2983,9 @@ export function hasOverlaps(template: DiagramTemplate, opts?: {
 
 // @public
 export function hasPlacement(template: DiagramTemplate): boolean;
+
+// @public
+export const hasThreats: (doc: ThreatDocument) => boolean;
 
 // @public
 export interface HeartbeatSettings {
@@ -2911,6 +3244,7 @@ export interface HotspotOptions {
     order?: HotspotOrder | undefined;
     // (undocumented)
     pointKinds?: readonly string[];
+    together?: PartsTogether | undefined;
 }
 
 // @public
@@ -2925,6 +3259,7 @@ export interface HotspotRow {
     kind: string;
     // (undocumented)
     label: string;
+    of?: number;
     parts: number;
     rank?: number;
     reach: string[];
@@ -2957,6 +3292,7 @@ export interface HotspotView {
     others: number;
     // (undocumented)
     rows: HotspotRow[];
+    together: PartsTogether;
 }
 
 // @public (undocumented)
@@ -2997,6 +3333,8 @@ export interface HtmlExplorerData {
         description?: string;
     }>;
     structure?: StructureSummary;
+    threats?: ThreatEntry[];
+    trace?: FieldRef;
 }
 
 // @public
@@ -3021,7 +3359,7 @@ export type HtmlTimelineDate = (typeof HTML_TIMELINE_DATES)[number];
 export const ICON_KIND = "icon";
 
 // @public (undocumented)
-export const ICON_NAMES: readonly ["none", "user", "users", "database", "server", "layers", "globe", "cloud", "window", "mobile", "lock", "gear", "bolt", "doc", "code", "mail", "box", "shield", "sparkle", "key", "chart", "search", "filter", "folder", "sync", "cpu", "terminal", "balance", "share", "grid", "branch", "clock", "calendar", "bell", "card", "cart", "activity", "eye", "warning", "check", "link", "image", "video", "pin", "robot", "flask", "actor", "admin", "headset", "developer", "guest", "badge", "building", "bank", "factory", "store", "hospital", "school", "home", "warehouse", "laptop", "desktop", "tablet", "watch", "printer", "camera", "microphone", "router", "sensor", "disk", "truck", "car", "plane", "ship", "wifi", "antenna", "satellite", "firewall", "plug", "chat", "phone", "coin", "wrench", "bug", "lightbulb", "tag", "flag", "star", "receipt", "briefcase", "brain", "braces", "function", "webhook", "puzzle", "workflow"];
+export const ICON_NAMES: readonly ["none", "user", "users", "database", "server", "layers", "globe", "cloud", "window", "mobile", "lock", "gear", "bolt", "doc", "code", "mail", "box", "shield", "sparkle", "key", "chart", "search", "filter", "folder", "sync", "cpu", "terminal", "balance", "share", "grid", "branch", "clock", "calendar", "bell", "card", "cart", "activity", "eye", "warning", "check", "link", "image", "video", "pin", "robot", "flask", "actor", "admin", "headset", "developer", "guest", "badge", "building", "bank", "factory", "store", "hospital", "school", "home", "warehouse", "laptop", "desktop", "tablet", "watch", "printer", "camera", "microphone", "router", "sensor", "disk", "truck", "car", "plane", "ship", "wifi", "antenna", "satellite", "firewall", "plug", "chat", "phone", "coin", "wrench", "bug", "lightbulb", "tag", "flag", "star", "receipt", "briefcase", "brain", "braces", "function", "webhook", "puzzle", "workflow", "error", "signal", "escalation", "compensation", "condition", "cancel", "arrow-right", "multiple", "hand", "send", "rules"];
 
 // @public
 export const ICON_SHAPE_FILL = 0.92;
@@ -3046,6 +3384,9 @@ export type IconPaths = readonly string[];
 
 // @public
 export function iconPaths(registry: ResolvedRegistry, icon: IconName): IconPaths | undefined;
+
+// @public
+export function ignoreSequenceFinding(t: SequenceTemplate, finding: Pick<SequenceFinding, "rule" | "about">, all?: boolean): SequenceTemplate;
 
 // @public
 export function impactChain(result: ImpactResult, nodeId: string): GraphWalk | null;
@@ -3146,6 +3487,12 @@ export interface InlineOptions {
 // @public (undocumented)
 export const isBoundaryNodeId: (id: string) => boolean;
 
+// @public (undocumented)
+export const isChartKind: (kind: unknown) => boolean;
+
+// @public
+export function isDatedPlan(doc: TaskDocument): boolean;
+
 // @public
 export function isDbtManifest(raw: unknown): boolean;
 
@@ -3171,16 +3518,29 @@ export const isHotspotNumberEditable: (number: HotspotNumber) => boolean;
 export function isIconShape(shape: NodeShape | undefined): boolean;
 
 // @public
+export const isNumberTable: (text: string) => boolean;
+
+// @public
 export function isOverdue(date: DiagramDate | undefined | null, status: string | undefined, today?: DiagramDate): boolean;
 
 // @public
 export function isPointedShape(shape: NodeShape | undefined): boolean;
 
 // @public
+export function isStarted(n: {
+    done?: boolean;
+    stage?: string;
+    progress?: number;
+}): boolean;
+
+// @public
 export function isTaskLink(edge: TaskDocument["edges"][number]): boolean;
 
 // @public
 export function isThemeSet(theme: ThemeInput | null | undefined): theme is ThemeSet;
+
+// @public
+export const isTopicKind: (kind: unknown) => boolean;
 
 // @public
 export function isWorkItem(n: {
@@ -3306,6 +3666,9 @@ export function KindSwatch(input: {
 export function knownRelation(id: string): RelationKindDef | undefined;
 
 // @public
+export type KnownWords = Pick<ValidateOptions, "knownKinds" | "knownIcons">;
+
+// @public
 export const LABEL_ALIGNS: readonly ["start", "end"];
 
 // @public (undocumented)
@@ -3339,6 +3702,9 @@ export interface LaneOptions {
     direction?: LayoutDirection;
     draft?: boolean;
     fitText?: boolean;
+    frames?: "root" | "all" | {
+        drill: string;
+    };
     nodeGap?: number;
     order?: readonly string[];
     rankGap?: number;
@@ -3376,7 +3742,7 @@ export const LAYOUT_GAP_RANGE: {
 export const LAYOUT_LINT_RULES: Record<string, LintRuleDef>;
 
 // @public
-export const LAYOUT_RULE_IDS: readonly ["box-overlap", "line-through-box", "line-crossing", "line-overlap", "words-collision", "words-on-line", "words-on-border", "box-too-close", "outside-container", "region-collision", "intruder", "uneven-lanes", "line-over-title", "line-on-border", "almost-level", "text-clipped", "near-alignment", "uneven-spacing", "against-the-flow", "long-line", "line-detour", "loose-container", "sparse-canvas", "shallow-crossing", "close-lines", "line-hook", "curve-bulge", "ambiguous-words", "crowded-ends", "too-dense"];
+export const LAYOUT_RULE_IDS: readonly ["box-overlap", "line-through-box", "line-crossing", "line-overlap", "words-collision", "words-on-line", "words-on-border", "box-too-close", "outside-container", "region-collision", "intruder", "uneven-lanes", "line-over-title", "line-through-group", "line-on-border", "almost-level", "text-clipped", "near-alignment", "uneven-spacing", "against-the-flow", "long-line", "line-detour", "loose-container", "sparse-canvas", "shallow-crossing", "close-lines", "line-hook", "curve-bulge", "ambiguous-words", "crowded-ends", "too-dense"];
 
 // @public
 export const LAYOUT_RULES: Record<LayoutRuleId, RuleMeta>;
@@ -3504,7 +3870,13 @@ export function layoutStability(before: DiagramTemplate, after: DiagramTemplate,
 export function leaveLevel(t: DiagramTemplate, focusId: string, viewId: string, options?: LevelEditOptions): DiagramTemplate | null;
 
 // @public
-export const LEGEND_SECTIONS: readonly ["elements", "lines", "infrastructure", "relationships", "paths", "routes", "critical", "plan", "people", "styles"];
+export function leftOutByLevel(whole: DiagramTemplate, kinds?: readonly string[]): string[];
+
+// @public
+export function leftOutWords(whole: DiagramTemplate, drawn?: DiagramTemplate, kinds?: readonly string[]): string | undefined;
+
+// @public
+export const LEGEND_SECTIONS: readonly ["elements", "lines", "infrastructure", "teams", "relationships", "paths", "routes", "critical", "plan", "people", "styles"];
 
 // @public
 export const LEGEND_SYMBOLS: readonly ["show", "hide"];
@@ -3578,6 +3950,9 @@ export function levelSides(t: DiagramTemplate, focusId: string, opts?: LevelOpti
 export function levelSidesOf(t: DiagramTemplate, focusId: string, options?: LevelEditOptions): LevelSide[];
 
 // @public
+export function levelsOf(whole: DiagramTemplate, kinds?: readonly string[]): string[];
+
+// @public
 export function liftScopedReactFlow(nodes: readonly RFNodeLike[], edges: readonly RFEdgeLike[], focusId: string,
 opts: ValidateOptions & {
     meta?: DiagramTemplate["meta"];
@@ -3591,6 +3966,9 @@ export const LIGHT_EXPORT_PALETTE: ExportPalette;
 // @public
 export const LIGHT_THEME: Theme;
 
+// @public (undocumented)
+export const LINEAGE_DISPLAYS: readonly ["show", "hide"];
+
 // @public
 export function lineageChain(lineage: readonly LineageLink[], trace: LineageTrace, target: FieldRef): LineageLink[] | null;
 
@@ -3603,6 +3981,9 @@ export interface LineageColumn {
     ref: FieldRef;
     via: string;
 }
+
+// @public (undocumented)
+export type LineageDisplay = (typeof LINEAGE_DISPLAYS)[number];
 
 // @public
 export function lineageHeadline(trace: LineageTrace): string;
@@ -3627,8 +4008,15 @@ export interface LineageTrace {
 }
 
 // @public
-export function lineEndSlots(edges: ReadonlyArray<Pick<DiagramEdge, "id" | "source" | "target" | "start" | "end" | "startField" | "endField" | "points"> & Partial<Pick<DiagramEdge, "direction" | "startHead" | "endHead" | "startLabel" | "endLabel" | "startBadge" | "endBadge" | "label" | "labelAlign" | "tech" | "date" | "seq"> & Pick<ViewEdge, "hush">>>, nodeOf: (id: string) => UncrossNode | undefined, notation?: Notation,
-framesOf?: (id: string) => readonly SurroundingFrame[]): Map<string, EndSlots>;
+export function lineEndSlots(edges: ReadonlyArray<Pick<DiagramEdge, "id" | "source" | "target" | "start" | "end" | "startField" | "endField" | "points"> & Partial<Pick<DiagramEdge, "direction" | "startHead" | "endHead" | "startLabel" | "endLabel" | "startBadge" | "endBadge" | "label" | "labelAlign" | "tech" | "date" | "seq" | "relation"> & Pick<ViewEdge, "hush">>>, nodeOf: (id: string) => UncrossNode | undefined, notation?: Notation,
+framesOf?: (id: string) => readonly SurroundingFrame[],
+sharing?: LayoutEnds): Map<string, EndSlots>;
+
+// @public
+export function linesLeftOut(template: DiagramTemplate, containerKinds?: readonly string[]): Array<{
+    line: DiagramEdge;
+    by: DiagramEdge;
+}>;
 
 // @public
 export function LineSwatch(input: {
@@ -3644,6 +4032,19 @@ export type LinkKind = (typeof LINK_KINDS)[number];
 
 // @public
 export const LINT_IGNORE_TAG = "lint-ignore";
+
+// @public
+export interface LintEdit {
+    choice?: true;
+    // (undocumented)
+    edges?: Readonly<Record<string, Readonly<Record<string, unknown>>>>;
+    // (undocumented)
+    kind: "edit";
+    label: string;
+    // (undocumented)
+    nodes?: Readonly<Record<string, Readonly<Record<string, unknown>>>>;
+    settings?: Readonly<Record<string, unknown>>;
+}
 
 // @public (undocumented)
 export interface LintFinding extends LintIssue {
@@ -3664,7 +4065,21 @@ export type LintFix = {
     label: string;
     field: FieldRef;
     tag: string;
-};
+} | {
+    kind: "respell";
+    label: string;
+    key: "kind" | "icon";
+    from: string;
+    to: string;
+} | LintEdit;
+
+// @public (undocumented)
+export interface LintFixOptions {
+    choices?: boolean;
+    hasIcon?: (icon: string | undefined) => boolean;
+    iconOf?: (kind: string) => string | undefined;
+    reference?: RelationKindDef;
+}
 
 // @public (undocumented)
 export function lintIgnored(n: {
@@ -3706,11 +4121,17 @@ export interface LintRuleDef {
     severity: LintSeverity;
 }
 
+// @public
+export function lintSequence(t: SequenceTemplate, rules?: Readonly<Record<string, SequenceRuleDef>>): SequenceFinding[];
+
 // @public (undocumented)
 export type LintSeverity = "error" | "warning" | "info";
 
 // @public
 export function lintTemplate(template: DiagramTemplate, rules?: Record<string, LintRuleDef>): LintFinding[];
+
+// @public
+export function listThreats(doc: ThreatDocument): ThreatEntry[];
 
 // @public
 export interface LlmSequenceReport extends SequenceValidationReport {
@@ -3747,6 +4168,12 @@ export const MANIFEST_FILE = ".better-diagrams/manifest.json";
 
 // @public
 export function marginalGains(doc: FieldDocument, chosen: readonly FieldRef[], opts?: CoverageOptions): KeyGain[];
+
+// @public
+export function markersShown(node: {
+    kind?: string;
+    markers?: readonly NodeMarker[];
+}): NodeMarker[];
 
 // @public
 export function materializeCombo(template: DiagramTemplate, combo: StateCombo): DiagramTemplate;
@@ -3806,6 +4233,9 @@ export const MAX_TASK_STATE_LENGTH = 40;
 export const MAX_TASK_STATES = 12;
 
 // @public
+export const MAX_THREATS = 40;
+
+// @public
 export function measureFlow(template: DiagramTemplate, opts?: MeasureFlowOptions): FlowMetrics;
 
 // @public (undocumented)
@@ -3824,7 +4254,7 @@ export function mergeTemplate(content: DiagramContent | DiagramTemplate, present
 export function mergeThemes(...themes: Array<Theme | undefined>): Theme;
 
 // @public
-export const MESSAGE_STYLES: readonly ["sync", "async", "reply"];
+export const MESSAGE_STYLES: readonly ["sync", "async", "reply", "ref"];
 
 // @public (undocumented)
 export type MessageStyle = (typeof MESSAGE_STYLES)[number];
@@ -3836,7 +4266,7 @@ export const METHOD_FAMILIES: readonly ["software", "process", "data", "domain",
 export const METHOD_FAMILY_NAMES: Readonly<Record<MethodFamily, string>>;
 
 // @public (undocumented)
-export const METHOD_PACK_IDS: readonly ["idef0", "dfd", "archimate", "uml", "sysml", "ddd", "event-storming", "wardley", "team-topologies", "agentic", "gsn", "fault-tree", "causal-loop", "discovery"];
+export const METHOD_PACK_IDS: readonly ["bpmn", "idef0", "dfd", "archimate", "uml", "sysml", "ddd", "event-storming", "wardley", "team-topologies", "agentic", "gsn", "fault-tree", "causal-loop", "discovery", "chart", "mind-map", "fishbone", "org-chart"];
 
 // @public
 export const METHOD_PACKS: Readonly<Record<MethodPackId, MethodPack>>;
@@ -3862,17 +4292,23 @@ export type MethodFamily = (typeof METHOD_FAMILIES)[number];
 // @public (undocumented)
 export interface MethodKindDef {
     accent: string;
+    beside?: boolean;
     hint: string;
     // (undocumented)
     icon?: string;
     id: string;
     label: string;
+    leftAligned?: boolean;
+    quiet?: boolean;
     record?: boolean;
     shape?: NodeShape;
+    sitsOn?: "step" | "box";
     size?: {
         w: number;
         h: number;
     };
+    solidIcon?: boolean;
+    step?: boolean;
 }
 
 // @public (undocumented)
@@ -3914,9 +4350,11 @@ export interface MethodPack {
     loose?: boolean;
     names: readonly string[];
     prefix: string;
+    process?: boolean;
     reads?: "right" | "down";
     // (undocumented)
     relations: readonly MethodRelationDef[];
+    shares?: readonly string[];
     software?: boolean;
 }
 
@@ -4015,10 +4453,29 @@ export interface ModelStructure {
 export function modelStructure(doc: FieldDocument, opts?: StructureOptions): ModelStructure;
 
 // @public
+export function moveLaterWork<T extends TaskDocument>(doc: T): {
+    doc: T;
+    moved: string[];
+};
+
+// @public
 export function moveMessage(t: SequenceTemplate, id: string, toIndex: number): SequenceTemplate;
 
 // @public
 export function moveParticipant(t: SequenceTemplate, id: string, toIndex: number): SequenceTemplate;
+
+// @public
+export function moveTopics(template: DiagramTemplate, ids: readonly string[], at: string, place: Exclude<TopicPlace, "over">, options?: TreeEditOptions & {
+    side?: TreeSide;
+}): MoveTopicsResult | null;
+
+// @public (undocumented)
+export interface MoveTopicsResult {
+    edges: Record<string, string>;
+    moved: string[];
+    // (undocumented)
+    template: DiagramTemplate;
+}
 
 // @public
 export function moveUnder(template: DiagramTemplate, nodeId: string, parentId: string, options?: MoveUnderOptions): MoveUnderResult | null;
@@ -4089,17 +4546,36 @@ export interface NestOptions {
     kind?: string;
 }
 
+// @public
+export function newTree(template: DiagramTemplate, style: TreeStyle, items: readonly OutlineItem[], options?: NewTreeOptions): AddTopicsResult & {
+    rootId: string;
+};
+
 // @public (undocumented)
-export const NODE_KINDS: readonly ["service", "database", "queue", "gateway", "client", "external", "actor", "icon", "system", "table", "enum", "group", "text", "point", "decision", "terminator", "io", "task", "milestone", "metric", "lm-small", "lm-medium", "llm", "process", "subprocess", "document", "state", "start", "end", "event", "exclusive", "parallel", "inclusive", "lane"];
+export interface NewTreeOptions extends TreeEditOptions {
+    at?: {
+        x: number;
+        y: number;
+    };
+    id?: string;
+    label?: string;
+    parentId?: string | null;
+}
+
+// @public (undocumented)
+export const NODE_KINDS: readonly ["service", "database", "queue", "gateway", "client", "external", "actor", "icon", "system", "table", "enum", "group", "text", "point", "decision", "terminator", "io", "task", "milestone", "metric", "lm-small", "lm-medium", "llm", "process", "subprocess", "document", "state", "start", "end", "event", "exclusive", "parallel", "inclusive", "lane", "chart"];
 
 // @public
 export const NODE_LABEL_MODES: readonly ["fit", "truncate"];
 
 // @public
+export const NODE_MARKERS: readonly ["loop", "parallel", "sequential", "ad-hoc", "compensation", "inside", "non-interrupting"];
+
+// @public
 export const NODE_OUTLINES: readonly ["solid", "dashed", "dotted", "none"];
 
 // @public
-export const NODE_SHAPES: readonly ["card", "person", "cylinder", "pipe", "diamond", "parallelogram", "rounded", "document", "subroutine", "circle", "circle-bold", "circle-double", "diamond-cross", "diamond-plus", "diamond-ring", "ellipse", "store", "folder", "cube", "octagon", "note", "gate-and", "gate-or", "icon"];
+export const NODE_SHAPES: readonly ["card", "person", "cylinder", "pipe", "diamond", "parallelogram", "rounded", "document", "subroutine", "circle", "circle-bold", "circle-double", "diamond-cross", "diamond-plus", "diamond-ring", "circle-heavy", "diamond-event", "diamond-star", "heavy", "bracket", "dot", "square", "ellipse", "store", "folder", "cube", "octagon", "note", "gate-and", "gate-or", "icon"];
 
 // @public
 export const NODE_STATUSES: readonly ["proposed", "planned", "stubbed", "dark", "active", "deprecated", "retired"];
@@ -4172,14 +4648,18 @@ export interface NodeKindDef {
     annotation?: boolean;
     container?: boolean;
     fill: string;
+    frameOf?: string;
     icon: IconName;
     label: string;
     method?: string;
     point?: boolean;
     provider?: string;
+    quiet?: boolean;
     record?: boolean;
     shape?: NodeShape;
+    solidIcon?: boolean;
     text: string;
+    unregistered?: boolean;
 }
 
 // @public
@@ -4191,6 +4671,9 @@ export interface NodeLink {
     label?: string;
     url: string;
 }
+
+// @public (undocumented)
+export type NodeMarker = (typeof NODE_MARKERS)[number];
 
 // @public
 export function nodeMatches(doc: StyleRuleDocument, nodeId: string, condition: StyleCondition, today?: string, now?: number): boolean;
@@ -4290,6 +4773,7 @@ export interface NodeStatePatch {
         add?: unknown[];
         remove?: string[];
     };
+    progress?: number | null;
     stage?: string | null;
 }
 
@@ -4327,10 +4811,66 @@ export const NOTE_SIDES: readonly ["left", "right", "over"];
 export type NoteSide = (typeof NOTE_SIDES)[number];
 
 // @public
+export class NothingToExport extends Error {
+    // (undocumented)
+    name: string;
+}
+
+// @public
 export const NOW_TOKEN = "$now";
 
 // @public
+export type NumberDocument = Pick<DiagramTemplate, "nodes" | "edges" | "settings">;
+
+// @public (undocumented)
+export interface NumberKinds {
+    // (undocumented)
+    annotationKinds?: readonly string[];
+    // (undocumented)
+    containerKinds?: readonly string[];
+}
+
+// @public
+export const numbersAllRead: (read: NumbersRead) => boolean;
+
+// @public (undocumented)
+export interface NumbersColumn {
+    changes: number;
+    id?: string;
+    label: string;
+    unread: string[];
+    values: Map<string, number>;
+}
+
+// @public
+export function numbersNotes(read: NumbersRead): string[];
+
+// @public (undocumented)
+export interface NumbersRead {
+    // (undocumented)
+    columns: NumbersColumn[];
+    matched: number;
+    repeated: string[];
+    rows: number;
+    shared: string[];
+    unknown: string[];
+}
+
+// @public (undocumented)
+export interface OpenedOrClosed {
+    moved: string[];
+    // (undocumented)
+    template: DiagramTemplate;
+}
+
+// @public
 export function openGates(node: GatedNode, byId?: ReadonlyMap<string, GatedNode>, clock?: Clock): NodeGate[];
+
+// @public
+export const OPENING_KINDS: readonly string[];
+
+// @public
+export function openInPlace(t: DiagramTemplate, nodeId: string, opts?: InlineOptions): OpenedOrClosed | null;
 
 // @public (undocumented)
 export interface OpenLineageImport {
@@ -4363,6 +4903,9 @@ export interface OutlineItem {
 }
 
 // @public
+export function outlineOf(template: Pick<DiagramTemplate, "nodes" | "edges">, id: string): string;
+
+// @public
 export function overdueWork(doc: TaskDocument, today?: string): Set<string>;
 
 // @public (undocumented)
@@ -4385,8 +4928,12 @@ export function ownVocabulary(raw: unknown, opts?: ValidateOptions): OwnVocabula
 // @public
 export function paletteFromTheme(theme: Theme | undefined, scope?: Element): Record<string, string> | undefined;
 
+// @public
+export function parseArrangement(text: string): SaidArrangement;
+
 // @public (undocumented)
 export interface ParsedDdl {
+    enums: EnumSpec[];
     skipped: Record<string, number>;
     // (undocumented)
     tables: TableSpec[];
@@ -4447,10 +4994,15 @@ export const PARTICIPANT_KINDS: readonly ["actor", "service", "database", "queue
 export type ParticipantKind = (typeof PARTICIPANT_KINDS)[number];
 
 // @public
+export const PARTS_TOGETHER: readonly ["total", "average"];
+
+// @public
 export function pasteFragment(template: DiagramTemplate, fragment: DiagramTemplate, options?: {
     offset?: number;
     makeId?: (prefix: string) => string;
     into?: string | null;
+    under?: string | null;
+    beside?: boolean;
 } & ValidateOptions): PasteResult;
 
 // @public (undocumented)
@@ -4517,7 +5069,61 @@ export interface PlaceAddedResult {
 export function placeUnpositioned(template: DiagramTemplate, ids: readonly string[], options?: LayoutOptions): DiagramTemplate;
 
 // @public
+export interface PlanBaseline {
+    finish?: string;
+    set: string;
+}
+
+// @public
+export function planLine(doc: TaskDocument, opts?: ScheduleOptions): string | undefined;
+
+// @public
 export function planProgress(doc: TaskDocument): TaskRollup;
+
+// @public (undocumented)
+export interface PlanSchedule {
+    finish: DiagramDate;
+    path: {
+        nodes: string[];
+        edges: string[];
+    };
+    stuck: string[][];
+    work: ReadonlyMap<string, ScheduledWork>;
+}
+
+// @public
+export function planSchedule(doc: TaskDocument, opts?: ScheduleOptions): PlanSchedule | null;
+
+// @public
+export interface PlanStatus {
+    // (undocumented)
+    against: "baseline" | "dates";
+    cause?: {
+        id: string;
+        days: number;
+    };
+    done: boolean;
+    finish: DiagramDate;
+    guessed: number;
+    late: number;
+    path: string[];
+    stuck: string[][];
+    target: DiagramDate;
+}
+
+// @public
+export function planStatus(doc: TaskDocument, opts?: ScheduleOptions): PlanStatus | null;
+
+// @public
+export interface PlanStatusWords {
+    line: string;
+    short: string;
+    // (undocumented)
+    tone: "late" | "ok" | "done";
+}
+
+// @public
+export function planStatusWords(status: PlanStatus, nameOf: (id: string) => string, format?: (date: DiagramDate) => string): PlanStatusWords;
 
 // @public
 export function polishLayout(template: DiagramTemplate, options?: PolishOptions): DiagramTemplate;
@@ -4548,6 +5154,12 @@ export function processReads(template: {
         kind: string;
     }>;
 }): LayoutDirection | undefined;
+
+// @public
+export function progressOf(n: {
+    done?: boolean;
+    progress?: number;
+}): number;
 
 // @public (undocumented)
 export interface PromptOptions {
@@ -4594,6 +5206,16 @@ export interface ProxyGeneratorOptions {
 }
 
 // @public
+export function putInside(t: DiagramTemplate, ids: readonly string[], holderId: string | null, opts?: InlineOptions): (OpenedOrClosed & {
+    put: string[];
+}) | null;
+
+// @public
+export function putOnChart(template: DiagramTemplate, nodeId: string, chartId: string, at: ChartAt, opts?: {
+    containerKinds?: readonly string[];
+}): DiagramTemplate | null;
+
+// @public
 export function reachableFrom(doc: GraphDocument, starts: readonly FieldEndpoint[], opts?: GraphOptions & {
     maxDepth?: number;
 }): ReachableResult;
@@ -4606,11 +5228,22 @@ export interface ReachableResult {
 }
 
 // @public
+export function readArrangement(reply: string, template: DiagramTemplate, scope?: ArrangementScope, options?: ArrangeOptions & {
+    keepOrder?: boolean;
+}): ArrangementAnswer;
+
+// @public
+export function readNumbers(text: string, doc: DiagramTemplate, kinds?: NumbersKinds): NumbersRead | null;
+
+// @public
 export function readsAsPlan(doc: {
     nodes: ReadonlyArray<{
         kind?: string;
     }>;
 }): boolean;
+
+// @public
+export function readsWhole(t: DiagramTemplate, level: string | null, input?: CrowdedOptions): boolean;
 
 // @public
 export function readyTasks(doc: TaskDocument): Set<string>;
@@ -4661,7 +5294,7 @@ export function relationChange(edge: Partial<DiagramEdge>, next: RelationKindDef
 export function relationDef(registry: ResolvedRegistry, relation: string): RelationKindDef;
 
 // @public
-export type RelationDressing = Pick<DiagramEdge, "style" | "color"> & Partial<Pick<DiagramEdge, "startHead" | "endHead" | "startLabel" | "endLabel" | "direction" | "startBadge" | "endBadge" | "start" | "end">>;
+export type RelationDressing = Pick<DiagramEdge, "style" | "color"> & Partial<Pick<DiagramEdge, "startHead" | "endHead" | "startLabel" | "endLabel" | "direction" | "startBadge" | "endBadge" | "start" | "end" | "routing">>;
 
 // @public
 export function relationDressing(def: RelationKindDef, ends?: RelationEnds): RelationDressing;
@@ -4691,6 +5324,7 @@ export interface RelationKindDef {
     keyword?: string;
     label: string;
     method?: string;
+    routing?: EdgeRouting;
     startBadge?: EndBadge;
     startHead?: EdgeHead;
     startLabel?: string;
@@ -4733,10 +5367,10 @@ export function renderSequenceToCanvas(template: SequenceTemplate, scale?: numbe
 opts?: PictureOptions): RenderedCanvas;
 
 // @public
-export function renderSequenceToMermaid(t: SequenceTemplate): string;
+export function renderSequenceToMermaid(template: SequenceTemplate): string;
 
 // @public
-export function renderSequenceToPlantUml(t: SequenceTemplate): string;
+export function renderSequenceToPlantUml(template: SequenceTemplate): string;
 
 // @public (undocumented)
 export function renderSequenceToSvg(template: SequenceTemplate, palette?: Partial<ExportPalette>, opts?: PictureOptions): string;
@@ -4750,6 +5384,9 @@ opts?: PictureOptions): RenderedCanvas;
 
 // @public
 export function renderTemplateToMermaid(rawTemplate: DiagramTemplate): string;
+
+// @public
+export function renderTemplateToPlantUml(rawTemplate: DiagramTemplate): string;
 
 // @public
 export function renderTemplateToSvg(template: DiagramTemplate, registry: ResolvedRegistry, palette?: Partial<ExportPalette>, opts?: PictureOptions & {
@@ -4836,6 +5473,7 @@ export interface ResolvedRegistry {
     icons: Record<string, IconPaths>;
     // (undocumented)
     kindOrder: string[];
+    learns?: boolean;
     // (undocumented)
     lintRules: Record<string, LintRuleDef>;
     // (undocumented)
@@ -4879,8 +5517,12 @@ export function resolveTheme(theme: ThemeInput | undefined, scheme?: ColorScheme
 // @public
 export function restyleLines(template: DiagramTemplate, routing: EdgeRouting, opts?: SettleOptions): DiagramTemplate;
 
+// @public
+export function restyleTree(template: DiagramTemplate, id: string, style: TreeStyle, options?: TreeEditOptions): DiagramTemplate;
+
 // @public (undocumented)
 export type RFEdge = {
+    hidden?: boolean;
     id: string;
     source: string;
     target: string;
@@ -4904,6 +5546,7 @@ export type RFEdgeLike = {
 
 // @public (undocumented)
 export type RFNode = {
+    hidden?: boolean;
     id: string;
     type: string;
     data: DiagramNodeData;
@@ -4982,7 +5625,9 @@ export function roadmapTicks(axis: RoadmapAxis, x0: number, x1: number, pxPerDay
 export type RoadmapTickUnit = "week" | "month" | "quarter" | "year";
 
 // @public
-export function rollupFraction(r: TaskRollup): number;
+export function rollupFraction(r: Omit<TaskRollup, "worked"> & {
+    worked?: number;
+}): number;
 
 // @public
 export function rollupLabel(r: TaskRollup): string;
@@ -5054,6 +5699,13 @@ export function ruleHex(color: string): string;
 // @public (undocumented)
 export function safeUrl(raw: unknown): string;
 
+// @public
+export interface SaidArrangement {
+    ordered: RowsInOrder;
+    // (undocumented)
+    sketch: LayoutSketch;
+}
+
 // @public (undocumented)
 export const sameFieldRef: (a: Pin, b: Pin) => boolean;
 
@@ -5124,6 +5776,24 @@ export interface ScaleZoneOptions {
     annotationKinds?: readonly string[];
     containerKinds?: readonly string[];
     memberIds?: readonly string[];
+}
+
+// @public
+export interface ScheduledWork {
+    done: boolean;
+    finish: DiagramDate;
+    guessed?: true;
+    // (undocumented)
+    id: string;
+    late: number;
+    slack: number;
+    slip?: number;
+    start?: DiagramDate;
+}
+
+// @public (undocumented)
+export interface ScheduleOptions {
+    today?: DiagramDate;
 }
 
 // @public (undocumented)
@@ -5203,6 +5873,7 @@ export interface SchemaImport {
         columns: number;
         foreignKeys: number;
         skipped: number;
+        defaults?: number;
     };
     // (undocumented)
     template: DiagramTemplate;
@@ -5226,6 +5897,7 @@ export interface ScopedViewOptions {
     containerKinds?: readonly string[];
     includeHidden?: boolean;
     inferBoundary?: boolean;
+    opened?: readonly LevelSide[];
     view?: ViewRecord;
 }
 
@@ -5321,6 +5993,7 @@ export interface SeqMessage {
     style: MessageStyle;
     tech?: string;
     to: string | null;
+    url?: string;
 }
 
 // @public (undocumented)
@@ -5342,6 +6015,7 @@ export interface SeqParticipant {
     date?: DiagramDate;
     // (undocumented)
     description?: string;
+    from?: string;
     // (undocumented)
     id: string;
     // (undocumented)
@@ -5350,6 +6024,7 @@ export interface SeqParticipant {
     label: string;
     status?: NodeStatus;
     team?: string;
+    to?: string;
 }
 
 // @public (undocumented)
@@ -5365,6 +6040,17 @@ export type SeqRFEdge = {
         message: SeqMessage;
         index: number;
         y: number;
+        number?: number;
+        lines?: string[];
+        stop?: number;
+        box?: {
+            w: number;
+            h: number;
+        };
+        crosses?: Array<{
+            participant: string;
+            dy: number;
+        }>;
         future?: boolean;
     };
 };
@@ -5391,6 +6077,9 @@ export type SeqRFNode = {
     data: Record<string, unknown>;
 };
 
+// @public (undocumented)
+export const SEQUENCE_LINT_RULES: Readonly<Record<string, SequenceRuleDef>>;
+
 // @public
 export interface SequenceDiff {
     // (undocumented)
@@ -5413,8 +6102,52 @@ export interface SequenceDiff {
     };
 }
 
+// @public (undocumented)
+export interface SequenceFinding extends SequenceIssue {
+    // (undocumented)
+    rule: string;
+    // (undocumented)
+    severity: LintSeverity;
+}
+
+// @public
+export interface SequenceFix {
+    // (undocumented)
+    activations?: Readonly<Record<string, Readonly<Partial<Record<keyof SeqActivation, unknown>>>>>;
+    // (undocumented)
+    fragments?: Readonly<Record<string, Readonly<Partial<Record<keyof SeqFragment, unknown>>>>>;
+    // (undocumented)
+    kind: "edit";
+    label: string;
+    // (undocumented)
+    participants?: Readonly<Record<string, Readonly<Partial<Record<keyof SeqParticipant, unknown>>>>>;
+}
+
 // @public
 export function sequenceFromTemplate(arch: DiagramTemplate): SequenceTemplate;
+
+// @public (undocumented)
+export interface SequenceIssue {
+    about: string;
+    edgeIds?: string[];
+    // (undocumented)
+    fix?: SequenceFix;
+    // (undocumented)
+    message: string;
+    nodeIds?: string[];
+}
+
+// @public (undocumented)
+export interface SequenceRuleDef {
+    // (undocumented)
+    check(template: SequenceTemplate): SequenceIssue[];
+    // (undocumented)
+    description?: string;
+    // (undocumented)
+    label: string;
+    // (undocumented)
+    severity: LintSeverity;
+}
 
 // @public
 export interface SequenceSelection {
@@ -5464,6 +6197,7 @@ export interface SequenceStudioProps {
     colorScheme?: ColorSchemeSetting;
     controls?: StudioControlsInput;
     defaultValue?: SequenceTemplate;
+    exportTheme?: ThemeInput;
     filename?: string;
     files?: StudioFile[];
     generate?: DiagramGenerator;
@@ -5471,6 +6205,7 @@ export interface SequenceStudioProps {
     hostHistory?: HostHistory;
     // (undocumented)
     inspectorExtras?: ReactNode;
+    lintRules?: Readonly<Record<string, SequenceRuleDef | null>>;
     mode?: StudioMode;
     onAiModelChange?: (id: string) => void;
     onChange?: (template: SequenceTemplate) => void;
@@ -5484,6 +6219,7 @@ export interface SequenceStudioProps {
     // (undocumented)
     onFileSelect?: (id: string) => void;
     onLinkFile?: () => void;
+    onNavigateFile?: (ref: string) => void;
     onNewFileOnDisk?: () => void;
     onOpenFile?: () => Promise<File | null>;
     onOpenPath?: (path: string) => Promise<void>;
@@ -5557,7 +6293,13 @@ export interface SequenceValidationReport {
 export function setAllZoneProviders(template: DiagramTemplate, provider: string): DiagramTemplate;
 
 // @public
+export function setBaseline<T extends TaskDocument>(doc: T, opts?: ScheduleOptions): T;
+
+// @public
 export function setHotspotValue(template: DiagramTemplate, nodeId: string, number: HotspotNumber, value: number | undefined): DiagramTemplate;
+
+// @public
+export function setHotspotValues(template: DiagramTemplate, number: Pick<HotspotNumber, "id" | "key">, values: ReadonlyMap<string, number>): DiagramTemplate;
 
 // @public
 export function setLegendMeaning(template: DiagramTemplate, what: "style" | "color" | "badge", key: string, meaning: string): DiagramTemplate;
@@ -5600,6 +6342,45 @@ export function setTopLevel(template: DiagramTemplate, level: C4Level | null): D
 // @public
 export function setZoneProvider(template: DiagramTemplate, zoneId: string, provider: string): DiagramTemplate;
 
+// @public (undocumented)
+export const SHADE_COLOR = "#ea580c";
+
+// @public
+export function shadeLegend(input: ShadeMarks, alone?: boolean): StyleLegendEntry[];
+
+// @public (undocumented)
+export interface ShadeMark {
+    // (undocumented)
+    opacity: number;
+    parts?: number;
+    text: string;
+    // (undocumented)
+    value: number;
+}
+
+// @public (undocumented)
+export interface ShadeMarks {
+    label: string;
+    // (undocumented)
+    nodes: Map<string, ShadeMark>;
+    steps: ShadeStep[];
+}
+
+// @public
+export function shadeMarks(doc: NumberDocument, drawn: ReadonlySet<string>, kinds?: NumberKinds & {
+    shade?: ShadeSettings | null;
+    labelOf?: (key: string) => string | undefined;
+}): ShadeMarks;
+
+// @public (undocumented)
+export interface ShadeStep {
+    id: string;
+    label: string;
+    // (undocumented)
+    nodes: string[];
+    opacity: number;
+}
+
 // @public
 export function shortestPath(doc: GraphDocument, from: string, to: string, opts?: GraphOptions): GraphWalk | null;
 
@@ -5636,6 +6417,7 @@ export interface Silhouette {
         fill: boolean;
         width: number;
     };
+    open?: string;
     weight?: number;
 }
 
@@ -5743,6 +6525,8 @@ export interface StatefulNode {
     // (undocumented)
     links?: ReadonlyArray<unknown>;
     // (undocumented)
+    progress?: number;
+    // (undocumented)
     stage?: string;
 }
 
@@ -5786,6 +6570,16 @@ export const storesFields: (node: CoverageNode) => boolean;
 
 // @public
 export function straightenLines(template: DiagramTemplate, edgeIds: readonly string[]): DiagramTemplate;
+
+// @public
+export const STRIDE_THREATS: {
+    readonly spoofing: "Spoofing";
+    readonly tampering: "Tampering";
+    readonly repudiation: "Repudiation";
+    readonly "information-disclosure": "Information disclosure";
+    readonly "denial-of-service": "Denial of service";
+    readonly "elevation-of-privilege": "Elevation of privilege";
+};
 
 // @public (undocumented)
 export interface StructureOptions {
@@ -6075,6 +6869,7 @@ export interface StyleLegendEntry {
     label: string;
     swatch: {
         fill?: string;
+        fillOpacity?: number;
         border?: string;
         borderStyle?: StyleBorderStyle | StyleLineStyle;
         ring?: string;
@@ -6316,6 +7111,19 @@ export interface TableMetrics {
 // @public (undocumented)
 export interface TableModelOptions {
     defaultSchemas?: string[];
+    enums?: readonly EnumSpec[];
+    groups?: ReadonlyArray<{
+        name: string;
+        tables: readonly string[];
+        description?: string;
+    }>;
+    manyToMany?: ReadonlyArray<{
+        a: string;
+        b: string;
+        aColumn?: string;
+        bColumn?: string;
+        name?: string;
+    }>;
     // (undocumented)
     title?: string;
 }
@@ -6358,6 +7166,12 @@ export interface TableSpec {
     uniques?: string[][];
 }
 
+// @public
+export const TASK_DEPENDENCIES: readonly ["finish-start", "start-start", "finish-finish", "start-finish"];
+
+// @public
+export const TASK_DEPENDENCY_LABELS: Readonly<Record<TaskDependency, string>>;
+
 // @public (undocumented)
 export const TASK_KIND = "task";
 
@@ -6387,6 +7201,9 @@ export function taskChanges(base: TaskDocument, current: TaskDocument): TaskChan
 // @public
 export function taskDeadlocks(doc: TaskDocument): string[][];
 
+// @public (undocumented)
+export type TaskDependency = (typeof TASK_DEPENDENCIES)[number];
+
 // @public
 export interface TaskDocument {
     // (undocumented)
@@ -6396,6 +7213,8 @@ export interface TaskDocument {
         target: string;
         relation?: string;
         direction?: string;
+        dependency?: string;
+        lag?: number;
     }>;
     // (undocumented)
     nodes: ReadonlyArray<{
@@ -6410,12 +7229,15 @@ export interface TaskDocument {
         priority?: string;
         date?: string;
         startDate?: string;
+        progress?: number;
+        baseline?: WorkBaseline;
         capacity?: number;
         gates?: readonly NodeGate[];
     }>;
     // (undocumented)
     settings?: {
         capacity?: Readonly<Record<string, number>>;
+        baseline?: PlanBaseline;
     };
 }
 
@@ -6448,6 +7270,7 @@ export interface TaskRollup {
     points: number;
     // (undocumented)
     tasks: number;
+    worked: number;
 }
 
 // @public
@@ -6655,6 +7478,98 @@ export interface ThemeSet {
 export function themeToStyle(theme: Theme | undefined): CSSProperties;
 
 // @public (undocumented)
+export interface Threat {
+    answer?: string;
+    severity?: ThreatSeverity;
+    status?: ThreatStatus;
+    text?: string;
+    type: string;
+}
+
+// @public
+export const THREAT_DISPLAYS: readonly ["show", "hide"];
+
+// @public
+export const THREAT_SEVERITIES: readonly ["low", "medium", "high", "critical"];
+
+// @public
+export const THREAT_STATUSES: readonly ["mitigated", "accepted"];
+
+// @public
+export interface ThreatBearer {
+    // (undocumented)
+    tags?: readonly string[];
+    // (undocumented)
+    threats?: readonly Threat[];
+}
+
+// @public (undocumented)
+export type ThreatDisplay = (typeof THREAT_DISPLAYS)[number];
+
+// @public
+export interface ThreatDocument {
+    // (undocumented)
+    edges: ReadonlyArray<ThreatBearer & {
+        id: string;
+        source: string;
+        target: string;
+        label?: string;
+    }>;
+    // (undocumented)
+    nodes: ReadonlyArray<ThreatBearer & {
+        id: string;
+        label?: string;
+        kind?: string;
+        parentId?: string | null;
+    }>;
+    // (undocumented)
+    settings?: {
+        threats?: string;
+    };
+}
+
+// @public
+export interface ThreatEntry extends Threat {
+    // (undocumented)
+    id: string;
+    index: number;
+    on: "node" | "edge";
+    where: string;
+}
+
+// @public (undocumented)
+export interface ThreatMark {
+    // (undocumented)
+    color: string;
+    // (undocumented)
+    open: number;
+    text: string;
+    // (undocumented)
+    total: number;
+}
+
+// @public
+export function threatMark(el: ThreatBearer): ThreatMark | undefined;
+
+// @public
+export const threatName: (type: string) => string;
+
+// @public
+export function threatsCsv(doc: ThreatDocument): string;
+
+// @public (undocumented)
+export type ThreatSeverity = (typeof THREAT_SEVERITIES)[number];
+
+// @public
+export function threatsOf(el: ThreatBearer): Threat[];
+
+// @public
+export const threatState: (t: Pick<Threat, "status">) => string;
+
+// @public (undocumented)
+export type ThreatStatus = (typeof THREAT_STATUSES)[number];
+
+// @public (undocumented)
 export interface Timeline {
     dated: number;
     stops: DiagramDate[];
@@ -6746,6 +7661,9 @@ export function ToolbarMenu(input: {
 }): JSX_2.Element;
 
 // @public
+export type TopicPlace = "under" | "before" | "after" | "over";
+
+// @public
 export function topLevel(template: DiagramTemplate, opts?: C4Options): {
     level: C4Level | null;
     stated: boolean;
@@ -6779,8 +7697,45 @@ export function traceLineage(lineage: readonly LineageLink[], subject: FieldRef,
 // @public
 export function transientPathColors(count: number, taken: readonly EdgeColor[], offset: number): EdgeColor[];
 
+// @public (undocumented)
+export interface Tree {
+    children: Map<string, string[]>;
+    edge: Map<string, string>;
+    parent: Map<string, string>;
+    // (undocumented)
+    root: string;
+    side: Map<string, TreeSide>;
+    // (undocumented)
+    style: TreeStyle;
+}
+
+// @public
+export const TREE_STARTERS: ReadonlyArray<{
+    id: string;
+    label: string;
+    description: string;
+    style: TreeStyle;
+    root: string;
+    items: OutlineItem[];
+}>;
+
+// @public (undocumented)
+export interface TreeEditOptions {
+    // (undocumented)
+    containerKinds?: readonly string[];
+}
+
 // @public
 export function treeFiles(tree: FolderTree): FileMap;
+
+// @public (undocumented)
+export type TreeSide = "left" | "right" | "top" | "bottom";
+
+// @public
+export function treesOf(nodes: readonly NodeLike[], edges: readonly EdgeLike[], fresh?: ReadonlySet<string>): Tree[];
+
+// @public (undocumented)
+export type TreeStyle = "mind" | "fish" | "org";
 
 // @public (undocumented)
 export interface TypeFamily {
@@ -6865,10 +7820,14 @@ export interface UncrossNode {
     description?: string;
     // (undocumented)
     fields?: readonly NodeField[];
+    tags?: number;
 }
 
 // @public
 export function uniqueId(template: DiagramTemplate, base: string): string;
+
+// @public
+export function unknownWordRule(known?: KnownWords): LintRuleDef;
 
 // @public
 export type UnplacedTemplate = Omit<DiagramTemplate, "nodes"> & {
@@ -6939,6 +7898,7 @@ export function validateLineage(raw: unknown, ctx?: {
 export interface ValidateOptions {
     annotationKinds?: readonly string[];
     containerKinds?: readonly string[];
+    keepUnknown?: boolean | ((own: OwnVocabulary) => void);
     kindShapes?: Readonly<Record<string, NodeShape>>;
     knownIcons?: readonly string[];
     knownKinds?: readonly string[];
@@ -6985,6 +7945,9 @@ export interface ValidationReport {
     issues: ValidationIssue[];
     template: DiagramTemplate;
 }
+
+// @public
+export function valueProblem(axis: ChartAxis, value: unknown): "missing" | "unknown" | "outside" | null;
 
 // @public
 export function variantSummary(v: FieldVariant): string;
@@ -7079,6 +8042,7 @@ export interface WelcomeModalProps {
     // (undocumented)
     onInsert: (doc: unknown, name: string) => void;
     onInsertOther?: (doc: unknown, name: string) => void;
+    onInsertText?: (text: string, name: string) => Promise<void>;
     onLinkFile?: () => void;
     onNewFileOnDisk?: () => void;
     onOpenPath?: (path: string) => Promise<void>;
@@ -7109,7 +8073,25 @@ export function withEndSlots(anchors: {
 } & Pick<EdgePathSpec, "startThrough" | "endThrough" | "bend">;
 
 // @public
+export function withShade(ruled: StyleRuleMatches, marks: ShadeMarks): StyleRuleMatches;
+
+// @public
+export interface WorkBaseline {
+    // (undocumented)
+    date?: string;
+    // (undocumented)
+    startDate?: string;
+}
+
+// @public
 export function workDone(doc: TaskDocument): Map<string, boolean>;
+
+// @public
+export function workStatusText(schedule: PlanSchedule, n: {
+    id: string;
+    date?: string;
+    baseline?: WorkBaseline;
+}, format?: (date: DiagramDate) => string): string;
 
 // @public
 export function wrappedLineCount(text: string, size: number, font: TextFont, maxWidth: number, breakWords?: boolean): number;
@@ -7121,6 +8103,7 @@ export function wrappedNodeHeight(node: {
     fontSize?: number;
     kind?: string;
     date?: string;
+    markers?: readonly NodeMarker[];
 }, w: number, hasIcon: boolean, shape?: NodeShape): number;
 
 // @public

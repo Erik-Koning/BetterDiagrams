@@ -10,8 +10,9 @@
  * hierarchy's, the sequence's and the title slide all write their shapes
  * through it, so a card, a cell and a participant are the same DrawingML.
  */
-import { approxTextWidth } from "../contract/text";
+import { approxTextWidth, titleWidthBound } from "../contract/text";
 import type { DrawCmd, Gradient } from "../react/draw";
+import type { ConnectorGeometry } from "./connector";
 import { mapSegs, parsePath, primitiveOf, segsBounds, transformSegs, drawingPath, type Pt, type Rect, type Seg } from "./path";
 import { primitivePreset, prstGeomXml } from "./presets";
 import { REL_TYPE, type Relationship } from "./package";
@@ -80,6 +81,59 @@ export function boxWidth(text: string, size: number, font: "mono" | "sans", bold
   const em = caps * 0.7 + (text.length - caps) * 0.53;
   return em * size * (bold ? 1.12 : 1.04);
 }
+
+/** Whether the picture cut a text short to draw this. */
+export const isCut = (drawn: string, whole: string) => drawn !== whole && drawn.endsWith("…");
+
+/** The words' own font, as its widths are judged: names are bold. */
+export type WordsFont = "mono" | "sans" | "sans-bold";
+/** How wide the deck's own font may set a text: `titleWidthBound` is of a wider one, which Arial stays inside of by 6% in bold and 12% in regular. */
+export const widthOf = (text: string, size: number, font: WordsFont) => (font === "mono" ? approxTextWidth(text, size, "mono") : titleWidthBound(text, size) * (font === "sans" ? 0.9 : 0.95));
+
+/** How many lines PowerPoint sets a text in: by words, and one that is too long for a line by its characters. */
+export function linesIn(text: string, size: number, width: number, font: WordsFont): number {
+  let lines = 0;
+  for (const paragraph of text.split("\n")) {
+    let line = "";
+    lines += 1;
+    for (const word of paragraph.split(/\s+/).filter(Boolean)) {
+      const next = line ? `${line} ${word}` : word;
+      if (widthOf(next, size, font) <= width) {
+        line = next;
+        continue;
+      }
+      if (line) lines += 1;
+      const over = widthOf(word, size, font) / width;
+      if (over > 1) lines += Math.ceil(over) - 1;
+      line = over > 1 ? word.slice(-Math.max(1, Math.floor(word.length / Math.ceil(over)))) : word;
+    }
+  }
+  return lines;
+}
+
+/**
+ * A text for a place that holds so many lines of it: whole if it fits, else
+ * cut short, as the picture's is. PowerPoint wraps what doesn't fit, over
+ * whatever stands beneath.
+ */
+export function onLines(text: string, lines: number, size: number, width: number, font: WordsFont = "sans-bold"): string {
+  const fits = (t: string) => linesIn(t, size, width, font) <= lines;
+  if (fits(text)) return text;
+  // By characters, never through half of one.
+  const all = [...text.replace(/…$/, "")];
+  const cut = (n: number) => `${all.slice(0, n).join("").trimEnd()}…`;
+  let [least, most] = [1, all.length];
+  while (least < most) {
+    const half = Math.ceil((least + most) / 2);
+    if (fits(cut(half))) least = half;
+    else most = half - 1;
+  }
+  return cut(least);
+}
+
+/** What a shape says of itself to whoever asks: its description, after its name where the slide has that cut short. */
+export const aboutCut = (said: string, name: string, descr: string | undefined): string | undefined =>
+  !isCut(said, name) ? descr : descr ? `${name}. ${descr}` : name;
 
 const norm = (s: string) => s.replace(/\s+/g, " ").trim();
 /** Is this drawn line a piece of `whole` — a wrapped line, or one cut short with an ellipsis? */
@@ -251,6 +305,25 @@ export function createKit(fit: SlideFit, palette: KitPalette) {
     paths.map((p) => drawingPath(p.segs, { x: box.x, y: box.y }, box, { fill: p.fill })).join("") +
     "</a:pathLst></a:custGeom>";
 
+  /**
+   * A line along the route `g` draws: a connector glued to its shapes where one
+   * of PowerPoint's own draws it, else the same outline as a plain shape.
+   * PowerPoint takes no other geometry on a connector: it calls the file
+   * damaged and opens the slide blank.
+   */
+  const lineXml = (o: { id: number; name: string; descr?: string; glue?: string; g: ConnectorGeometry; line: string }): string => {
+    const { g } = o;
+    const own = g.prst === null;
+    const [tag, nv, cNv] = own ? ["p:sp", "p:nvSpPr", "<p:cNvSpPr/>"] : ["p:cxnSp", "p:nvCxnSpPr", o.glue ? `<p:cNvCxnSpPr>${o.glue}</p:cNvCxnSpPr>` : "<p:cNvCxnSpPr/>"];
+    const geom = g.prst === null ? custGeom([{ segs: g.custom!, fill: false }], { x: g.x, y: g.y, w: g.w, h: g.h }) : prstGeomXml({ prst: g.prst, ...(g.adj ? { adj: g.adj } : {}) });
+    return (
+      `<${tag}><${nv}><p:cNvPr id="${o.id}" name="${esc(o.name)}"${o.descr ? ` descr="${esc(o.descr)}"` : ""}/>${cNv}<p:nvPr/></${nv}>` +
+      `<p:spPr><a:xfrm${g.rot ? ` rot="${angle(g.rot)}"` : ""}${g.flipH ? ' flipH="1"' : ""}${g.flipV ? ' flipV="1"' : ""}>` +
+      `<a:off x="${g.x}" y="${g.y}"/><a:ext cx="${Math.max(0, g.w)}" cy="${Math.max(0, g.h)}"/></a:xfrm>` +
+      `${geom}${own ? "<a:noFill/>" : ""}${o.line}</p:spPr></${tag}>`
+    );
+  };
+
   // ── Text ──
   const runOf = (c: TextCmd, text = c.text): Run => ({
     text,
@@ -267,7 +340,8 @@ export function createKit(fit: SlideFit, palette: KitPalette) {
    * from its anchor. `halo` paints the page colour behind the words, as the
    * picture's halo knocks the line out under a label.
    */
-  const textBox = (lines: TextCmd[], name: string, link?: SlideLink): El | null => {
+  /** `over` a line: its last line of words keeps its place, where PowerPoint's wider pitch would sink it onto that line. */
+  const textBox = (lines: TextCmd[], name: string, link?: SlideLink, over = false): El | null => {
     const first = lines[0];
     if (!first) return null;
     const s = textPx(first.size);
@@ -280,7 +354,7 @@ export function createKit(fit: SlideFit, palette: KitPalette) {
     const pitch = lines.length > 1 ? (lines[lines.length - 1]!.y - first.y) / (lines.length - 1) : s * LINE;
     const h = (lines.length - 1) * pitch + s * LINE;
     const left = first.anchor === "middle" ? first.x - w / 2 : first.anchor === "end" ? first.x - w + padX : first.x - padX;
-    const top = first.y - s * ASCENT;
+    const top = first.y - s * ASCENT - (over ? (lines.length - 1) * Math.max(0, s * LINE - pitch) : 0);
     let box: Rect = { x: X(left), y: Y(top), w: len(w), h: len(h) };
     let rot = 0;
     if (first.rotateDeg) {
@@ -398,8 +472,10 @@ export function createKit(fit: SlideFit, palette: KitPalette) {
     if (!first?.transform) return null;
     const t = first.transform;
     const box = { x: X(t.tx), y: Y(t.ty), w: len(24 * t.scale), h: len(24 * t.scale) };
-    const paths = strokes.map((s) => ({ segs: mapSegs(transformSegs(parsePath(s.d), s.transform ?? t), P), fill: false }));
-    return sp({ name, link, box, geom: custGeom(paths, box), fill: "<a:noFill/>", line: lineOf({ ...first, round: true }, t.scale) });
+    // An icon that is filled in (a sending event's) keeps its colour inside its lines.
+    const filled = !!first.fill && first.fill !== "none";
+    const paths = strokes.map((s) => ({ segs: mapSegs(transformSegs(parsePath(s.d), s.transform ?? t), P), fill: filled }));
+    return sp({ name, link, box, geom: custGeom(paths, box), fill: filled ? solidFill(parseColor(first.fill!)) : "<a:noFill/>", line: lineOf({ ...first, round: true }, t.scale) });
   };
 
   return {
@@ -422,6 +498,7 @@ export function createKit(fit: SlideFit, palette: KitPalette) {
     sp,
     group,
     custGeom,
+    lineXml,
     runOf,
     alignOf,
     textBox,

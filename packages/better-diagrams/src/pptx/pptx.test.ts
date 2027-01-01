@@ -21,8 +21,9 @@ import { describe, expect, it } from "vitest";
 import { scopedView } from "../contract/scope";
 import { validateTemplate, type DiagramTemplate } from "../contract/schema";
 import { validateSequence } from "../contract/sequence";
+import { hasThreats } from "../contract/threats";
 import { createRegistry } from "../react/create-registry";
-import { drawnGeometry, LIGHT_EXPORT_PALETTE } from "../react/draw";
+import { drawnGeometry, emitOptions, emitTemplate, LIGHT_EXPORT_PALETTE } from "../react/draw";
 import { BUILTIN_EXPORTERS } from "../react/exporters";
 import { BUILTIN_SEQUENCE_EXPORTERS } from "../react/sequence-exporters";
 import { connectorFor, type ConnectorGeometry } from "./connector";
@@ -30,8 +31,9 @@ import { buildDeck } from "./deck";
 import { buildHierarchyDeck } from "./hierarchy";
 import { renderSequenceToPptx, renderTemplateToPptx } from "./index";
 import { buildSequenceDeck } from "./sequence";
+import { isCut, linesIn, onLines, pieceOf } from "./kit";
 import { parsePath, primitiveOf, type Pt, type Seg } from "./path";
-import { presetSites, primitivePreset } from "./presets";
+import { presetSites, presetTextRect, primitivePreset } from "./presets";
 
 const registry = createRegistry();
 // jsdom's DOMParser: a strict, namespace-aware XML parser.
@@ -121,6 +123,8 @@ function checkPackage(bytes: Uint8Array) {
     expect(new Set(ids).size, `${name}: shape ids are unique`).toBe(ids.length);
     const spIds = new Set([...doc.getElementsByTagNameNS(NS_P, "sp")].map((sp) => sp.getElementsByTagNameNS(NS_P, "cNvPr")[0]!.getAttribute("id")));
     for (const cxn of doc.getElementsByTagNameNS(NS_P, "cxnSp")) {
+      // PowerPoint calls the file damaged, and blanks the slide, over a connector with an outline of its own.
+      expect(cxn.getElementsByTagNameNS(NS_A, "custGeom").length, `${name}: a connector is one of PowerPoint's own`).toBe(0);
       for (const tag of ["stCxn", "endCxn"]) {
         const glue = cxn.getElementsByTagNameNS(NS_A, tag)[0];
         if (glue) expect(spIds.has(glue.getAttribute("id")), `${name}: ${tag} → a shape`).toBe(true);
@@ -246,14 +250,16 @@ describe("the .pptx package", () => {
 
 // ─── The content ─────────────────────────────────────────────────────────────
 
-/** The checks every deck passes: one shape per drawn node, one glued connector per drawn line. */
+/** The checks every deck passes: one shape per drawn node, one line per drawn line, glued where it is a connector. */
 function checkContent(doc: DiagramTemplate, palette = {}, options = {}) {
   const deck = buildDeck(doc, registry, palette, options);
   const checked = checkPackage(deck.bytes);
-  // The title slide first, then a slide a level.
-  expect(checked.slides.length).toBe(deck.slides.length + 1);
+  // The title slide first, then a slide a level, then what threatens it as a table.
+  const tables = checked.slides.slice(deck.slides.length + 1);
+  expect(tables.length > 0).toBe(hasThreats(doc));
+  for (const slide of tables) expect(slide.getElementsByTagNameNS(NS_A, "tbl").length).toBe(1);
   expect(deck.slides.map((s) => s.number)).toEqual(deck.slides.map((_, i) => i + 2));
-  const slides = checked.slides.slice(1);
+  const slides = checked.slides.slice(1, deck.slides.length + 1);
   deck.slides.forEach((slide, i) => {
     const view = slide.focus === null ? doc : scopedView(doc, slide.focus, { containerKinds: registry.containerKinds });
     const drawn = drawnGeometry(view, registry);
@@ -268,9 +274,13 @@ function checkContent(doc: DiagramTemplate, palette = {}, options = {}) {
       if (own) expect(shapes[0]!.getElementsByTagNameNS(NS_A, "cxn").length, nodeId).toBeGreaterThanOrEqual(4);
     }
     expect([...slide.edgeShapes.keys()].sort()).toEqual(drawn.edges.map((e) => e.edge.id).sort());
-    expect(slides[i]!.getElementsByTagNameNS(NS_P, "cxnSp").length).toBe(drawn.edges.length);
     for (const [edgeId, shapeId] of slide.edgeShapes) {
       const [cxn] = shapeById(slides[i]!, shapeId);
+      // A route no connector draws is a plain shape with that outline: drawn right, and glued to nothing.
+      if (cxn?.localName === "sp") {
+        expect(cxn.getElementsByTagNameNS(NS_A, "custGeom").length, edgeId).toBe(1);
+        continue;
+      }
       expect(cxn?.localName, edgeId).toBe("cxnSp");
       const edge = drawn.edges.find((e) => e.edge.id === edgeId)!.edge;
       const glue = (tag: string) => cxn!.getElementsByTagNameNS(NS_A, tag)[0]?.getAttribute("id");
@@ -330,6 +340,38 @@ describe("what is on the slides", () => {
     expect(prst("decision")).toBe("flowChartDecision");
     expect(prst("terminator")).toBe("flowChartTerminator");
     expect(prst("io")).toBe("flowChartInputOutput");
+  });
+
+  it("draws BPMN's own marks: a filled icon for what an event sends, and the event over the task it is on", () => {
+    const doc = example("methods/bpmn-refund.json");
+    const { deck, slides } = checkContent(doc);
+    const icon = (name: string) => [...slides[0]!.getElementsByTagNameNS(NS_P, "sp")].find((s) => s.getElementsByTagNameNS(NS_P, "cNvPr")[0]?.getAttribute("name") === `${name}: icon`)!;
+    const filled = (name: string) => [...icon(name).getElementsByTagNameNS(NS_P, "spPr")[0]!.children].some((c) => c.localName === "solidFill");
+    expect(filled("Turned down")).toBe(true);
+    expect(filled("Claim received")).toBe(false);
+    const order = [...slides[0]!.getElementsByTagNameNS(NS_P, "cNvPr")].map((c) => Number(c.getAttribute("id")));
+    const at = (id: string) => order.indexOf(deck.slides[0]!.nodeShapes.get(id)!);
+    expect(at("late")).toBeGreaterThan(at("check"));
+  });
+
+  it("draws an element open in its own outline: PowerPoint's cube for a node, a rounded box for a block, with its ports on it", () => {
+    const prstIn = (doc: DiagramTemplate, id: string) => {
+      const { deck, slides } = checkContent(doc);
+      return shapeById(slides[0]!, deck.slides[0]!.nodeShapes.get(id)!)[0]!.getElementsByTagNameNS(NS_A, "prstGeom")[0]?.getAttribute("prst");
+    };
+    expect(prstIn(example("methods/uml-deployment.json"), "app")).toBe("cube");
+    expect(prstIn(example("methods/sysml-internal-block.json"), "drive")).toBe("roundRect");
+    expect(prstIn(example("methods/sysml-internal-block.json"), "p-wheel")).toBe("rect");
+    expect(prstIn(example("methods/archimate-nested.json"), "either")).toBe("ellipse");
+  });
+
+  it("keeps a box's words in its middle when nothing else is written in it, however many lines the slide's font takes", () => {
+    const doc = example("methods/service-blueprint.json");
+    const { deck, slides } = checkContent(doc);
+    const card = doc.nodes.find((n) => n.label === "Text: ready to collect")!;
+    const body = shapeById(slides[0]!, deck.slides[0]!.nodeShapes.get(card.id)!)[0]!.getElementsByTagNameNS(NS_A, "bodyPr")[0]!;
+    expect(body.getAttribute("anchor")).toBe("ctr");
+    expect(Math.abs(Number(body.getAttribute("tIns")) - Number(body.getAttribute("bIns")))).toBeLessThan(40_000); // about 3pt
   });
 
   it("puts a group's frame and members in one real group, frame first", () => {
@@ -425,6 +467,16 @@ describe("what is on the slides", () => {
     expect(summary.named("CRM: name")!.textContent).toBe("CRM");
   });
 
+  it("names in a slide's notes who a crowded side folds, and links that name to nothing", () => {
+    const box = (id: string, label: string, more = {}) => ({ id, label, kind: "service", x: 0, y: 0, w: 170, h: 76, ...more });
+    const sources = Array.from({ length: 26 }, (_, i) => box(`s${i}`, `Source ${i}`));
+    const { deck, slides, parts } = checkContent(validateTemplate({ version: 1, settings: { boundaryView: "focus" }, nodes: [box("orders", "Orders"), box("in", "Intake", { parentId: "orders" }), ...sources], edges: sources.map((s, i) => ({ id: `e${i}`, source: s.id, target: "in" })) }));
+    const at = deck.slides.findIndex((s) => s.focus === "orders");
+    expect(notesOf(parts, deck.slides[at]!.number)).toContain("And 3 more — Source 23, Source 24, Source 25");
+    const more = [...slides[at]!.getElementsByTagNameNS(NS_P, "cNvPr")].find((c) => c.getAttribute("name")?.startsWith("and 3 more"))!;
+    expect(more.getElementsByTagNameNS(NS_A, "hlinkClick")).toHaveLength(0);
+  });
+
   it("is offered for architecture documents — as the diagram and as its hierarchy — and for sequence diagrams", async () => {
     const PPTX = "application/vnd.openxmlformats-officedocument.presentationml.presentation";
     expect(BUILTIN_EXPORTERS.pptx?.label).toBe("PowerPoint (.pptx)");
@@ -461,6 +513,57 @@ describe("every shipped diagram", () => {
     const doc = example(file);
     checkContent(doc);
     checkContent(doc, LIGHT_EXPORT_PALETTE, { mode: "marketing" });
+  });
+});
+
+/** A deck's slides and no more: the files themselves are checked above, every example's. */
+function slidesAlone(bytes: Uint8Array): Document[] {
+  const parts = unzip(bytes);
+  const slides: Document[] = [];
+  for (let n = 1; parts.has(`ppt/slides/slide${n}.xml`); n++) slides.push(parser.parseFromString(new TextDecoder().decode(parts.get(`ppt/slides/slide${n}.xml`)!), "application/xml"));
+  return slides;
+}
+
+describe("the legend", () => {
+  it("keeps every line on its card, where the slide's text is larger than the picture's", () => {
+    let lines = 0;
+    for (const file of readdirSync(EXAMPLES, { recursive: true }) as string[]) {
+      if (!file.endsWith(".json") || !Array.isArray(read(file).nodes)) continue;
+      for (const slide of slidesAlone(buildDeck(example(file), registry, LIGHT_EXPORT_PALETTE, { mode: "marketing", titleSlide: false }).bytes)) {
+        const shapes = [...slide.getElementsByTagNameNS(NS_P, "sp")].map((sp) => {
+          const at = (tag: string, name: string) => Number(sp.getElementsByTagNameNS(NS_A, tag)[0]?.getAttribute(name)) / 12700;
+          return { sp, name: sp.getElementsByTagNameNS(NS_P, "cNvPr")[0]!.getAttribute("name")!, x: at("off", "x"), w: at("ext", "cx"), h: at("ext", "cy") };
+        });
+        const card = shapes.filter((s) => s.name === "Legend").sort((a, b) => b.w * b.h - a.w * a.h)[0];
+        for (const { sp, name, x } of shapes) {
+          if (!card || !name.startsWith("Legend: ") || (sp.getElementsByTagNameNS(NS_A, "pPr")[0]?.getAttribute("algn") ?? "l") !== "l") continue;
+          const run = sp.getElementsByTagNameNS(NS_A, "rPr")[0]!;
+          const size = Number(run.getAttribute("sz")) / 100;
+          const font = run.getElementsByTagNameNS(NS_A, "latin")[0]!.getAttribute("typeface") !== "+mn-lt" ? "mono" : run.getAttribute("b") === "1" ? "sans-bold" : "sans";
+          expect(linesIn(sp.textContent!.trim(), size, card.x + card.w - x, font), `${file}: ${name}`).toBe(1);
+          lines++;
+        }
+      }
+    }
+    expect(lines).toBeGreaterThan(100);
+  });
+
+  it("stays on a slide that can grow no more", () => {
+    const road = example("roadmap.json");
+    const copies = [...Array(8).keys()];
+    const own = (id: string | null | undefined, i: number) => (id ? `${id}-${i}` : id);
+    const doc = validateTemplate({
+      ...road,
+      nodes: copies.flatMap((i) => road.nodes.map((n) => ({ ...n, id: own(n.id, i)!, parentId: own(n.parentId, i), date: undefined, x: (n.x ?? 0) + (n.parentId ? 0 : i * 3200) }))),
+      edges: copies.flatMap((i) => road.edges.map((e) => ({ ...e, id: own(e.id, i)!, source: own(e.source, i)!, target: own(e.target, i)! }))),
+    } as unknown as DiagramTemplate);
+    const [slide] = slidesAlone(buildDeck(doc, registry, LIGHT_EXPORT_PALETTE, { mode: "marketing", titleSlide: false }).bytes);
+    const right = [...slide!.getElementsByTagNameNS(NS_P, "sp")]
+      .filter((sp) => sp.getElementsByTagNameNS(NS_P, "cNvPr")[0]!.getAttribute("name") === "Legend")
+      .map((sp) => Number(sp.getElementsByTagNameNS(NS_A, "off")[0]!.getAttribute("x")) + Number(sp.getElementsByTagNameNS(NS_A, "ext")[0]!.getAttribute("cx")));
+    // PowerPoint's largest slide is 56 inches wide.
+    expect(Math.max(...right)).toBeGreaterThan(50 * 914400);
+    expect(Math.max(...right)).toBeLessThan(56 * 914400);
   });
 });
 
@@ -510,6 +613,245 @@ describe("a box with only a boundary map", () => {
 
 const shapeNamed = (doc: Document, name: string) =>
   [...doc.getElementsByTagNameNS(NS_P, "cNvPr")].find((c) => c.getAttribute("name") === name)?.parentElement?.parentElement;
+
+describe("a name longer than its box", () => {
+  const nameOf = (shape: Element) => shape.getElementsByTagNameNS(NS_A, "p")[0]!.textContent!;
+  const namesCut = (doc: DiagramTemplate, file: string) => {
+    const { deck, slides } = checkContent(doc, LIGHT_EXPORT_PALETTE, { mode: "marketing" });
+    const cut: string[] = [];
+    for (const n of doc.nodes) {
+      const id = deck.slides[0]!.nodeShapes.get(n.id);
+      const [shape] = id === undefined ? [] : shapeById(slides[0]!, id);
+      if (!shape?.getElementsByTagNameNS(NS_A, "p").length) continue;
+      const said = nameOf(shape);
+      if (!said || said === n.label.trim() || said === `▸ ${n.label}`) continue;
+      expect(said, `${file}: ${n.label}`).toMatch(/…$/);
+      expect(n.label.startsWith(said.replace(/^▸ /, "").slice(0, -1).trimEnd()), said).toBe(true);
+      // What was cut is still said, to whoever asks the shape.
+      const about = shape.getElementsByTagNameNS(NS_P, "cNvPr")[0]!;
+      expect(about.getAttribute("name")).toBe(n.label);
+      expect(about.getAttribute("descr")).toContain(n.label);
+      cut.push(n.label);
+    }
+    return cut;
+  };
+
+  it("is cut on its one line, where its dates stand under it", () => {
+    expect(namesCut(example("delivery/opening-night.json"), "opening-night")).toEqual(["Hang and focus the lights", "Dress rehearsal", "Opening night"]);
+    expect(namesCut(example("roadmap.json"), "roadmap")).toEqual(["Public launch"]);
+  });
+
+  it("is whole wherever nothing is under it, and on every other diagram we ship", () => {
+    for (const file of readdirSync(EXAMPLES, { recursive: true }) as string[]) {
+      if (!file.endsWith(".json") || /opening-night|roadmap/.test(file) || !Array.isArray(read(file).nodes)) continue;
+      expect(namesCut(example(file), file), file).toEqual([]);
+    }
+    // PowerPoint's diamond has half its width for words, where the picture has more: the name is told not to wrap.
+    const plan = example("delivery/delivery-plan-states.json");
+    const { deck, slides } = checkContent(plan, LIGHT_EXPORT_PALETTE, { mode: "marketing" });
+    const [release] = shapeById(slides[0]!, deck.slides[0]!.nodeShapes.get(plan.nodes.find((n) => n.label === "Release 3.2")!.id)!);
+    expect(release!.getElementsByTagNameNS(NS_A, "bodyPr")[0]!.getAttribute("wrap")).toBe("none");
+    // On its own in a box too narrow for one line, it wraps, as PowerPoint's own shapes do.
+    const doc = validateTemplate({
+      version: 1,
+      settings: { nodeLabels: "truncate" },
+      nodes: [{ id: "a", label: "Reconcile every payment", kind: "service", icon: "none", x: 0, y: 0, w: 130, h: 90 }],
+      edges: [],
+    } as unknown as DiagramTemplate);
+    expect(namesCut(doc, "alone")).toEqual([]);
+  });
+
+  it("is cut on a folded group and along a lane, which have one line for it", () => {
+    const long = "Everything the warehouse does after closing time on a holiday";
+    const doc = validateTemplate({
+      version: 1,
+      settings: { nodeLabels: "truncate" },
+      nodes: [
+        { id: "g", label: long, kind: "group", x: 0, y: 0, w: 300, h: 200, collapsed: true },
+        { id: "in", label: "In", kind: "service", parentId: "g", x: 20, y: 50 },
+        { id: "lane", label: long, kind: "lane", x: 0, y: 300, w: 700, h: 120 },
+        { id: "step", label: "Step", kind: "process", parentId: "lane", x: 80, y: 30 },
+      ],
+      edges: [],
+    } as unknown as DiagramTemplate);
+    const { slides } = checkContent(doc);
+    const text = slides[0]!.documentElement.textContent!;
+    expect(text).not.toContain(long);
+    expect(text.match(/Everything[^…]*…/g)!.length).toBe(2);
+    // Who asks either shape is told all of it.
+    expect([...slides[0]!.getElementsByTagNameNS(NS_P, "cNvPr")].filter((c) => c.getAttribute("descr") === long)).toHaveLength(2);
+  });
+
+  it("takes the lines there are over its rows, and its description what is left of them", () => {
+    const about = "A baked loaf. Composition: deleting a recipe deletes its breads, and every label printed for them.";
+    const card = (more: Record<string, unknown>) =>
+      validateTemplate({ version: 1, settings: { nodeLabels: "truncate" }, nodes: [{ id: "a", label: "Bread", kind: "service", icon: "none", description: about, x: 0, y: 0, w: 220, h: 120, ...more }], edges: [] } as unknown as DiagramTemplate);
+    const said = (doc: DiagramTemplate, mode: "marketing" | "technical") => {
+      const { deck, slides } = checkContent(doc, LIGHT_EXPORT_PALETTE, { mode });
+      const [shape] = shapeById(slides[0]!, deck.slides[0]!.nodeShapes.get("a")!);
+      expect(shape!.getElementsByTagNameNS(NS_P, "cNvPr")[0]!.getAttribute("descr")).toContain(about);
+      const inset = (side: string) => Number(shape!.getElementsByTagNameNS(NS_A, "bodyPr")[0]!.getAttribute(side));
+      const wide = (Number(shape!.getElementsByTagNameNS(NS_A, "ext")[0]!.getAttribute("cx")) - inset("lIns") - inset("rIns")) / 12700;
+      return [...shape!.getElementsByTagNameNS(NS_A, "p")].map((p, i) => {
+        const size = Number(p.getElementsByTagNameNS(NS_A, "rPr")[0]!.getAttribute("sz")) / 100;
+        return { text: p.textContent!, lines: linesIn(p.textContent!, size, wide, i ? "sans" : "sans-bold") };
+      });
+    };
+    for (const mode of ["marketing", "technical"] as const) {
+      const [name, text] = said(card({ kind: "table", fields: [{ id: "id", name: "id", type: "int", key: "pk" }] }), mode);
+      expect(name).toEqual({ text: "Bread", lines: 1 });
+      // A second line of it would stand on the rule over the row, with the kind shown or not.
+      expect(text!.lines).toBe(1);
+      expect(text!.text).toMatch(/^A baked loaf.*…$/);
+      // With nothing under it, and the room, it is all there.
+      expect(said(card({ wrap: true }), mode)[1]!.text).toBe(about);
+    }
+  });
+
+  it("is not cut, nor is a description, where the picture has all of it", () => {
+    let texts = 0;
+    for (const file of readdirSync(EXAMPLES, { recursive: true }) as string[]) {
+      if (!file.endsWith(".json") || !Array.isArray(read(file).nodes)) continue;
+      const doc = example(file);
+      for (const mode of ["marketing", "technical"] as const) {
+        const { cmds } = emitTemplate({ ...doc, meta: { ...doc.meta, title: undefined, versionTag: undefined } }, registry, LIGHT_EXPORT_PALETTE, emitOptions({ mode }));
+        const deck = buildDeck(doc, registry, LIGHT_EXPORT_PALETTE, { mode, titleSlide: false });
+        const slide = slidesAlone(deck.bytes)[0]!;
+        const shapes = new Map([...slide.getElementsByTagNameNS(NS_P, "cNvPr")].map((c) => [Number(c.getAttribute("id")), c.parentElement!.parentElement!]));
+        for (const n of doc.nodes) {
+          const shape = shapes.get(deck.slides[0]!.nodeShapes.get(n.id) ?? -1);
+          const said = (shape ? [...shape.getElementsByTagNameNS(NS_A, "p")] : []).map((p) => p.textContent!);
+          for (const whole of [n.label, n.description]) {
+            const drawn = whole ? cmds.filter((c) => c.op === "text" && c.tag?.id === `node:${n.id}` && pieceOf(c.text, whole)) : [];
+            if (!whole || !drawn.length || drawn.some((c) => c.op === "text" && isCut(c.text, whole))) continue;
+            texts++;
+            expect(said.filter((t) => isCut(t, whole) && pieceOf(t, whole)), `${file}, ${mode}: ${whole}`).toEqual([]);
+          }
+        }
+      }
+    }
+    expect(texts).toBeGreaterThan(500);
+    // A requirement's text stands under its rows, in the two lines there are.
+    const drone = example("methods/sysml-requirements.json");
+    const { deck, slides } = checkContent(drone);
+    expect(shapeById(slides[0]!, deck.slides[0]!.nodeShapes.get("range")!)[0]!.textContent).toContain("Reach any address within 10 km and return.");
+  });
+
+  it("keeps clear of the rule over its rows, as its description does", () => {
+    let ruled = 0;
+    for (const file of readdirSync(EXAMPLES, { recursive: true }) as string[]) {
+      if (!file.endsWith(".json") || !Array.isArray(read(file).nodes)) continue;
+      const doc = example(file);
+      for (const mode of ["marketing", "technical"] as const) {
+        const deck = buildDeck(doc, registry, LIGHT_EXPORT_PALETTE, { mode, titleSlide: false });
+        const slide = slidesAlone(deck.bytes)[0]!;
+        const pt = (el: Element, tag: string, name: string) => Number(el.getElementsByTagNameNS(NS_A, tag)[0]?.getAttribute(name) ?? 0) / 12700;
+        const shapes = new Map([...slide.getElementsByTagNameNS(NS_P, "cNvPr")].map((c) => [Number(c.getAttribute("id")), c.parentElement!.parentElement!]));
+        for (const n of doc.nodes) {
+          const shape = shapes.get(deck.slides[0]!.nodeShapes.get(n.id) ?? -1);
+          const lineOf = (p: Element) => p.getElementsByTagNameNS(NS_A, "rPr")[0];
+          const words = [...(shape?.getElementsByTagNameNS(NS_A, "p") ?? [])].filter(lineOf);
+          if (!shape || !words.length || shape.getElementsByTagNameNS(NS_A, "bodyPr")[0]!.getAttribute("anchor") !== "t") continue;
+          // Where the last of its lines stands, as PowerPoint sets them: each 1.2 of its size under the one before.
+          const geom = shape.getElementsByTagNameNS(NS_A, "prstGeom")[0];
+          const adj = Object.fromEntries([...(geom?.getElementsByTagNameNS(NS_A, "gd") ?? [])].map((g) => [g.getAttribute("name")!, Number(g.getAttribute("fmla")!.slice(4))]));
+          const own = presetTextRect({ prst: geom?.getAttribute("prst") ?? "rect", adj }, pt(shape, "ext", "cx"), pt(shape, "ext", "cy"));
+          const wide = pt(shape, "ext", "cx") - own.l - own.r - pt(shape, "bodyPr", "lIns") - pt(shape, "bodyPr", "rIns");
+          let y = pt(shape, "off", "y") + own.t + pt(shape, "bodyPr", "tIns");
+          let size = 0;
+          words.forEach((p, i) => {
+            size = Number(lineOf(p)!.getAttribute("sz")) / 100;
+            y += Number(p.getElementsByTagNameNS(NS_A, "spcPts")[0]?.getAttribute("val") ?? 0) / 100 + linesIn(p.textContent!, size, wide, i ? "sans" : "sans-bold") * size * 1.2;
+          });
+          const baseline = y - size * 0.3;
+          for (const rule of [...shape.parentElement!.children].filter((c) => c !== shape && c.localName === "sp" && pt(c, "ext", "cy") === 0 && pt(c, "ext", "cx") > wide * 0.8)) {
+            // One through the words strikes them out.
+            if (pt(rule, "off", "y") < baseline - size * 0.2) continue;
+            ruled++;
+            expect(pt(rule, "off", "y"), `${file}, ${mode}: ${n.label}`).toBeGreaterThan(baseline + size * 0.1);
+          }
+        }
+      }
+    }
+    expect(ruled).toBeGreaterThan(50);
+  });
+
+  it("is counted in lines as PowerPoint breaks them, and cut to so many", () => {
+    expect(linesIn("one two three", 13, 1000, "sans-bold")).toBe(1);
+    expect(linesIn("one\ntwo", 13, 1000, "sans")).toBe(2);
+    expect(linesIn("abcdefghijklmnopqrstuvwxyz", 13, 60, "mono")).toBeGreaterThan(3);
+    const long = "Measure what every supplier sends to the northern region warehouse on a weekday 🚚🚚🚚";
+    expect(onLines(long, 9, 13, 200)).toBe(long);
+    for (const lines of [1, 2, 3]) {
+      const cut = onLines(long, lines, 13, 120);
+      expect(linesIn(cut, 13, 120, "sans-bold")).toBe(lines);
+      expect(cut).toMatch(/^Measure.*[^ ]…$/);
+    }
+    // Never through half of a character, whatever is left of the room.
+    expect(onLines("🚚🚚🚚🚚", 1, 13, 30)).toMatch(/^🚚+…$/u);
+  });
+
+  it("has a space for a break, where it has one line", () => {
+    const doc = validateTemplate({ version: 1, settings: { nodeLabels: "truncate" }, nodes: [{ id: "a", label: "Order\nservice", kind: "service", date: "2027-01-02", x: 0, y: 0, w: 220, h: 76 }], edges: [] } as unknown as DiagramTemplate);
+    for (const mode of ["marketing", "technical"] as const) {
+      const { deck, slides } = checkContent(doc, LIGHT_EXPORT_PALETTE, { mode });
+      expect(nameOf(shapeById(slides[0]!, deck.slides[0]!.nodeShapes.get("a")!)[0]!)).toBe("Order service");
+    }
+  });
+
+  it("is cut in a hierarchy's cell, over its description", () => {
+    const label = "Everything the warehouse does after closing time on a holiday, and who it does it for, and what comes of it in the end for them";
+    const doc = validateTemplate({ version: 1, nodes: [{ id: "a", label, kind: "service", description: "What it is for.", x: 0, y: 0 }, { id: "b", label: "B", kind: "service", x: 0, y: 300 }], edges: [{ id: "e", source: "a", target: "b", relation: "hierarchy" }] } as unknown as DiagramTemplate);
+    const deck = buildHierarchyDeck(doc, registry, LIGHT_EXPORT_PALETTE, { titleSlide: false });
+    const [cell] = shapeById(checkPackage(deck.bytes).slides[0]!, deck.slides[0]!.cellShapes.get("a")!);
+    expect(nameOf(cell!)).toMatch(/^Everything.*…$/);
+    expect(cell!.getElementsByTagNameNS(NS_P, "cNvPr")[0]!.getAttribute("descr")).toBe(`${label}. What it is for.`);
+  });
+
+  it("is cut in a participant's box", () => {
+    const label = "Overnight reconciliation and settlement service";
+    const seq = validateSequence({ participants: [{ id: "a", label }, { id: "b", label: "Bank" }], messages: [{ from: "a", to: "b", label: "Pay" }] });
+    const deck = buildSequenceDeck(seq, {}, { titleSlide: false });
+    const slide = checkPackage(deck.bytes).slides[0]!;
+    const [shape] = shapeById(slide, deck.participantShapes.get("a")!);
+    expect([...shape!.getElementsByTagNameNS(NS_A, "p")].at(-1)!.textContent).toMatch(/^Overnight.*…$/);
+    expect(shape!.getElementsByTagNameNS(NS_P, "cNvPr")[0]!.getAttribute("name")).toBe(label);
+  });
+});
+
+describe("a line's ends", () => {
+  const ends = (relation: Record<string, unknown>) => {
+    const doc = validateTemplate({
+      version: 1,
+      nodes: [
+        { id: "a", label: "A", kind: "uml-class", x: 0, y: 0, w: 180, h: 76 },
+        { id: "b", label: "B", kind: "uml-class", x: 400, y: 0, w: 180, h: 76 },
+      ],
+      edges: [{ id: "e", source: "a", target: "b", ...relation }],
+    } as unknown as DiagramTemplate);
+    const { deck, slides } = checkContent(doc, LIGHT_EXPORT_PALETTE);
+    const [cxn] = shapeById(slides[0]!, deck.slides[0]!.edgeShapes.get("e")!);
+    const own = (tag: string) => cxn!.getElementsByTagNameNS(NS_A, tag)[0]!.getAttribute("type");
+    const drawn = [...slides[0]!.getElementsByTagNameNS(NS_P, "sp")].filter((s) => s.getElementsByTagNameNS(NS_P, "cNvPr")[0]!.getAttribute("name") === "Line end");
+    return { own: [own("headEnd"), own("tailEnd")], fills: drawn.map((s) => s.getElementsByTagNameNS(NS_P, "spPr")[0]!.querySelector(":scope > solidFill > srgbClr")?.getAttribute("val") ?? "none") };
+  };
+  const page = LIGHT_EXPORT_PALETTE.bg.replace("#", "").toUpperCase();
+
+  it("are PowerPoint's own where it has the same: a filled arrow, an open one", () => {
+    expect(ends({ relation: "uml-dependency" })).toEqual({ own: ["none", "arrow"], fills: [] });
+    expect(ends({}).own).toEqual(["none", "triangle"]);
+  });
+
+  it("are drawn where it has none: a hollow one isn't a filled one, which would say something else", () => {
+    expect(ends({ relation: "uml-generalization" })).toEqual({ own: ["none", "none"], fills: [page] });
+    const [part, whole] = [ends({ relation: "uml-aggregation" }), ends({ relation: "uml-composition" })];
+    expect(part.own).toEqual(["none", "none"]);
+    expect(whole.own).toEqual(["none", "none"]);
+    expect(part.fills).toEqual([page]);
+    expect(whole.fills).toHaveLength(1);
+    expect(whole.fills).not.toEqual(part.fills);
+  });
+});
 
 describe("the title slide", () => {
   it("comes first: the title, the description, the facts, and a contents list linking to every level", () => {
@@ -620,7 +962,7 @@ describe("the speaker notes", () => {
 
 // ─── The hierarchy deck ──────────────────────────────────────────────────────
 
-/** Every hierarchy slide's cells one shape each, every line a connector glued to the cells it joins. */
+/** Every hierarchy slide's cells one shape each, every line a connector glued to the cells it joins (or, for some curves, a plain shape). */
 function checkHierarchy(doc: DiagramTemplate, palette = {}, options = {}) {
   const deck = buildHierarchyDeck(doc, registry, palette, options);
   const { parts, slides } = checkPackage(deck.bytes);
@@ -638,9 +980,13 @@ function checkHierarchy(doc: DiagramTemplate, palette = {}, options = {}) {
       }
     }
     const drawnLinks = slide.view.links.filter((l) => l.points.length >= 2);
-    expect(xml.getElementsByTagNameNS(NS_P, "cxnSp").length).toBe(drawnLinks.length);
     for (const link of drawnLinks) {
       const [cxn] = shapeById(xml, slide.linkShapes.get(link.id)!);
+      // A curve no connector draws, as on the diagram's own slides.
+      if (link.curve && cxn?.localName === "sp") {
+        expect(cxn.getElementsByTagNameNS(NS_A, "custGeom").length, link.id).toBe(1);
+        continue;
+      }
       expect(cxn?.localName).toBe("cxnSp");
       expect(cxn!.getElementsByTagNameNS(NS_A, "stCxn")[0]?.getAttribute("id"), link.id).toBe(String(slide.cellShapes.get(link.from)));
       expect(cxn!.getElementsByTagNameNS(NS_A, "endCxn")[0]?.getAttribute("id"), link.id).toBe(String(slide.cellShapes.get(link.to)));
@@ -818,6 +1164,35 @@ describe("the sequence deck", () => {
     // The title slide: its title and what it holds.
     expect(shapeNamed(slides[0]!, "Title")!.textContent).toBe(seq.meta!.title);
     expect(shapeNamed(slides[0]!, "Facts")!.textContent).toContain(`${seq.messages.length} messages`);
+  });
+
+  it("draws who is made and ended on the way, and what is told elsewhere", () => {
+    const t = validateSequence(read("methods/uml-sequence.json"));
+    const deck = buildSequenceDeck(t, {}, { titleSlide: false });
+    const slide = checkPackage(deck.bytes).slides[0]!;
+    const top = (el: Element) => Number(el.getElementsByTagNameNS(NS_A, "off")[0]!.getAttribute("y"));
+    const box = (id: string) => top(shapeById(slide, deck.participantShapes.get(id)!)[0]!);
+    expect(box("worker")).toBeGreaterThan(box("api"));
+    expect(box("file")).toBeGreaterThan(box("worker"));
+    expect(shapeNamed(slide, "Resize worker: ends")).toBeTruthy();
+    expect(shapeNamed(slide, "Upload API: ends")).toBeFalsy();
+    // One box over the lifelines, holding the other sequence's name, and no arrow.
+    expect(shapeNamed(slide, "Reference: Sign in")!.textContent).toContain("Sign in");
+    expect(deck.messageShapes.has("sign-in")).toBe(false);
+    // Words in three lines are still one label.
+    const making = shapeNamed(slide, "Message: start one for this picture")!;
+    expect([...making.getElementsByTagNameNS(NS_P, "txBody")].map((b) => b.textContent!.replace(/\s+/g, "")).filter(Boolean)).toEqual(["2.startoneforthispicture"]);
+    // The last of them stands as far over its arrow as one line does: PowerPoint sets lines further apart than the picture.
+    const large = checkPackage(buildSequenceDeck(t, {}, { titleSlide: false, mode: "marketing" }).bytes).slides[0]!;
+    const overArrow = (label: string, lines: number) => {
+      const message = shapeNamed(large, `Message: ${label}`)!;
+      const y = (tag: string) => Number(message.getElementsByTagNameNS(NS_P, tag)[0]!.getElementsByTagNameNS(NS_A, "off")[0]!.getAttribute("y"));
+      const pitch = (Number(message.getElementsByTagNameNS(NS_A, "rPr")[0]!.getAttribute("sz")) / 100) * 12700 * 1.22;
+      return y("cxnSp") - (y("sp") + lines * pitch);
+    };
+    const one = overArrow("read it", 1);
+    expect(one).toBeGreaterThan(0);
+    for (const [label, lines] of [["start one for this picture", 3], ["save the upload", 2]] as const) expect(Math.abs(overArrow(label, lines) - one), label).toBeLessThan(500);
   });
 
   it("ends each arrow where the picture's head points: a found message from its dot, a lost one into its dot, a call to itself back to its lifeline", () => {

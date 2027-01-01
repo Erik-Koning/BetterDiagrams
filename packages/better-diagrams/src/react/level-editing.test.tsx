@@ -361,6 +361,34 @@ describe("the ways to see a boundary map", () => {
     expect(latest().meta?.views).toBeUndefined();
   });
 
+  it("folds the rest of a crowded side, and opens it when it is pressed or something in it is wanted", async () => {
+    const feeds = Array.from({ length: 30 }, (_, i) => node(`f${i}`, "service", `Feed ${i}`, 0, 0, { parentId: "orders", outside: "left" }));
+    const doc = validateTemplate({ ...DOC, settings: { ...DOC.settings, boundaryView: "focus" }, nodes: [...DOC.nodes, ...feeds], edges: [...DOC.edges, ...feeds.map((f, i) => ({ id: `fe${i}`, source: f.id, target: "cart", label: "" }))] });
+    const { into, side, container, shown, onChange, latest } = open({ defaultValue: doc });
+    await into("orders");
+    const rest = () => container.querySelector<HTMLButtonElement>(".as-brief--more")!;
+    await waitFor(() => expect(rest()?.textContent).toContain("and 8 more"));
+    expect(shown("f29")).toBeNull();
+    fireEvent.click(rest());
+    await waitFor(() => expect(shown("f29")).toBeTruthy());
+    expect(rest().textContent).toBe("show fewer");
+    fireEvent.click(rest());
+    await waitFor(() => expect(shown("f29")).toBeNull());
+    expect(onChange).not.toHaveBeenCalled();
+    // ⌘A takes nothing that can't be seen.
+    fireEvent.keyDown(window, { key: "a", metaKey: true });
+    fireEvent.keyDown(window, { key: "Delete" });
+    await waitFor(() => expect(latest()?.nodes.some((n) => n.id === "f0")).toBe(false));
+    // Seven of the thirty; the eighth of the rest is a neighbour from the level above.
+    expect(latest().nodes.filter((n) => n.outside)).toHaveLength(7);
+    fireEvent.keyDown(window, { key: "z", metaKey: true });
+    await waitFor(() => expect(latest().nodes.filter((n) => n.outside)).toHaveLength(30));
+    await waitFor(() => expect(rest()?.textContent).toContain("and 8 more"));
+    await side("Add a source", "New source");
+    await waitFor(() => expect(shown(latest().nodes.at(-1)!.id)).toBeTruthy());
+    expect(rest().textContent).toBe("show fewer");
+  });
+
   it("never selects a side's card or its arrow", async () => {
     const { into, container, shown } = open({ defaultValue: validateTemplate({ ...DOC, settings: { ...DOC.settings, boundaryView: "summary" } }) });
     await into("orders");
@@ -573,6 +601,23 @@ describe("a level and the one above it", () => {
     fireEvent.click(screen.getByRole("button", { name: "Undo" }));
     await waitFor(() => expect(shown("ghost:crm")).toBeNull());
     expect(latest().settings).toBeUndefined();
+  });
+
+  it("offers a reader the sheet of the maps they see, by their own say on what those start from", async () => {
+    const flat = validateTemplate({ version: 1, settings: { inferBoundary: true }, nodes: [{ id: "a", label: "A", kind: "service", x: 0, y: 0, w: 170, h: 76 }, { id: "b", label: "B", kind: "service", x: 400, y: 0, w: 170, h: 76 }], edges: [{ id: "ab", source: "a", target: "b", label: "asks", style: "solid", color: "slate" }] });
+    open({ defaultValue: flat, readOnly: true });
+    const files = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:sheet");
+    const exportSheet = () => {
+      fireEvent.click(screen.getByRole("button", { name: "Export" }));
+      fireEvent.click(screen.getByRole("menuitem", { name: /^Boundary maps/ }));
+    };
+    exportSheet();
+    await waitFor(() => expect(files).toHaveBeenCalledTimes(1));
+    fireEvent.click(await viewMenu());
+    exportSheet();
+    expect(await screen.findByText(/no boundary maps, so there is nothing to export/)).toBeTruthy();
+    expect(files).toHaveBeenCalledTimes(1);
+    files.mockRestore();
   });
 
   it("brings in one of those left out, by name, or all", async () => {

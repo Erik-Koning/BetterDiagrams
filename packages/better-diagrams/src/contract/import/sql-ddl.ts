@@ -26,7 +26,7 @@
  *
  * Zero dependencies, like every contract module.
  */
-import { buildTableModel, type ColumnSpec, type ForeignKeySpec, type SchemaImport, type SchemaImportWarning, type TableModelOptions, type TableSpec } from "./table-model";
+import { buildTableModel, type ColumnSpec, type EnumSpec, type ForeignKeySpec, type SchemaImport, type SchemaImportWarning, type TableModelOptions, type TableSpec } from "./table-model";
 
 interface Token {
   /** word: a bare word or number; ident: a quoted identifier; string: a literal; punct: one character. */
@@ -35,13 +35,15 @@ interface Token {
   line: number;
 }
 
-/** Split SQL into tokens, dropping comments and whitespace. */
+/** Split SQL into tokens, dropping comments, whitespace and the rows of a `COPY … FROM stdin`. */
 function tokenize(sql: string): Token[] {
   const out: Token[] = [];
   // A byte-order mark is not part of the first statement.
   let i = sql.charCodeAt(0) === 0xfeff ? 1 : 0;
   let line = 1;
   const n = sql.length;
+  /** Where in `out` the statement being read begins. */
+  let statement = 0;
   const push = (kind: Token["kind"], text: string, at: number) => out.push({ kind, text, line: at });
   while (i < n) {
     const c = sql[i]!;
@@ -152,6 +154,17 @@ function tokenize(sql: string): Token[] {
     }
     push("punct", c, at);
     i++;
+    if (c !== ";") continue;
+    const copied = out[statement]?.kind === "word" && /^copy$/i.test(out[statement]!.text) && out.slice(statement).some((t) => t.kind === "word" && /^stdin$/i.test(t.text));
+    statement = out.length;
+    if (!copied) continue;
+    // A full pg_dump has each table's rows here, as they are, up to a line of `\.`: an apostrophe in them opens no string.
+    const end = /\n\\\.(?=\r?\n|\r?$)/g;
+    end.lastIndex = i;
+    const stop = end.exec(sql);
+    if (!stop) continue;
+    for (let k = i; k < end.lastIndex; k++) if (sql[k] === "\n") line++;
+    i = end.lastIndex;
   }
   return out;
 }
@@ -206,7 +219,7 @@ function statements(tokens: Token[]): Token[][] {
  */
 function withoutDelimiterBlocks(sql: string): { text: string; skipped: Record<string, number> } {
   const skipped: Record<string, number> = {};
-  if (!/^\s*DELIMITER\s/im.test(sql)) return { text: sql, skipped };
+  if (!/^[ \t]*DELIMITER\s/im.test(sql)) return { text: sql, skipped };
   const out: string[] = [];
   let delimiter = ";";
   let block: string[] = [];
@@ -569,6 +582,8 @@ function lookup(tables: Map<string, Building>, parts: string[]): Building | unde
 
 export interface ParsedDdl {
   tables: TableSpec[];
+  /** `CREATE TYPE … AS ENUM`. */
+  enums: EnumSpec[];
   warnings: SchemaImportWarning[];
   /** Statements read past, by kind ("SET", "CREATE SEQUENCE", "GRANT"…). */
   skipped: Record<string, number>;
@@ -578,6 +593,7 @@ export interface ParsedDdl {
 export function parseSqlDdl(sql: string): ParsedDdl {
   const tables = new Map<string, Building>();
   const order: Building[] = [];
+  const enums: EnumSpec[] = [];
   const warnings: SchemaImportWarning[] = [];
   const skipped: Record<string, number> = {};
   const skip = (kind: string) => (skipped[kind] = (skipped[kind] ?? 0) + 1);
@@ -686,6 +702,18 @@ export function parseSqlDdl(sql: string): ParsedDdl {
           views++;
           continue;
         }
+        // A list of allowed values is a box of its own, joined to the columns that hold one.
+        if (isWord(r.peek(), "TYPE")) {
+          const at = r.i;
+          r.next();
+          const parts = r.name();
+          if (parts && r.take("AS", "ENUM")) {
+            const values = (r.group() ?? []).filter((t) => t.kind === "string").map((t) => ({ name: t.text }));
+            enums.push({ name: parts.at(-1)!, ...(parts.length > 1 ? { schema: parts.at(-2)! } : {}), values });
+            continue;
+          }
+          r.i = at;
+        }
         const what = r.peek();
         skip(`CREATE ${what && what.kind === "word" ? what.text.toUpperCase() : "…"}`);
         continue;
@@ -763,6 +791,9 @@ export function parseSqlDdl(sql: string): ParsedDdl {
           const table = lookup(tables, parts.slice(0, -1));
           const col = table?.columns.find((c) => c.name.toLowerCase() === parts.at(-1)!.toLowerCase());
           if (col) col.description = text.text;
+        } else if (what === "TYPE") {
+          const list = enums.find((e) => e.name.toLowerCase() === parts.at(-1)!.toLowerCase());
+          if (list) list.description = text.text;
         } else skip("COMMENT");
         continue;
       }
@@ -839,27 +870,18 @@ export function parseSqlDdl(sql: string): ParsedDdl {
   if (views) warnings.push({ message: `${views} view${views === 1 ? "" : "s"} skipped — a view has no columns of its own in the script` });
   return {
     tables: order.map(({ uniques, foreignKeys, ...t }) => ({ ...t, ...(uniques.length ? { uniques } : {}), ...(foreignKeys.length ? { foreignKeys } : {}) })),
+    enums,
     warnings,
     skipped,
   };
 }
 
-/** Whether text reads as a DDL script: it creates or alters a table somewhere. */
-export function looksLikeSqlDdl(text: string): boolean {
-  const head = text.trimStart();
-  if (head.startsWith("{") || head.startsWith("[")) return false;
-  // A table name followed by its column list, or a key added to a table —
-  // not prose that happens to say "create a table for users".
-  return (
-    /\bCREATE\s+(?:OR\s+REPLACE\s+)?(?:[A-Za-z_]+\s+){0,3}TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?[^\s(]+\s*\(/i.test(text) ||
-    /\bALTER\s+TABLE\s+(?:ONLY\s+)?[^\s(]+\s+(?:WITH\s+\w+\s+)?ADD\b/i.test(text)
-  );
-}
+export { looksLikeSqlDdl } from "./format-of";
 
 /** A DDL script as an editable, unplaced document — see `parseSqlDdl` and `buildTableModel`. */
 export function importSqlDdl(sql: string, opts: TableModelOptions = {}): SchemaImport {
   const parsed = parseSqlDdl(sql);
-  const built = buildTableModel(parsed.tables, opts);
+  const built = buildTableModel(parsed.tables, { ...opts, enums: parsed.enums });
   const skippedCount = Object.values(parsed.skipped).reduce((a, b) => a + b, 0);
   return {
     template: built.template,

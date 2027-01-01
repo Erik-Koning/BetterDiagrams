@@ -1,0 +1,25 @@
+sequenceDiagram
+    participant A as Alice
+    participant J as John
+    participant Old
+    actor Cat as Customer
+    participant Q@{ "type": "queue" }
+    participant B@{ "type" : "boundary" }
+    participant C@{ "type" : "control" }
+    participant E@{ "type" : "entity" }
+    participant D@{ "type" : "database" }
+    participant L@{ "type" : "collections" }
+    participant API@{ "type": "boundary" } as Public API
+    actor DBU@{ "type": "database" } as User Database
+    participant Svc@{ "type": "control", "alias": "Auth Service" }
+    participant Ali@{ "type": "entity", "alias": "Internal" } as External Name
+    participant Line as Alice<br/>Johnson
+    A->>J: Hello John,<br/>how are you?
+    J->>A: Great!
+    Old->>Cat: hi
+    Cat->>API: Request
+    API->>Svc: Authenticate
+    Svc->>DBU: Query user
+    DBU-->>Svc: User data
+    Svc-->>API: Token
+    Note over A,J: A note<br/>over two lines

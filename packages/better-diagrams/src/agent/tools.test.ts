@@ -24,7 +24,8 @@ afterEach(() => rmSync(base, { recursive: true, force: true }));
 function session() {
   const tools = folderTools({ root, home, documents: DOCUMENTS });
   return async (name: string, args: Record<string, unknown> = {}): Promise<string> => {
-    const said = await tools.find((tool) => tool.name === name)!.run(args);
+    const answer = await tools.find((tool) => tool.name === name)!.run(args);
+    const said = Array.isArray(answer) ? answer : answer.content;
     return said.map((part) => (part.type === "text" ? part.text : `[${part.mimeType}]`)).join("\n");
   };
 }
@@ -94,6 +95,16 @@ describe("write_better_diagram", () => {
     expect(said).toContain("Wrote docs/new/shop.json, a new file.");
     expect(said).toContain("Next: arrange it.");
     expect(on("docs/new/shop.json").nodes).toHaveLength(2);
+  });
+
+  it("puts no new file where programs keep their settings, and goes on with a diagram that is in such a place", async () => {
+    const call = session();
+    for (const file of [".claude/settings.json", ".mcp.json", "docs/.vscode/tasks.json"]) {
+      await expect(call("write_better_diagram", { file, diagram: { ...shop(), hooks: {} } })).rejects.toThrow("hidden");
+    }
+    mkdirSync(join(root, ".github"));
+    put(".github/shop.json", placed());
+    expect(await call("read_better_diagram", { file: ".github/shop.json" })).toContain("api");
   });
 
   it("writes over a diagram only as it was last read", async () => {
@@ -183,6 +194,27 @@ describe("arrange_better_diagram", () => {
     expect(await call("arrange_better_diagram", { file: "a.json", rows: "web api" })).toContain("confirmed: true");
   });
 
+  it("untangles the rows when asked, keeps the order of a row marked for it, and says so without rows", async () => {
+    const names = ["a", "b", "c", "d"];
+    const node = (id: string) => ({ id, kind: "service", label: id });
+    const crossed = { version: 1, meta: { title: "Pairs" }, nodes: [...names, ...names.map((n) => `${n}2`)].map(node), edges: names.map((n) => ({ id: `e${n}`, source: n, target: `${n}2` })) };
+    const call = session();
+    const order = () => { const at = spots("p.json"); return names.map((n) => `${n}2`).sort((x, y) => at[x]![0] - at[y]![0]).join(" "); };
+    const rows = "a b c d\nd2 c2 b2 a2";
+    put("p.json", crossed);
+    await call("arrange_better_diagram", { file: "p.json", rows });
+    expect(order()).toBe("d2 c2 b2 a2");
+    put("p.json", crossed);
+    expect(await call("arrange_better_diagram", { file: "p.json", rows, untangle: true, confirmed: true })).toContain("the order that crosses fewest lines");
+    const at = spots("p.json");
+    // Each stands under its own, in whatever order that leaves them.
+    for (const n of names) expect(Math.abs(at[n]![0] - at[`${n}2`]![0])).toBeLessThan(60);
+    put("p.json", crossed);
+    await call("arrange_better_diagram", { file: "p.json", rows: "> a b c d\n> d2 c2 b2 a2", untangle: true, confirmed: true });
+    expect(order()).toBe("d2 c2 b2 a2");
+    expect(await call("arrange_better_diagram", { file: "p.json", untangle: true, confirmed: true })).toContain("rows");
+  });
+
   it("compares arrangements without choosing one, and says what to ask for to get each", async () => {
     put("a.json", placed());
     const was = readFileSync(join(root, "a.json"), "utf8");
@@ -230,7 +262,7 @@ describe("the rest", () => {
     const call = session();
     expect(await call("get_better_diagrams_schema")).toContain("vault");
     expect(await call("get_better_diagrams_schema", { file: "seq.json" })).toContain("participants");
-    await expect(call("get_better_diagrams_schema", { methods: ["nope"] })).rejects.toThrow("methods is one of idef0");
+    await expect(call("get_better_diagrams_schema", { methods: ["nope"] })).rejects.toThrow("methods is one of bpmn");
   });
 
   it("takes turns, so two changes at once both land", async () => {
@@ -238,5 +270,61 @@ describe("the rest", () => {
     const call = session();
     await Promise.all(["One", "Two", "Three"].map((label) => call("build_better_diagram", { file: "a.json", ops: [{ op: "add_below", id: "api", label }] })));
     expect(on("a.json").nodes.map((n: any) => n.label)).toEqual(["WEB", "API", "One", "Two", "Three"]);
+  });
+
+  it("reads what is left out as null as left out", async () => {
+    put("a.json", placed());
+    const call = session();
+    expect(await call("export_better_diagram", { file: "a.json", as: "mermaid", to: null, level: null })).toContain("flowchart");
+    expect(await call("import_better_diagram", { text: "- One\n  - Two", file: null, to: "list.json" })).toContain("Wrote list.json");
+  });
+});
+
+describe("a box its file gives no position", () => {
+  // Somewhere a person put things, and one box nobody has placed.
+  const waiting = () => ({ ...placed(), nodes: [...placed().nodes, box("late")] });
+
+  it("has none still after a change that wasn't about it", async () => {
+    const call = session();
+    put("a.json", waiting());
+    await call("import_better_diagram", { text: "name,incidents\nWEB,3\nLATE,4", into: "a.json" });
+    expect(on("a.json").nodes[2].data.incidents).toBe(4);
+    expect(on("a.json").nodes[2]).not.toHaveProperty("x");
+    await call("build_better_diagram", { file: "a.json", ops: [{ op: "connect", from: "api", to: "late" }] });
+    expect(on("a.json").edges).toHaveLength(2);
+    expect(on("a.json").nodes[2]).not.toHaveProperty("x");
+    expect(await call("validate_better_diagram", { file: "a.json" })).toContain("late");
+    await call("arrange_better_diagram", { file: "a.json", scope: "new" });
+    expect(on("a.json").nodes[2].x).toEqual(expect.any(Number));
+    expect(spots("a.json").web).toEqual([40, 500]);
+  });
+});
+
+describe("other formats", () => {
+  it("become a file each, whatever they are called", async () => {
+    const long = "How a customer's request travels through the gateway and the order service";
+    const page = (names: string[]) => names.map((name, i) => `## ${name}\n\n\`\`\`mermaid\nflowchart LR\n  a[Box ${i + 1}] --> b\n\`\`\`\n`).join("\n");
+    put("notes.md", page(["C", "C++", "???", "!!!", `${long} today`, `${long} after the change`]));
+    const said = await session()("import_better_diagram", { file: "notes.md" });
+    const files = [...said.matchAll(/Wrote (\S+\.json)/g)].map((m) => m[1]!);
+    expect(files.slice(0, 4)).toEqual(["notes-c.json", "notes-c-2.json", "notes-diagram.json", "notes-diagram-2.json"]);
+    expect(new Set(files).size).toBe(6);
+    expect(files.map((file) => on(file).nodes[0].label)).toEqual([1, 2, 3, 4, 5, 6].map((n) => `Box ${n}`));
+  });
+
+  it("are neither read from hidden files nor written to them, or to anything an export isn't", async () => {
+    const call = session();
+    put("a.json", placed());
+    put(".env.demo", "KEY=value\nOTHER=value");
+    mkdirSync(join(root, ".git/hooks"), { recursive: true });
+    await expect(call("import_better_diagram", { file: ".env.demo", to: "b.json" })).rejects.toThrow("hidden");
+    await expect(call("export_better_diagram", { file: "a.json", as: "mermaid", to: ".git/hooks/a.mmd" })).rejects.toThrow("hidden");
+    for (const to of ["build.sh", "Makefile", "deck.md", "deck.pptx"]) {
+      await expect(call("export_better_diagram", { file: "a.json", as: to === "deck.md" ? "pptx" : "mermaid", to })).rejects.toThrow("isn't a name for");
+      expect(existsSync(join(root, to))).toBe(false);
+    }
+    // One file by two names, where the disk takes no notice of case.
+    await expect(call("export_better_diagram", { file: "a.json", as: "mermaid", to: "A.JSON", replace: true })).rejects.toThrow("no format here is one");
+    expect(on("a.json").nodes).toHaveLength(2);
   });
 });

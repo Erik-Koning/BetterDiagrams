@@ -1,0 +1,888 @@
+{
+  "version": 1,
+  "nodes": [
+    {
+      "id": "bread-comes-out-dense",
+      "label": "Bread comes out dense",
+      "kind": "fish-cause",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": 0,
+      "y": 0,
+      "w": 266,
+      "h": 50,
+      "fontSize": 13
+    },
+    {
+      "id": "people",
+      "label": "People",
+      "kind": "fish-cause",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": -737,
+      "y": -205,
+      "w": 84,
+      "h": 36,
+      "fontSize": 13
+    },
+    {
+      "id": "new-baker-each-week",
+      "label": "New baker each week",
+      "kind": "fish-cause",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": -880,
+      "y": -133,
+      "w": 178,
+      "h": 28,
+      "fontSize": 13
+    },
+    {
+      "id": "steps-skipped-when-busy",
+      "label": "Steps skipped when busy",
+      "kind": "fish-cause",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": -884,
+      "y": -79,
+      "w": 204,
+      "h": 28,
+      "fontSize": 13
+    },
+    {
+      "id": "one-person-on-two-ovens",
+      "label": "One person on two ovens",
+      "kind": "fish-cause",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": -882,
+      "y": -45,
+      "w": 202,
+      "h": 28,
+      "fontSize": 13
+    },
+    {
+      "id": "method",
+      "label": "Method",
+      "kind": "fish-cause",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": -438,
+      "y": -205,
+      "w": 90,
+      "h": 36,
+      "fontSize": 13
+    },
+    {
+      "id": "dough-not-left-to-rise-long-enough",
+      "label": "Dough not left to rise long enough",
+      "kind": "fish-cause",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "wrap": true,
+      "x": -643,
+      "y": -153,
+      "w": 240,
+      "h": 54,
+      "fontSize": 13
+    },
+    {
+      "id": "no-timer-on-the-bench",
+      "label": "No timer on the bench",
+      "kind": "fish-cause",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": -580,
+      "y": -93,
+      "w": 182,
+      "h": 28,
+      "fontSize": 13
+    },
+    {
+      "id": "room-colder-in-winter",
+      "label": "Room colder in winter",
+      "kind": "fish-cause",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": -561,
+      "y": -59,
+      "w": 178,
+      "h": 28,
+      "fontSize": 13
+    },
+    {
+      "id": "too-much-flour-at-shaping",
+      "label": "Too much flour at shaping",
+      "kind": "fish-cause",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": -563,
+      "y": -25,
+      "w": 208,
+      "h": 28,
+      "fontSize": 13
+    },
+    {
+      "id": "equipment",
+      "label": "Equipment",
+      "kind": "fish-cause",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": -184,
+      "y": -205,
+      "w": 114,
+      "h": 36,
+      "fontSize": 13
+    },
+    {
+      "id": "oven-runs-cold",
+      "label": "Oven runs cold",
+      "kind": "fish-cause",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": -266,
+      "y": -133,
+      "w": 132,
+      "h": 28,
+      "fontSize": 13
+    },
+    {
+      "id": "door-seal-worn",
+      "label": "Door seal worn",
+      "kind": "fish-cause",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": -266,
+      "y": -99,
+      "w": 132,
+      "h": 28,
+      "fontSize": 13
+    },
+    {
+      "id": "mixer-too-fast",
+      "label": "Mixer too fast",
+      "kind": "fish-cause",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": -224,
+      "y": -45,
+      "w": 126,
+      "h": 28,
+      "fontSize": 13
+    },
+    {
+      "id": "materials",
+      "label": "Materials",
+      "kind": "fish-cause",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": -707,
+      "y": 125,
+      "w": 102,
+      "h": 36,
+      "fontSize": 13
+    },
+    {
+      "id": "yeast-past-its-date",
+      "label": "Yeast past its date",
+      "kind": "fish-cause",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": -815,
+      "y": 41,
+      "w": 160,
+      "h": 28,
+      "fontSize": 13
+    },
+    {
+      "id": "flour-changed-supplier",
+      "label": "Flour changed supplier",
+      "kind": "fish-cause",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": -855,
+      "y": 75,
+      "w": 186,
+      "h": 28,
+      "fontSize": 13
+    },
+    {
+      "id": "measurement",
+      "label": "Measurement",
+      "kind": "fish-cause",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": -422,
+      "y": 125,
+      "w": 136,
+      "h": 36,
+      "fontSize": 13
+    },
+    {
+      "id": "water-weighed-by-eye",
+      "label": "Water weighed by eye",
+      "kind": "fish-cause",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": -535,
+      "y": 41,
+      "w": 182,
+      "h": 28,
+      "fontSize": 13
+    },
+    {
+      "id": "no-record-of-oven-heat",
+      "label": "No record of oven heat",
+      "kind": "fish-cause",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": -553,
+      "y": 75,
+      "w": 186,
+      "h": 28,
+      "fontSize": 13
+    },
+    {
+      "id": "surroundings",
+      "label": "Surroundings",
+      "kind": "fish-cause",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": -156,
+      "y": 125,
+      "w": 136,
+      "h": 36,
+      "fontSize": 13
+    },
+    {
+      "id": "draught-by-the-back-door",
+      "label": "Draught by the back door",
+      "kind": "fish-cause",
+      "icon": "none",
+      "description": "",
+      "parentId": null,
+      "zoneId": null,
+      "x": -298,
+      "y": 58,
+      "w": 204,
+      "h": 28,
+      "fontSize": 13
+    }
+  ],
+  "edges": [
+    {
+      "id": "e-bread-comes-out-dense-people",
+      "source": "bread-comes-out-dense",
+      "target": "people",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "relation": "fish-bone",
+      "direction": "none",
+      "routing": "straight",
+      "start": {
+        "side": "left",
+        "auto": true
+      },
+      "end": {
+        "side": "bottom",
+        "auto": true
+      },
+      "points": [
+        [
+          -614,
+          25
+        ]
+      ]
+    },
+    {
+      "id": "e-people-new-baker-each-week",
+      "source": "people",
+      "target": "new-baker-each-week",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "relation": "fish-bone",
+      "direction": "none",
+      "routing": "straight",
+      "start": {
+        "side": "bottom",
+        "auto": true
+      },
+      "end": {
+        "side": "right",
+        "auto": true
+      },
+      "points": [
+        [
+          -674,
+          -119
+        ]
+      ]
+    },
+    {
+      "id": "e-people-steps-skipped-when-busy",
+      "source": "people",
+      "target": "steps-skipped-when-busy",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "relation": "fish-bone",
+      "direction": "none",
+      "routing": "straight",
+      "start": {
+        "side": "bottom",
+        "auto": true
+      },
+      "end": {
+        "side": "right",
+        "auto": true
+      },
+      "points": [
+        [
+          -652,
+          -65
+        ]
+      ]
+    },
+    {
+      "id": "e-steps-skipped-when-busy-one-person-on-two-oven",
+      "source": "steps-skipped-when-busy",
+      "target": "one-person-on-two-ovens",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "relation": "fish-bone",
+      "direction": "none",
+      "routing": "straight",
+      "start": {
+        "side": "right",
+        "auto": true
+      },
+      "end": {
+        "side": "right",
+        "auto": true
+      },
+      "points": [
+        [
+          -666,
+          -65
+        ],
+        [
+          -652,
+          -31
+        ]
+      ]
+    },
+    {
+      "id": "e-bread-comes-out-dense-method",
+      "source": "bread-comes-out-dense",
+      "target": "method",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "relation": "fish-bone",
+      "direction": "none",
+      "routing": "straight",
+      "start": {
+        "side": "left",
+        "auto": true
+      },
+      "end": {
+        "side": "bottom",
+        "auto": true
+      },
+      "points": [
+        [
+          -312,
+          25
+        ]
+      ]
+    },
+    {
+      "id": "e-method-dough-not-left-to-rise-long-enough",
+      "source": "method",
+      "target": "dough-not-left-to-rise-long-enough",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "relation": "fish-bone",
+      "direction": "none",
+      "routing": "straight",
+      "start": {
+        "side": "bottom",
+        "auto": true
+      },
+      "end": {
+        "side": "right",
+        "auto": true
+      },
+      "points": [
+        [
+          -375,
+          -126
+        ]
+      ]
+    },
+    {
+      "id": "e-dough-not-left-to-rise-long-enough-no-timer-on",
+      "source": "dough-not-left-to-rise-long-enough",
+      "target": "no-timer-on-the-bench",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "relation": "fish-bone",
+      "direction": "none",
+      "routing": "straight",
+      "start": {
+        "side": "right",
+        "auto": true
+      },
+      "end": {
+        "side": "right",
+        "auto": true
+      },
+      "points": [
+        [
+          -389,
+          -126
+        ],
+        [
+          -370,
+          -79
+        ]
+      ]
+    },
+    {
+      "id": "e-dough-not-left-to-rise-long-enough-room-colder",
+      "source": "dough-not-left-to-rise-long-enough",
+      "target": "room-colder-in-winter",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "relation": "fish-bone",
+      "direction": "none",
+      "routing": "straight",
+      "start": {
+        "side": "right",
+        "auto": true
+      },
+      "end": {
+        "side": "right",
+        "auto": true
+      },
+      "points": [
+        [
+          -389,
+          -126
+        ],
+        [
+          -355,
+          -45
+        ]
+      ]
+    },
+    {
+      "id": "e-method-too-much-flour-at-shaping",
+      "source": "method",
+      "target": "too-much-flour-at-shaping",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "relation": "fish-bone",
+      "direction": "none",
+      "routing": "straight",
+      "start": {
+        "side": "bottom",
+        "auto": true
+      },
+      "end": {
+        "side": "right",
+        "auto": true
+      },
+      "points": [
+        [
+          -327,
+          -11
+        ]
+      ]
+    },
+    {
+      "id": "e-bread-comes-out-dense-equipment",
+      "source": "bread-comes-out-dense",
+      "target": "equipment",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "relation": "fish-bone",
+      "direction": "none",
+      "routing": "straight",
+      "start": {
+        "side": "left",
+        "auto": true
+      },
+      "end": {
+        "side": "bottom",
+        "auto": true
+      },
+      "points": [
+        [
+          -46,
+          25
+        ]
+      ]
+    },
+    {
+      "id": "e-equipment-oven-runs-cold",
+      "source": "equipment",
+      "target": "oven-runs-cold",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "relation": "fish-bone",
+      "direction": "none",
+      "routing": "straight",
+      "start": {
+        "side": "bottom",
+        "auto": true
+      },
+      "end": {
+        "side": "right",
+        "auto": true
+      },
+      "points": [
+        [
+          -106,
+          -119
+        ]
+      ]
+    },
+    {
+      "id": "e-oven-runs-cold-door-seal-worn",
+      "source": "oven-runs-cold",
+      "target": "door-seal-worn",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "relation": "fish-bone",
+      "direction": "none",
+      "routing": "straight",
+      "start": {
+        "side": "right",
+        "auto": true
+      },
+      "end": {
+        "side": "right",
+        "auto": true
+      },
+      "points": [
+        [
+          -120,
+          -119
+        ],
+        [
+          -106,
+          -85
+        ]
+      ]
+    },
+    {
+      "id": "e-equipment-mixer-too-fast",
+      "source": "equipment",
+      "target": "mixer-too-fast",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "relation": "fish-bone",
+      "direction": "none",
+      "routing": "straight",
+      "start": {
+        "side": "bottom",
+        "auto": true
+      },
+      "end": {
+        "side": "right",
+        "auto": true
+      },
+      "points": [
+        [
+          -70,
+          -31
+        ]
+      ]
+    },
+    {
+      "id": "e-bread-comes-out-dense-materials",
+      "source": "bread-comes-out-dense",
+      "target": "materials",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "relation": "fish-bone",
+      "direction": "none",
+      "routing": "straight",
+      "start": {
+        "side": "left",
+        "auto": true
+      },
+      "end": {
+        "side": "top",
+        "auto": true
+      },
+      "points": [
+        [
+          -614,
+          25
+        ]
+      ]
+    },
+    {
+      "id": "e-materials-yeast-past-its-date",
+      "source": "materials",
+      "target": "yeast-past-its-date",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "relation": "fish-bone",
+      "direction": "none",
+      "routing": "straight",
+      "start": {
+        "side": "top",
+        "auto": true
+      },
+      "end": {
+        "side": "right",
+        "auto": true
+      },
+      "points": [
+        [
+          -627,
+          55
+        ]
+      ]
+    },
+    {
+      "id": "e-materials-flour-changed-supplier",
+      "source": "materials",
+      "target": "flour-changed-supplier",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "relation": "fish-bone",
+      "direction": "none",
+      "routing": "straight",
+      "start": {
+        "side": "top",
+        "auto": true
+      },
+      "end": {
+        "side": "right",
+        "auto": true
+      },
+      "points": [
+        [
+          -641,
+          89
+        ]
+      ]
+    },
+    {
+      "id": "e-bread-comes-out-dense-measurement",
+      "source": "bread-comes-out-dense",
+      "target": "measurement",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "relation": "fish-bone",
+      "direction": "none",
+      "routing": "straight",
+      "start": {
+        "side": "left",
+        "auto": true
+      },
+      "end": {
+        "side": "top",
+        "auto": true
+      },
+      "points": [
+        [
+          -312,
+          25
+        ]
+      ]
+    },
+    {
+      "id": "e-measurement-water-weighed-by-eye",
+      "source": "measurement",
+      "target": "water-weighed-by-eye",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "relation": "fish-bone",
+      "direction": "none",
+      "routing": "straight",
+      "start": {
+        "side": "top",
+        "auto": true
+      },
+      "end": {
+        "side": "right",
+        "auto": true
+      },
+      "points": [
+        [
+          -325,
+          55
+        ]
+      ]
+    },
+    {
+      "id": "e-measurement-no-record-of-oven-heat",
+      "source": "measurement",
+      "target": "no-record-of-oven-heat",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "relation": "fish-bone",
+      "direction": "none",
+      "routing": "straight",
+      "start": {
+        "side": "top",
+        "auto": true
+      },
+      "end": {
+        "side": "right",
+        "auto": true
+      },
+      "points": [
+        [
+          -339,
+          89
+        ]
+      ]
+    },
+    {
+      "id": "e-bread-comes-out-dense-surroundings",
+      "source": "bread-comes-out-dense",
+      "target": "surroundings",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "relation": "fish-bone",
+      "direction": "none",
+      "routing": "straight",
+      "start": {
+        "side": "left",
+        "auto": true
+      },
+      "end": {
+        "side": "top",
+        "auto": true
+      },
+      "points": [
+        [
+          -46,
+          25
+        ]
+      ]
+    },
+    {
+      "id": "e-surroundings-draught-by-the-back-door",
+      "source": "surroundings",
+      "target": "draught-by-the-back-door",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "relation": "fish-bone",
+      "direction": "none",
+      "routing": "straight",
+      "start": {
+        "side": "top",
+        "auto": true
+      },
+      "end": {
+        "side": "right",
+        "auto": true
+      },
+      "points": [
+        [
+          -66,
+          72
+        ]
+      ]
+    },
+    {
+      "id": "e-too-much-flour",
+      "source": "water-weighed-by-eye",
+      "target": "too-much-flour-at-shaping",
+      "label": "",
+      "labelT": 0.5,
+      "style": "dashed",
+      "color": "slate",
+      "relation": "fish-link"
+    }
+  ]
+}

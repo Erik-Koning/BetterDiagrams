@@ -108,7 +108,7 @@ export function HostTools(props: HostToolsProps) {
           : null}
 
         <div className="as-menu__caption">View</div>
-        {theme("auto", `Follow VS Code (${vsCodeMode})`, "Light or dark, as VS Code's colour theme is")}
+        {theme("auto", `Follow VS Code (${vsCodeMode})`, "VS Code's own colours: its panels, text, borders and accent. Pictures you export stay plain light or dark")}
         {theme("light", "Light", "Always light, whatever VS Code's theme")}
         {theme("dark", "Dark", "Always dark, whatever VS Code's theme")}
         {check(

@@ -31,7 +31,7 @@ describe("the MCP server's tools and the extension's", () => {
   });
 
   it("take the same arguments", () => {
-    for (const name of ["get_better_diagrams_schema", "update_better_diagram_state", "arrange_better_diagram", "build_better_diagram", "render_better_diagram", "compare_better_diagram_layouts"]) {
+    for (const name of ["get_better_diagrams_schema", "update_better_diagram_state", "arrange_better_diagram", "build_better_diagram", "render_better_diagram", "compare_better_diagram_layouts", "import_better_diagram", "export_better_diagram"]) {
       const [ours, theirs] = [shape(extension.get(name)), shape(mcp.get(name))];
       // VS Code asks the person itself; over MCP the agent asks, and says that it has.
       delete theirs.properties.confirmed;

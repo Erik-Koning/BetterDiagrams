@@ -162,6 +162,49 @@ test("an edit in the app saves back to the file, and never bounces back as a rel
   await expect(reloadToasts(page)).toHaveCount(0);
 });
 
+for (const answer of ["at once", "late"] as const) {
+  test(`what is done while a save is on its way is kept, not taken back by that save (answered ${answer})`, async ({ studio, page }) => {
+    const { file, path } = await openPlan(studio, SCRATCH);
+    const check = page.locator('.react-flow__node[data-id="design"]').getByRole("checkbox");
+    const done = () => (nodeOf(read(path), "design") as { done?: boolean }).done;
+    /** The next save reaches the file; its answer waits for what the test does meanwhile. */
+    const saving = async (meanwhile: () => Promise<void>) => {
+      let reached = () => {};
+      const written = new Promise<void>((ok) => (reached = ok));
+      let first = true;
+      await page.route(`**/scratch/${file}*`, async (route) => {
+        if (route.request().method() !== "PUT" || !first) return route.continue();
+        first = false;
+        const response = await route.fetch();
+        reached();
+        // Late, the watcher's word of the write comes before the answer to it.
+        await page.waitForTimeout(answer === "late" ? 1200 : 60);
+        await route.fulfill({ response });
+      });
+      await check.click();
+      await written;
+      await meanwhile();
+      await page.waitForTimeout(2600);
+      await page.unroute(`**/scratch/${file}*`);
+    };
+
+    await saving(() => page.getByRole("button", { name: "Undo", exact: true }).first().click());
+    await expect(page.locator('.react-flow__node[data-id="design"] .as-task__check--done')).toHaveCount(0);
+    // A busy machine's save takes longer than the waits above: it is the file that says when it is there.
+    await expect.poll(done).toBeFalsy();
+
+    const before = nodeOf(read(path), "ship") as { x: number };
+    await saving(async () => {
+      await page.locator('.react-flow__node[data-id="ship"]').click();
+      await page.keyboard.press("ArrowRight");
+    });
+    await expect.poll(() => (nodeOf(read(path), "ship") as { x: number }).x).toBeGreaterThan(before.x);
+    expect(done()).toBe(true);
+    // None of it was anybody else's.
+    await expect(reloadToasts(page)).toHaveCount(0);
+  });
+}
+
 test("a conflict inside the save debounce: the file on disk wins", async ({ studio, page }) => {
   const { path } = await openPlan(studio, SCRATCH);
   // Design waits on nothing, so its check takes the press (Ship's is blocked).

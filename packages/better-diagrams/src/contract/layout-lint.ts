@@ -33,6 +33,7 @@ import {
   fieldAnchors,
   GATE_BUBBLE_ROOM,
   hasOpenGate,
+  descriptionOverRows,
   KIND_SHAPES,
   LANE_KINDS,
   isGlyphKind,
@@ -54,11 +55,15 @@ import {
   type ViewEdge,
   type ViewNode,
 } from "./schema";
-import { alignedWords, endRoom, lineEndMarks, placeEndBadge, sideOfEnd, type EndMarks, type EndRoom } from "./line-ends";
+import { alignedWords, endRoom, endTextPlace, lineEndMarks, placeEndBadge, sideOfEnd, type EndMarks, type EndRoom } from "./line-ends";
 import { approxTextWidth, wrapText, wrappedLineCount } from "./text";
-import { laneBandRect, laneRuns } from "./shapes";
+import { laneBandRect, laneRuns, shapeInsets } from "./shapes";
 import type { DiagramZone } from "./zones";
-import { DEPENDENCY_RELATION } from "./tasks";
+import { DEPENDENCY_RELATION, lineNote, nameTagsReach } from "./tasks";
+import { captionRect, captionSides } from "./captions";
+import { frameKeyword } from "./open-frames";
+import { aimedOnChart, isChartKind } from "./charts";
+import { foldedTopics, isBranch, isTopicKind } from "./trees";
 import { cardParentIdsOf, frameResolver } from "./layout-frames";
 import type { LintFinding, LintIssue, LintRuleDef, LintSeverity } from "./lint";
 
@@ -86,6 +91,10 @@ export interface SceneLine {
   edge: DiagramEdge;
   source: SceneBox;
   target: SceneBox;
+  /** An end of it is inside a box that is shut here: the line is drawn to that box, and keeps no side or route of its own. */
+  lifted?: boolean;
+  /** It joins two places on a chart, middle to middle. */
+  aimed?: boolean;
   geo: EdgeGeometry;
   /** The drawn line, flattened. */
   samples: Pt[];
@@ -96,6 +105,8 @@ export interface SceneLine {
   marks: { start: EndMarks; end: EndMarks };
   /** Where the badges at its ends are drawn, when it has any. */
   badges?: Rect[];
+  /** Where the cardinalities and roles at its ends are set, when it has any. */
+  numbers?: Rect[];
 }
 
 export interface Scene {
@@ -104,6 +115,8 @@ export interface Scene {
   boxes: SceneBox[];
   zones: DiagramZone[];
   lines: SceneLine[];
+  /** The names that stand beside a mark (an event, a gateway), by the mark's id. */
+  captions: Array<Rect & { id: string }>;
   /** How the document draws cardinalities, which decides how wide a line's end is. */
   notation: Notation | undefined;
 }
@@ -131,19 +144,20 @@ export function edgeWordsRect(
   edge: Partial<DiagramEdge>,
   notation?: Notation,
 ): Rect | undefined {
-  if (!edge.label && !edge.tech && !edge.seq && !edge.date) return undefined;
+  const when = lineNote(edge);
+  if (!edge.label && !edge.tech && !edge.seq && !when) return undefined;
   if (edge.labelAlign && !geo.loop) {
     const marks = lineEndMarks(edge, notation)[edge.labelAlign];
-    return alignedWords(geo, edge.labelAlign, marks, edge, WORDS_FONT, "mono").rect;
+    return alignedWords(geo, edge.labelAlign, marks, { ...edge, date: when }, WORDS_FONT, "mono").rect;
   }
   if (geo.loop) {
     // A loop back to its own box: the words sit outside it, never wrapped to its width.
     const lines = edge.label ? wrapText(edge.label, WORDS_FONT, "mono", WORDS_SIDE_WRAP, WORDS_MAX_LINES) : [];
     const widest = lines.reduce((m, l) => Math.max(m, approxTextWidth(l, WORDS_FONT, "mono")), 0);
-    const subLines = (edge.tech ? 1 : 0) + (edge.date ? 1 : 0);
+    const subLines = (edge.tech ? 1 : 0) + (when ? 1 : 0);
     const sub = Math.max(
       edge.tech ? approxTextWidth(`[${edge.tech}]`, TECH_FONT, "mono") : 0,
-      edge.date ? approxTextWidth(String(edge.date), TECH_FONT, "mono") : 0,
+      when ? approxTextWidth(when, TECH_FONT, "mono") : 0,
     );
     const w = Math.max(widest, sub, edge.seq ? 16 : 0);
     const h = lines.length * WORDS_PITCH + subLines * WORDS_SUB_PITCH;
@@ -160,9 +174,9 @@ export function edgeWordsRect(
   const widest = lines.reduce((m, l) => Math.max(m, approxTextWidth(l, WORDS_FONT, "mono")), 0);
   const sub = Math.max(
     edge.tech ? approxTextWidth(`[${edge.tech}]`, TECH_FONT, "mono") : 0,
-    edge.date ? approxTextWidth(String(edge.date), TECH_FONT, "mono") : 0,
+    when ? approxTextWidth(when, TECH_FONT, "mono") : 0,
   );
-  const subLines = (edge.tech ? 1 : 0) + (edge.date ? 1 : 0);
+  const subLines = (edge.tech ? 1 : 0) + (when ? 1 : 0);
   const w = Math.max(widest, sub, edge.seq ? 16 : 0);
   if (beside) {
     const left = x + WORDS_SIDE_GAP + (edge.seq ? 10 : 0);
@@ -190,7 +204,11 @@ export function roomOfEnd(line: SceneLine, which: "start" | "end", side: EdgeAnc
 export function titleRect(frame: Rect & { node: DiagramNode }): Rect {
   // A lane's name runs the whole of one end of it, in a band of its own.
   if (LANE_KINDS.includes(frame.node.kind as string)) return laneBandRect(frame);
-  return titleRectOf(frame, frame.node.label, 72);
+  // Under the tab of an open package, on the front of an open node.
+  const shape = KIND_SHAPES[frame.node.kind as string];
+  const top = shape && Number.isFinite(frame.w) ? shapeInsets(shape, frame.w, frame.h).top : 0;
+  const keyword = frameKeyword(frame.node.kind as string);
+  return titleRectOf({ ...frame, y: frame.y + top }, keyword ? `${keyword} ${frame.node.label}` : frame.node.label, 72);
 }
 
 /** A zone's name chip: a swatch and the provider's name take the place of the buttons. */
@@ -225,8 +243,10 @@ export function buildScene(
     ),
   );
 
-  /** Hidden when a closed container sits between this box and its canvas. */
+  const folded = foldedTopics(template.nodes, template.edges);
+  /** Hidden when a closed container sits between this box and its canvas, or a topic it is under is folded. */
   const insideClosed = (n: DiagramNode): boolean => {
+    if (folded.has(n.id)) return true;
     let cursor = n.parentId ? byId.get(n.parentId) : undefined;
     const guard = new Set<string>([n.id]);
     while (cursor && !guard.has(cursor.id) && !cardParents.has(cursor.id)) {
@@ -286,7 +306,7 @@ export function buildScene(
       w: chip ? COLLAPSED_SIZE.w : n.w,
       h: chip ? COLLAPSED_SIZE.h : n.h,
       // An empty group still draws its frame: it is a region, not a box in the way.
-      frame: containers.has(n.kind as string) && !chip && (hasKids || n.kind === "group" || n.kind === "lane"),
+      frame: containers.has(n.kind as string) && !chip && (hasKids || CONTAINER_KINDS.includes(n.kind as string)),
       ancestors,
     };
     boxes.push(box);
@@ -306,7 +326,7 @@ export function buildScene(
     return undefined;
   };
 
-  const drawn: Array<{ edge: DiagramEdge; source: SceneBox; target: SceneBox }> = [];
+  const drawn: Array<{ edge: DiagramEdge; source: SceneBox; target: SceneBox; lifted: boolean }> = [];
   const seenPairs = new Set<string>();
   const levelOnly = levelOnlyEdges(template);
   for (const given of template.edges) {
@@ -318,13 +338,16 @@ export function buildScene(
     const s = anchor(edge.source);
     const t = anchor(edge.target);
     if (!s || !t) continue;
-    if (s.id !== edge.source || t.id !== edge.target) {
+    const lifted = s.id !== edge.source || t.id !== edge.target;
+    if (lifted) {
       // A folded end: every line into a chip draws as one.
       const key = `${s.id}\u0000${t.id}`;
       if (s.id === t.id || seenPairs.has(key)) continue;
       seenPairs.add(key);
     }
-    drawn.push({ edge, source: s, target: t });
+    // Sides, rows and a route describe the boxes the line is really between, as `rollUpLines`'s callers have it.
+    const own: DiagramEdge = lifted ? { ...edge, start: undefined, end: undefined, startField: undefined, endField: undefined, points: undefined } : edge;
+    drawn.push({ edge: own, source: s, target: t, lifted });
   }
 
   const asBox = (b: SceneBox): Box => ({ x: b.x, y: b.y, width: b.w, height: b.h });
@@ -333,29 +356,32 @@ export function buildScene(
     drawn.map(({ edge, source, target }) => ({ ...edge, source: source.id, target: target.id })),
     (id) => {
       const b = boxById.get(id);
-      return b && { fields: b.node.fields, description: b.node.description, box: asBox(b) };
+      return b && { fields: b.node.fields, description: descriptionOverRows(b.node), box: asBox(b), tags: nameTagsReach(b.node) };
     },
     notation,
     drawnFrames(boxes.map((b) => b.node), (id) => {
       const b = boxById.get(id);
       return b && asBox(b);
     }),
+    template.settings?.layout?.ends,
   );
   const routing = resolveRouting(template.meta?.routing);
   const anchorNode = (b: SceneBox) => ({
     fields: b.node.fields,
-    description: b.node.description,
+    description: descriptionOverRows(b.node),
     h: b.h,
     centerX: b.x + b.w / 2,
   });
 
-  const lines: SceneLine[] = drawn.map(({ edge, source, target }) => {
+  const lines: SceneLine[] = drawn.map(({ edge, source, target, lifted }) => {
     const labelT = edge.labelT ?? 0.5;
+    const aimed = (edge.routing ?? routing) === "straight" && !edge.points?.length && aimedOnChart(edge, source.node, target.node);
     const geo = edgeGeometryFor(edge.routing ?? routing, asBox(source), asBox(target), labelT, {
       ...withEndSlots(fieldAnchors(edge, anchorNode(source), anchorNode(target)), slots.get(edge.id)),
       points: edge.points,
       startShape: KIND_SHAPES[source.node.kind as string],
       endShape: KIND_SHAPES[target.node.kind as string],
+      aimed,
     });
     // What runs straight out of a group behind what is in it is meant to: the
     // line that is judged starts where it comes out.
@@ -366,15 +392,19 @@ export function buildScene(
       sampleGeometry(geo, Number.isFinite(estimate) ? Math.min(64, Math.max(10, Math.ceil(estimate / 14))) : 10, ...seen),
       edge.points,
     );
+    const marks = lineEndMarks(edge, notation);
     return {
       edge,
       source,
       target,
+      ...(lifted ? { lifted } : {}),
+      ...(aimed ? { aimed } : {}),
       geo,
       samples,
       length: polylineLength(samples),
       words: edgeWordsRect(geo, labelT, edge, notation),
-      marks: lineEndMarks(edge, notation),
+      marks,
+      ...(marks.start.text || marks.end.text ? { numbers: (["start", "end"] as const).flatMap((which) => endTextPlace(geo, which, marks[which])?.rect ?? []) } : {}),
       ...(edge.startBadge || edge.endBadge
         ? {
             badges: [
@@ -386,7 +416,20 @@ export function buildScene(
     };
   });
 
-  return { frame, boxes, zones: frame === null ? (template.zones ?? []) : [], lines, notation };
+  const glyphs = boxes.filter((b) => !b.frame && isGlyphKind(b.node.kind as string) && b.node.label.trim());
+  // Sides are read off the boxes as they are drawn, so in the canvas's own coordinates.
+  const sides = glyphs.length
+    ? captionSides({
+        nodes: boxes.map((b) => ({ ...b.node, x: b.x, y: b.y, w: b.w, h: b.h, parentId: null })),
+        edges: drawn.map(({ edge, source, target }) => ({ ...edge, source: source.id, target: target.id })),
+      })
+    : undefined;
+  const captions = glyphs.flatMap((b) => {
+    const rect = captionRect(b.node, b, sides!.get(b.id) ?? "bottom");
+    return rect ? [{ ...rect, id: b.id }] : [];
+  });
+
+  return { frame, boxes, zones: frame === null ? (template.zones ?? []) : [], lines, captions, notation };
 }
 
 /**
@@ -734,6 +777,7 @@ export const LAYOUT_RULE_IDS = [
   "intruder",
   "uneven-lanes",
   "line-over-title",
+  "line-through-group",
   "line-on-border",
   "almost-level",
   "text-clipped",
@@ -789,6 +833,7 @@ export const LAYOUT_RULES: Record<LayoutRuleId, RuleMeta> = {
   "words-on-border": { label: "Words on a frame's edge", description: "A label straddling a group's or zone's border reads as neither inside nor out.", severity: "info", penalty: 1, cap: 6, cost: 4 },
   "box-too-close": { label: "Boxes nearly touch", description: "Boxes this close read as one object.", severity: "warning", penalty: 1, cap: 8, cost: 4 },
   "line-over-title": { label: "Line over a container's title", description: "A line crosses the name of a group or zone, so the name can't be read.", severity: "warning", penalty: 2, cap: 10, cost: 7 },
+  "line-through-group": { label: "Line runs through a group", description: "A line passes through a group neither of its ends is in, which reads as if it stopped there.", severity: "info", penalty: 0.5, cap: 5, cost: 5 },
   "line-on-border": { label: "Line runs along a frame's edge", description: "A line running on top of a group's or zone's border reads as part of the border.", severity: "info", penalty: 1, cap: 5, cost: 4 },
   "almost-level": { label: "Line is almost straight", description: "A long line a few pixels off level looks like a mistake. Exactly level, or plainly sloped, reads as intent.", severity: "info", penalty: 0.5, cap: 4, cost: 3 },
   "text-clipped": { label: "Text is cut off", description: "A box is too small for its words, so they are cut short.", severity: "warning", penalty: 1, cap: 8, cost: 1.5 },
@@ -855,6 +900,8 @@ const DENSE_LINES = 20;
 
 /** Lanes this near to one length, or to touching, are one length and touching. */
 const LANE_SLACK = 4;
+/** A line this near a group's edge is running along it, not through it. */
+const EDGE_BAND = 10;
 
 /**
  * What is out of line among the lanes of one pool. Read both ways, as rows (one
@@ -900,7 +947,9 @@ const PAIRWISE_LIMIT = 400;
 const CROSSING_LIMIT = 500;
 
 function lintScene(scene: Scene, emit: Emit): void {
-  const { boxes, lines, zones } = scene;
+  const { boxes, zones } = scene;
+  // A mind map's branches and a fishbone's bones run as their notation runs them.
+  const lines = scene.lines.filter((l) => !isBranch(l.edge.relation));
   const solids = boxes.filter((b) => !b.frame);
   const frames = boxes.filter((b) => b.frame);
   const textual = (b: SceneBox) => b.node.kind === "text";
@@ -916,11 +965,15 @@ function lintScene(scene: Scene, emit: Emit): void {
       for (let j = i + 1; j < sorted.length; j += 1) {
         const b = sorted[j]!;
         if (b.x > a.x + a.w + 10) break;
+        // A mark on a box's edge is meant to be there.
+        if (a.node.attached?.to === b.id || b.node.attached?.to === a.id) continue;
+        // On a chart a box is where its value is, and those of near values are near; a tree's topics stand in close rows.
+        const charted = (!!a.node.at && !!b.node.at && siblings(a, b)) || (isTopicKind(a.node.kind) && isTopicKind(b.node.kind));
         // Provider alternates stacked on purpose are never visible together,
         // and the scene only holds what is visible.
         if (rectsOverlap(a, b)) {
           emit("box-overlap", { message: `${name(a)} and ${name(b)} overlap`, nodeIds: [a.id, b.id] });
-        } else if (rectsOverlap(a, b, 8) && !point(a) && !point(b)) {
+        } else if (rectsOverlap(a, b, 8) && !point(a) && !point(b) && !charted) {
           emit("box-too-close", { message: `${name(a)} and ${name(b)} nearly touch`, nodeIds: [a.id, b.id] });
         }
       }
@@ -958,6 +1011,8 @@ function lintScene(scene: Scene, emit: Emit): void {
   for (const f of frames) {
     for (const b of boxes) {
       if (b === f || b.ancestors.includes(f.id) || f.ancestors.includes(b.id)) continue;
+      // On its edge is where a port of this one, or of one it holds, is meant to be.
+      if (b.node.attached && (b.node.attached.to === f.id || boxById.get(b.node.attached.to)?.ancestors.includes(f.id))) continue;
       if (rectsOverlap(f, b)) {
         // Two frames meeting is one finding; a box inside a frame is the other.
         if (b.frame && boxes.indexOf(b) < boxes.indexOf(f)) continue;
@@ -1005,6 +1060,8 @@ function lintScene(scene: Scene, emit: Emit): void {
   for (const f of frames) {
     // A swimlane is as long as its process, however little of it this role does.
     if (LANE_KINDS.includes(f.node.kind as string)) continue;
+    // What is empty on a chart says as much as what is in it.
+    if (isChartKind(f.node.kind)) continue;
     const members = boxes.filter((b) => b.ancestors[0] === f.id);
     if (!members.length) continue;
     // Lanes fill the pool they are in: its room is theirs to account for.
@@ -1048,6 +1105,16 @@ function lintScene(scene: Scene, emit: Emit): void {
       if (rectsOverlap(bounds, title) && polylineHitsRect(line.samples, title)) {
         emit("line-over-title", {
           message: `The line from ${name(line.source)} to ${name(line.target)} crosses the title of ${name(f)}`,
+          nodeIds: [f.id],
+          edgeIds: [line.edge.id],
+        });
+      }
+      // A line has to cross the lanes between the two it joins. Of a group in a group, the outer one says it.
+      if (exempt.has(f.id) || LANE_KINDS.includes(f.node.kind as string) || f.ancestors.some((id) => !exempt.has(id))) continue;
+      const within = { x: f.x + EDGE_BAND, y: f.y + EDGE_BAND, w: f.w - EDGE_BAND * 2, h: f.h - EDGE_BAND * 2 };
+      if (within.w > 0 && within.h > 0 && rectsOverlap(bounds, within) && polylineHitsRect(line.samples, within)) {
+        emit("line-through-group", {
+          message: `The line from ${name(line.source)} to ${name(line.target)} runs through ${name(f)}, which neither is in`,
           nodeIds: [f.id],
           edgeIds: [line.edge.id],
         });
@@ -1110,6 +1177,15 @@ function lintScene(scene: Scene, emit: Emit): void {
         });
       }
     }
+    for (const c of scene.captions) {
+      if (rectsOverlap(a.words!, c)) {
+        emit("words-collision", {
+          message: `The words on ${describeLine(a)} sit on the name of ${name(boxById.get(c.id)!)}`,
+          edgeIds: [a.edge.id],
+          nodeIds: [c.id],
+        });
+      }
+    }
     for (const f of frames) {
       if (rectsOverlap(a.words!, titleRect(f))) {
         emit("words-collision", {
@@ -1136,6 +1212,14 @@ function lintScene(scene: Scene, emit: Emit): void {
       if (b.badges?.some((badge) => rectsOverlap(a.words!, badge))) {
         emit("words-collision", {
           message: `The words on ${describeLine(a)} sit on a badge${b === a ? "" : ` of ${describeLine(b)}`}`,
+          edgeIds: b === a ? [a.edge.id] : [a.edge.id, b.edge.id],
+        });
+      }
+    }
+    for (const b of lines) {
+      if (b.numbers?.some((number) => rectsOverlap(a.words!, number))) {
+        emit("words-collision", {
+          message: `The words on ${describeLine(a)} sit on what is said at an end of ${b === a ? "it" : describeLine(b)}`,
           edgeIds: b === a ? [a.edge.id] : [a.edge.id, b.edge.id],
         });
       }
@@ -1201,7 +1285,7 @@ function lintScene(scene: Scene, emit: Emit): void {
     // A glyph's name hangs under its mark, as long as it likes.
     if (n.fields?.length || isGlyphKind(n.kind as string)) continue;
     const font = n.fontSize ?? DEFAULT_FONT_SIZE;
-    if (approxTextWidth(n.label, font, "sans") > nodeTextWidth(b.w, !!n.icon)) {
+    if (approxTextWidth(n.label, font, "sans") > nodeTextWidth(b.w, !!n.icon && n.icon !== "none")) {
       emit("text-clipped", { message: `${name(b)} is cut off`, nodeIds: [b.id] });
     } else if (n.description) {
       const lines = wrappedLineCount(n.description, DESC_FONT_SIZE, "sans", wrappedDescWidth(b.w));
@@ -1216,7 +1300,7 @@ function lintScene(scene: Scene, emit: Emit): void {
       for (let j = i + 1; j < solids.length; j += 1) {
         const a = solids[i]!;
         const b = solids[j]!;
-        if (!siblings(a, b) || textual(a) || textual(b) || point(a) || point(b)) continue;
+        if (!siblings(a, b) || textual(a) || textual(b) || point(a) || point(b) || a.node.attached || b.node.attached || a.node.at || b.node.at || isTopicKind(a.node.kind) || isTopicKind(b.node.kind)) continue;
         // A box only reads as "meant to line up" with what is next to it.
         const dx = Math.abs(a.x + a.w / 2 - b.x - b.w / 2);
         const dy = Math.abs(a.y + a.h / 2 - b.y - b.h / 2);
@@ -1233,7 +1317,7 @@ function lintScene(scene: Scene, emit: Emit): void {
     const bands = (key: "x" | "y", size: "w" | "h", along: "x" | "y", span: "w" | "h") => {
       const groups = new Map<string, SceneBox[]>();
       for (const b of solids) {
-        if (textual(b) || point(b)) continue;
+        if (textual(b) || point(b) || b.node.attached || b.node.at || isTopicKind(b.node.kind)) continue;
         const k = `${b.ancestors[0] ?? ""}|${Math.round((b[key] + b[size] / 2) / 2)}`;
         const g = groups.get(k);
         if (g) g.push(b);
@@ -1368,6 +1452,8 @@ function lintScene(scene: Scene, emit: Emit): void {
   const ends = new Map<string, Array<{ at: number; room: EndRoom; line: SceneLine; box: SceneBox }>>();
   for (const l of lines) {
     if (l.source.id === l.target.id) continue;
+    // Two lines to one place on a chart meet at it, as they should.
+    if (l.aimed) continue;
     for (const [box, p, which] of [[l.source, l.samples[0]!, "start"], [l.target, l.samples[l.samples.length - 1]!, "end"]] as const) {
       const sides: Array<{ side: EdgeAnchorSide; gap: number; at: number }> = [
         { side: "left", gap: Math.abs(p.x - box.x), at: p.y },
@@ -1407,7 +1493,7 @@ function lintScene(scene: Scene, emit: Emit): void {
 
   // ── Is the canvas earning its space? ────────────────────────────────────────
   const spread = extentOf(scene);
-  if (solids.length >= 4 && spread.w * spread.h > 0) {
+  if (solids.length >= 4 && spread.w * spread.h > 0 && !frames.some((f) => isChartKind(f.node.kind)) && !solids.some((b) => isTopicKind(b.node.kind))) {
     const covered = solids.reduce((sum, b) => sum + b.w * b.h, 0);
     if (covered / (spread.w * spread.h) < 0.07) {
       emit("sparse-canvas", { message: "The boxes cover very little of the canvas they are spread over" });

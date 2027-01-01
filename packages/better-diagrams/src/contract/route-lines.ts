@@ -11,7 +11,7 @@
  * its boxes move. A route is added only where the drawn line would hit a box.
  */
 import { withHeldSides } from "./relations";
-import { edgeGeometryFor, endSides, type Box } from "./geometry";
+import { WIDE_SIDE, edgeGeometryFor, endSides, type Box } from "./geometry";
 import {
   boundsOf,
   crossingsBetween,
@@ -29,11 +29,16 @@ import {
   type SceneBox,
   type SceneLine,
 } from "./layout-lint";
-import { fieldAnchors, KIND_SHAPES, resolveRouting, runsThrough, type DiagramEdge, type DiagramTemplate, type EdgeAnchor, type EdgeRouting } from "./schema";
+import { CONTAINER_KINDS, fieldAnchors, KIND_SHAPES, resolveRouting, runsThrough, type DiagramEdge, type DiagramTemplate, type EdgeAnchor, type EdgeAnchorSide, type EdgeRouting } from "./schema";
 import { routeOrthogonal } from "./route-orthogonal";
 import { endOffsets, stepBetween } from "./line-ends";
 import { isDiamondShape, isPointedShape } from "./shapes";
+import { isotonic } from "./isotonic";
 import { cardParentIdsOf } from "./layout-frames";
+import { aimedOnChart } from "./charts";
+import { retraceTrees } from "./trees";
+import { hasAssigneeStrip } from "./tasks";
+import { approxTextWidth } from "./text";
 
 type Pt = { x: number; y: number };
 
@@ -83,6 +88,10 @@ const CLEARANCE_HORIZON = 80;
 
 /** Give every line a clear way through, and every label a clear place to sit. */
 export function settleLines(template: DiagramTemplate, opts: SettleOptions = {}): DiagramTemplate {
+  return retraceTrees(settled(template, opts), opts.containerKinds ?? CONTAINER_KINDS);
+}
+
+function settled(template: DiagramTemplate, opts: SettleOptions): DiagramTemplate {
   const frames = opts.frames ?? "root";
   const canvases: Array<string | null> =
     frames === "root"
@@ -105,6 +114,7 @@ export function settleLines(template: DiagramTemplate, opts: SettleOptions = {})
     // Giving lines their own places can walk one into a box it was only just
     // clearing, so what that broke gets a route of its own.
     doc = routeCanvas(doc, frame, opts);
+    doc = turnLoops(doc, frame, opts);
     if (!opts.keepWords) doc = placeWords(doc, frame, opts);
   }
   return doc;
@@ -125,13 +135,13 @@ export function restyleLines(template: DiagramTemplate, routing: EdgeRouting, op
   const doc: DiagramTemplate = { ...template, meta: { ...template.meta, routing } };
   if (was === routing || (was !== "orthogonal" && routing !== "orthogonal")) return doc;
   const placed = (a: EdgeAnchor | undefined) => !!a && a.auto === true && !a.through;
-  const kinds = new Map(doc.nodes.map((n) => [n.id, n.kind as string]));
+  const boxes = new Map(doc.nodes.map((n) => [n.id, n]));
   const freed: DiagramTemplate = {
     ...doc,
     edges: doc.edges.map((e) => {
       if (e.routing || !e.points?.length || !placed(e.start) || !placed(e.end)) return e;
       const { points: _points, start: _start, end: _end, ...rest } = e;
-      return withHeldSides(rest, kinds);
+      return withHeldSides(rest, boxes);
     }),
   };
   return settleLines(freed, { ...opts, keepWords: true });
@@ -160,8 +170,10 @@ export function rerouteAfterMove(template: DiagramTemplate, moved: Iterable<stri
   const routing = resolveRouting(template.meta?.routing);
   const parentOf = new Map(template.nodes.map((n) => [n.id, n.parentId ?? null]));
   const movedIds = new Set(moved);
-  // What is inside a moved group moved with it.
+  const onEdge = new Map(template.nodes.flatMap((n) => (n.attached ? [[n.id, n.attached.to] as const] : [])));
+  // What is inside a moved group moved with it, and what is on a moved box's edge.
   const carried = (id: string): boolean => {
+    if (movedIds.has(onEdge.get(id) ?? "")) return true;
     const guard = new Set<string>();
     for (let at: string | null = id; at && !guard.has(at); at = parentOf.get(at) ?? null) {
       if (movedIds.has(at)) return true;
@@ -171,24 +183,26 @@ export function rerouteAfterMove(template: DiagramTemplate, moved: Iterable<stri
   };
   const placed = (a: EdgeAnchor | undefined) => !a || (a.auto === true && !a.through);
   const stale = (e: DiagramEdge) =>
-    (e.routing ?? routing) === "orthogonal" && placed(e.start) && placed(e.end) && !!(e.points?.length || e.start || e.end) && (carried(e.source) || carried(e.target));
-  if (!template.edges.some(stale)) return template;
-  const kinds = new Map(template.nodes.map((n) => [n.id, n.kind as string]));
+    // A loop on one box goes where the box goes.
+    e.source !== e.target && (e.routing ?? routing) === "orthogonal" && placed(e.start) && placed(e.end) && !!(e.points?.length || e.start || e.end) && (carried(e.source) || carried(e.target));
+  const containerKinds = opts.containerKinds ?? CONTAINER_KINDS;
+  if (!template.edges.some(stale)) return retraceTrees(template, containerKinds);
+  const boxes = new Map(template.nodes.map((n) => [n.id, n]));
   const freed: DiagramTemplate = {
     ...template,
     edges: template.edges.map((e) => {
       if (!stale(e)) return e;
       const { points: _points, start: _start, end: _end, ...rest } = e;
-      return withHeldSides(rest, kinds);
+      return withHeldSides(rest, boxes);
     }),
   };
-  if (template.nodes.length + template.edges.length > REROUTE_PAST) return freed;
+  if (template.nodes.length + template.edges.length > REROUTE_PAST) return retraceTrees(freed, containerKinds);
   const frames = opts.frames ?? "root";
   const canvases: Array<string | null> =
     frames === "root" ? [null] : frames === "all" ? [null, ...cardParentIdsOf(template, opts.containerKinds)] : [frames.drill];
   let doc = freed;
   for (const frame of canvases) doc = routeOrthogonal(doc, frame, opts);
-  return doc;
+  return retraceTrees(doc, containerKinds);
 }
 
 function withEdges(
@@ -196,7 +210,83 @@ function withEdges(
   change: ReadonlyMap<string, (edge: DiagramEdge) => DiagramEdge>,
 ): DiagramTemplate {
   if (!change.size) return doc;
-  return { ...doc, edges: doc.edges.map((e) => change.get(e.id)?.(e) ?? e) };
+  const edges = doc.edges.map((e) => change.get(e.id)?.(e) ?? e);
+  return edges.every((e, i) => e === doc.edges[i]) ? doc : { ...doc, edges };
+}
+
+// ─── Loops ──────────────────────────────────────────────────────────────────
+
+/** The places a loop on one box can stand, the one it takes of itself first. */
+const LOOP_PLACES: ReadonlyArray<readonly [EdgeAnchorSide, EdgeAnchorSide]> = [
+  ["right", "top"],
+  ["top", "top"],
+  ["left", "top"],
+  ["right", "bottom"],
+  ["bottom", "bottom"],
+  ["left", "bottom"],
+  ["right", "right"],
+  ["left", "left"],
+];
+/** A loop end this near another line's end reads as the same line. */
+const LOOP_CLEAR = 10;
+
+/**
+ * A loop on one box stands at its top right corner, unless something is there:
+ * then at the freest of the other corners and sides. One somebody placed or
+ * shaped stays.
+ */
+function turnLoops(doc: DiagramTemplate, frame: string | null, opts: SettleOptions): DiagramTemplate {
+  const free = (e: DiagramEdge) => e.source === e.target && !e.points?.length && (!e.start || e.start.auto) && (!e.end || e.end.auto);
+  if (!doc.edges.some(free)) return doc;
+  const sceneOf = (d: DiagramTemplate) => buildScene(d, { containerKinds: opts.containerKinds, frame });
+  let out = doc;
+  for (const line of sceneOf(doc).lines.filter((l) => free(l.edge))) {
+    const at = (place: (typeof LOOP_PLACES)[number], first: boolean) => {
+      const { start: _start, end: _end, ...bare } = line.edge;
+      const edge: DiagramEdge = first ? bare : { ...bare, start: { side: place[0], auto: true }, end: { side: place[1], auto: true } };
+      return withEdges(out, new Map([[edge.id, () => edge]]));
+    };
+    let best: { doc: DiagramTemplate; trouble: number } | null = null;
+    for (const [i, place] of LOOP_PLACES.entries()) {
+      const turned = at(place, i === 0);
+      const trouble = loopTrouble(line.edge.id, sceneOf(turned));
+      if (!best || trouble < best.trouble) best = { doc: turned, trouble };
+      if (!best.trouble) break;
+    }
+    const was = line.edge;
+    const now = best!.doc.edges.find((e) => e.id === was.id)!;
+    if (now.start?.side !== was.start?.side || now.end?.side !== was.end?.side) out = best!.doc;
+  }
+  return out;
+}
+
+/** What a loop, as it is drawn, is in the way of. */
+function loopTrouble(id: string, scene: Scene): number {
+  const line = scene.lines.find((l) => l.edge.id === id);
+  if (!line) return 0;
+  const mine = [boundsOf(line.samples), ...(line.words ? [line.words] : [])];
+  const hits = (r: Rect) => mine.some((m) => rectsOverlap(m, r));
+  let trouble = 0;
+  for (const b of scene.boxes) {
+    if (b.id === line.source.id) continue;
+    if (!b.frame) trouble += hits(b) ? 3 : 0;
+    else if (line.source.ancestors.includes(b.id)) {
+      // Out of the frame its box is in, or over that frame's name.
+      if (mine.some((m) => m.x < b.x || m.y < b.y || m.x + m.w > b.x + b.w || m.y + m.h > b.y + b.h)) trouble += 2;
+      if (hits(titleRect(b))) trouble += 2;
+    }
+  }
+  for (const c of scene.captions) trouble += hits(c) ? 2 : 0;
+  const ends = [line.samples[0]!, line.samples[line.samples.length - 1]!];
+  for (const other of scene.lines) {
+    if (other === line) continue;
+    trouble += 2 * crossingsBetween(line.samples, other.samples);
+    if (line.words && polylineHitsRect(other.samples, line.words, 0)) trouble += 2;
+    if (other.words && hits(other.words)) trouble += 2;
+    const near = [other.samples[0]!, other.samples[other.samples.length - 1]!];
+    if (ends.some((a) => near.some((b) => Math.hypot(a.x - b.x, a.y - b.y) < LOOP_CLEAR))) trouble += 1;
+  }
+  return trouble;
 }
 
 // ─── Routes ──────────────────────────────────────────────────────────────────
@@ -219,7 +309,7 @@ function routeCanvas(doc: DiagramTemplate, frame: string | null, opts: SettleOpt
     const reach = boundsOf(line.samples);
     return obstaclesFor(line, scene).filter((b) => rectsOverlap(reach, b) && polylineHitsRect(line.samples, b, 2));
   };
-  const offenders = scene.lines.filter((line) => line.source.id !== line.target.id && !runsThrough(line.edge) && hitsOf(line).length > 0);
+  const offenders = scene.lines.filter((line) => !line.lifted && line.source.id !== line.target.id && !runsThrough(line.edge) && hitsOf(line).length > 0);
   /** Whether a real box is in the way, rather than only a container's name. */
   const blockedByBox = (line: SceneLine) => hitsOf(line).some((b) => "id" in b);
   const effort = offenders.length * scene.boxes.length;
@@ -305,6 +395,7 @@ function lineGeometry(line: SceneLine, routing: ReturnType<typeof resolveRouting
     points,
     startShape: KIND_SHAPES[line.source.node.kind as string],
     endShape: KIND_SHAPES[line.target.node.kind as string],
+    aimed: aimedOnChart(line.edge, line.source.node, line.target.node),
   });
 }
 
@@ -611,7 +702,7 @@ function segmentCrossesOpenRect(a: Pt, b: Pt, r: Rect): boolean {
 /** Space between the ends sharing a side, within what the side has room for. */
 const END_SPACING = 20;
 const END_MIN_SPACING = 10;
-const END_INSET = 12;
+export const END_INSET = 12;
 /** Ends nearer each other than this on one side read as one: past it, some go round the corner. */
 const END_CLEAR = 13;
 /** How far an end will slide along its side so its line runs dead level. */
@@ -652,7 +743,8 @@ function spreadEnds(doc: DiagramTemplate, frame: string | null, opts: SettleOpti
   const freeToMove = (a: EdgeAnchor | undefined) => !a || (a.auto === true && !a.through);
   for (const line of scene.lines) {
     const { edge, source, target } = line;
-    if (source.id === target.id || squared.has(edge.id)) continue;
+    // An end inside a box that is shut here is drawn to that box, wherever its line heads.
+    if (line.lifted || source.id === target.id || squared.has(edge.id)) continue;
     const sides = endSides(asBox(source), asBox(target), { start: edge.start, end: edge.end, points: edge.points });
     const points = edge.points ?? [];
     const consider = (which: "start" | "end", box: SceneBox, other: SceneBox) => {
@@ -732,9 +824,10 @@ function spreadEnds(doc: DiagramTemplate, frame: string | null, opts: SettleOpti
   }
 
   for (const group of groups.values()) {
-    if (group.length < 2) continue;
     const { box, side } = group[0]!;
     const length = side === "left" || side === "right" ? box.h : box.w;
+    const wide = length >= WIDE_SIDE;
+    if (group.length < 2 && !wide) continue;
     const usable = Math.max(0, length - END_INSET * 2);
     const alongCentre = side === "left" || side === "right" ? box.y + box.h / 2 : box.x + box.w / 2;
     const reachOf = (end: End) => {
@@ -752,6 +845,16 @@ function spreadEnds(doc: DiagramTemplate, frame: string | null, opts: SettleOpti
     // A badge, or words that stand by the box, take more of the side than an arrowhead.
     const offsets = endOffsets(order.map(roomOf), END_SPACING, usable);
     const total = offsets[offsets.length - 1]!;
+    if (wide) {
+      const low = side === "left" || side === "right" ? box.y : box.x;
+      const room = length - END_INSET - total;
+      const slid = isotonic(order.map((end, i) => end.far - low - offsets[i]!), order.map(() => 1));
+      order.forEach((end, i) => {
+        const at = Math.min(Math.max(room, END_INSET), Math.max(END_INSET, slid[i]!)) + offsets[i]!;
+        set(end, { side, t: Math.round((at / length) * 10000) / 10000, auto: true });
+      });
+      continue;
+    }
     let first = length / 2 - total / 2;
     // A line going straight across to a box level with this one is the main line:
     // it stays dead centre, and the rest sit around it. Spreading them evenly would
@@ -833,7 +936,9 @@ function spreadEnds(doc: DiagramTemplate, frame: string | null, opts: SettleOpti
 
   if (!placed.size) return doc;
   const change = new Map<string, (edge: DiagramEdge) => DiagramEdge>();
-  for (const [id, anchors] of placed) change.set(id, (e) => ({ ...e, ...anchors }));
+  // The middle is where an end is when nothing is said, so nothing is: the file a tool writes is the one the editor would.
+  const said = ({ t, ...end }: EdgeAnchor): EdgeAnchor => (t === undefined || t === 0.5 ? end : { ...end, t });
+  for (const [id, { start, end }] of placed) change.set(id, (e) => ({ ...e, ...(start ? { start: said(start) } : {}), ...(end ? { end: said(end) } : {}) }));
   return withEdges(doc, change);
 }
 
@@ -846,16 +951,22 @@ const WORD_BESIDE = 9;
 /** Where along its line a label may sit, nearest the middle first. */
 const WORD_SLOTS = [0.5, 0.45, 0.55, 0.4, 0.6, 0.35, 0.65, 0.3, 0.7, 0.25, 0.75, 0.2, 0.8, 0.16, 0.84];
 
+/** About where a task's people are, under its card. */
+function assigneeRect(box: Rect, names: readonly string[]): Rect {
+  const w = names.reduce((sum, name) => sum + approxTextWidth(name, 10, "sans") + 18, 0);
+  return { x: box.x + 8, y: box.y + box.h - 2, w: Math.min(w, box.w), h: 14 };
+}
+
 /**
  * Slide each label along its line to the spot that collides with the least.
  * Two passes, so the first label placed gets to reconsider once it can see
  * where the others went. A label already clear of everything stays exactly
  * where it is, including one a person dragged there.
  */
-function placeWords(doc: DiagramTemplate, frame: string | null, opts: SettleOptions): DiagramTemplate {
+function placeWords(doc: DiagramTemplate, frame: string | null, opts: SettleOptions, only?: (edge: DiagramEdge) => boolean): DiagramTemplate {
   const scene = buildScene(doc, { containerKinds: opts.containerKinds, frame });
   const worded = scene.lines
-    .filter((l) => l.words && l.source.id !== l.target.id)
+    .filter((l) => l.words && l.source.id !== l.target.id && (!only || only(l.edge)))
     .sort((a, b) => b.words!.w * b.words!.h - a.words!.w * a.words!.h);
   if (!worded.length) return doc;
   const solids = scene.boxes.filter((b) => !b.frame);
@@ -870,6 +981,8 @@ function placeWords(doc: DiagramTemplate, frame: string | null, opts: SettleOpti
   const titles = [
     ...scene.boxes.filter((b) => b.frame).map((b) => titleRect(b)),
     ...scene.zones.map((z) => zoneTitleRect(z)),
+    // The people a task is given to hang under its card.
+    ...solids.flatMap((b) => (hasAssigneeStrip(b.node) ? [assigneeRect(b, b.node.assignees!)] : [])),
   ];
   const frames: Rect[] = [...scene.boxes.filter((b) => b.frame), ...scene.zones];
   const reach = scene.lines.map((l) => ({ line: l, bounds: boundsOf(l.samples) }));
@@ -880,6 +993,7 @@ function placeWords(doc: DiagramTemplate, frame: string | null, opts: SettleOpti
       else if (rectsOverlap(rect, b, 6)) cost += 12;
     }
     for (const t of titles) if (rectsOverlap(rect, t, 4)) cost += 100;
+    for (const c of scene.captions) if (rectsOverlap(rect, c, 2)) cost += 100;
     for (const b of badges) if (rectsOverlap(rect, b, 2)) cost += 100;
     const roomy = { x: rect.x - 6, y: rect.y - 6, w: rect.w + 12, h: rect.h + 12 };
     for (const f of frames) {
@@ -928,12 +1042,13 @@ function placeWords(doc: DiagramTemplate, frame: string | null, opts: SettleOpti
   for (const [id, t] of chosen) {
     change.set(id, (e) => {
       if (t === (e.labelT ?? 0.5)) return e;
-      if (t === 0.5) {
-        const { labelT: _dropped, ...rest } = e;
-        return rest;
-      }
       return { ...e, labelT: t };
     });
   }
   return withEdges(doc, change);
+}
+
+/** The words of the lines `only` picks slid along them to clear ground, and nothing else moved. */
+export function placeLineWords(doc: DiagramTemplate, only: (edge: DiagramEdge) => boolean, opts: SettleOptions = {}): DiagramTemplate {
+  return doc.edges.some(only) ? placeWords(doc, null, opts, only) : doc;
 }

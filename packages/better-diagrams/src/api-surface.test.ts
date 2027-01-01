@@ -98,6 +98,11 @@ const CONTRACT_EXPORTS = [
   "NODE_SHAPES",
   // processes: kinds, glyph names, swimlanes
   "LANE_KINDS",
+  "NODE_MARKERS",
+  "markersShown",
+  "attachedPoint",
+  "attachedSide",
+  "canSitOn",
   "PROCESS_KINDS",
   "hangBelow",
   "captionReach",
@@ -178,6 +183,26 @@ const CONTRACT_EXPORTS = [
   "rollupLabel",
   "rollupFraction",
   "criticalPath",
+  "crowdedLevel",
+  "crowdedLevels",
+  "readsWhole",
+  "TASK_DEPENDENCIES",
+  "TASK_DEPENDENCY_LABELS",
+  "dependencyOf",
+  "dependencyText",
+  "progressOf",
+  "isStarted",
+  "planSchedule",
+  "planStatus",
+  "planStatusWords",
+  "planLine",
+  "workStatusText",
+  "isDatedPlan",
+  "setBaseline",
+  "clearBaseline",
+  "hasBaseline",
+  "dateSlip",
+  "moveLaterWork",
   "taskDeadlocks",
   "taskChanges",
   // task-states
@@ -270,6 +295,39 @@ const CONTRACT_EXPORTS = [
   "traceLineage",
   "lineageChain",
   "lineageHeadline",
+  "LINEAGE_DISPLAYS",
+  // what a picture leaves to the level inside
+  "linesLeftOut",
+  "leftOutWords",
+  "leftOutByLevel",
+  "levelsOf",
+  // numbers: a box's own, its parts' together, a spreadsheet of them, and shading by one
+  "documentNumbers",
+  "hasNumbers",
+  "setHotspotValues",
+  "applyNumbers",
+  "isNumberTable",
+  "numbersAllRead",
+  "numbersNotes",
+  "readNumbers",
+  "SHADE_COLOR",
+  "shadeLegend",
+  "shadeMarks",
+  "withShade",
+  "PARTS_TOGETHER",
+  // threats
+  "STRIDE_THREATS",
+  "THREAT_DISPLAYS",
+  "THREAT_SEVERITIES",
+  "THREAT_STATUSES",
+  "MAX_THREATS",
+  "threatsOf",
+  "threatMark",
+  "listThreats",
+  "hasThreats",
+  "threatName",
+  "threatState",
+  "threatsCsv",
   "sensitiveLineage",
   "importOpenLineage",
   "parseOpenLineageEvents",
@@ -336,6 +394,13 @@ const CONTRACT_EXPORTS = [
   "SketchError",
   "parseSketch",
   "sketchLayout",
+  // the same, asked of a model
+  "ARRANGE_PROMPT",
+  "arrangeAsSaid",
+  "arrangementBrief",
+  "askForArrangement",
+  "parseArrangement",
+  "readArrangement",
   "settleLines",
   "restyleLines",
   "rerouteAfterMove",
@@ -364,7 +429,32 @@ const CONTRACT_EXPORTS = [
   "drillableIds",
   "focusPath",
   "nestContents",
+  "OPENING_KINDS",
+  "cardKindOf",
+  "closeToCard",
+  "CHART_KIND",
+  "CHART_USES",
+  "CHART_STARTERS",
+  "isChartKind",
+  "valueProblem",
+  "changeBands",
+  "chartFromLanes",
+  "putOnChart",
+  "isTopicKind",
+  "treesOf",
+  "TREE_STARTERS",
+  "addTopic",
+  "addTopics",
+  "balanceTree",
+  "foldTopics",
+  "moveTopics",
+  "newTree",
+  "outlineOf",
+  "restyleTree",
+  "frameKindOf",
   "inlineContents",
+  "openInPlace",
+  "putInside",
   "BOUNDARY_NODE_PREFIX",
   "BOUNDARY_VIEWS",
   "GHOST_NODE_PREFIX",
@@ -410,6 +500,15 @@ const CONTRACT_EXPORTS = [
   "lintTemplate",
   "LINT_IGNORE_TAG",
   "lintIgnored",
+  "unknownWordRule",
+  "applyLintFix",
+  "applyLintFixes",
+  // checks for a sequence
+  "SEQUENCE_LINT_RULES",
+  "applySequenceFix",
+  "applySequenceFixes",
+  "ignoreSequenceFinding",
+  "lintSequence",
   // diff
   "POSITIONAL_FIELDS",
   "VIEW_FIELDS",
@@ -580,6 +679,7 @@ const REACT_EXPORTS = [
   "FieldGridModal",
   "DiffCanvas",
   "HierarchyCanvas",
+  "NothingToExport",
   // sequence
   "SequenceStudio",
   "BUILTIN_SEQUENCE_EXPORTERS",
@@ -614,6 +714,7 @@ const REACT_EXPORTS = [
   "renderTemplateToSvg",
   "renderTemplateToMermaid",
   "renderTemplateToC4Puml",
+  "renderTemplateToPlantUml",
   "emitTemplate",
   "DARK_EXPORT_PALETTE",
   "LIGHT_EXPORT_PALETTE",
@@ -703,6 +804,10 @@ const DISK_EXPORTS = [
 // for a headless script — the editor reaches it through a dynamic import.
 const PPTX_EXPORTS = ["renderTemplateToPptx", "renderSequenceToPptx"];
 
+// Other formats in and out (`@mosphere/better-diagrams/formats`): the editor
+// loads the same readers and writers through a dynamic import.
+const FORMATS_EXPORTS = ["DIAGRAM_FORMATS", "SEQUENCE_TEXT_FORMATS", "TEXT_FORMATS", "UnreadableDiagram", "diagramFormatOf", "noteText", "placeImported", "readDiagrams", "writeDiagram"];
+
 describe("public API surface", () => {
   it("contract entry exports exactly the curated list", async () => {
     const actual = Object.keys(await import("./contract/index")).sort();
@@ -728,6 +833,12 @@ describe("public API surface", () => {
     const actual = Object.keys(await import("./pptx/index")).sort();
     expect(actual).toEqual([...PPTX_EXPORTS].sort());
     expect(Object.keys(await import("./index")).filter((n) => PPTX_EXPORTS.includes(n))).toEqual([]);
+  });
+
+  it("formats entry exports exactly the curated list, and the root entry none of it", async () => {
+    const actual = Object.keys(await import("./formats/index")).sort();
+    expect(actual).toEqual([...FORMATS_EXPORTS].sort());
+    expect(Object.keys(await import("./index")).filter((n) => FORMATS_EXPORTS.includes(n))).toEqual([]);
   });
 
   // The root barrel is a double `export *`; a name collision between the

@@ -383,7 +383,11 @@ export class Studio {
       // hovering a box, and a trip to Settings would lose what the hover shows.
       // Ticking it closes the sheet, which the panel is under.
       const sheet = this.page.getByRole("dialog", { name: "Settings", exact: true });
-      if (!(await sheet.isVisible())) await this.page.getByRole("button", { name: "Settings", exact: true }).dispatchEvent("click");
+      // Pressed until it opens: a drag swallows a click in the instant it ends, which only a test is quick enough to make.
+      await expect(async () => {
+        if (!(await sheet.isVisible())) await this.page.getByRole("button", { name: "Settings", exact: true }).dispatchEvent("click");
+        await expect(sheet).toBeVisible({ timeout: 500 });
+      }).toPass({ timeout: 5000 });
       await sheet.getByLabel("JSON", { exact: true }).dispatchEvent("click");
     }
     await expect(json).toBeVisible();

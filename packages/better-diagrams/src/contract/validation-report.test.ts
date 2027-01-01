@@ -313,3 +313,39 @@ describe("ownVocabulary", () => {
     for (const raw of [null, undefined, {}, { nodes: "no" }]) expect(ownVocabulary(raw).kinds).toEqual([]);
   });
 });
+
+describe("what reading puts right in a chart and a map", () => {
+  it("says which of two columns of one name was renamed, and which value was missing", () => {
+    const { issues, template } = validateTemplateReport({
+      version: 1,
+      nodes: [
+        { id: "c", label: "Plan", kind: "chart", x: 0, y: 0, w: 700, h: 500, axes: { x: { bands: ["Now", "Next", "now"] }, y: { label: "Value" } } },
+        { id: "a", label: "A", kind: "chart-point", parentId: "c", at: { y: 0.5 } },
+        { id: "b", label: "B", kind: "chart-point", parentId: "c", at: { x: "Next", y: 0.5 } },
+      ],
+      edges: [],
+    });
+    expect(issues.map((i) => [i.path, i.message])).toEqual([
+      ["/nodes/0/axes/x/bands/2", 'There is a column called "now" already, and a box says by name which it is in, so this one became "now 2".'],
+      ["/nodes/1/at", 'It doesn\'t say its x, so it was put at "Now".'],
+    ]);
+    // What it wrote is right, so the next reading has nothing to say.
+    expect(validateTemplateReport(template).issues).toEqual([]);
+  });
+
+  it("says that a topic's second branch became a link", () => {
+    const topic = (id: string) => ({ id, label: id, kind: "mind-topic" });
+    const branch = (id: string, source: string, target: string) => ({ id, source, target, label: "", relation: "mind-branch" });
+    const { issues, template } = validateTemplateReport({
+      version: 1,
+      nodes: [...["m", "a", "b", "c"].map(topic), { id: "s", label: "S", kind: "service" }],
+      edges: [branch("1", "m", "a"), branch("2", "m", "b"), branch("3", "a", "c"), branch("4", "b", "c"), branch("5", "c", "s")],
+    });
+    expect(issues.map((i) => [i.path, i.message])).toEqual([
+      ["/edges/3/relation", '"c" is under "a" already, and a topic is in one place, so this line became a link.'],
+      ["/edges/4/relation", "A branch joins two topics of one map, so this became a plain line."],
+    ]);
+    expect(template.edges.map((e) => e.relation)).toEqual(["mind-branch", "mind-branch", "mind-branch", "mind-link", undefined]);
+    expect(validateTemplateReport(template).issues).toEqual([]);
+  });
+});

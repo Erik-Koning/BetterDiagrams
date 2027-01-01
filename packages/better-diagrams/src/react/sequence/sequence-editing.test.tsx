@@ -10,7 +10,7 @@
  * React Flow fits the view a moment after mounting, so a fixed mapping holds
  * for the first event and not the later ones.
  */
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { SequenceStudio, type SequenceStudioHandle } from "./SequenceStudio";
 import { validateSequence, type SequenceTemplate } from "../../contract/sequence";
@@ -270,6 +270,9 @@ describe("the keys", () => {
   });
 
   it("↓ steps past a message the timeline hides", async () => {
+    // The timeline opens at today, which is between the two dates here.
+    vi.useFakeTimers({ now: new Date(2027, 2, 1, 12), toFake: ["Date"] });
+    onTestFinished(() => void vi.useRealTimers());
     const onSelectionChange = vi.fn();
     const dated = validateSequence({
       ...doc,

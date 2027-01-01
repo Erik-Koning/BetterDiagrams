@@ -33,12 +33,11 @@ import { kindDef, type ResolvedRegistry } from "../react/registry-types";
 import { deckSize, fitFor, levelNotes, metaDescription, packDeck, titleDeckSlide, type DeckSlide } from "./assemble";
 import { connectorFor } from "./connector";
 import type { BuiltDeck, PptxOptions } from "./deck";
-import { ASCENT, boxWidth, createKit, slideXml, titleEl, type El, type LevelTitle, type PathCmd, type SlideFit, type SlideLink, type TextCmd } from "./kit";
+import { aboutCut, ASCENT, boxWidth, createKit, onLines, slideXml, titleEl, type El, type LevelTitle, type PathCmd, type SlideFit, type SlideLink, type TextCmd } from "./kit";
 import type { Relationship } from "./package";
 import { mapSegs, type Pt, type Seg } from "./path";
 import { nearestSite, presetSites, prstGeomXml, roundRectAdj } from "./presets";
 import { txBody, type Para } from "./text";
-import { angle, esc } from "./xml";
 
 /** One level of the hierarchy, as a slide. */
 interface Level {
@@ -326,23 +325,19 @@ function buildHierarchySlide(input: HierarchySlideInput): BuiltHierarchySlide {
     // PowerPoint's head is the line's start, its tail the end.
     const head = (on: boolean, tag: "headEnd" | "tailEnd") => (on ? `<a:${tag} type="triangle" w="med" len="med"/>` : `<a:${tag} type="none"/>`);
     const ends = head(link.heads === "both", "headEnd") + head(link.heads !== "none", "tailEnd");
-    const geom =
-      g.prst === null
-        ? kit.custGeom([{ segs: g.custom!, fill: false }], { x: g.x, y: g.y, w: g.w, h: g.h })
-        : prstGeomXml({ prst: g.prst, ...(g.adj ? { adj: g.adj } : {}) });
     const from = cellById.get(link.from);
     const to = cellById.get(link.to);
     const firstPt = slideRoute[0]!.op === "M" ? (slideRoute[0] as Extract<Seg, { op: "M" }>).p : undefined;
     const lastSeg = slideRoute[slideRoute.length - 1] as Exclude<Seg, { op: "Z" }>;
     lineEls.push({
-      xml:
-        `<p:cxnSp><p:nvCxnSpPr><p:cNvPr id="${id}" name="${esc(`${from ? nameOf(from) : link.from} → ${to ? nameOf(to) : link.to}`)}"${link.label ? ` descr="${esc(link.label)}"` : ""}/>` +
-        `<p:cNvCxnSpPr>${glue(link.from, firstPt, "stCxn")}${glue(link.to, lastSeg.p, "endCxn")}</p:cNvCxnSpPr><p:nvPr/></p:nvCxnSpPr>` +
-        `<p:spPr><a:xfrm${g.rot ? ` rot="${angle(g.rot)}"` : ""}${g.flipH ? ' flipH="1"' : ""}${g.flipV ? ' flipV="1"' : ""}>` +
-        `<a:off x="${g.x}" y="${g.y}"/><a:ext cx="${Math.max(0, g.w)}" cy="${Math.max(0, g.h)}"/></a:xfrm>` +
-        geom +
-        lineOf(stroke ?? { stroke: palette.textDim, strokeWidth: 1.25, strokeAlpha: 0.5 }, 1, ends) +
-        "</p:spPr></p:cxnSp>",
+      xml: kit.lineXml({
+        id,
+        name: `${from ? nameOf(from) : link.from} → ${to ? nameOf(to) : link.to}`,
+        descr: link.label,
+        glue: glue(link.from, firstPt, "stCxn") + glue(link.to, lastSeg.p, "endCxn"),
+        g,
+        line: lineOf(stroke ?? { stroke: palette.textDim, strokeWidth: 1.25, strokeAlpha: 0.5 }, 1, ends),
+      }),
       box: null,
     });
   }
@@ -397,14 +392,16 @@ function buildHierarchySlide(input: HierarchySlideInput): BuiltHierarchySlide {
     const head = nameLines[0];
     const desc = descLines[0];
     const iconT = strokes[0]?.transform;
-    const nameText = nameLines.map((l) => l.text).join(" ");
     const badgeRun = badgeText ? `  ${badgeText.text}` : "";
-    const headW = head
-      ? boxWidth(nameText, textPx(head.size), "sans", (head.weight ?? 400) >= 600) + (badgeText ? boxWidth(badgeRun, textPx(badgeText.size), "sans", false) : 0)
-      : 0;
+    const badgeW = badgeText ? boxWidth(badgeRun, textPx(badgeText.size), "sans", false) : 0;
+    const drawn = nameLines.map((l) => l.text).join(" ");
     const centre = cell.x + cell.w / 2;
-    const clear = !iconT || centre - headW / 2 - 26 >= cell.x + CELL_PAD;
+    const widthOf = (text: string) => (head ? boxWidth(text, textPx(head.size), "sans", (head.weight ?? 400) >= 600) + badgeW : 0);
+    const clear = !iconT || centre - widthOf(drawn) / 2 - 26 >= cell.x + CELL_PAD;
     const inset = clear ? { l: 0, r: 0 } : { l: CELL_PAD + 24, r: CELL_PAD / 2 };
+    // Over its description it has the lines the picture gave it, and no more.
+    const nameText = head && desc ? onLines(drawn, nameLines.length, textPx(head.size), cell.w - inset.l - inset.r - badgeW) : drawn;
+    const headW = widthOf(nameText);
     const extras: Array<El | null> = [];
     if (iconT) {
       const iconX = clear ? centre - headW / 2 - 26 : cell.x + CELL_PAD;
@@ -422,7 +419,7 @@ function buildHierarchySlide(input: HierarchySlideInput): BuiltHierarchySlide {
       sp({
         id: cellShapes.get(cell.id),
         name,
-        descr,
+        descr: aboutCut(nameText, name, descr),
         link,
         box,
         geom: geomOf(cell, CELL_RADIUS),

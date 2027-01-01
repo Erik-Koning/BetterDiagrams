@@ -1,5 +1,7 @@
 /** A tracker's CSV export as a task graph — read by its columns, whichever tracker wrote it. */
 import { describe, expect, it } from "vitest";
+import { validateTemplate } from "../schema";
+import { tasksCsv } from "../task-report";
 import { importTaskCsv, looksLikeTaskCsv, parseCsv } from "./task-csv";
 
 const JIRA = [
@@ -51,6 +53,16 @@ describe("importTaskCsv", () => {
     expect(template.edges.filter((e) => e.target === "web-4").map((e) => e.source).sort()).toEqual(["web-2", "web-3"]);
   });
 
+  it("takes work nobody has begun for that, and says which statuses it doesn't know", () => {
+    const begun = (statuses: string[]) => importTaskCsv(`Title,Status\n${statuses.map((s, i) => `T${i},${s}`).join("\n")}`);
+    const todo = begun(["To Do", "Not started", "Selected for Development", "Ready for Development", "Backlog", "Open", "Not done", "Incomplete", ""]);
+    expect(todo.template.nodes.filter((n) => n.stage || n.done).map((n) => n.label)).toEqual([]);
+    expect(todo.warnings).toEqual([]);
+    const other = begun(["Blocked", "Parked", "Parked", "Won’t do", "Cancelled", "In Progress", "Done"]);
+    expect(other.template.nodes.map((n) => n.stage ?? (n.done ? "done" : ""))).toEqual(["", "", "", "done", "done", "in-progress", "done"]);
+    expect(other.warnings.map((w) => w.message)).toEqual(["2 statuses not known here, and read as not begun: Blocked, Parked", "2 tasks that were dropped count as done: T3, T4"]);
+  });
+
   it("reads a Linear export, including 'Blocked by' and a done status", () => {
     const { template } = importTaskCsv(LINEAR);
     expect(template.nodes.find((n) => n.id === "eng-10")).toMatchObject({ done: true, priority: "p0", storyPoints: 2 });
@@ -77,5 +89,68 @@ describe("importTaskCsv", () => {
     const { warnings, stats } = importTaskCsv("Summary,Key,Blocked by\nA,K-1,K-99\n,K-2,\n");
     expect(stats.skipped).toBe(1);
     expect(warnings.map((w) => w.message)).toEqual(["Row has no title — skipped", '"K-99" isn\'t in this export — that link was left out']);
+  });
+
+  it("reads a scheduling tool's export: percent complete, predecessors with how they wait, the baseline and milestones", () => {
+    const { template: t, warnings } = importTaskCsv(`ID,Task Name,Duration,Start,Finish,Predecessors,% Complete,Resource Names,Baseline Start,Baseline Finish,Milestone
+1,Design,5 days,Mon 2/1/27,Fri 2/5/27,,100%,Mina,Mon 2/1/27,Fri 2/5/27,No
+2,Build,10 days,Mon 2/8/27,Fri 2/26/27,1,40%,Theo,Mon 2/8/27,Fri 2/19/27,No
+3,Print,3 days,Wed 2/10/27,Fri 2/12/27,2SS+2 days,0%,Jo;Theo,NA,NA,No
+4,Test,5 days,Mon 3/1/27,Fri 3/5/27,"2FS+1 wk;3FF-1d",0%,Jo,NA,NA,No
+5,Launch,0 days,Fri 3/5/27,Fri 3/5/27,4,0%,,Fri 2/26/27,Fri 2/26/27,Yes`);
+    expect(warnings).toEqual([]);
+    const at = (id: string) => t.nodes.find((n) => n.id === id)!;
+    expect(at("1")).toMatchObject({ done: true, startDate: "2027-02-01", date: "2027-02-05" });
+    expect(at("2")).toMatchObject({ progress: 40, assignees: ["Theo"], baseline: { startDate: "2027-02-08", date: "2027-02-19" } });
+    expect(at("3").baseline).toBeUndefined();
+    expect(at("5")).toMatchObject({ kind: "milestone", date: "2027-03-05" });
+    const links = t.edges.map(({ source, target, dependency, lag }) => [source, target, dependency, lag]);
+    expect(links).toEqual([
+      ["1", "2", undefined, undefined],
+      ["2", "3", "start-start", 2],
+      ["2", "4", undefined, 7],
+      ["3", "4", "finish-finish", -1],
+      ["4", "5", undefined, undefined],
+    ]);
+    expect(t.settings!.baseline!.finish).toBe("2027-02-26");
+  });
+
+  it("reads 2/3/27 as the rest of the file has it, and not at all when nothing says", () => {
+    const dates = (a: string, b: string) => {
+      const r = importTaskCsv(`Title,Status,Due\nA,open,${a}\nB,open,${b}`);
+      return [...r.template.nodes.map((n) => n.date), r.warnings.length];
+    };
+    expect(dates("2/3/27", "2/15/27")).toEqual(["2027-02-03", "2027-02-15", 0]);
+    expect(dates("2/3/2027", "15/3/2027")).toEqual(["2027-03-02", "2027-03-15", 0]);
+    expect(dates("2/3/27", "4/5/27")).toEqual([undefined, undefined, 2]);
+  });
+
+  it("keeps a task named as a predecessor would be", () => {
+    const t = importTaskCsv(`ID,Title,Depends on\nx,Route FS+2,\ny,Y,Route FS+2`).template;
+    expect(t.edges).toEqual([expect.objectContaining({ source: "x", target: "y" })]);
+    expect(t.edges[0]!.lag).toBeUndefined();
+  });
+
+  it("reads back the plan our own CSV was written from", () => {
+    const plan = validateTemplate({
+      version: 1,
+      settings: { baseline: { set: "2027-01-05", finish: "2027-01-15" } },
+      nodes: [
+        { id: "g", label: "Phase one", kind: "group", x: 0, y: 0, w: 600, h: 300 },
+        { id: "a", label: "Plan it", kind: "task", parentId: "g", x: 0, y: 0, startDate: "2027-01-04", date: "2027-01-12", progress: 30, storyPoints: 3, baseline: { startDate: "2027-01-04", date: "2027-01-08" } },
+        { id: "b", label: "Do it", kind: "task", x: 0, y: 0, startDate: "2027-01-06", date: "2027-01-15", assignees: ["Mina", "Theo"], stage: "in-progress" },
+        { id: "end", label: "End", kind: "milestone", x: 0, y: 0, date: "2027-01-15" },
+      ],
+      edges: [
+        { id: "1", source: "a", target: "b", dependency: "start-start", lag: 2 },
+        { id: "2", source: "b", target: "end", lag: -1 },
+      ],
+    });
+    const back = importTaskCsv(tasksCsv(plan, { today: "2027-01-05" })).template;
+    const said = (t: typeof plan) => ({
+      work: t.nodes.filter((n) => n.kind !== "group").map((n) => [n.id, n.label, n.kind, n.startDate, n.date, n.progress, n.storyPoints, n.assignees, n.baseline, n.stage, !!n.parentId]),
+      links: t.edges.map((e) => [e.source, e.target, e.dependency, e.lag]),
+    });
+    expect(said(back)).toEqual(said(plan));
   });
 });

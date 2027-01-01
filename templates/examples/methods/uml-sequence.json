@@ -1,0 +1,153 @@
+{
+  "version": 1,
+  "participants": [
+    {
+      "id": "user",
+      "label": "Customer",
+      "kind": "actor"
+    },
+    {
+      "id": "api",
+      "label": "Upload API",
+      "kind": "service",
+      "team": "Media"
+    },
+    {
+      "id": "worker",
+      "label": "Resize worker",
+      "kind": "service",
+      "team": "Media",
+      "from": "start",
+      "to": "done"
+    },
+    {
+      "id": "file",
+      "label": "Temporary file",
+      "kind": "database",
+      "from": "create",
+      "to": "delete"
+    },
+    {
+      "id": "store",
+      "label": "Picture store",
+      "kind": "database"
+    }
+  ],
+  "messages": [
+    {
+      "id": "sign-in",
+      "from": "user",
+      "to": "api",
+      "label": "Sign in",
+      "style": "ref"
+    },
+    {
+      "id": "upload",
+      "from": "user",
+      "to": "api",
+      "label": "Upload a picture",
+      "style": "sync",
+      "tech": "HTTPS"
+    },
+    {
+      "id": "start",
+      "from": "api",
+      "to": "worker",
+      "label": "start one for this picture",
+      "style": "async"
+    },
+    {
+      "id": "accepted",
+      "from": "api",
+      "to": "user",
+      "label": "202 Accepted",
+      "style": "reply"
+    },
+    {
+      "id": "create",
+      "from": "worker",
+      "to": "file",
+      "label": "save the upload",
+      "style": "sync"
+    },
+    {
+      "id": "read",
+      "from": "worker",
+      "to": "file",
+      "label": "read it",
+      "style": "sync"
+    },
+    {
+      "id": "picture",
+      "from": "file",
+      "to": "worker",
+      "label": "picture",
+      "style": "reply"
+    },
+    {
+      "id": "store-size",
+      "from": "worker",
+      "to": "store",
+      "label": "write this size",
+      "style": "async"
+    },
+    {
+      "id": "delete",
+      "from": "worker",
+      "to": "file",
+      "label": "delete",
+      "style": "sync"
+    },
+    {
+      "id": "done",
+      "from": "worker",
+      "to": "api",
+      "label": "done",
+      "style": "async"
+    },
+    {
+      "id": "ready",
+      "from": "api",
+      "to": "user",
+      "label": "Your picture is ready",
+      "style": "async"
+    }
+  ],
+  "meta": {
+    "title": "Resize a picture",
+    "description": "One short-lived worker for each upload",
+    "autonumber": true
+  },
+  "activations": [
+    {
+      "id": "api-busy",
+      "participant": "api",
+      "from": "upload",
+      "to": "accepted"
+    },
+    {
+      "id": "worker-busy",
+      "participant": "worker",
+      "from": "start",
+      "to": "done"
+    }
+  ],
+  "fragments": [
+    {
+      "id": "sizes",
+      "kind": "loop",
+      "label": "each size",
+      "from": "read",
+      "to": "store-size"
+    }
+  ],
+  "notes": [
+    {
+      "id": "why",
+      "text": "Gone once the picture is done",
+      "side": "right",
+      "participant": "file",
+      "at": "create"
+    }
+  ]
+}

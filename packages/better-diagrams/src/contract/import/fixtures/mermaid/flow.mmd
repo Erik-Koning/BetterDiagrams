@@ -1,0 +1,47 @@
+---
+title: Every form of a flow chart
+---
+flowchart LR
+    %% A remark on a line of its own
+    start@{ shape: circle, label: "Start" } --> ready{Ready?}
+    ready -- Yes --> pack["Pack (with care)"]
+    ready -->|No| wait([Wait a day])
+    wait -. again .-> ready
+    pack --- weigh & label1[/Print the label/]
+    weigh & label1 ==> van[(Van's list)]
+    van == at noon ==> gone(((Gone)))
+    pack ---|a note| note1>Fragile]
+    note1 ~~~ gone
+    pack --o seal --x rip
+    seal <--> check((Check)) o--o tape x--x glue
+    long -- "a long one" ----> far
+    far -..-> farther ====> farthest
+    para[\Leans back\] --> trap[/Wide foot\] --> trap2[\Wide top/]
+    subroutine[[A routine]] --> hex{{Get ready}}
+    subgraph yard [The yard]
+      direction TB
+      gate[Gate] --> bay[Bay]
+      subgraph inner
+        bay --> dock[Dock]
+      end
+    end
+    yard --> office
+    office e1@==> phone["`A **bold** word
+    on two lines`"]
+    e1@{ animate: true }
+    heart["A heart: #9829; and a quote: #quot;"]
+    paper@{ shape: doc, label: "A paper" } --> many@{ shape: docs, label: "Papers" }
+    person1@{ shape: person, label: "Somebody" } --> hand@{ shape: manual-input, label: "Type it in" }
+    pic@{ icon: "fa:user", form: "square", label: "User", pos: "t", h: 60 }
+    said@{ shape: comment, label: "Said about it" } --- paper
+    a1 --> b1; b1 --> c1;
+    classDef warm fill:#f96,stroke:#333,stroke-width:4px
+    classDef cool,cold fill:lightblue,stroke-dasharray: 5 5
+    class pack,wait warm
+    office:::cool --> phone
+    style gate fill:#bbf,stroke:#f66,stroke-width:2px,color:#fff,stroke-dasharray: 5 5
+    linkStyle 0 stroke:#ff3,stroke-width:4px,color:red;
+    linkStyle 1,2 color:blue;
+    click gate "https://example.com/gate" "Opens the gate" _blank
+    click dock href "https://example.com/dock"
+    click office call open() "Calls"

@@ -39,6 +39,16 @@ export const BOTTOM_PAD = 64;
 export const SELF_LOOP_W = 56;
 /** Radius of the dot a lost or found message ends or starts in. */
 export const LOST_DOT_R = 4;
+/** Half the width of the cross a participant ends at. */
+export const CROSS_R = 7;
+/** How far under the last message it sends a participant's cross stands. */
+export const CROSS_DROP = 16;
+/** The tab in a reference's corner, that says it is one. */
+export const REF_TAB_W = 34;
+export const REF_TAB_H = 17;
+/** The words of a reference, and the height each line of them takes. */
+export const REF_FONT = 12;
+export const REF_LINE = 15;
 
 // ── Order ↔ geometry ─────────────────────────────────────────────────────────
 

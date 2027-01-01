@@ -77,6 +77,11 @@ jobs:
         if: matrix.react == '18'
         run: npm run build:app
 
+      # The bundle for Claude Desktop, which its build starts once.
+      - name: The bundle for Claude Desktop
+        if: matrix.react == '18'
+        run: npm run build:mcpb
+
       - name: The package as npm would publish it
         if: matrix.react == '18'
         working-directory: packages/better-diagrams

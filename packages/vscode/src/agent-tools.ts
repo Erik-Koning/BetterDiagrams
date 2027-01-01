@@ -93,6 +93,8 @@ interface ArrangeInput {
   direction?: LayoutDirection;
   /** Who stands beside whom, a row a line: text, or a list of lines. */
   rows?: unknown;
+  /** With rows: the boxes side by side in the order that crosses fewest lines. */
+  untangle?: boolean;
 }
 
 interface RenderInput extends Pick<PictureRequest, "level" | "theme" | "look"> {
@@ -120,7 +122,7 @@ interface StateInput {
  * Replace a file's text as one edit — one step of VS Code's undo — and save
  * it if it had no unsaved changes of its own, so other tools read what was written.
  */
-async function writeText(uri: vscode.Uri, text: string): Promise<void> {
+export async function writeText(uri: vscode.Uri, text: string): Promise<void> {
   const document = await vscode.workspace.openTextDocument(uri);
   const wasDirty = document.isDirty;
   const edit = new vscode.WorkspaceEdit();
@@ -129,19 +131,38 @@ async function writeText(uri: vscode.Uri, text: string): Promise<void> {
   if (!wasDirty) await document.save();
 }
 
-const answer = (text: string) => new vscode.LanguageModelToolResult([new vscode.LanguageModelTextPart(text)]);
+export const answer = (text: string) => new vscode.LanguageModelToolResult([new vscode.LanguageModelTextPart(text)]);
 
 /** A URI or an absolute path as one; undefined for a path relative to the workspace. */
-const fixedUri = (path: string) =>
-  /^[a-z][a-z0-9+.-]+:\/\//i.test(path) ? vscode.Uri.parse(path) : isAbsolute(path) ? vscode.Uri.file(path) : undefined;
+export const fixedUri = (path: string) => {
+  const uri = /^[a-z][a-z0-9+.-]+:\/\//i.test(path) ? vscode.Uri.parse(path) : isAbsolute(path) ? vscode.Uri.file(path) : undefined;
+  // "/work/../elsewhere" isn't in /work, and only reads as if it were.
+  return uri && uri.with({ path: posix.normalize(uri.path) });
+};
+
+/** Every place an agent's path could mean: itself, or a path in each of the workspace's folders. */
+const candidatesFor = (path: string): vscode.Uri[] => {
+  const fixed = fixedUri(path);
+  return fixed ? [fixed] : (vscode.workspace.workspaceFolders ?? []).map((folder) => vscode.Uri.joinPath(folder.uri, path));
+};
+
+/** Whether an agent's path leaves the workspace: an absolute one, or one that climbs out of a folder with `..`. */
+export const leavesWorkspace = (path: string | undefined): boolean => !!path && candidatesFor(path).some((uri) => !vscode.workspace.getWorkspaceFolder(uri));
+
+/** Whether an agent's path is of a hidden file in the workspace, or one in a hidden folder: `.vscode/settings.json`, `.mcp.json`. */
+export const isHidden = (path: string | undefined): boolean =>
+  !!path &&
+  candidatesFor(path).some((uri) => {
+    const folder = vscode.workspace.getWorkspaceFolder(uri);
+    return !!folder && uri.path.slice(folder.uri.path.length).split("/").some((part) => part.startsWith("."));
+  });
 
 /**
  * Before a tool reads a file outside the workspace's folders, the person is
  * asked: inside them it reads what the agent could read anyway.
  */
-function askToReadOutside(path: string | undefined) {
-  const uri = path ? fixedUri(path) : undefined;
-  if (!uri || vscode.workspace.getWorkspaceFolder(uri)) return {};
+export function askToReadOutside(path: string | undefined) {
+  if (!leavesWorkspace(path)) return {};
   return {
     confirmationMessages: {
       title: "Read a file outside the workspace?",
@@ -151,10 +172,8 @@ function askToReadOutside(path: string | undefined) {
 }
 
 /** A file an agent named: a URI, an absolute path, or a path in one of the workspace's folders. */
-async function resolveFile(path: string): Promise<vscode.Uri> {
-  const fixed = fixedUri(path);
-  const candidates = fixed ? [fixed] : (vscode.workspace.workspaceFolders ?? []).map((folder) => vscode.Uri.joinPath(folder.uri, path));
-  for (const uri of candidates) {
+export async function resolveFile(path: string): Promise<vscode.Uri> {
+  for (const uri of candidatesFor(path)) {
     if (vscode.workspace.textDocuments.some((document) => document.uri.toString() === uri.toString())) return uri;
     try {
       await vscode.workspace.fs.stat(uri);
@@ -167,7 +186,7 @@ async function resolveFile(path: string): Promise<vscode.Uri> {
 }
 
 /** A file's text as VS Code has it: an open document's, unsaved edits included, else what's on disk. */
-async function textOf(uri: vscode.Uri): Promise<string> {
+export async function textOf(uri: vscode.Uri): Promise<string> {
   const open = vscode.workspace.textDocuments.find((document) => document.uri.toString() === uri.toString());
   if (open) return open.getText();
   return new TextDecoder().decode(await vscode.workspace.fs.readFile(uri));
@@ -336,7 +355,7 @@ async function pictured(picture: { svg: string; width: number; height: number },
   }
 }
 
-function allowed<T extends string>(value: T | undefined, list: readonly T[], name: string): T | undefined {
+export function allowed<T extends string>(value: T | undefined, list: readonly T[], name: string): T | undefined {
   if (value !== undefined && !list.includes(value)) throw new Error(`${name} is one of ${list.join(", ")}, not ${value}.`);
   return value;
 }
@@ -364,7 +383,7 @@ class RenderTool implements vscode.LanguageModelTool<RenderInput> {
 
 /** What to ask the arrange tool for to get an option. */
 const askFor = ({ pick }: LayoutOption) =>
-  !pick ? "Leave it as it is." : pick.rows ? `${ARRANGE_TOOL} with these rows.` : `${ARRANGE_TOOL} with ${Object.entries(pick).map(([key, value]) => `${key} "${value}"`).join(", ")}.`;
+  !pick ? "Leave it as it is." : pick.rows ? `${ARRANGE_TOOL} with these rows${pick.untangle ? " and untangle: true" : ""}.` : `${ARRANGE_TOOL} with ${Object.entries(pick).map(([key, value]) => `${key} "${value}"`).join(", ")}.`;
 
 /** One diagram arranged several ways, side by side, for an agent to choose between by looking. */
 class CompareTool implements vscode.LanguageModelTool<CompareInput> {
@@ -406,6 +425,7 @@ class ArrangeTool implements vscode.LanguageModelTool<ArrangeInput> {
       ...(direction ? { direction } : {}),
       ...(ids ? { ids } : {}),
       ...(rows ? { rows } : {}),
+      ...(input.untangle === true ? { untangle: true } : {}),
       history: await historyOf(this.records, uri),
       presentation: readView().presentation,
     };
@@ -423,8 +443,7 @@ class ArrangeTool implements vscode.LanguageModelTool<ArrangeInput> {
     }
     const invocationMessage =
       plan?.scope === "new" ? `Placing what was added to ${name}` : plan?.scope === "polish" ? `Polishing the layout of ${name}` : `Arranging ${name}`;
-    const uri = path ? fixedUri(path) : undefined;
-    const outside = !!uri && !vscode.workspace.getWorkspaceFolder(uri);
+    const outside = leavesWorkspace(path);
     if (!plan?.ask && !outside) return { invocationMessage };
     const said = [
       outside ? `Better Diagrams will change \`${path}\`, outside the workspace, for the agent.` : "",
@@ -464,10 +483,9 @@ class StateTool implements vscode.LanguageModelTool<StateInput> {
   prepareInvocation(options: vscode.LanguageModelToolInvocationPrepareOptions<StateInput>) {
     const path = options.input.file;
     const name = path ? vscode.workspace.asRelativePath(path) : "the diagram";
-    const uri = path ? fixedUri(path) : undefined;
     return {
       invocationMessage: `Updating the state of ${name}`,
-      ...(uri && !vscode.workspace.getWorkspaceFolder(uri)
+      ...(leavesWorkspace(path)
         ? {
             confirmationMessages: {
               title: "Change a file outside the workspace?",
@@ -508,10 +526,9 @@ class BuildTool implements vscode.LanguageModelTool<BuildInput> {
   prepareInvocation(options: vscode.LanguageModelToolInvocationPrepareOptions<BuildInput>) {
     const path = options.input.file;
     const name = path ? vscode.workspace.asRelativePath(path) : "the diagram";
-    const uri = path ? fixedUri(path) : undefined;
     return {
       invocationMessage: `Building ${name}`,
-      ...(uri && !vscode.workspace.getWorkspaceFolder(uri)
+      ...(leavesWorkspace(path)
         ? {
             confirmationMessages: {
               title: "Change a file outside the workspace?",
@@ -534,7 +551,7 @@ class BuildTool implements vscode.LanguageModelTool<BuildInput> {
   }
 }
 
-async function exists(uri: vscode.Uri): Promise<boolean> {
+export async function exists(uri: vscode.Uri): Promise<boolean> {
   try {
     await vscode.workspace.fs.stat(uri);
     return true;

@@ -34,6 +34,7 @@
  * Cycle-free: schema.ts calls this, so what it needs from schema.ts arrives
  * in a `FitContext` rather than an import.
  */
+import { isOperation } from "./operations";
 import { shapeInsets, type NodeShape } from "./shapes";
 import { lengthenedForMeasure, titleWidthBound } from "./text";
 import { metricText } from "./metric";
@@ -50,6 +51,8 @@ interface Box {
 
 /** What the pass needs to know about kinds and wrapping — supplied by validation. */
 export interface FitContext {
+  /** A box that wraps at the width it has rather than widening: one in a chart. */
+  keepsWidth?: (node: DiagramNode) => boolean;
   /** The silhouette a kind draws (`kindShapes`, else "card"). */
   shapeOf(kind: string): NodeShape;
   /** A kind with a name the fit doesn't size by: a frame (it grows from what it holds), a note, a glyph, a point. */
@@ -62,12 +65,16 @@ export interface FitContext {
   wrapped(node: DiagramNode, box: Box, hasIcon: boolean, shape: NodeShape): Box;
   /** How wide the column is that a wrapped diamond's name is set in, in this box (`wrappedTextBox`). */
   diamondColumn(node: DiagramNode, box: Box, hasIcon: boolean): number;
+  /** How tall a box whose description is shown whole has to be at a width, or null for any other. */
+  textHeight?(node: DiagramNode, w: number): number | null;
   /** `settings.groupContents: "hide"`: every frame with contents is drawn as a chip. */
   foldAll: boolean;
 }
 
 /** The widest a card grows for a one-line name; past it the name wraps. */
 export const FIT_WIDEST = 320;
+/** The widest a class grows for its longest row; past it the row is cut. */
+export const FIT_WIDEST_ROW = 460;
 /** A flowchart step's widest: a process is many small boxes. */
 const FIT_WIDEST_STEP = 240;
 /** A diamond widens to this many times its height, then wraps and grows about its middle. */
@@ -89,7 +96,7 @@ const MARKETING_TITLE = 16;
  * step's, is the size in both.
  */
 /** What sizing a node's one-line name reads of it. */
-type TitledNode = Pick<DiagramNode, "label" | "icon" | "kind" | "fontSize" | "url" | "h" | "data">;
+type TitledNode = Pick<DiagramNode, "label" | "icon" | "kind" | "fontSize" | "url" | "h" | "data" | "fields">;
 
 /** The sizes a metric's value line is set at: its value large and bold, its target small beside it. */
 const METRIC_VALUE_SIZE = 22;
@@ -121,6 +128,28 @@ function oneLineFits(node: TitledNode, shape: NodeShape, isProcess: boolean): (w
   };
 }
 
+/** Kinds whose rows are read as sentences ("+ renew(until: Date)"), rather than as a table's columns. */
+const isClassLike = (node: TitledNode) => !!node.fields?.length && (/^(uml|sysml)-/.test(node.kind as string) || node.fields.some(isOperation));
+
+/**
+ * How wide a class has to be to show its longest row, in both modes, up to the
+ * widest it should go; 0 for anything else. Technical sets a row in mono, its
+ * type after it and its marks between; marketing the name alone.
+ */
+function rowsWidth(node: TitledNode): number {
+  if (!isClassLike(node)) return 0;
+  const chip = !!node.icon && node.icon !== "none";
+  const mono = (text: string, size: number) => text.length * size * 0.62;
+  const widths = node.fields!.map((f) => {
+    const badges = [...(f.key ? [f.key] : []), ...(f.unique ? ["UQ"] : []), ...(f.tags ?? [])];
+    const technical =
+      mono(`${f.derived ? "/" : ""}${f.name}${f.required ? "*" : ""}`, 10.5) + (f.type ? 8 + mono(f.type, 10) : 0) + badges.reduce((sum, b) => sum + 14 + mono(b, 9), 0);
+    const marketing = titleWidthBound(`${f.derived ? "/" : ""}${f.name}`, 11.5) + (f.key ? 30 : 0);
+    return Math.max(technical + 26 + (chip ? 38 : 0), marketing + 30 + (chip ? 48 : 0));
+  });
+  return Math.min(FIT_WIDEST_ROW, Math.ceil(Math.max(...widths)));
+}
+
 /** The widest a node grows for a one-line name before it wraps instead. */
 const widestFor = (node: TitledNode, shape: NodeShape, isProcess: boolean) =>
   shape === "diamond" || shape.startsWith("diamond-")
@@ -139,9 +168,10 @@ const widestFor = (node: TitledNode, shape: NodeShape, isProcess: boolean) =>
 export function titleFitWidth(node: TitledNode, shape: NodeShape, isProcess: boolean, from = 40): number | null {
   if (!node.label.trim()) return null;
   const fits = oneLineFits(node, shape, isProcess);
-  const widest = widestFor(node, shape, isProcess);
-  for (let w = from; w <= widest; w += 2) if (fits(w)) return w;
-  return null;
+  const forRows = rowsWidth(node);
+  const widest = Math.max(widestFor(node, shape, isProcess), forRows);
+  for (let w = Math.max(from, forRows); w <= widest; w += 2) if (fits(w)) return w;
+  return forRows || null;
 }
 
 /**
@@ -188,9 +218,18 @@ export function fittedBox(node: DiagramNode, ctx: FitContext): (Box & { wrap?: t
   }
   const isProcess = ctx.isProcess(node.kind as string);
   const fits = oneLineFits(node, shape, isProcess);
-  if (fits(node.w)) return null;
+  const forRows = rowsWidth(node);
+  if (ctx.textHeight) {
+    // A requirement shows all of its text, under the rows it has or on a card of its own.
+    const w = Math.max(node.w, forRows, fits(node.w) ? 0 : (titleFitWidth(node, shape, isProcess, node.w) ?? 0));
+    const need = ctx.textHeight(node, w);
+    if (need !== null) return w > node.w || need > node.h ? { x: node.x, y: node.y, w, h: Math.max(node.h, need), ...(rows ? {} : { wrap: true as const }) } : null;
+  }
+  if (fits(node.w)) return node.w < forRows ? { x: node.x, y: node.y, w: forRows, h: node.h } : null;
+  // One whose column says how wide it is wraps, and grows down.
+  if (!rows && ctx.keepsWidth?.(node)) return { ...wrappedFrom(boxOf(node)), wrap: true };
   const widest = Math.max(node.w, widestFor(node, shape, isProcess));
-  let w = node.w;
+  let w = Math.max(node.w, forRows);
   while (w < widest && !fits(w)) w += 2;
   if (fits(w)) {
     // A diamond widens about its middle, so the line through it stays level.
@@ -333,9 +372,12 @@ export function fitNodeLabels(
   // drawing of the box that is really there.
   // Nor has one standing outside its parent: its level places it when it is drawn.
   const adrift = (n: DiagramNode) => !!n.outside || !!unplaced?.has(n.id);
+  // With nothing placed every box is at the origin, and boxes of one kind keep
+  // one size; but how long one's rows or its text are says nothing of the next.
+  const nowhere = !unplaced && doc.nodes.every((n) => n.x === 0 && n.y === 0);
   const spots = new Map<string, DiagramNode[]>();
   for (const n of doc.nodes) {
-    if (adrift(n)) continue;
+    if (adrift(n) || (nowhere && (rowsWidth(n) > 0 || ctx.textHeight?.(n, n.w) != null))) continue;
     const key = `${n.parentId ?? ""}|${n.x}|${n.y}|${n.w}|${n.h}`;
     const list = spots.get(key);
     if (list) list.push(n);

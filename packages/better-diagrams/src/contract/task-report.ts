@@ -2,18 +2,25 @@
  * task-report.ts — a plan as a status report and as a spreadsheet.
  *
  * The Markdown report answers what a lead is asked every week: how far
- * along is it, what's late, what's stuck, what can someone pick up, who is
- * holding what. The CSV is every task, one row each, for a spreadsheet or
- * another tracker. Both read the same queries the editor draws from
- * (tasks.ts), so the report and the canvas never disagree.
+ * along is it, are we late and why, what's stuck, what can someone pick up,
+ * who is holding what. The CSV is every task, one row each, for a spreadsheet or
+ * another tracker, and reads back in as the same plan (import/task-csv.ts).
+ * Both read the same queries the editor draws from (tasks.ts, schedule.ts),
+ * so the report and the canvas never disagree.
  */
 import { gatedWork } from "./gates";
 import type { DiagramTemplate } from "./schema";
 import { csvText } from "./csv";
+import { dateSlip, planSchedule, planStatus, planStatusWords } from "./schedule";
 import {
   MILESTONE_KIND,
+  TASK_DEPENDENCY_CODES,
   TASK_KIND,
   blockedTasks,
+  daysText,
+  dependencyOf,
+  isStarted,
+  isTaskLink,
   overdueWork,
   planProgress,
   readyTasks,
@@ -50,6 +57,9 @@ function phaseOf(t: DiagramTemplate, id: string): string {
   return parent?.label ?? "";
 }
 
+/** The columns that say how the plan stands, after the ones that were always there. */
+const PLAN_COLUMNS = ["% complete", "baseline start", "baseline finish", "slip (days)", "expected finish", "slack (weekdays)", "critical", "predecessors", "milestone"];
+
 export interface TaskReportOptions {
   /** The report's heading; the document title by default. */
   title?: string;
@@ -74,6 +84,7 @@ export function taskReportMarkdown(t: DiagramTemplate, opts: TaskReportOptions =
       n.storyPoints !== undefined ? `${n.storyPoints} pts` : "",
       n.assignees?.length ? n.assignees.map(md).join(", ") : "unassigned",
       n.date ? `due ${n.date}` : "",
+      n.progress !== undefined && !n.done ? `${n.progress}% done` : "",
     ].filter(Boolean);
     return `- **${md(n.label)}** — ${bits.join(" · ")}`;
   };
@@ -85,14 +96,34 @@ export function taskReportMarkdown(t: DiagramTemplate, opts: TaskReportOptions =
     `**Progress:** ${rollupLabel(plan)} (${Math.round(rollupFraction(plan) * 100)}%) · ${plan.done} of ${plan.tasks} tasks done`,
     "",
   );
+  // Are we late, and what decides it: the first thing a lead asks.
+  const iso = (d: string) => d;
+  const nameOf = (id: string) => md(label.get(id) ?? id);
+  const schedule = planSchedule(t, { today });
+  const status = planStatus(t, { today });
+  if (schedule && status) {
+    const { short, line } = planStatusWords(status, nameOf, iso);
+    out.push(`**${short}.** ${line}`, "");
+    if (schedule.path.nodes.length > 1) out.push(`**Critical path:** ${schedule.path.nodes.map(nameOf).join(" → ")}`, "");
+  }
 
+  const slipped = t.nodes.filter((n) => dateSlip(n) && !late.has(n.id));
+  const pushed = t.nodes.filter((n) => !late.has(n.id) && (schedule?.work.get(n.id)?.late ?? 0) > 0);
   const lateTasks = tasks.filter((n) => late.has(n.id));
   const blockedList = tasks.filter((n) => blocked.has(n.id));
   const overloaded = taskWorkload(t).filter((w) => w.over);
   const overPhases = [...taskRollups(t)].filter(([, r]) => r.over);
-  if (lateTasks.length || blockedList.length || overloaded.length || overPhases.length) {
+  if (lateTasks.length || slipped.length || pushed.length || blockedList.length || overloaded.length || overPhases.length) {
     out.push("## Needs attention", "");
     for (const n of lateTasks) out.push(`- **Overdue:** ${md(n.label)} — was due ${n.date}`);
+    for (const n of slipped) {
+      const days = dateSlip(n)!;
+      out.push(`- **${days > 0 ? "Slipped" : "Brought forward"}:** ${md(n.label)} — ${daysText(days)} ${days > 0 ? "after" : "before"} the baseline (${n.baseline!.date} → ${n.date})`);
+    }
+    for (const n of pushed) {
+      const w = schedule!.work.get(n.id)!;
+      out.push(`- **Can't keep its date:** ${md(n.label)} — due ${n.date}, expected ${w.finish} (${daysText(w.late)} late)`);
+    }
     for (const n of blockedList) {
       const on = [...blocked.get(n.id)!.map((id) => md(label.get(id) ?? id)), ...(gated.get(n.id) ?? []).map((g) => md(g.label))];
       out.push(`- **Blocked:** ${md(n.label)} — waiting on ${on.join(", ")}`);
@@ -102,16 +133,22 @@ export function taskReportMarkdown(t: DiagramTemplate, opts: TaskReportOptions =
     out.push("");
   }
 
-  const started = tasks.filter((n) => !n.done && n.stage);
+  /** How long it can wait: what someone picking the next thing up wants to know. */
+  const slackText = (id: string) => {
+    const w = schedule?.work.get(id);
+    if (!w || w.done) return "";
+    return schedule!.path.nodes.includes(id) ? " · on the critical path" : ` · can slip ${w.slack} weekday${w.slack === 1 ? "" : "s"}`;
+  };
+  const started = tasks.filter((n) => !n.done && isStarted(n));
   if (started.length) {
     out.push("## In progress", "");
-    for (const n of started) out.push(`${item(n)} · ${statusOf(n, t.settings?.taskStates).toLowerCase()}`);
+    for (const n of started) out.push(`${item(n)} · ${statusOf(n, t.settings?.taskStates).toLowerCase()}${slackText(n.id)}`);
     out.push("");
   }
   const readyList = tasks.filter((n) => ready.has(n.id));
   if (readyList.length) {
     out.push("## Ready to pick up", "");
-    for (const n of readyList) out.push(item(n));
+    for (const n of readyList) out.push(`${item(n)}${slackText(n.id)}`);
     out.push("");
   }
 
@@ -145,7 +182,24 @@ export function taskReportMarkdown(t: DiagramTemplate, opts: TaskReportOptions =
   return out.join("\n");
 }
 
-/** Every task as a spreadsheet row. */
+/**
+ * What a task waits on, as a scheduling tool writes predecessors: the ids, and
+ * after one that isn't plain finish to start with no gap, how ("design SS+2 days").
+ */
+function predecessorsOf(t: DiagramTemplate, id: string): string {
+  const work = new Set(t.nodes.filter((n) => n.kind === TASK_KIND || n.kind === MILESTONE_KIND).map((n) => n.id));
+  return t.edges
+    .filter((e) => e.target === id && e.source !== id && isTaskLink(e) && work.has(e.source))
+    .map((e) => {
+      const kind = dependencyOf(e);
+      const lag = e.lag ?? 0;
+      if (kind === "finish-start" && !lag) return e.source;
+      return `${e.source} ${TASK_DEPENDENCY_CODES[kind]}${lag ? `${lag > 0 ? "+" : "-"}${Math.abs(lag)} day${Math.abs(lag) === 1 ? "" : "s"}` : ""}`;
+    })
+    .join("; ");
+}
+
+/** Every task as a spreadsheet row, and every milestone, which the last column marks. */
 export function tasksCsv(t: DiagramTemplate, opts: { today?: string } = {}): string {
   const today = opts.today ?? todayIso();
   const label = new Map(t.nodes.map((n) => [n.id, n.label]));
@@ -153,13 +207,15 @@ export function tasksCsv(t: DiagramTemplate, opts: { today?: string } = {}): str
   const gated = gatedWork(t);
   const ready = readyTasks(t);
   const late = overdueWork(t, today);
-  const header = ["id", "title", "status", "priority", "points", "assignees", "start", "due", "phase", "blocked by", "ready", "overdue", "description"];
+  const header = ["id", "title", "status", "priority", "points", "assignees", "start", "due", "phase", "blocked by", "ready", "overdue", "description", ...PLAN_COLUMNS];
+  const schedule = planSchedule(t, { today });
+  const reached = workDone(t);
   const rows = t.nodes
-    .filter((n) => n.kind === TASK_KIND)
+    .filter((n) => n.kind === TASK_KIND || n.kind === MILESTONE_KIND)
     .map((n) => [
       n.id,
       n.label,
-      statusOf(n, t.settings?.taskStates),
+      n.kind === MILESTONE_KIND ? (reached.get(n.id) ? "Reached" : "Not yet reached") : statusOf(n, t.settings?.taskStates),
       n.priority ? n.priority.toUpperCase() : "",
       n.storyPoints !== undefined ? String(n.storyPoints) : "",
       (n.assignees ?? []).join("; "),
@@ -167,9 +223,18 @@ export function tasksCsv(t: DiagramTemplate, opts: { today?: string } = {}): str
       n.date ?? "",
       phaseOf(t, n.id),
       [...(blocked.get(n.id) ?? []).map((id) => label.get(id) ?? id), ...(gated.get(n.id) ?? []).map((g) => g.label)].join("; "),
-      ready.has(n.id) ? "yes" : "",
+      ready.has(n.id) && n.kind === TASK_KIND ? "yes" : "",
       late.has(n.id) ? "yes" : "",
       n.description ?? "",
+      n.done ? "100%" : n.progress !== undefined ? `${n.progress}%` : "",
+      n.baseline?.startDate ?? "",
+      n.baseline?.date ?? "",
+      dateSlip(n) !== undefined ? String(dateSlip(n)) : "",
+      schedule?.work.get(n.id)?.finish ?? "",
+      schedule?.work.has(n.id) && !n.done ? String(schedule.work.get(n.id)!.slack) : "",
+      schedule?.path.nodes.includes(n.id) ? "yes" : "",
+      predecessorsOf(t, n.id),
+      n.kind === MILESTONE_KIND ? "yes" : "",
     ]);
   return csvText(header, rows);
 }

@@ -96,6 +96,8 @@ export type WebviewMessage =
   | { type: "ready" }
   /** The whole document after a person's edit. */
   | { type: "edit"; doc: unknown }
+  /** ⌘S pressed while a name was being typed on the canvas: save, once the edits sent before it are written. */
+  | { type: "save" }
   /** What editing the text just loaded would drop from it (`lossOf`), one sentence each; empty for nothing. */
   | { type: "loss"; lines: string[] }
   /** An export the studio would have downloaded in a browser. */

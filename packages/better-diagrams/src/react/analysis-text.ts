@@ -8,6 +8,7 @@ import { csvText } from "../contract/csv";
 import type { LintFinding } from "../contract/lint";
 import type { ImpactResult } from "../contract/impact";
 import type { GovernanceReport } from "../contract/dictionary";
+import { THREAT_SEVERITIES, type Threat } from "../contract/threats";
 import type { StructureSummary } from "../contract/structure";
 import { PATH_COLOR_CYCLE } from "../contract/paths";
 
@@ -57,7 +58,7 @@ export function groupFindings<F extends { rule: string }>(findings: readonly F[]
 }
 
 /** The findings as CSV: one row each. */
-export function findingsCsv(findings: readonly LintFinding[], ruleLabel: (rule: string) => string, nodeLabel: (id: string) => string): string {
+export function findingsCsv(findings: ReadonlyArray<Omit<LintFinding, "fix">>, ruleLabel: (rule: string) => string, nodeLabel: (id: string) => string): string {
   return csvText(
     ["Severity", "Rule", "Message", "Tables", "Columns"],
     findings.map((f) => [
@@ -86,6 +87,15 @@ export function impactCsv(result: ImpactResult, nodeLabel: (id: string) => strin
 }
 
 const pct = (n: number, of: number) => (of ? `${Math.round((n / of) * 100)}%` : "—");
+
+/** "3 open, 1 of them critical · 5 settled": what a threat list comes to. */
+export function threatHeadline(threats: readonly Threat[]): string {
+  const open = threats.filter((t) => !t.status);
+  const settled = threats.length - open.length;
+  const worst = [...THREAT_SEVERITIES].reverse().find((s) => open.some((t) => t.severity === s));
+  const bad = worst === "critical" || worst === "high" ? open.filter((t) => t.severity === worst).length : 0;
+  return [open.length ? `${open.length} open${bad ? `, ${bad} of them ${worst}` : ""}` : "None open", settled ? `${settled} settled` : ""].filter(Boolean).join(" · ");
+}
 
 /** The governance report's four headline lines, as both panels print them. */
 export function governanceLines(r: GovernanceReport): Array<{ label: string; value: string; detail: string }> {

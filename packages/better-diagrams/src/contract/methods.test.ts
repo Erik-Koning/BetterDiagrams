@@ -8,6 +8,8 @@ import { storesFields } from "./coverage";
 import { levelLabelAt } from "./c4";
 import { insertOnLine } from "./insert-on-line";
 import { lintTemplate } from "./lint";
+import { validateSequence } from "./sequence";
+import { lintSequence } from "./sequence-lint";
 import { methodNumbers } from "./method-numbers";
 import { METHODS, METHOD_FAMILIES, METHOD_PACKS, METHOD_PACK_IDS, buildMethodPromptSections, mainMethod, methodRelationFor, methodsNamedIn, referencedMethods } from "./methods";
 import { RELATION_KINDS, knownRelation, relationChange, relationTurned, resolveRelationKinds, sidesMeant } from "./relations";
@@ -259,15 +261,23 @@ describe("the catalogue", () => {
 
   it("is what the README lists", () => {
     const readme = readFileSync(`${root}README.md`, "utf8");
+    expect(readme).toContain(`\n${METHODS.length} methods and notations, in ${new Set(METHODS.map((m) => m.family)).size} families.`);
     for (const m of METHODS) expect(readme, m.id).toContain(`| **${m.name}** | ${m.use} | ${m.how}`);
   });
 
   it("has examples with nothing for the checks to say, that read back as they were written", () => {
     for (const file of readdirSync(`${root}templates/examples/methods`)) {
       const raw = JSON.parse(readFileSync(`${root}templates/examples/methods/${file}`, "utf8")) as DiagramTemplate;
+      if ("participants" in raw) {
+        const sequence = validateSequence(raw);
+        expect(JSON.parse(JSON.stringify(sequence)), file).toEqual(raw);
+        expect(lintSequence(sequence), file).toEqual([]);
+        continue;
+      }
       const t = validateTemplate(raw);
       expect(JSON.parse(JSON.stringify(t)), file).toEqual(raw);
-      expect(lintTemplate(t).map((f) => `${f.rule}: ${f.message}`), file).toEqual([]);
+      // A threat model with nothing left to decide would show nobody what one is for.
+      expect(lintTemplate(t).filter((f) => f.rule !== "threat-open").map((f) => `${f.rule}: ${f.message}`), file).toEqual([]);
     }
   });
 });

@@ -70,6 +70,7 @@ export type {
 export { BUILTIN_ICON_PATHS, SvgIcon } from "./icons";
 export type { IconPaths } from "./icons";
 export type { IconArt } from "./registry-types";
+export { NothingToExport } from "./registry-types";
 // A host's own icon as a whole SVG: the check it passes, and the loading a
 // canvas export needs before it can draw one.
 export { MAX_SVG_ICON_BYTES, svgIconDataUrl, loadIconImage, loadIconImages } from "./svg-icon";
@@ -87,6 +88,7 @@ export {
   renderTemplateToSvg,
   renderTemplateToMermaid,
   renderTemplateToC4Puml,
+  renderTemplateToPlantUml,
   emitTemplate,
   DARK_EXPORT_PALETTE,
   LIGHT_EXPORT_PALETTE,

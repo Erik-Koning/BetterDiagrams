@@ -14,6 +14,7 @@ import {
   GRID,
   approxTextWidth,
   ellipsise,
+  fileLinkPage,
   roundedRectPath,
   wrapText,
   type DrawCmd,
@@ -32,20 +33,26 @@ import {
 } from "../contract/sequence";
 import {
   BAR_W,
+  CROSS_R,
   FRAG_HEAD_H,
   HEADER_H,
   HEADER_W,
   LOST_DOT_R,
   MARGIN_X,
+  REF_FONT,
+  REF_LINE,
+  REF_TAB_H,
+  REF_TAB_W,
   SELF_LOOP_W,
   barCoversRow,
   barReach,
   lifelineX,
   slotX,
 } from "../contract/sequence-layout";
-import { dividerY, sequenceRows } from "../contract/sequence-rows";
+import { MESSAGE_LINE, dividerY, madeInside, messageCount, messageNumbers, sequenceRows, type SequenceRows } from "../contract/sequence-rows";
 import { endGlyphInset } from "../contract/geometry";
-import { dateToDay, formatDiagramDate, isOverdue, laterDate } from "../contract/timeline";
+import { FILE_LINK_PREFIX, safeUrl } from "../contract/schema";
+import { dateToDay, formatDiagramDate, isOverdue, laterDate, participantDates } from "../contract/timeline";
 
 /**
  * Dates in an EXPORT always carry the year.
@@ -85,7 +92,6 @@ export function emitSequence(
   const order = participantOrder(t);
   const columns = Math.max(1, t.participants.length);
   const rows = sequenceRows(t);
-  const lifeEnd = rows.end;
 
   // Note geometry is computed up front because it decides the image bounds —
   // a note LEFT of the first column extends past the margin, and a fixed
@@ -111,13 +117,13 @@ export function emitSequence(
       ...frameBoxes.map((b) => b.x + b.w),
     ) + PAD;
   const width = maxX - minX;
-  const height = lifeEnd + PAD * 2;
+  const height = rows.end + PAD * 2;
   const cmds: DrawCmd[] = [];
 
   // Effective landing days for tagging, mirroring sequenceTimelineView: a
   // message is never earlier than either participant; bars, frames, and notes
   // inherit from what they anchor to.
-  const pDate = new Map(t.participants.map((p) => [p.id, p.date]));
+  const pDate = participantDates(t);
   const mDate = new Map(
     t.messages.map((m) => [
       m.id,
@@ -158,8 +164,9 @@ export function emitSequence(
   t.participants.forEach((p, i) => {
     const lifeStart = cmds.length;
     const x = lifelineX(i);
-    cmds.push({ op: "path", d: `M ${x} ${HEADER_H} V ${lifeEnd}`, stroke: palette.border, strokeWidth: 1.2, dash: [6, 5] });
-    stamp(lifeStart, `participant:${p.id}`, dayOf(p.date));
+    const { y, h, lifeEnd } = rows.heads.get(p.id)!;
+    cmds.push({ op: "path", d: `M ${x} ${y + h} V ${lifeEnd}`, stroke: palette.border, strokeWidth: 1.2, dash: [6, 5] });
+    stamp(lifeStart, `participant:${p.id}`, dayOf(pDate.get(p.id)));
   });
   // Where each bar is, for the messages: one that meets a bar stops at its edge.
   const bars: Array<{ participant: string; top: number; height: number }> = [];
@@ -189,6 +196,7 @@ export function emitSequence(
   t.participants.forEach((p, i) => {
     const headStart = cmds.length;
     const x = slotX(i);
+    const top = rows.heads.get(p.id)!.y;
     const accent = accents[p.kind] ?? palette.textDim;
     // The same lifecycle conventions the architecture emitter applies — the
     // editor's participant headers carry them, and an export that dropped
@@ -212,8 +220,8 @@ export function emitSequence(
             : status === "stubbed"
               ? 0.85
               : 1;
-    const headRect = roundedRectPath(x, 0, HEADER_W, HEADER_H, skin.radius);
-    const paint = skin.card(accent, { x, y: 0, width: HEADER_W, height: HEADER_H });
+    const headRect = roundedRectPath(x, top, HEADER_W, HEADER_H, skin.radius);
+    const paint = skin.card(accent, { x, y: top, width: HEADER_W, height: HEADER_H });
     cmds.push({
       op: "path",
       d: headRect,
@@ -237,8 +245,8 @@ export function emitSequence(
     if (p.kind === "actor") {
       // Small stick-figure glyph beside the label.
       const cx = x + 20;
-      cmds.push({ op: "circle", cx, cy: 14, r: 5, fill: accent, stroke: palette.surface, strokeWidth: 1 });
-      cmds.push({ op: "path", d: `M ${cx} 19 V 31 M ${cx - 7} 24 H ${cx + 7} M ${cx} 31 L ${cx - 6} 40 M ${cx} 31 L ${cx + 6} 40`, stroke: accent, strokeWidth: 1.6, round: true });
+      cmds.push({ op: "circle", cx, cy: top + 14, r: 5, fill: accent, stroke: palette.surface, strokeWidth: 1 });
+      cmds.push({ op: "path", d: `M ${cx} ${top + 19} V ${top + 31} M ${cx - 7} ${top + 24} H ${cx + 7} M ${cx} ${top + 31} L ${cx - 6} ${top + 40} M ${cx} ${top + 31} L ${cx + 6} ${top + 40}`, stroke: accent, strokeWidth: 1.6, round: true });
     }
     const textX = p.kind === "actor" ? x + 36 : x + 12;
     const textW = HEADER_W - (textX - x) - 10;
@@ -270,12 +278,12 @@ export function emitSequence(
     segments.forEach((seg, si) => {
       const remaining = Math.max(0, textW - (segX - textX));
       const text = si === segments.length - 1 ? ellipsise(seg.text, 8, skin.chipFont, remaining) : seg.text;
-      cmds.push({ op: "text", x: segX, y: 20, text, size: 8, font: skin.chipFont, ...(skin.marketing ? { weight: 600 } : {}), color: seg.color, alpha: 0.85 });
+      cmds.push({ op: "text", x: segX, y: top + 20, text, size: 8, font: skin.chipFont, ...(skin.marketing ? { weight: 600 } : {}), color: seg.color, alpha: 0.85 });
       segX += approxTextWidth(text, 8, skin.chipFont);
     });
     // With the eyebrow empty the name is the only line, so it centres in the
     // fixed header instead of sitting under a row that is not there.
-    const nameY = segments.length ? 36 : HEADER_H / 2 + 5;
+    const nameY = top + (segments.length ? 36 : HEADER_H / 2 + 5);
     // 13 → 15, the step `.as-root--marketing .as-seq-head__label` takes. It
     // stops there rather than at the card title's 16 for the same reason it
     // does on screen: the header is a fixed box and 15 fills it exactly.
@@ -285,12 +293,12 @@ export function emitSequence(
       const c = teamColor(p.team);
       const pillW = approxTextWidth(p.team, 9, skin.chipFont) + 14;
       const px = x + HEADER_W - pillW - 6;
-      const d = roundedRectPath(px, HEADER_H - 8, pillW, 16, 8);
+      const d = roundedRectPath(px, top + HEADER_H - 8, pillW, 16, 8);
       cmds.push({ op: "path", d, fill: palette.surface });
       cmds.push({ op: "path", d, fill: c, fillAlpha: 0.14, stroke: c, strokeAlpha: 0.55, strokeWidth: 1 });
-      cmds.push({ op: "text", x: px + 7, y: HEADER_H + 3.5, text: p.team, size: 9, font: skin.chipFont, weight: 600, color: c });
+      cmds.push({ op: "text", x: px + 7, y: top + HEADER_H + 3.5, text: p.team, size: 9, font: skin.chipFont, weight: 600, color: c });
     }
-    stamp(headStart, `participant:${p.id}`, dayOf(p.date));
+    stamp(headStart, `participant:${p.id}`, dayOf(pDate.get(p.id)));
   });
 
   // Frames next, over the bars: the order the canvas paints in (lifelines and
@@ -300,14 +308,13 @@ export function emitSequence(
   for (const frag of t.fragments ?? []) {
     const fragStart = cmds.length;
     const box = fragmentBox(t, frag, rows);
-    cmds.push({
-      op: "path",
-      d: roundedRectPath(box.x, box.y, box.w, box.h, 6),
-      fill: palette.surface2,
-      fillAlpha: 0.25,
-      stroke: palette.border,
-      strokeWidth: 1.2,
-    });
+    const edge = { stroke: palette.border, strokeWidth: 1.2 };
+    const frame = roundedRectPath(box.x, box.y, box.w, box.h, 6);
+    const inside = madeInside(box, rows);
+    // The other way round from the frame, so that the wash has a hole for each box made in it.
+    const holes = inside.map(({ x, y, w, h }) => `M ${box.x + x} ${box.y + y} v ${h} h ${w} v ${-h} Z`).join(" ");
+    cmds.push({ op: "path", d: holes ? `${frame} ${holes}` : frame, fill: palette.surface2, fillAlpha: 0.25, ...(holes ? {} : edge) });
+    if (holes) cmds.push({ op: "path", d: frame, ...edge });
     // Pentagon operator tab.
     const tabW = approxTextWidth(frag.kind, 10, "mono") + 26;
     cmds.push({
@@ -333,6 +340,16 @@ export function emitSequence(
     stamp(fragStart, `fragment:${frag.id}`, dayOf(laterDate(mDate.get(frag.from), mDate.get(frag.to))));
   }
 
+  // The cross a participant ends at, over the foot of any bar it had.
+  t.participants.forEach((p, i) => {
+    const { lifeEnd, ended } = rows.heads.get(p.id)!;
+    if (!ended) return;
+    const start = cmds.length;
+    const [x, r] = [lifelineX(i), CROSS_R];
+    cmds.push({ op: "path", d: `M ${x - r} ${lifeEnd - r} L ${x + r} ${lifeEnd + r} M ${x + r} ${lifeEnd - r} L ${x - r} ${lifeEnd + r}`, stroke: palette.textDim, strokeWidth: 2, round: true });
+    stamp(start, `ending:${p.id}`, dayOf(laterDate(pDate.get(p.id), mDate.get(p.to!))));
+  });
+
   // Notes — BEFORE the messages, because that is the order the canvas paints
   // them in (a note node sits at zIndex 700, a message edge at 800). A note
   // drawn last covered the arrow running through it, which is the one thing
@@ -356,14 +373,20 @@ export function emitSequence(
   }
 
   // Messages.
-  const autonumber = t.meta?.autonumber === true;
+  const numbers = messageNumbers(t);
   t.messages.forEach((m, i) => {
     const msgStart = cmds.length;
     const y = rows.y[i]!;
+    if (m.style === "ref") {
+      const textStart = pushRef(cmds, palette, skin, rows, m, opts.links === true);
+      stamp(msgStart, `message:${m.id}`, dayOf(mDate.get(m.id)));
+      labelCmds.push(...cmds.splice(textStart));
+      return;
+    }
     const dash = m.style === "sync" ? undefined : m.style === "async" ? [7, 5] : [4, 4];
     const onBar = (participant: string | null) =>
       participant !== null && bars.some((bar) => bar.participant === participant && barCoversRow(bar.top, bar.height, y));
-    const textStart = pushMessage(cmds, palette, skin, order, m, i, y, dash, autonumber, onBar);
+    const textStart = pushMessage(cmds, palette, skin, order, m, numbers.get(m.id), y, dash, onBar, rows);
     // Stamp BEFORE the splice, so the text carries this message's tag into the
     // final pass — the HTML player scrubs both runs as one element.
     stamp(msgStart, `message:${m.id}`, dayOf(mDate.get(m.id)));
@@ -382,7 +405,7 @@ export function emitSequence(
       op: "text",
       x: minX + 10,
       y: -PAD + 40,
-      text: `${t.participants.length} participants · ${t.messages.length} messages`,
+      text: `${t.participants.length} participants · ${messageCount(t)} messages`,
       size: 10,
       font: "mono",
       color: palette.textFaint,
@@ -402,6 +425,47 @@ export function emitSequence(
   return { cmds, width, height, originX: -minX, originY: PAD };
 }
 
+/** Where a reference goes from a picture: a page, or for `file:Name` that diagram's own, exported beside this one. */
+function pageOf(m: SeqMessage): { href: string; title: string; sameTab?: true } | undefined {
+  const url = safeUrl(m.url);
+  if (!url) return undefined;
+  if (url.slice(0, FILE_LINK_PREFIX.length).toLowerCase() !== FILE_LINK_PREFIX) return { href: url, title: url };
+  const name = url.slice(FILE_LINK_PREFIX.length).trim();
+  const href = fileLinkPage(name);
+  return href ? { href, title: `${name} — its page, exported beside this one`, sameTab: true } : undefined;
+}
+
+/**
+ * A reference to another sequence: a box over the lifelines it is about, opaque,
+ * for what happens to them there is told elsewhere; `ref` in its corner, and the
+ * other's name in the middle. Returns where its words begin, as `pushMessage` does.
+ */
+function pushRef(cmds: DrawCmd[], palette: ExportPalette, skin: Skin, rows: SequenceRows, m: SeqMessage, links: boolean): number {
+  const { x, y, w, h, lines } = rows.refs.get(m.id)!;
+  const d = roundedRectPath(x, y, w, h, 4);
+  cmds.push({ op: "path", d, fill: palette.surface });
+  cmds.push({ op: "path", d, fill: palette.surface2, fillAlpha: 0.5, stroke: palette.border, strokeWidth: 1.4 });
+  cmds.push({
+    op: "path",
+    d: `M ${x} ${y} h ${REF_TAB_W} v ${REF_TAB_H - 7} l -7 7 h ${-(REF_TAB_W - 7)} Z`,
+    fill: palette.surface2,
+    stroke: palette.border,
+    strokeWidth: 1,
+  });
+  const words = cmds.length;
+  cmds.push({ op: "text", x: x + 8, y: y + 12, text: "ref", size: 10, font: "mono", weight: 700, color: palette.text });
+  lines.forEach((line, i) =>
+    cmds.push({ op: "text", x: x + w / 2, y: y + REF_TAB_H + 11 + i * REF_LINE, text: line, size: REF_FONT, font: "sans", weight: 600, color: palette.text, anchor: "middle" }),
+  );
+  const link = links ? pageOf(m) : undefined;
+  if (link) {
+    cmds.push({ op: "text", x: x + w - 10, y: y + 13, text: "↗", size: 11, font: "sans", color: palette.textDim, anchor: "middle" });
+    cmds.push({ op: "link", x, y, w, h, r: 4, ...link });
+  }
+  if (m.date) cmds.push({ op: "text", x: x + w - (link ? 22 : 8), y: y + 12, text: exportDate(m.date), size: 9, font: skin.chipFont, color: palette.textDim, alpha: 0.7, anchor: "end" });
+  return words;
+}
+
 /**
  * One message row: line, arrowhead(s), label, tech, optional number badge.
  *
@@ -416,15 +480,15 @@ function pushMessage(
   skin: Skin,
   order: Map<string, number>,
   m: SeqMessage,
-  index: number,
+  count: number | undefined,
   y: number,
   dash: number[] | undefined,
-  autonumber: boolean,
   /** Whether an activation bar is on that participant's lifeline at this row. */
   onBar: (participant: string | null) => boolean,
+  rows: SequenceRows,
 ): number {
   const color = palette.textDim;
-  const number = autonumber ? `${index + 1}. ` : "";
+  const number = count === undefined ? "" : `${count}. `;
   const labelText = `${number}${m.label}`;
 
   const arrowAt = (x: number, dir: 1 | -1, open: boolean, at = y) => {
@@ -473,7 +537,9 @@ function pushMessage(
   const STUB = 90;
   const fromX = m.from !== null ? lifelineX(order.get(m.from) ?? 0) : null;
   const toX = m.to !== null ? lifelineX(order.get(m.to) ?? 0) : null;
-  const x1 = fromX ?? (toX! > 0 ? toX! - STUB : toX! + STUB);
+  /** How far short of the lifeline it ends: at the box it makes, or a cross. */
+  const stopAt = rows.stops.get(m.id);
+  const x1 = fromX ?? (toX! > 0 ? toX! - STUB - (stopAt ?? 0) : toX! + STUB);
   const x2 = toX ?? (fromX! > 0 ? fromX! + STUB : fromX! - STUB);
 
   const dir = x2 > x1 ? 1 : -1;
@@ -483,17 +549,23 @@ function pushMessage(
   const start = x1 + barReach(onBar(m.from)) * dir;
   const toBar = onBar(m.to);
   // A chevron's point sits a pixel off a bar, as on a message to itself.
-  const tip = x2 - (m.to === null ? LOST_DOT_R : barReach(toBar) + (open && toBar ? 1 : 0)) * dir;
+  const tip = x2 - (m.to === null ? LOST_DOT_R : (stopAt ?? barReach(toBar) + (open && toBar ? 1 : 0))) * dir;
   const end = open ? (m.to === null ? x2 : tip) : tip - stop * dir;
   cmds.push({ op: "path", d: `M ${start} ${y} H ${end}`, stroke: color, strokeWidth: 1.6, dash });
   arrowAt(tip, dir, open);
   if (m.from === null) cmds.push({ op: "circle", cx: x1, cy: y, r: LOST_DOT_R, fill: color });
   if (m.to === null) cmds.push({ op: "circle", cx: x2, cy: y, r: LOST_DOT_R, fill: color });
 
-  const midX = (x1 + x2) / 2;
+  // Words stand over the line there is: up to the box it makes, in lines when that is short.
+  const making = stopAt === HEADER_W / 2;
+  const midX = making ? (x1 + tip) / 2 : (x1 + x2) / 2;
   const textStart = cmds.length;
+  const said = rows.lines.get(m.id) ?? [labelText];
+  // Between two columns side by side there is nothing for a plate to keep off
+  // the words, and it would bite into the sender's bar and the box's glow.
+  const beside = making && fromX !== null && Math.abs((order.get(m.from!) ?? 0) - (order.get(m.to!) ?? 0)) === 1;
   if (labelText.trim()) {
-    cmds.push({ op: "text", x: midX, y: y - 6, text: labelText, size: skin.labelSize, font: skin.labelFont, ...(skin.marketing ? { weight: 500 } : {}), color: skin.labelColor, anchor: "middle", knockout: { color: palette.bg, padX: 4, height: 15 } });
+    for (const [i, line] of said.entries()) cmds.push({ op: "text", x: midX, y: y - 6 - (said.length - 1 - i) * MESSAGE_LINE, text: line, size: skin.labelSize, font: skin.labelFont, ...(skin.marketing ? { weight: 500 } : {}), color: skin.labelColor, anchor: "middle", ...(beside ? {} : { knockout: { color: palette.bg, padX: 4, height: i ? MESSAGE_LINE - 1 : 15 } }) });
   }
   if (m.tech && skin.edgeTech) {
     cmds.push({ op: "text", x: midX, y: y + 13, text: `[${m.tech}]`, size: 9, font: "mono", color: palette.textDim, alpha: 0.8, anchor: "middle", knockout: { color: palette.bg, padX: 3, height: 11 } });

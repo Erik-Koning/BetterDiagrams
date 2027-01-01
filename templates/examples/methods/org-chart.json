@@ -1,0 +1,721 @@
+{
+  "version": 1,
+  "nodes": [
+    {
+      "id": "rosa-lindqvist",
+      "label": "Rosa Lindqvist",
+      "kind": "org-person",
+      "icon": "none",
+      "description": "Artistic director",
+      "parentId": null,
+      "zoneId": null,
+      "wrap": true,
+      "x": 0,
+      "y": 0,
+      "w": 174,
+      "h": 50,
+      "fontSize": 13
+    },
+    {
+      "id": "omar-haddad",
+      "label": "Omar Haddad",
+      "kind": "org-person",
+      "icon": "none",
+      "description": "Producer",
+      "parentId": null,
+      "zoneId": null,
+      "team": "Production",
+      "wrap": true,
+      "x": -371,
+      "y": 98,
+      "w": 174,
+      "h": 50,
+      "fontSize": 13
+    },
+    {
+      "id": "kit-moss",
+      "label": "Kit Moss",
+      "kind": "org-person",
+      "icon": "none",
+      "description": "Stage manager",
+      "parentId": null,
+      "zoneId": null,
+      "team": "Production",
+      "wrap": true,
+      "x": -337,
+      "y": 196,
+      "w": 174,
+      "h": 50,
+      "fontSize": 13
+    },
+    {
+      "id": "ana-duarte",
+      "label": "Ana Duarte",
+      "kind": "org-person",
+      "icon": "none",
+      "description": "Assistant stage manager",
+      "parentId": null,
+      "zoneId": null,
+      "team": "Production",
+      "wrap": true,
+      "x": -337,
+      "y": 258,
+      "w": 174,
+      "h": 50,
+      "fontSize": 13
+    },
+    {
+      "id": "femi-bello",
+      "label": "Femi Bello",
+      "kind": "org-person",
+      "icon": "none",
+      "description": "Lighting",
+      "parentId": null,
+      "zoneId": null,
+      "team": "Production",
+      "wrap": true,
+      "x": -337,
+      "y": 320,
+      "w": 174,
+      "h": 50,
+      "fontSize": 13
+    },
+    {
+      "id": "yuki-sato",
+      "label": "Yuki Sato",
+      "kind": "org-person",
+      "icon": "none",
+      "description": "Sound",
+      "parentId": null,
+      "zoneId": null,
+      "team": "Production",
+      "wrap": true,
+      "x": -337,
+      "y": 382,
+      "w": 174,
+      "h": 50,
+      "fontSize": 13
+    },
+    {
+      "id": "vacant",
+      "label": "Vacant",
+      "kind": "org-person",
+      "icon": "none",
+      "description": "Props",
+      "parentId": null,
+      "zoneId": null,
+      "team": "Production",
+      "status": "planned",
+      "wrap": true,
+      "x": -337,
+      "y": 444,
+      "w": 174,
+      "h": 50,
+      "fontSize": 13
+    },
+    {
+      "id": "grace-lim",
+      "label": "Grace Lim",
+      "kind": "org-person",
+      "icon": "none",
+      "description": "Head of Costume",
+      "parentId": null,
+      "zoneId": null,
+      "team": "Costume",
+      "wrap": true,
+      "x": -34,
+      "y": 98,
+      "w": 174,
+      "h": 50,
+      "fontSize": 13
+    },
+    {
+      "id": "eli-stone",
+      "label": "Eli Stone",
+      "kind": "org-person",
+      "icon": "none",
+      "description": "Cutter",
+      "parentId": null,
+      "zoneId": null,
+      "team": "Costume",
+      "wrap": true,
+      "x": -131,
+      "y": 196,
+      "w": 174,
+      "h": 50,
+      "fontSize": 13
+    },
+    {
+      "id": "noor-aziz",
+      "label": "Noor Aziz",
+      "kind": "org-person",
+      "icon": "none",
+      "description": "Dresser",
+      "parentId": null,
+      "zoneId": null,
+      "team": "Costume",
+      "wrap": true,
+      "x": 63,
+      "y": 196,
+      "w": 174,
+      "h": 50,
+      "fontSize": 13
+    },
+    {
+      "id": "paul-reyes",
+      "label": "Paul Reyes",
+      "kind": "org-person",
+      "icon": "none",
+      "description": "General manager",
+      "parentId": null,
+      "zoneId": null,
+      "team": "Front of house",
+      "wrap": true,
+      "x": 372,
+      "y": 98,
+      "w": 174,
+      "h": 50,
+      "fontSize": 13
+    },
+    {
+      "id": "helga-brandt",
+      "label": "Helga Brandt",
+      "kind": "org-person",
+      "icon": "none",
+      "description": "Box office manager",
+      "parentId": null,
+      "zoneId": null,
+      "team": "Front of house",
+      "wrap": true,
+      "x": 269,
+      "y": 196,
+      "w": 174,
+      "h": 50,
+      "fontSize": 13
+    },
+    {
+      "id": "dov-katz",
+      "label": "Dov Katz",
+      "kind": "org-person",
+      "icon": "none",
+      "description": "Box office",
+      "parentId": null,
+      "zoneId": null,
+      "team": "Front of house",
+      "wrap": true,
+      "x": 75,
+      "y": 294,
+      "w": 174,
+      "h": 50,
+      "fontSize": 13
+    },
+    {
+      "id": "uma-rao",
+      "label": "Uma Rao",
+      "kind": "org-person",
+      "icon": "none",
+      "description": "Box office",
+      "parentId": null,
+      "zoneId": null,
+      "team": "Front of house",
+      "wrap": true,
+      "x": 269,
+      "y": 294,
+      "w": 174,
+      "h": 50,
+      "fontSize": 13
+    },
+    {
+      "id": "pia-costa",
+      "label": "Pia Costa",
+      "kind": "org-person",
+      "icon": "none",
+      "description": "Box office",
+      "parentId": null,
+      "zoneId": null,
+      "team": "Front of house",
+      "wrap": true,
+      "x": 463,
+      "y": 294,
+      "w": 174,
+      "h": 50,
+      "fontSize": 13
+    },
+    {
+      "id": "carl-weiss",
+      "label": "Carl Weiss",
+      "kind": "org-person",
+      "icon": "none",
+      "description": "Finance",
+      "parentId": null,
+      "zoneId": null,
+      "team": "Front of house",
+      "wrap": true,
+      "x": 475,
+      "y": 196,
+      "w": 174,
+      "h": 50,
+      "fontSize": 13
+    }
+  ],
+  "edges": [
+    {
+      "id": "e-rosa-lindqvist-omar-haddad",
+      "source": "rosa-lindqvist",
+      "target": "omar-haddad",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "relation": "org-line",
+      "direction": "none",
+      "routing": "orthogonal",
+      "start": {
+        "side": "bottom",
+        "auto": true
+      },
+      "end": {
+        "side": "top",
+        "auto": true
+      },
+      "points": [
+        [
+          87,
+          74
+        ],
+        [
+          -284,
+          74
+        ]
+      ]
+    },
+    {
+      "id": "e-omar-haddad-kit-moss",
+      "source": "omar-haddad",
+      "target": "kit-moss",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "relation": "org-line",
+      "direction": "none",
+      "routing": "orthogonal",
+      "start": {
+        "side": "bottom",
+        "t": 0.09195402298850575,
+        "auto": true
+      },
+      "end": {
+        "side": "left",
+        "auto": true
+      },
+      "points": [
+        [
+          -355,
+          221
+        ]
+      ]
+    },
+    {
+      "id": "e-omar-haddad-ana-duarte",
+      "source": "omar-haddad",
+      "target": "ana-duarte",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "relation": "org-line",
+      "direction": "none",
+      "routing": "orthogonal",
+      "start": {
+        "side": "bottom",
+        "t": 0.09195402298850575,
+        "auto": true
+      },
+      "end": {
+        "side": "left",
+        "auto": true
+      },
+      "points": [
+        [
+          -355,
+          283
+        ]
+      ]
+    },
+    {
+      "id": "e-omar-haddad-femi-bello",
+      "source": "omar-haddad",
+      "target": "femi-bello",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "relation": "org-line",
+      "direction": "none",
+      "routing": "orthogonal",
+      "start": {
+        "side": "bottom",
+        "t": 0.09195402298850575,
+        "auto": true
+      },
+      "end": {
+        "side": "left",
+        "auto": true
+      },
+      "points": [
+        [
+          -355,
+          345
+        ]
+      ]
+    },
+    {
+      "id": "e-omar-haddad-yuki-sato",
+      "source": "omar-haddad",
+      "target": "yuki-sato",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "relation": "org-line",
+      "direction": "none",
+      "routing": "orthogonal",
+      "start": {
+        "side": "bottom",
+        "t": 0.09195402298850575,
+        "auto": true
+      },
+      "end": {
+        "side": "left",
+        "auto": true
+      },
+      "points": [
+        [
+          -355,
+          407
+        ]
+      ]
+    },
+    {
+      "id": "e-omar-haddad-vacant",
+      "source": "omar-haddad",
+      "target": "vacant",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "relation": "org-line",
+      "direction": "none",
+      "routing": "orthogonal",
+      "start": {
+        "side": "bottom",
+        "t": 0.09195402298850575,
+        "auto": true
+      },
+      "end": {
+        "side": "left",
+        "auto": true
+      },
+      "points": [
+        [
+          -355,
+          469
+        ]
+      ]
+    },
+    {
+      "id": "e-rosa-lindqvist-grace-lim",
+      "source": "rosa-lindqvist",
+      "target": "grace-lim",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "relation": "org-line",
+      "direction": "none",
+      "routing": "orthogonal",
+      "start": {
+        "side": "bottom",
+        "auto": true
+      },
+      "end": {
+        "side": "top",
+        "auto": true
+      },
+      "points": [
+        [
+          87,
+          74
+        ],
+        [
+          53,
+          74
+        ]
+      ]
+    },
+    {
+      "id": "e-grace-lim-eli-stone",
+      "source": "grace-lim",
+      "target": "eli-stone",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "relation": "org-line",
+      "direction": "none",
+      "routing": "orthogonal",
+      "start": {
+        "side": "bottom",
+        "auto": true
+      },
+      "end": {
+        "side": "top",
+        "auto": true
+      },
+      "points": [
+        [
+          53,
+          172
+        ],
+        [
+          -44,
+          172
+        ]
+      ]
+    },
+    {
+      "id": "e-grace-lim-noor-aziz",
+      "source": "grace-lim",
+      "target": "noor-aziz",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "relation": "org-line",
+      "direction": "none",
+      "routing": "orthogonal",
+      "start": {
+        "side": "bottom",
+        "auto": true
+      },
+      "end": {
+        "side": "top",
+        "auto": true
+      },
+      "points": [
+        [
+          53,
+          172
+        ],
+        [
+          150,
+          172
+        ]
+      ]
+    },
+    {
+      "id": "e-rosa-lindqvist-paul-reyes",
+      "source": "rosa-lindqvist",
+      "target": "paul-reyes",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "relation": "org-line",
+      "direction": "none",
+      "routing": "orthogonal",
+      "start": {
+        "side": "bottom",
+        "auto": true
+      },
+      "end": {
+        "side": "top",
+        "auto": true
+      },
+      "points": [
+        [
+          87,
+          74
+        ],
+        [
+          459,
+          74
+        ]
+      ]
+    },
+    {
+      "id": "e-paul-reyes-helga-brandt",
+      "source": "paul-reyes",
+      "target": "helga-brandt",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "relation": "org-line",
+      "direction": "none",
+      "routing": "orthogonal",
+      "start": {
+        "side": "bottom",
+        "auto": true
+      },
+      "end": {
+        "side": "top",
+        "auto": true
+      },
+      "points": [
+        [
+          459,
+          172
+        ],
+        [
+          356,
+          172
+        ]
+      ]
+    },
+    {
+      "id": "e-helga-brandt-dov-katz",
+      "source": "helga-brandt",
+      "target": "dov-katz",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "relation": "org-line",
+      "direction": "none",
+      "routing": "orthogonal",
+      "start": {
+        "side": "bottom",
+        "auto": true
+      },
+      "end": {
+        "side": "top",
+        "auto": true
+      },
+      "points": [
+        [
+          356,
+          270
+        ],
+        [
+          162,
+          270
+        ]
+      ]
+    },
+    {
+      "id": "e-helga-brandt-uma-rao",
+      "source": "helga-brandt",
+      "target": "uma-rao",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "relation": "org-line",
+      "direction": "none",
+      "routing": "orthogonal",
+      "start": {
+        "side": "bottom",
+        "auto": true
+      },
+      "end": {
+        "side": "top",
+        "auto": true
+      }
+    },
+    {
+      "id": "e-helga-brandt-pia-costa",
+      "source": "helga-brandt",
+      "target": "pia-costa",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "relation": "org-line",
+      "direction": "none",
+      "routing": "orthogonal",
+      "start": {
+        "side": "bottom",
+        "auto": true
+      },
+      "end": {
+        "side": "top",
+        "auto": true
+      },
+      "points": [
+        [
+          356,
+          270
+        ],
+        [
+          550,
+          270
+        ]
+      ]
+    },
+    {
+      "id": "e-paul-reyes-carl-weiss",
+      "source": "paul-reyes",
+      "target": "carl-weiss",
+      "label": "",
+      "labelT": 0.5,
+      "style": "solid",
+      "color": "slate",
+      "relation": "org-line",
+      "direction": "none",
+      "routing": "orthogonal",
+      "start": {
+        "side": "bottom",
+        "auto": true
+      },
+      "end": {
+        "side": "top",
+        "auto": true
+      },
+      "points": [
+        [
+          459,
+          172
+        ],
+        [
+          562,
+          172
+        ]
+      ]
+    },
+    {
+      "id": "props-to-costume",
+      "source": "grace-lim",
+      "target": "vacant",
+      "label": "",
+      "labelT": 0.5,
+      "style": "dashed",
+      "color": "slate",
+      "relation": "org-dotted",
+      "routing": "orthogonal",
+      "start": {
+        "side": "left",
+        "auto": true
+      },
+      "end": {
+        "side": "right",
+        "auto": true
+      },
+      "points": [
+        [
+          -153,
+          123
+        ],
+        [
+          -153,
+          469
+        ]
+      ]
+    }
+  ],
+  "meta": {
+    "title": "A small theatre",
+    "description": "Who works for whom, with one post to fill and somebody who answers to two people."
+  }
+}

@@ -23,6 +23,7 @@
  * `validateTemplateReport` canonicalises a result and lists what it had to
  * change; the editor's `update()` handle method runs it for you.
  */
+import { reattach } from "./attached";
 import {
   BOUNDARY_NODE_PREFIX,
   GHOST_NODE_PREFIX,
@@ -39,6 +40,7 @@ import { validatePaths } from "./paths";
 import { validateAnalyses, type SavedAnalysis } from "./analyses";
 import { validateLineage } from "./lineage-links";
 import { placeUnpositioned } from "./layout";
+import { withBranches } from "./trees";
 
 /** A node to add — anything a `DiagramNode` carries, all of it optional. */
 export type NodeInput = Partial<DiagramNode>;
@@ -155,7 +157,7 @@ export function updateNode(
   // parent it was said of: in another box it is inside, unless told otherwise.
   const moved = (next.parentId ?? null) !== (current.parentId ?? null);
   if (!next.parentId || (moved && next.outside === current.outside && (typeof update === "function" || !("outside" in update)))) delete next.outside;
-  const placed = { ...doc, nodes: doc.nodes.map((n) => (n.id === next.id ? { ...next, parentId: next.parentId ?? null } : n)) };
+  const placed = reattach({ ...doc, nodes: doc.nodes.map((n) => (n.id === next.id ? { ...next, parentId: next.parentId ?? null } : n)) });
   const out = moved ? withoutStrayParts(placed) : placed;
   // Where the old box's level had it goes with it.
   const left = moved && current.parentId ? doc.meta?.views?.[current.parentId] : undefined;
@@ -211,6 +213,7 @@ export function renameNode(template: DiagramTemplate, from: string, to: string):
       ...n,
       id: swap(n.id),
       parentId: n.parentId ? swap(n.parentId) : n.parentId,
+      ...(n.attached ? { attached: { ...n.attached, to: swap(n.attached.to) } } : {}),
     })),
     edges: template.edges.map((e) =>
       [e.source, e.target, e.sourcePart, e.targetPart].includes(from)
@@ -370,6 +373,7 @@ export function removeZones(template: DiagramTemplate, ids: readonly string[]): 
  *
  *  - a node takes everything nested under it (its `parentId` descendants)
  *    and every edge touching any of them;
+ *  - a topic of a mind map or a fishbone takes the branch under it;
  *  - an arrow-end dot (`pointKinds`) left with no line goes too;
  *  - a zone takes only its backdrop: its members stay, with `zoneId` cleared;
  *  - path steps, saved analyses, lineage links and per-view layout that
@@ -382,7 +386,7 @@ export function removeElements(
   ids: ElementIds,
   options: RemoveOptions = {},
 ): DiagramTemplate {
-  const doomed = descendantsOf(template, ids.nodes ?? []);
+  const doomed = descendantsOf(template, withBranches(template, ids.nodes ?? []));
   const cutEdges = new Set(ids.edges ?? []);
   const goneZones = new Set(ids.zones ?? []);
   const removedEdge = (e: { id: string; source: string; target: string }) =>
@@ -467,7 +471,7 @@ export function strandedPoints(
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
-/** The given ids that exist, plus every node nested under them at any depth. */
+/** The given ids that exist, plus every node nested under them at any depth, and what sits on the edge of any of them. */
 function descendantsOf(template: DiagramTemplate, ids: readonly string[]): Set<string> {
   const known = new Set(template.nodes.map((n) => n.id));
   const out = new Set(ids.filter((id) => known.has(id)));
@@ -475,7 +479,7 @@ function descendantsOf(template: DiagramTemplate, ids: readonly string[]): Set<s
   while (grew) {
     grew = false;
     for (const n of template.nodes) {
-      if (n.parentId && out.has(n.parentId) && !out.has(n.id)) {
+      if (((n.parentId && out.has(n.parentId)) || (n.attached && out.has(n.attached.to))) && !out.has(n.id)) {
         out.add(n.id);
         grew = true;
       }

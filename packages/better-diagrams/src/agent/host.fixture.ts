@@ -7,7 +7,7 @@ import { registryValidateOptions } from "../react/registry-types";
 import type { AgentDocuments, AgentHost, DocumentKind } from "./host";
 
 const registry = { nodeKinds: { vault: { label: "Vault", accent: "#eab308" } } };
-const VALIDATE = registryValidateOptions(createRegistry(registry));
+const VALIDATE = { ...registryValidateOptions(createRegistry(registry)), keepUnknown: true };
 
 export const DOCUMENTS = {
   registry,

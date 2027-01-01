@@ -7,7 +7,8 @@
 
 /**
  * The legend's sections, top to bottom: the key to the notation (`elements`,
- * `lines`), the infrastructure providers, the relationship kinds, the lit
+ * `lines`), the infrastructure providers, the `teams` of an organisation
+ * chart, the relationship kinds, the lit
  * `paths` and `routes`, the `critical` path, the `plan`'s progress, the
  * `people` on its tasks, and the document's named `styles`. A section shows
  * only while the canvas has something for it.
@@ -16,6 +17,7 @@ export const LEGEND_SECTIONS = [
   "elements",
   "lines",
   "infrastructure",
+  "teams",
   "relationships",
   "paths",
   "routes",

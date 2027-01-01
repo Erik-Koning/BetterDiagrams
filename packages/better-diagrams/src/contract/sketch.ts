@@ -38,6 +38,7 @@ import { hasLanes, laneLayout } from "./lanes";
 import { cardParentIdsOf, variantGroups } from "./layout-frames";
 import { lineWordsRoom } from "./line-ends";
 import { besideOutside } from "./outside";
+import { hasTrees, treesOf } from "./trees";
 import { placeAdded } from "./place-added";
 import { withHeldSides } from "./relations";
 import { settleLines } from "./route-lines";
@@ -407,12 +408,22 @@ function problemsIn(template: DiagramTemplate, sketch: LayoutSketch, models: Rea
 export function sketchLayout(template: DiagramTemplate, sketch: LayoutSketch, options: ArrangeOptions = {}): SketchResult {
   const left: string[] = [];
   const locked: string[] = [];
+  // An event on a step's edge goes where its step goes, whether or not the rows name it; and a box on a chart is on its value.
+  // A mind map or a fishbone is one box to the rows, by the name of its middle.
+  const under = new Set(hasTrees(template.nodes) ? treesOf(template.nodes, template.edges).flatMap((tree) => [...tree.parent.keys()]) : []);
+  const marks = new Set(template.nodes.flatMap((n) => (n.attached || n.at || under.has(n.id) ? [n.id] : [])));
+  const rows = marks.size
+    ? Object.fromEntries(
+        Object.entries(sketch).map(([frame, grid]) => [frame, grid.map((row) => row.map((id) => (id !== null && marks.has(id) ? null : id))).filter((row) => row.some((id) => id !== null))]),
+      )
+    : sketch;
+  const named = Object.values(rows).flatMap((grid) => grid.flatMap((row) => row.flatMap((id) => (id === null ? [] : [id]))));
   const out = besideOutside(template, "all", (doc) => {
-    const done = sketched(doc, sketch, options);
+    const done = sketched(doc, rows, options);
     left.push(...done.left);
     locked.push(...done.locked);
     return done.template;
-  });
+  }, options.containerKinds, { own: named });
   return { template: out, left, locked };
 }
 
@@ -476,7 +487,7 @@ function sketched(template: DiagramTemplate, sketch: LayoutSketch, options: Arra
 
   // An alternate of a box, one cloud's for another's, stands where the box does.
   const variantOf = variantGroups(sized);
-  const kinds = new Map(sized.nodes.map((n) => [n.id, n.kind as string]));
+  const ends = new Map(sized.nodes.map((n) => [n.id, n]));
   let doc: DiagramTemplate = {
     ...sized,
     nodes: sized.nodes.map((n) => (n.locked ? n : { ...n, ...boxes.get(variantOf.get(n.id) ?? n.id) })),
@@ -486,13 +497,19 @@ function sketched(template: DiagramTemplate, sketch: LayoutSketch, options: Arra
       const { points: _stale, ...rest } = e;
       if (rest.start?.auto) delete rest.start;
       if (rest.end?.auto) delete rest.end;
-      return withHeldSides(rest, kinds);
+      return withHeldSides(rest, ends);
     }),
     ...(sized.zones ? { zones: sized.zones.map((z) => ({ ...z, ...zones.get(z.id) })) } : {}),
   };
-  const out = left.filter((id) => kinds.has(id));
+  const out = left.filter((id) => ends.has(id));
   if (out.length) doc = placeAdded(doc, out, { containerKinds, ...(options.rankGap ? { rankGap: options.rankGap } : {}), nodeGap }).template;
-  if (doc.nodes.some((n) => n.locked) || doc.zones?.some((z) => z.locked)) return { template: polishLayout(doc, everywhere), left: out, locked };
-  for (const frame of drawn) doc = settleLines(doc, { containerKinds, frames: frame === null ? "root" : { drill: frame }, ...(pooled && frame === null ? { keepSides: true } : {}) });
+  const held = doc.nodes.some((n) => n.locked) || !!doc.zones?.some((z) => z.locked);
+  // Only the canvases the sketch draws: the others are arranged as somebody left them.
+  for (const frame of drawn) {
+    const frames = frame === null ? "root" : { drill: frame };
+    doc = held
+      ? polishLayout(doc, { ...options, frames })
+      : settleLines(doc, { containerKinds, frames, ...(pooled && frame === null ? { keepSides: true } : {}) });
+  }
   return { template: doc, left: out, locked };
 }

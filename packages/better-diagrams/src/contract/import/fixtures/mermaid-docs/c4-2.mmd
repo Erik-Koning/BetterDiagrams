@@ -1,0 +1,27 @@
+---
+config:
+  c4:
+    wrap: false
+---
+C4Container
+    title Library containers
+    System_Ext(mailer, "Mail service", "Sends reminders", $tags="v1.0")
+    Person(patron, "Patron", "Uses the library", $tags="v1.0")
+    Container_Boundary(c1, "Library web") {
+        Container(web, "Web app", "TypeScript, React", "Search and loans", $link="https://example.com/web")
+        Container_Ext(kiosk, "Kiosk", "Go", "Self-checkout")
+        ContainerDb(db, "Database", "PostgreSQL", "Loans and holds")
+        ContainerDb_Ext(archive, "Archive DB", "MySQL", "Old loans")
+        ContainerQueue(jobs, "Job queue", "RabbitMQ", "Reminder jobs")
+        ContainerQueue_Ext(extq, "External queue", "SQS", "Partner events")
+    }
+    Rel(patron, web, "Uses", "HTTPS")
+    Rel_Up(kiosk, patron, "Prints receipt")
+    Rel_Down(web, db, "Reads and writes", "SQL")
+    Rel_Left(jobs, mailer, "Sends via", "SMTP")
+    Rel_Right(web, kiosk, "Syncs with")
+    Rel_Back(archive, db, "Copies from", "batch")
+    Rel(db, jobs, "Enqueues", "AMQP", "one per loan")
+    Rel(extq, web, "Pushes", "HTTPS")
+    UpdateRelStyle(patron, web, $offsetY="60", $offsetX="90")
+    UpdateRelStyle(db, jobs, $textColor="red", $offsetY="-40")

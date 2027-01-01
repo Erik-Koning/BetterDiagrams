@@ -1,0 +1,27 @@
+C4Context
+    title Town library context
+    Enterprise_Boundary(b0, "Town Library") {
+        Person(member, "Member", "Borrows books and pays fines.")
+        Person_Ext(visitor, "Visitor")
+        System(catalog, "Catalog", "Lets people search titles.")
+        System_Boundary(b1, "Back office") {
+            SystemDb(records, "Records DB", "Loans and fines.")
+            SystemQueue(notices, "Notice queue", "Pending letters.")
+        }
+        SystemDb_Ext(legacy, "Legacy records")
+        SystemQueue_Ext(mailq, "Mail queue")
+        System_Ext(mailer, "Mail service", "Sends reminders.")
+        Boundary(b2, "Partner zone", "boundary") {
+            SystemQueue_Ext(partnerq, "Partner feed")
+        }
+    }
+    BiRel(member, catalog, "Uses")
+    Rel(catalog, records, "Reads", "SQL")
+    Rel_U(records, legacy, "Migrated from")
+    Rel_D(member, mailer, "Gets reminders")
+    Rel_L(mailer, notices, "Reads")
+    Rel_R(notices, mailq, "Feeds")
+    Rel_Back(partnerq, catalog, "Imports from")
+    UpdateElementStyle(member, $fontColor="red", $bgColor="grey", $borderColor="red")
+    UpdateRelStyle(member, catalog, $textColor="blue", $lineColor="blue", $offsetX="5")
+    UpdateLayoutConfig($c4ShapeInRow="3", $c4BoundaryInRow="1")

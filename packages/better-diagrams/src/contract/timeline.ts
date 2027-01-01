@@ -461,6 +461,12 @@ const noSequenceFuture = (): SequenceTimelineView["future"] => ({
   notes: new Set(),
 });
 
+/** When each participant joins: on its own date, and not before the message that makes it is sent. */
+export function participantDates(template: SequenceTemplate): Map<string, DiagramDate | undefined> {
+  const sent = new Map(template.messages.map((m) => [m.id, m.date]));
+  return new Map(template.participants.map((p) => [p.id, laterDate(p.date, p.from === undefined ? undefined : sent.get(p.from))]));
+}
+
 /**
  * The sequence document as it stood on `at`.
  *
@@ -477,9 +483,9 @@ export function sequenceTimelineView(
 ): SequenceTimelineView {
   if (!at) return { template, future: noSequenceFuture(), futureCount: 0 };
 
-  const dateOf = new Map(template.participants.map((p) => [p.id, p.date]));
+  const dateOf = participantDates(template);
   const futureParticipants = new Set(
-    template.participants.filter((p) => isAfter(p.date, at)).map((p) => p.id),
+    template.participants.filter((p) => isAfter(dateOf.get(p.id), at)).map((p) => p.id),
   );
   const futureMessages = new Set(
     template.messages
@@ -528,7 +534,12 @@ export function sequenceTimelineView(
     };
   }
 
-  const participants = template.participants.filter((p) => participantPresent(p.id));
+  const participants = template.participants.flatMap((p) => {
+    if (!participantPresent(p.id)) return [];
+    // What ends it may not have landed: until it has, it is there to the end.
+    const { to, ...rest } = p;
+    return [to && present(to) ? { ...rest, to } : rest];
+  });
   const messages = template.messages.filter((m) => present(m.id));
 
   const activations = (template.activations ?? []).flatMap((a): SeqActivation[] => {

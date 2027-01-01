@@ -15,6 +15,11 @@
  * not issues: nothing the author wrote was lost. The template returned is
  * exactly `validateTemplate(raw, opts)`.
  */
+import { ATTACHED_SIDES } from "./attached";
+import { CHART_AT_KEYS, CHART_AXES_KEYS, CHART_AXIS_KEYS, CHART_BAND_KEYS, CHART_USES, isBanded, isChartKind, type ChartAxes } from "./charts";
+import { NODE_MARKERS } from "./markers";
+import { MAX_THREATS, THREAT_KEYS, THREAT_SEVERITIES, THREAT_STATUSES, validateThreats } from "./threats";
+import { TREE_STYLES, isBranch, isTopicKind } from "./trees";
 import {
   ANNOTATION_KINDS,
   c4LevelFrom,
@@ -45,6 +50,7 @@ import {
   NODE_TEXT_VALIGNS,
   NOTATIONS,
   BOUNDARY_VIEWS,
+  PARTS_TOGETHER,
   HTML_LINES,
   HTML_TIMELINES,
   HTML_TIMELINE_DATES,
@@ -63,6 +69,7 @@ import {
   idOf,
   migrateTemplate,
   validateTemplate,
+  withUnknownKept,
   type DiagramNode,
   type DiagramTemplate,
   type ValidateOptions,
@@ -70,7 +77,7 @@ import {
 import { parseLlmJsonReport } from "./json-repair";
 import { ZONE_KEYS, ZONE_OUTLINES, ZONE_SHAPES } from "./zones";
 import { PATH_KEYS } from "./paths";
-import { TASK_KIND } from "./tasks";
+import { TASK_DEPENDENCIES, TASK_KIND, isWorkItem } from "./tasks";
 import { sameTaskStates, taskStatesOf } from "./task-states";
 import { styleRuleIssues } from "./style-rules";
 import { MAX_LEGEND_MEANING } from "./legend";
@@ -184,6 +191,7 @@ export function keepUnplaced(template: DiagramTemplate, raw: unknown): UnplacedT
  */
 export function validateTemplateReport(raw: unknown, opts: ValidateOptions = {}): ValidationReport {
   const template = validateTemplate(raw, opts);
+  opts = withUnknownKept(raw, { ...opts, keepUnknown: !!opts.keepUnknown });
   const doc = migrateTemplate(raw ?? {}) as Obj;
   const issues: ValidationIssue[] = [];
   const add = (code: ValidationIssueCode, path: string, message: string) => issues.push({ code, path, message });
@@ -202,6 +210,20 @@ export function validateTemplateReport(raw: unknown, opts: ValidateOptions = {})
     if (given(value[key]) && !kept) {
       add("invalid-date", `${at}/${key}`, `${show(value[key])} isn't a date this reads (YYYY-MM-DD), so it was dropped.`);
     }
+  };
+  const threats = (raw: unknown, on: string) => {
+    if (!given(raw)) return;
+    const at = `${on}/threats`;
+    if (!Array.isArray(raw)) return add("dropped", at, `"threats" is a list, so ${show(raw)} was dropped.`);
+    raw.forEach((item, i) => {
+      const read = validateThreats([item])?.[0];
+      if (!read) return add("dropped", `${at}/${i}`, `A threat needs a "type", so ${show(item)} was dropped.`);
+      if (!isObj(item)) return;
+      unknownKeys(item, THREAT_KEYS, `${at}/${i}`, "threat");
+      if (!read.severity) vocab(item, "severity", THREAT_SEVERITIES, `${at}/${i}`, `the threat doesn't say how bad it is`);
+      if (!read.status && String(item.status ?? "").trim().toLowerCase() !== "open") vocab(item, "status", THREAT_STATUSES, `${at}/${i}`, `the threat stays open`);
+    });
+    if (raw.length > MAX_THREATS) add("dropped", at, `One element keeps ${MAX_THREATS} threats, so the last ${raw.length - MAX_THREATS} were dropped.`);
   };
 
   unknownKeys(doc, TEMPLATE_KEYS, "", "document");
@@ -229,6 +251,29 @@ export function validateTemplateReport(raw: unknown, opts: ValidateOptions = {})
 
   // ── Nodes ──
   const finalIds = new Set(template.nodes.map((node) => node.id));
+  const byFinalId = new Map(template.nodes.map((node) => [node.id, node]));
+  const chartAxes = (said: unknown, at: string, read: ChartAxes | undefined) => {
+    if (typeof said === "string") {
+      if (!(CHART_USES as readonly string[]).includes(said)) add("unknown-value", at, `${show(said)} isn't a ready-made chart (${CHART_USES.join(", ")}), so the chart has two plain scales.`);
+      return;
+    }
+    if (!isObj(said)) return;
+    unknownKeys(said, CHART_AXES_KEYS, at, "chart");
+    vocab(said, "use", CHART_USES, at, "only what else is given is used");
+    for (const which of ["x", "y"] as const) {
+      const axis = said[which];
+      if (!isObj(axis)) continue;
+      unknownKeys(axis, CHART_AXIS_KEYS, `${at}/${which}`, "axis");
+      list(axis.bands).forEach((band, i) => {
+        const bat = `${at}/${which}/bands/${i}`;
+        if (isObj(band)) unknownKeys(band, CHART_BAND_KEYS, bat, which === "x" ? "column" : "row");
+        const name = String((isObj(band) ? band.name : band) ?? "").trim();
+        const kept = list(axis.bands).length === read?.[which].bands?.length ? read[which].bands[i]!.name : name;
+        if (name && list(axis.bands).slice(0, i).some((b) => String((isObj(b) ? b.name : b) ?? "").trim().toLowerCase() === name.toLowerCase()))
+          add("duplicate-id", bat, `There is a ${which === "x" ? "column" : "row"} called ${show(name)} already, and a box says by name which it is in, so this one became ${show(kept)}.`);
+      });
+    }
+  };
   let n = 0;
   list(doc.nodes).forEach((node, i) => {
     const at = pointer("nodes", i);
@@ -258,6 +303,41 @@ export function validateTemplateReport(raw: unknown, opts: ValidateOptions = {})
     vocab(node, "textAlign", NODE_TEXT_ALIGNS, at, defaultTextAlign(out.kind) === "center" ? `the text is centred` : `the text is left-aligned`);
     vocab(node, "textVAlign", NODE_TEXT_VALIGNS, at, `the text is centred vertically`);
     vocab(node, "captionSide", CAPTION_SIDES, at, `the name goes under the mark, or where no line is`);
+    if (given(node.markers)) {
+      const said = Array.isArray(node.markers) ? node.markers : [node.markers];
+      for (const m of said.filter((m) => !(NODE_MARKERS as readonly unknown[]).includes(m))) {
+        add("unknown-value", `${at}/markers`, `${show(m)} isn't a mark a step can have (${NODE_MARKERS.join(", ")}), so it was left off.`);
+      }
+    }
+    if (given(node.attached)) {
+      const said = isObj(node.attached) ? node.attached : { to: node.attached };
+      unknownKeys(said, ["to", "side", "at"], `${at}/attached`, "attachment");
+      vocab(said, "side", ATTACHED_SIDES, `${at}/attached`, `it sits on the box's foot`);
+      const host = idOf(said.to);
+      if (!host || !finalIds.has(host)) add("missing-reference", `${at}/attached`, `It is attached to ${show(said.to)}, which names no node, so it stands on its own.`);
+      else if (!out.attached) {
+        add("not-applicable", `${at}/attached`, `Only a mark (an event, a port) sits on a box's edge, and only on a box, so this ${out.kind} stands on its own.`);
+      }
+    }
+    if (given(node.axes)) {
+      if (!isChartKind(out.kind)) add("not-applicable", `${at}/axes`, `"axes" applies to a chart only, and this node is a "${out.kind}", so it was dropped.`);
+      else chartAxes(node.axes, `${at}/axes`, out.axes);
+    }
+    if (given(node.at)) {
+      const chart = out.parentId ? byFinalId.get(out.parentId) : undefined;
+      if (isObj(node.at)) unknownKeys(node.at, CHART_AT_KEYS, `${at}/at`, "chart value");
+      if (!chart || !isChartKind(chart.kind)) add("not-applicable", `${at}/at`, `"at" says what a box in a chart is worth, and this one is in no chart, so it was dropped.`);
+      else if (isObj(node.at)) {
+        const said = node.at;
+        for (const axis of ["x", "y"] as const) {
+          if (given(said[axis]) || given(node[axis]) || out.at?.[axis] === undefined) continue;
+          add("unknown-value", `${at}/at`, `It doesn't say its ${axis}, so it was put at ${show(out.at[axis])}.`);
+        }
+      }
+      // A value the chart hasn't got is kept as it was said: the checks point at it (lint.ts, "chart-values").
+    } else if (out.at && !given(node.x) && !given(node.y)) {
+      add("unknown-value", `${at}/at`, `It is on a chart and doesn't say what it is worth ("at"), so it was put in the ${isBanded(byFinalId.get(out.parentId!)!.axes!.x) ? "first column" : "middle"}.`);
+    }
     vocab(node, "outside", LEVEL_SIDES, at, `the node is inside its parent`);
     if (LEVEL_SIDES.includes(node.outside as (typeof LEVEL_SIDES)[number]) && !out.outside) {
       add("not-applicable", `${at}/outside`, `"outside" says which side of its parent a child stands on, and this node has no parent, so it was dropped.`);
@@ -279,11 +359,22 @@ export function validateTemplateReport(raw: unknown, opts: ValidateOptions = {})
     } else {
       date(node, at, out.startDate, "startDate");
     }
+    if (given(node.progress) && out.progress === undefined) {
+      if (out.kind !== TASK_KIND) add("not-applicable", `${at}/progress`, `"progress" applies to tasks only, and kind "${out.kind}" isn't one, so it was dropped.`);
+      else add("unknown-value", `${at}/progress`, `${show(node.progress)} isn't a number from 0 to 100, so the task says nothing of how far along it is.`);
+    }
+    if (given(node.baseline) && !out.baseline) {
+      if (!isWorkItem(out)) add("not-applicable", `${at}/baseline`, `"baseline" applies to tasks and milestones only, and kind "${out.kind}" isn't one, so it was dropped.`);
+      else add("unknown-value", `${at}/baseline`, `The baseline has no date that reads as YYYY-MM-DD, so it was dropped.`);
+    }
+
+    threats(node.threats, at);
 
     const isContainer = containers.has(out.kind);
     if (isContainer) vocab(node, "outline", NODE_OUTLINES, at, `the frame is dashed`);
     const frameOnly: Array<[string, boolean]> = [
-      ["collapsed", node.collapsed === true],
+      // A topic of a mind map or a fishbone folds what is under it.
+      ["collapsed", node.collapsed === true && !isTopicKind(out.kind)],
       ["fill", node.fill === false],
       ["outline", given(node.outline)],
       ["capacity", given(node.capacity)],
@@ -358,6 +449,11 @@ export function validateTemplateReport(raw: unknown, opts: ValidateOptions = {})
     if (given(edge.id) && out.id !== String(edge.id)) {
       add("duplicate-id", `${at}/id`, `Edge id "${String(edge.id)}" was already used, so this one became "${out.id}".`);
     }
+    if (isBranch(edge.relation as string | undefined) && out.relation !== edge.relation) {
+      const under = template.edges.find((e) => isBranch(e.relation) && e.target === out.target && e.id !== out.id);
+      if (out.relation === TREE_STYLES.org.link) add("unknown-value", `${at}/relation`, `${show(out.target)} ${under ? `reports to ${show(under.source)} already` : `is further up the same chart`}, and somebody reports to one person, so this line became a dashed one.`);
+      else add("unknown-value", `${at}/relation`, out.relation ? `${show(out.target)} is ${under ? `under ${show(under.source)} already` : "further up the same map"}, and a topic is in one place, so this line became a link.` : `A branch joins two topics of one map, so this became a plain line.`);
+    }
     vocab(edge, "style", EDGE_STYLES, at, `it is drawn solid`);
     vocab(edge, "color", EDGE_COLORS, at, `it is drawn slate`);
     vocab(edge, "direction", EDGE_DIRECTIONS, at, `it points forward`);
@@ -381,6 +477,18 @@ export function validateTemplateReport(raw: unknown, opts: ValidateOptions = {})
         add("unknown-value", isObj(badge) ? `${bat}/text` : bat, `A badge's text is at most ${MAX_END_BADGE_TEXT} characters, so this one was cut short.`);
       }
     }
+    const nodeOf = (id: unknown) => template.nodes.find((n) => n.id === id);
+    if ((given(edge.dependency) && edge.dependency !== "finish-start") || given(edge.lag)) {
+      if (![out.source, out.target].every((id) => isWorkItem(nodeOf(id) ?? {}))) {
+        for (const key of ["dependency", "lag"] as const) {
+          if (given(edge[key])) add("not-applicable", `${at}/${key}`, `"${key}" is said of a line between two tasks or milestones, and this one isn't, so it was dropped.`);
+        }
+      } else {
+        vocab(edge, "dependency", TASK_DEPENDENCIES, at, `the second starts when the first finishes`);
+        if (given(edge.lag) && Number(edge.lag) !== 0 && out.lag === undefined) add("unknown-value", `${at}/lag`, `${show(edge.lag)} isn't a whole number of days, so the line has no lag.`);
+      }
+    }
+    threats(edge.threats, at);
     vocab(edge, "labelAlign", LABEL_ALIGNS, at, `the label rides the line`);
     vocab(edge, "routing", EDGE_ROUTINGS, at, `it follows the document's routing`);
     for (const [key, endKey] of [
@@ -446,6 +554,14 @@ export function validateTemplateReport(raw: unknown, opts: ValidateOptions = {})
     if (isObj(doc.settings.directed)) {
       vocab(doc.settings.directed, "priority", DIRECTED_PRIORITIES, "/settings/directed", `a crossing counts three times a backward line`);
       vocab(doc.settings.directed, "method", DIRECTED_METHODS, "/settings/directed", `every method is tried`);
+    }
+    if (isObj(doc.settings.shade)) {
+      unknownKeys(doc.settings.shade, ["by", "worse", "parts"], "/settings/shade", "shade");
+      vocab(doc.settings.shade, "worse", ["high", "low"], "/settings/shade", `it is told from the number's name`);
+      vocab(doc.settings.shade, "parts", PARTS_TOGETHER, "/settings/shade", `it is told from the number's name`);
+    }
+    if (given(doc.settings.shade) && !template.settings?.shade) {
+      add("dropped", "/settings/shade", `shade names a number ({"by":"data.incidents"}), so ${show(doc.settings.shade)} was dropped and nothing is shaded.`);
     }
     if (given(doc.settings.contextMap)) {
       const map = doc.settings.contextMap;

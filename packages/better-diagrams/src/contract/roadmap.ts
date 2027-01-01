@@ -30,12 +30,14 @@ import {
   absolutePosition,
   assignZonesByGeometry,
   hiddenInline,
+  type DiagramEdge,
   type DiagramNode,
   type DiagramTemplate,
   type RoadmapAxis,
 } from "./schema";
+import { placeLineWords } from "./route-lines";
 import { dateToDay, dayToDate, normalizeDate, type DiagramDate } from "./timeline";
-import { ASSIGNEE_STRIP_HEIGHT, TASK_KIND, hasAssigneeStrip, isWorkItem, todayIso } from "./tasks";
+import { ASSIGNEE_STRIP_HEIGHT, TASK_KIND, hasAssigneeStrip, isWorkItem, todayIso, type TaskDependency } from "./tasks";
 
 // ─── The axis ────────────────────────────────────────────────────────────────
 
@@ -355,12 +357,17 @@ export function roadmapLayout(doc: DiagramTemplate, opts: RoadmapLayoutOptions =
   });
 
   const axisChanged = !stored || stored.from !== axis.from || stored.dayWidth !== axis.dayWidth;
-  if (!moved && !axisChanged) return doc;
+  const sided = sidedLinks(doc);
+  // How long a link waits is said on it, clear of the cards and the frames' names. Words slid somewhere stay
+  // there for as long as nothing moves.
+  const timed = (e: DiagramEdge) => !!(e.dependency || e.lag);
+  const say = (laid: DiagramTemplate, which: (e: DiagramEdge) => boolean) => placeLineWords(laid, which, { containerKinds: opts.containerKinds });
+  if (!moved && !axisChanged && sided === doc.edges) return say(doc, (e) => timed(e) && (e.labelT ?? 0.5) === 0.5);
 
   // A line routed by hand round boxes that have since moved routes round
   // nothing — Tidy drops those waypoints, and so does this.
-  let edges = doc.edges;
-  if (moved && doc.edges.some((e) => e.points)) {
+  let edges = sided;
+  if (moved && sided.some((e) => e.points)) {
     const after = new Map(nodes.map((n) => [n.id, n]));
     const shifted = (id: string) => {
       const a = byId.get(id);
@@ -370,21 +377,64 @@ export function roadmapLayout(doc: DiagramTemplate, opts: RoadmapLayoutOptions =
       const q = absolutePosition(b, after);
       return p.x !== q.x || p.y !== q.y || a.w !== b.w || a.h !== b.h;
     };
-    edges = doc.edges.map((e) => {
+    edges = sided.map((e) => {
       if (!e.points || (!shifted(e.source) && !shifted(e.target))) return e;
       const { points: _stale, ...rest } = e;
       return rest;
     });
   }
 
-  return {
-    ...doc,
-    nodes,
-    edges,
-    ...(axisChanged
-      ? { settings: { ...doc.settings, roadmap: axis } }
-      : {}),
-  };
+  return say(
+    {
+      ...doc,
+      nodes,
+      edges,
+      ...(axisChanged
+        ? { settings: { ...doc.settings, roadmap: axis } }
+        : {}),
+    },
+    timed,
+  );
+}
+
+/**
+ * The sides a link's ends take on a roadmap, where a bar's left side is its
+ * start and its right side its finish: one from start to start leaves and
+ * lands on the left. None for the ordinary kind, which floats: it runs from
+ * one bar to the next whichever way round the two stand.
+ */
+export function dependencySides(kind: TaskDependency): { start: { side: "left" | "right" }; end: { side: "left" | "right" } } | null {
+  switch (kind) {
+    case "start-start":
+      return { start: { side: "left" }, end: { side: "left" } };
+    case "finish-finish":
+      return { start: { side: "right" }, end: { side: "right" } };
+    case "start-finish":
+      return { start: { side: "left" }, end: { side: "right" } };
+    default:
+      return null;
+  }
+}
+
+/** The ends a link takes when how it waits changes: the new kind's, unless someone put them elsewhere than the old kind did. */
+export function dependencySidesPatch(e: Pick<DiagramEdge, "start" | "end">, was: TaskDependency, now: TaskDependency): Partial<Pick<DiagramEdge, "start" | "end">> {
+  const before = dependencySides(was);
+  if (e.start?.side !== before?.start.side || e.end?.side !== before?.end.side) return {};
+  const after = dependencySides(now);
+  return { start: after?.start, end: after?.end };
+}
+
+/** A plan's links with each end where its kind says, for one nobody has given an end. */
+function sidedLinks(doc: DiagramTemplate): DiagramEdge[] {
+  const work = new Set(doc.nodes.filter(isWorkItem).map((n) => n.id));
+  let changed = false;
+  const edges = doc.edges.map((e) => {
+    const sides = e.start || e.end || !e.dependency || !work.has(e.source) || !work.has(e.target) ? null : dependencySides(e.dependency);
+    if (!sides) return e;
+    changed = true;
+    return { ...e, ...sides };
+  });
+  return changed ? edges : doc.edges;
 }
 
 /** Where a dated leaf sits on the axis, or null when it has no date. */
@@ -525,6 +575,78 @@ export function roadmapDragPatch(
     }
   }
   return out;
+}
+
+/**
+ * What stretching a bar means on a roadmap: a new start where its left side
+ * was put, a new due date where its right side was. `left` and `right` are
+ * canvas x, given only for the side that moved. A task with no start gets
+ * one this way, and one with no due date gets that. Null where neither date
+ * changes, and for anything but a dated task.
+ */
+export function roadmapStretchPatch(
+  node: Pick<DiagramNode, "kind" | "date" | "startDate">,
+  axis: RoadmapAxis,
+  to: { left?: number; right?: number },
+): RoadmapDatePatch | null {
+  if (node.kind !== TASK_KIND || (!node.date && !node.startDate)) return null;
+  const edgeDay = (x: number) => dateToDay(axis.from) + Math.round(x / axis.dayWidth);
+  let start = startOf(node);
+  let due = node.date;
+  if (to.right !== undefined) due = dayToDate(Math.max(edgeDay(to.right) - 1, start ? dateToDay(start) : -Infinity));
+  if (to.left !== undefined) start = dayToDate(Math.min(edgeDay(to.left), due ? dateToDay(due) : Infinity));
+  if (start === node.startDate && due === node.date) return null;
+  return { ...(due ? { date: due } : {}), ...(start ? { startDate: start } : {}) };
+}
+
+/** A baseline's bar is drawn this tall, this far above the card. */
+export const BASELINE_BAR = { h: 4, gap: 5 } as const;
+
+/** Where one piece of work was agreed to be, as a roadmap draws it over the card. */
+export interface BaselineMark {
+  id: string;
+  /** Canvas coordinates: the bar's box, or for a day alone the diamond's. */
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  /** A day rather than a run of them: a milestone, or a task that said only when it was due. */
+  point: boolean;
+  /** Days its due date is past the one agreed; negative before it. */
+  slip: number;
+}
+
+/** A day's mark: the diamond a milestone's agreed day is drawn as. */
+export const baselineDiamond = ({ x, y, w, h }: BaselineMark): string =>
+  `M ${x + w / 2} ${y} L ${x + w} ${y + h / 2} L ${x + w / 2} ${y + h} L ${x} ${y + h / 2} Z`;
+
+/** The baseline of everything a roadmap shows, over each card. Empty when none is set. */
+export function baselineMarks(doc: DiagramTemplate, axis: RoadmapAxis): BaselineMark[] {
+  if (!doc.nodes.some((n) => n.baseline)) return [];
+  const byId = new Map(doc.nodes.map((n) => [n.id, n]));
+  const hidden = hiddenInline(doc);
+  const folded = (n: DiagramNode) => {
+    const seen = new Set<string>();
+    for (let p = n.parentId; p && !seen.has(p); p = byId.get(p)?.parentId ?? null) {
+      if (byId.get(p)?.collapsed) return true;
+      seen.add(p);
+    }
+    return false;
+  };
+  return doc.nodes.flatMap((n): BaselineMark[] => {
+    const { date, startDate } = n.baseline ?? {};
+    if (!date || !isWorkItem(n) || hidden.has(n.id) || folded(n)) return [];
+    const top = absolutePosition(n, byId).y - BASELINE_BAR.gap;
+    const slip = n.date ? dateToDay(n.date) - dateToDay(date) : 0;
+    if (n.kind === TASK_KIND && startDate && startDate <= date) {
+      const x = dayX(axis, startDate);
+      return [{ id: n.id, x, y: top - BASELINE_BAR.h, w: dayX(axis, date) + axis.dayWidth - x, h: BASELINE_BAR.h, point: false, slip }];
+    }
+    const size = BASELINE_BAR.h * 2;
+    // A milestone sits on its day, a card that is only due ends with its own.
+    const cx = dayX(axis, date) + (n.kind === TASK_KIND ? axis.dayWidth : axis.dayWidth / 2);
+    return [{ id: n.id, x: cx - size / 2, y: top - size, w: size, h: size, point: true, slip }];
+  });
 }
 
 /** How far a neighbour of a card that says nothing of how long it runs is put. */

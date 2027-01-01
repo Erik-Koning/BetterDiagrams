@@ -15,6 +15,9 @@
  * Built from the same vocabularies and key lists validation uses, and tested
  * against them, so it cannot fall behind a new property or enum value.
  */
+import { ATTACHED_SIDES } from "./attached";
+import { CHART_USES } from "./charts";
+import { NODE_MARKERS } from "./markers";
 import {
   ARRANGE_MODES,
   DIRECTED_METHODS,
@@ -52,6 +55,7 @@ import {
   LEGEND_SYMBOLS,
   C4_LEVELS,
   BOUNDARY_VIEWS,
+  PARTS_TOGETHER,
   NODE_LABEL_MODES,
   ASSIGNEE_DISPLAYS,
   LINK_KINDS,
@@ -64,6 +68,9 @@ import {
 } from "./schema";
 import { ZONE_OUTLINES, ZONE_SHAPES } from "./zones";
 import { MAX_GATES, MAX_GATE_LABEL } from "./gates";
+import { LINEAGE_DISPLAYS } from "./lineage-lines";
+import { MAX_THREATS, MAX_THREAT_TEXT, STRIDE_THREATS, THREAT_DISPLAYS, THREAT_SEVERITIES, THREAT_STATUSES } from "./threats";
+import { MAX_TASK_LAG, TASK_DEPENDENCIES } from "./tasks";
 import { MAX_EVENTS } from "./events";
 import { MAX_LEGEND_MEANING } from "./legend";
 import { END_BADGE_FILLS, END_BADGE_SHAPES, LABEL_ALIGNS, MAX_END_BADGE_TEXT } from "./line-ends";
@@ -125,6 +132,38 @@ export function diagramJsonSchema(options: JsonSchemaOptions = {}): JsonSchema {
   const icons = [...ICON_NAMES, ...(options.knownIcons ?? [])];
   const providers = [...PROVIDER_IDS, ...(options.knownProviders ?? [])];
 
+  const chartAxis = (description: string): JsonSchema =>
+    object(
+      {
+        label: str("What it measures or lists."),
+        from: str("Words at its low end."),
+        to: str("Words at its high end."),
+        min: num("A scale's lowest number. Default 0."),
+        max: num("A scale's highest number. Default 1."),
+        bands: {
+          type: "array",
+          description: "Named columns or rows in place of a scale; or, with `until` on each but the last, named stages along one.",
+          items: {
+            anyOf: [
+              { type: "string", minLength: 1 },
+              object(
+                {
+                  name: str("Unique on its axis.", { minLength: 1 }),
+                  until: num("On a scale: where this stage ends."),
+                  line: str('Words on a line drawn under this row: "Line of visibility".'),
+                  curve: bool("Join this row's boxes with a curve, each as high as its `level`."),
+                  color: ref("color", "`#rrggbb`"),
+                },
+                ["name"],
+              ),
+            ],
+          },
+        },
+      },
+      [],
+      description,
+    );
+
   const node = object(
     {
       id: str("Unique among nodes. Edges, children and paths refer to it.", { minLength: 1 }),
@@ -143,6 +182,43 @@ export function diagramJsonSchema(options: JsonSchemaOptions = {}): JsonSchema {
       textAlign: oneOf(NODE_TEXT_ALIGNS, "Horizontal text alignment. Default left; center on a decision or milestone, which draw as diamonds."),
       textVAlign: oneOf(NODE_TEXT_VALIGNS, "Vertical text alignment. Default middle; a wrapped card reads from the top."),
       captionSide: oneOf(CAPTION_SIDES, "Which side of a glyph its name stands on (a person, an icon, an event, a gateway). Absent, under the mark or wherever no line is."),
+      markers: {
+        type: "array",
+        items: { type: "string", enum: [...NODE_MARKERS] },
+        description: "Marks along a step's foot, as BPMN draws them: loop (again until done), parallel (several at once), sequential (several in turn), ad-hoc (in any order), compensation (undoes another), inside (more inside). On an event, non-interrupting dashes its rings.",
+      },
+      attached: object(
+        {
+          to: str("The id of the box it sits on.", { minLength: 1 }),
+          side: oneOf(ATTACHED_SIDES, "Which side of the box. Default bottom."),
+          at: num("How far along that side, from its left or top end. Absent, spread with the others there.", { minimum: 0, maximum: 1 }),
+        },
+        ["to"],
+        "A mark that sits on a box's edge: an event on a task, saying what happens if it comes up while the task runs. x and y follow from it.",
+      ),
+      axes: {
+        anyOf: [
+          oneOf(CHART_USES, "A ready-made chart's axes, by name."),
+          object(
+            {
+              use: oneOf(CHART_USES, "Start from a ready-made chart's axes; what else is given here replaces its own."),
+              x: chartAxis("What runs across."),
+              y: chartAxis("What runs up. Rows are listed from the top."),
+              quadrants: { type: "array", items: { type: "string" }, maxItems: 4, description: "The four corners' names: top left, top right, bottom left, bottom right." },
+            },
+          ),
+        ],
+        description: "On a `chart`: what its boxes are placed by, each axis a scale or named columns or rows.",
+      },
+      at: object(
+        {
+          x: { type: ["number", "string"], description: "Its value across: a number on a scale, a column's name, or a stage's." },
+          y: { type: ["number", "string"], description: "Its value up: a number on a scale, higher being further up, or a row's name." },
+          level: num("In a row with a curve, how high: 0 at its foot, 1 at its top.", { minimum: 0, maximum: 1 }),
+        },
+        [],
+        "In a `chart`: what this box is worth on each axis. Its place follows from it, so it needs no x or y.",
+      ),
       wrap: bool("Show all the text: the title wraps and the card grows to fit — a diamond in proportion, about its middle."),
       fill: bool("Containers: false draws the frame without its tint."),
       outline: oneOf(NODE_OUTLINES, "Containers: the frame's line. Default dashed."),
@@ -165,6 +241,12 @@ export function diagramJsonSchema(options: JsonSchemaOptions = {}): JsonSchema {
         items: ref("gate"),
         description: "What a task or milestone waits on that isn't another task. While any is open the task is blocked.",
       },
+      threats: {
+        type: "array",
+        maxItems: MAX_THREATS,
+        items: ref("threat"),
+        description: "What can go wrong here, for a threat model. One is open until its status says otherwise, and every picture marks the box with how many are.",
+      },
       team: str("The owning team, shown as a tag on the card."),
       assignees: strings("People working on it — drawn on tasks."),
       storyPoints: num("A task's estimate.", { minimum: 0 }),
@@ -176,9 +258,16 @@ export function diagramJsonSchema(options: JsonSchemaOptions = {}): JsonSchema {
       status: oneOf(NODE_STATUSES, "Lifecycle stage. Default active."),
       date: ref("date", "When this lands, for the timeline. A task's due date."),
       startDate: ref("date", "Tasks: when work starts. With `date`, a bar on a roadmap."),
+      progress: num("Tasks: how far along the work is, in per cent. `done` says it is finished.", { minimum: 0, maximum: 100 }),
+      baseline: {
+        type: "object",
+        properties: { startDate: ref("date", "When it was to start."), date: ref("date", "When it was due.") },
+        additionalProperties: false,
+        description: "Tasks and milestones: the dates it was agreed at. The editor sets it (View, Set baseline); `settings.baseline` says when.",
+      },
       locked: bool("Pinned in place in the editor."),
       plain: bool("Text notes: bare text without a box."),
-      collapsed: bool("Containers: folded into a chip."),
+      collapsed: bool("Containers: folded into a chip. On a topic of a mind map or a fishbone: what is under it folded away."),
       trustBoundary: bool("Containers: a trust boundary. Data that crosses its edge has to say how it is protected."),
       data: ref("data", "The host's own metadata. Never drawn."),
     },
@@ -213,6 +302,9 @@ export function diagramJsonSchema(options: JsonSchemaOptions = {}): JsonSchema {
       providers: strings("Provider ids this connection exists on."),
       tech: str("Technology or protocol, C4 style: `[JSON/HTTPS]`."),
       relation: str("What kind of relationship: composition, reference, hierarchy, polymorphic, or a registry's own."),
+      dependency: oneOf(TASK_DEPENDENCIES, "Between two tasks: which end of the second waits on which end of the first. Default finish-start, the second starting once the first is done."),
+      lag: { type: "integer", minimum: -MAX_TASK_LAG, maximum: MAX_TASK_LAG, description: "Between two tasks: days that pass between those two ends. Negative overlaps them." },
+      threats: { type: "array", maxItems: MAX_THREATS, items: ref("threat"), description: "What can go wrong on the way, as a node's threats say of the node." },
       secondary: { type: "boolean", description: "Real, but shouldn't shape the layout: a return path, a monitoring tap." },
       direction: oneOf(EDGE_DIRECTIONS, "Arrowheads. Default forward."),
       startHead: oneOf(EDGE_HEADS, "The glyph at the source end."),
@@ -426,9 +518,27 @@ export function diagramJsonSchema(options: JsonSchemaOptions = {}): JsonSchema {
           ),
           nodeLabels: oneOf(NODE_LABEL_MODES, "fit grows each box until its whole name shows, moving what is beside and below it along; truncate keeps the sizes given, and a long name ends in an ellipsis. Default fit."),
           assignees: oneOf(ASSIGNEE_DISPLAYS, "Whether task cards show the names of the people assigned to them. Default show."),
+          threats: oneOf(THREAT_DISPLAYS, "Whether pictures, decks and pages say what threatens the boxes and lines: a mark on each, and the list. Default show."),
+          lineage: oneOf(LINEAGE_DISPLAYS, "Whether pictures draw the document's lineage: a dashed line from each source column's row to the row made from it. Default hide."),
+          shade: object(
+            {
+              by: { type: "string", minLength: 1, maxLength: 120, description: "Which number: data.incidents for one in the boxes' data, metric:Errors for a metric, or storyPoints." },
+              worse: oneOf(["high", "low"], "Which end is the bad one, and so the darkest. Default: told from the number's name; coverage and confidence are worse when low."),
+              parts: oneOf(PARTS_TOGETHER, "What a box with no number of its own shows of its parts'. Default: told from the name; shares, ages and scores are averaged, the rest added up."),
+            },
+            ["by"],
+            "Shades the boxes by a number they have, the worse the darker, with a key and the number on each: on the canvas and in every picture.",
+          ),
           boundaryView: oneOf(BOUNDARY_VIEWS, "How the inside of a box shows what is round it. map draws each source, API and technology as a box, with words on the lines; focus draws them as an icon and a name close to the frame, giving the room to what is inside; summary lists them on one card a side, joined by one arrow. Default map."),
           inferBoundary: { type: "boolean", description: "Whether the inside of a box starts from the level above: everything joined to the box there stands round it. Default false: a box's level shows what was put on it, and whatever has a line to something inside." },
           capacity: { type: "object", additionalProperties: { type: "number", minimum: 0 }, description: "Story points per person, by name." },
+          baseline: {
+            type: "object",
+            properties: { set: ref("date", "The day it was set."), finish: ref("date", "When the plan was to end.") },
+            required: ["set"],
+            additionalProperties: false,
+            description: "When the plan's dates were last agreed. The dates themselves are each task's `baseline`.",
+          },
           taskStates: { ...strings("The states every task can be in, in order. The first is where a task starts; the last counts as done. Absent means notDone, then done."), minItems: 2 },
           styleRules: {
             type: "array",
@@ -590,6 +700,17 @@ export function diagramJsonSchema(options: JsonSchemaOptions = {}): JsonSchema {
         },
         ["label"],
         "Something a task waits on that isn't another task: an approval, access, a decision.",
+      ),
+      threat: object(
+        {
+          type: str(`Its kind: ${Object.keys(STRIDE_THREATS).join(", ")}, or a word of your own.`),
+          text: str("What could happen, in a sentence.", { maxLength: MAX_THREAT_TEXT }),
+          severity: oneOf(THREAT_SEVERITIES, "How bad it would be."),
+          status: oneOf(THREAT_STATUSES, "What was decided about it: something was done against it, or it is lived with. Absent means it is open."),
+          answer: str("What was done against it, or why it is accepted.", { maxLength: MAX_THREAT_TEXT }),
+        },
+        ["type"],
+        "One threat, on the box or line it was found at.",
       ),
       stateEvent: object(
         {

@@ -3,6 +3,281 @@
 All notable changes to `@mosphere/better-diagrams`. The public API is pinned in
 `packages/better-diagrams/etc/*.api.md`; a change there is listed here.
 
+## 0.11.0 — 2026-12-31
+
+### Added
+
+- **Export → Boundary maps (.xlsx)**: an Excel sheet with a titled section for each box or group that has a
+  boundary map, and its sources, APIs and technology as rows, each with its kind, description, relationship,
+  protocol and what it connects to. `better-diagrams export <file.json> --as boundary-xlsx` and the agents' export tools
+  write it too. A diagram with no boundary map gets a notice that says so, and no file.
+- **Sections in the Export menu.** The new export, the data dictionary and the schema change report are together
+  under **Data & specification**, at the end. An exporter of your own joins a section by naming it (`section`), and
+  its `available` is given the registry too.
+- **The diagram in the chat.** `better-diagrams mcp` shows a diagram as a page inside the chat, in the apps that show
+  a tool's page (MCP Apps, 2026-01-26): search, levels, hierarchy, timeline, legend and Checks, in the chat's light or
+  dark. **Edit** opens the editor on the file, or a tab beside the chat in VS Code with the extension, and the page
+  follows what is changed there. The agent hears which level is open and what is picked. Clients that show no pages
+  are answered as before.
+- **An agent sets a box into a line**, as a right-click on the line does: `insert_on_line` in the build tool. The line
+  runs through the new box, and what is past it moves along where there was no room.
+- **`better-diagrams build <file.json> <steps.json>`**: every step of the agents' build tool from a shell, for Claude Code
+  and scripts, which had no way to one. All the steps go in or none do; `build --help` lists them. The Claude Code skill
+  uses it, and reports progress and puts a table's numbers on the boxes as the other agents do.
+- **`better-diagrams.mcpb`**, on each release: the server, the editor and that page in one file, which Claude Desktop
+  installs when it is opened.
+- **Sequence diagrams: made and ended on the way, and told elsewhere.** `from` and `to` on a participant name the
+  messages that make and end it: its box stands level with the first, and its lifeline stops at a cross at the last.
+  A message with `style: "ref"` is a box across lifelines that names another sequence, and opens it with
+  `url: "file:Name"`. `critical` frames. Several messages or participants are edited at once. Two new checks: a message
+  to somebody who isn't there yet, or any more, and a reference with no name. All of it goes to Mermaid, PlantUML,
+  PowerPoint and pictures, and comes back from the first two.
+- **PlantUML by type.** `renderTemplateToPlantUml`, and every PlantUML export, writes the diagram it is given: classes,
+  entities, states, use cases, components, deployments, a mind map, a WBS for an organisation chart. A system is still
+  C4 (`renderTemplateToC4Puml` is unchanged). All of these are read back, and so is PlantUML written by hand.
+- **A document keeps kinds and icons the editor doesn't have.** One drawn with another app's own kinds opens, is
+  edited and is saved with all of them. Such a box is a plain card with its kind's name, or a frame when the
+  document uses it as one, in the editor and in every export. Checks list the words, and offer the right spelling
+  for one a letter away from a known kind. `validateTemplate` takes `keepUnknown` for the same; without it, and
+  for a model's reply, an unknown kind still becomes a service.
+- **BPMN 2.0, as a method pack.** Thirteen kinds (tasks by who does them, subprocesses, call activities, start,
+  catching, throwing, end and terminate events, event-based and complex gateways, data, stores, annotations)
+  and five lines (message, conditional, default, data and association). Notes and data stand by the step they
+  are about and are left out of the order of work. The plain process kinds are unchanged.
+- **Events on a step's edge.** `attached: { to, side, at }` on an event; it moves, is copied and is deleted with
+  its step, and what happens on it is arranged beside the main flow. In the editor, drag an event onto an edge,
+  or right-click a step.
+- **Marks on a step**: `markers` takes `loop`, `parallel`, `sequential`, `ad-hoc`, `compensation` and, on an
+  event, `non-interrupting`.
+- Eleven icons for events and tasks, a `slash` line head, and the shapes `heavy`, `bracket`, `circle-heavy`,
+  `diamond-event` and `diamond-star`.
+
+- **Elements drawn open.** A UML node, package or component, a SysML block, a BPMN subprocess and every ArchiMate
+  element but a junction can be drawn round their parts, in their own outline, colour and icon:
+  `"kind": "uml-node-frame"`, the kind with `-frame` after it. In the editor, **Open in place** and **Close to one
+  box** on the box's menu, or O; what is round it makes room and closes up again. Any other box with something in
+  it opens as a group. Drop a box on a closed element to put it inside.
+- `openInPlace`, `closeToCard` and `putInside` do the same from code, with `OPENING_KINDS`, `frameKindOf` and
+  `cardKindOf`; `open`, `close` and `put_inside` are steps of the agents' build tool.
+- **Ports and junctions.** `uml-port` and `sysml-port` stand on a box's edge and join what is outside to what is
+  inside; `archimate-junction` and `archimate-or-junction` join lines of one relationship. Shapes `dot`, `square`.
+- Three examples: `uml-deployment`, `archimate-nested`, `sysml-internal-block`.
+
+- **Charts: boxes that stand where their values say.** A `chart` frame has two `axes`, each a scale or named columns
+  or rows, and a box in it says `at: { x, y }`. Drag a box and its value changes; type the value and the box moves.
+  Four are ready made, in the Insert menu and for an agent: **quadrant**, **Wardley map**, **customer journey** and
+  **service blueprint**. Tidy leaves every box on its value. Kinds `chart-point` and `chart-note`.
+- `putOnChart`, `changeBands` and `chartFromLanes` from code; `add_chart`, `put_on_chart` and `change_bands` are steps
+  of the agents' build tool. A Wardley map drawn in lanes stays as it is, and turns into a chart from the menu of a lane.
+- **Mermaid** gets `quadrantChart`, `journey` or `wardley-beta` for a document that is one of those charts.
+- Three examples: `quadrant`, `journey-map`, `service-blueprint`; `wardley-map` is a chart now.
+
+- **Mind maps and fishbones.** Kinds `mind-topic` and `fish-cause`, joined by `mind-branch` and `fish-bone` edges, lay
+  themselves out: branches on both sides of a middle, or causes along ribs on a spine. In the editor, start one from the
+  Insert menu or by pasting an indented list, then type: Tab for a topic under, Enter for the next, `/` to fold. Drag a
+  topic to move its whole branch. One turns into the other from the menu, and **Copy as a list** gives the outline back.
+- `newTree`, `addTopic`, `addTopics`, `moveTopics`, `foldTopics`, `balanceTree`, `restyleTree`, `outlineOf` and `treesOf`
+  from code; `add_map` and `change_map` are steps of the agents' build tool, whose other steps know topics too.
+- **Organisation charts.** `org-person` boxes joined by `org-line` lay themselves out: each manager over their team, in
+  rows while they fit on a screen and in columns where they don't, with a colour and a key for each team, vacancies
+  dashed, and `org-dotted` for a second manager, routed round everybody else. Made and edited as a mind map is: Insert,
+  Tab and Enter, `Ana Ruiz, Head of Operations` typed as one, drag to another manager, fold, paste a list. A **CSV of
+  people** with who each reports to is one too, in every place that imports, and **People (.csv)** writes it back.
+- **Use case diagrams are arranged as they are always drawn**: whoever starts something at the left, the system with its
+  use cases in a column in the middle, whoever it calls on at the right, and what is included or extends beside what it
+  belongs to, in the order that crosses the fewest lines.
+- **`better-diagrams import <list.md>`** makes a diagram from an indented list: `--as mind-map`, `fishbone`, `org-chart` or `boxes`.
+- Mermaid gets `mindmap` or `ishikawa-beta` for a document that is one of these. Two examples: `mind-map`, `fishbone`.
+
+- **Plans that say when they end, and why they are late.** Where a plan has dates, the critical path goes by them,
+  with how many weekdays each task can slip, and the Plan legend, the exports, the task report and an agent's check
+  open with one line: "6 days late. Ends Apr 1, 6 days after the baseline. Build the set is 9 days late, and Opening
+  night waits on it."
+- **Percent complete, a baseline, lag and four kinds of dependency**: `progress` and `baseline` on a task,
+  `dependency` and `lag` on a line, `settings.baseline`. A roadmap draws the baseline over the bars, stretching a bar
+  by a side changes its dates, and "Move later work along" gives what is in the way the first dates that work.
+- `planSchedule`, `planStatus`, `planStatusWords`, `workStatusText`, `setBaseline`, `clearBaseline`, `moveLaterWork`,
+  `dependencyOf`, `dependencyText`, `progressOf` and `isStarted`; style rules can ask `$critical`, `$slack` and
+  `$slip`; `move_along` and `set_baseline` are steps of the agents' build tool, and a state patch takes `progress`.
+- The tasks CSV gains progress, baseline, slip, expected finish, slack, predecessors and milestones, after the columns
+  it had, and reads back in; importing a scheduling tool's CSV reads predecessors, percent complete and the baseline.
+  A roadmap exports to Mermaid as a `gantt` chart. Example: `opening-night`.
+
+- **Checks that know each notation.** Seventeen new ones for flow charts, state machines, BPMN, UML, ArchiMate, SysML,
+  data flow diagrams and mind maps, and two for plans, from a question with an answer missing to an order of work that
+  crosses between two pools. README lists them under *Diagramming methods*. All are warnings or notes.
+- **Sequence diagrams have checks**: a call nobody answers, a reply to nothing, a bar that never ends, frames that cut
+  through each other, a choice with one branch, a participant with no part. The same menu and panel as the other editor;
+  `meta.lintIgnore` holds what is meant, and `lintRules` on `SequenceStudio` adds a host's own.
+- **Fixes for agents and scripts**: `fix_checks` in the build tool, which works on sequences too, `better-diagrams
+  check --fix`, and `applyLintFix`, `applyLintFixes`, `applySequenceFix`, `applySequenceFixes`, `lintSequence` and
+  `ignoreSequenceFinding` in the contract. A host's own rule can offer a fix with `kind: "edit"`.
+
+- **Import from Mermaid, PlantUML, BPMN 2.0, DBML and Prisma**, beside SQL, dbt and task lists: open the file, drop it,
+  or paste its text on the canvas or into a new file. Twelve of Mermaid's types are read, and a Markdown page with
+  several diagrams asks which to take. What couldn't be brought is listed with its line.
+- **Threats.** `threats` on a box or a line: what could happen, how bad, what was decided and why. Each has a mark
+  that says how many are open, on the canvas and in every picture, and the deck, the page and the Markdown export
+  list them. Added and settled in the inspector; **View → Threats** lists them all. `threats-csv` exports them,
+  `settings.threats: "hide"` keeps them out of pictures, and two checks name what is still open. STRIDE types in
+  `tags` still read, as open threats.
+- **Fixed: a group folded with its ▾ came back small.** Opened again, it was the size of its chip, with its boxes hanging out
+  of it, and was saved so. It opens at the size it had.
+- **Fixed: an edit made in the moment a linked file was being saved could be lost.** In the web app and `npx better-diagrams`,
+  an undo or a change made while a save was on its way was taken back by the news of that same save. The app now knows its
+  own saves for what they are, however soon the next edit comes.
+- **Too much for one view.** A level whose names are too small to read when it is seen whole, and whose lines go round and
+  round, says so once when it is opened, and offers to fold its busiest group, one undo step each, then to close the gaps; a
+  group opened again over what has moved up offers to make room. It
+  is a check too (`crowded-level`), `crowdedLevel(t, null)` measures one from code, and an agent is told but folds nothing
+  unasked. A fix that only changes what is seen is marked `choice`, and `applyLintFixes` leaves it alone unless told.
+- **Pictures can be plain while the editor isn't.** `exportTheme` is what PNG, SVG, pages and slides are drawn in when a host's
+  editor wears colours of its own.
+- **A crowded level can be read.** Inside a box seen **Compact**, more than a dozen neighbours on a side stand two abreast,
+  with the outer ones' lines running between the inner names, and past two dozen the ones with the fewest lines fold into
+  *and 13 more*, which opens when it is pressed. `scopedView(t, id, { opened: ["left"] })` opens a side from code.
+- **ArchiMate models, in and out.** The Open Group's exchange file (3.1), which Archi and other modelling tools write:
+  each view opens as a diagram, with its elements, relationships, properties, notes and places, and a diagram goes out as
+  a model with a view for each level. `better-diagrams import model.xml`, `export --as archimate`, the editors' menus and
+  the agents' tools. What the file has no word for travels in one property, so a file written here comes back as it was.
+- **Hotspots reads the parts, a spreadsheet, and shades the diagram.** A box with no number of its own shows its parts'
+  total, marked as one, or their average for a share or an age. **From a CSV…** (or `better-diagrams import numbers.csv
+  --into file.json`, or an agent's `into`) puts a table's numbers on the boxes by id or name, and says what matched
+  nothing before anything changes. `settings.shade`, **View → Shade by …**, colours the boxes by the number with a key,
+  on the canvas and in every export. `hotspots-csv` exports the ranking, `check` says where to start, and the new check
+  `shade-number` finds a number nothing has. In code: `documentNumbers`, `readNumbers`, `applyNumbers`, `shadeMarks`.
+- **Column lineage in pictures.** `settings.lineage: "show"`, or **View → Show lineage**, draws a dashed line from
+  each source column to the one made from it, in the editor, pictures, decks and pages. An export made while a
+  column is traced draws that trace. Agents are told how to write it.
+- **A picture says what a level leaves out.** Where one line stands for others between the same two boxes, the
+  count under the title has "2 more inside", and the check and the render tool name them. `linesLeftOut` and
+  `leftOutByLevel` for scripts.
+- **Export to BPMN 2.0, SQL and DBML**, and to more of Mermaid's types: `stateDiagram-v2` for a state machine, an
+  `erDiagram` that keeps its keys, notes and groups. What Mermaid text has no words for goes in its
+  comments, so it reads back as the same boxes, lines and rows; SQL and DBML say what a schema does, and no more.
+- **`better-diagrams import` and `better-diagrams export`**, and the tools `import_better_diagram` and
+  `export_better_diagram`. New entry `@mosphere/better-diagrams/formats`, with `readDiagrams`, `placeImported` and
+  `diagramFormatOf`; `onInsertText` on `WelcomeModal`.
+
+- **Classes show their operations whole.** A UML or SysML box widens to its longest row, up to 460 pixels, and a thin
+  rule parts attributes from operations. The box beside it makes room.
+- **A SysML requirement shows all of its text**, under its id and risk.
+- **Thirty-two more cloud kinds**: load balancers, container services, networks and subnets, event routers, streams,
+  workflows, warehouses, sign-in, secrets, DNS and monitoring, for AWS, Azure and Google Cloud alike.
+- **Networks and clusters drawn round what runs in them**: `aws-vpc-frame`, `aws-subnet-frame`, `aws-ecs-frame`,
+  `aws-eks-frame` and their counterparts. **Open in place** turns the box into the frame and back. Example: `aws-network`.
+
+- **Arrange → Ask the AI…** The panel's model reads the names and says what should stand where; its arrangement is
+  shown beside Best fit to pick from. Say what you want of it, or ask for a change. `askForArrangement`,
+  `arrangementBrief`, `readArrangement` and `ARRANGE_PROMPT` in the contract. A request for it has the new
+  `mode: "arrange"`, and its answer is text: a host whose route parses replies as JSON should pass that one through.
+- **Rows, untangled.** `untangle` in the agents' arrange tool and `bd-layout place --rows --untangle` keep what rows put
+  over what, and put the boxes side by side in the order that crosses fewest lines; a row that starts with `>` keeps its
+  own. `better-diagrams compare` shows it too. `arrangeAsSaid` and `parseArrangement` from code.
+- The layout check tells of a line that passes through a group neither of its ends is in (`line-through-group`).
+
+### Changed
+
+- **A large diagram is arranged in the background.** Past about 40 boxes and lines, Arrange, the Layout panel, a paste,
+  an import and an AI reply no longer hold the page up while the best arrangement is looked for. A small diagram sorts
+  itself out over the canvas meanwhile, and Stop or Esc leaves everything as it was. The work is done in a Web Worker
+  that comes with the package; a page with a `Content-Security-Policy` needs `worker-src blob:`, and without it arranges
+  as before.
+- **Best fit sets out a system of groups in rows.** What comes in stands at the top, what it relies on below, and the
+  boxes of each group on the side their lines leave by. Readers who weren't told which was which preferred it 29 times
+  in 30. A diagram without groups is arranged as before, and so is one with next to nothing wrong with it.
+- **Swimlanes stay even, and their steps in their lane, under every arranging command**, Arrange selection and Polish
+  among them, and far fewer of their lines cross: 12 where there were 39, over 27 drawings.
+- UML and SysML lines print their multiplicities and keep their diamonds, with no crow's foot over them. Set
+  `settings.notation` to `crowsfoot` for crow's feet.
+- A box grown for a longer name or a longer row is as wide on the canvas as in the file, as it is typed. The canvas showed it at
+  its old size until the file was opened again.
+- A box of a cloud's or a method's kind takes its kind's icon when the file names none. `"icon": "none"` keeps it bare.
+- The numbers at a line's ends stand 24 pixels in from the box on a curved line too; they stood up to twice as far in. The
+  arranger leaves room for them beside the line's own words, and the layout check says when they touch.
+- Several lines meeting one wide side stand where each is heading, not bunched at its middle, and clear of the name
+  tags under a task. `settings.layout.ends` set to `bundled` keeps them together.
+- A Markdown or text file opened or dropped on the editor is read as the diagrams in it, or as a mind map of its
+  headings and bullets. It was refused before.
+- Clicking a finding shows everything it names, clear of the panel, where it went to the first box alone.
+- A chart that names two columns alike, a box on it that leaves a value out, and a topic with two branches are told of
+  when a file is read. They were put right without a word.
+- `criticalPath` goes by a plan's dates where it has them, and says which (`by`); its `weight` is then days. Give it
+  `{ today }` for a fixed day. A plan without dates goes by points as before.
+- **`chart`, `chart-point`, `chart-note`, `state-frame`, `mind-topic`, `fish-cause` and `org-person` are built-in kinds
+  now.** A kind of your own by one of these names takes on what the built-in one is (a `chart` is a frame with axes):
+  give yours another name.
+- **Layout scores moved.** Lines are judged as they are drawn, and words that touch are found in more places, so
+  `bd-layout lint` can score a drawing that hasn't changed lower, or higher, than 0.10.0 did. Look again at a
+  `--min-score` that a build goes by.
+- An agent's tools make no new file with a hidden name or in a hidden folder, where programs keep their settings. A
+  diagram that is in one already is read and edited as before.
+- Frames of a sequence that end on the same row stand a little apart, so such a picture is 8 pixels taller.
+- Right-angled lines of a method pack keep a long straight run only at an end that has a marker to show, so they
+  turn nearer a box where they end in a plain arrow or in nothing.
+- The layout check no longer calls a name cut off for want of room for an icon the box doesn't have.
+
+### Fixed
+
+- **In a PowerPoint deck**, a name or a description with something under it takes the lines there is room for, and is cut
+  short there, as it is in a picture; it wrapped over the dates, the rows or the rule above them. All of it is in the shape's alternative text.
+  And a line's hollow triangle or diamond stays hollow: it was filled, so inheritance read as a plain arrow, and
+  aggregation as composition.
+- **A name over rows is one line.** A SysML requirement, or a table, that was set to wrap drew the second line of its name
+  across its first row, on the canvas and in every picture.
+- **An answer from the AI goes to the file it was asked for in.** One that was still on its way when another file was opened
+  went into that one. It is given up, and says so.
+- A pasted outline or a SQL script with a long run of blanks in it is read at once; it held the page up.
+- A task list's "Not started" and "Selected for Development" are work to do, not work under way, and a status nobody here
+  knows is named, as is what was cancelled.
+- `numeric(10,2)` no longer goes to Mermaid as `numeric(102)`.
+- `better-diagrams` says its `--version`, and stops at a flag it doesn't know; it opened the editor for both. `bd-folder check`
+  passes what `bd-folder export` has just written, and `bd-state` stops at a flag it doesn't know.
+- A name with a control character in it no longer makes a picture, a BPMN file or an ArchiMate model that opens nowhere,
+  and one with a carriage return in it no longer starts a new line of PlantUML or Mermaid text. A column's tag with a
+  quote in it is written into Mermaid as its description is.
+- **A name that begins with `=` is no formula in a spreadsheet.** Text that begins with `=`, `+`, `-` or `@` has an
+  apostrophe before it in every `.csv` (`csvText` included) and in what a table of fields copies, and importing the file
+  takes it off again. Plain numbers are as they were.
+- A plan's legend in a picture, a deck or a page is as wide as its line of what is ready, blocked and overdue, which
+  used to run out of it.
+- In an interactive page, going to another level after a search found something shows that level whole again, not
+  close up at its corner.
+- **Arranging a file writes what the editor would.** The command line and the agents' tools wrote where a line meets the
+  middle of a side, which is where it meets it unsaid, and the editor took that out again at the next save.
+- A `.json` that can't be read says so when it is dropped or opened, instead of asking first whether to replace the diagram.
+- A picture's subtitle counts one line as "1 connection".
+- A short curved line to a very wide box no longer runs past its arrowhead and back.
+- ⌘S while a box is being named on the canvas saves the name with the rest. The key was swallowed.
+- A key pressed the instant after something is added is for what was added. For a moment the editor still held what was picked
+  before, so F2 did nothing, and Delete took the other box.
+- A double-click on a box near the foot of the canvas no longer lands its second click in the inspector that opens there.
+- A line's words are kept off the name beside an event or a gateway, and the layout check finds them there.
+- **The legend no longer opens over a box.** It takes a corner with none under it, and where there isn't one the
+  diagram is fitted beside it.
+- **A line that stands for others says what threatens them too.** A model's open threat could be on a line the
+  picture didn't draw.
+- **A short dashed line looks dashed.** One between two boxes nearly touching came out solid.
+- **In the marketing look, a table's rows were half a row above the lines that meet them**, and a whole row where
+  the table opens on a level of its own.
+- **Tracing a column in an exported page** drew its lines beside the tables instead of on them.
+- **A folder export keeps a document's column lineage and saved analyses.** It dropped both without a word.
+- **PowerPoint opens every deck.** One with a line PowerPoint has no connector for, such as a line around a
+  corner more than it can bend, was reported as damaged and lost the slide. That line is now a plain shape.
+- **Moving a box pushes nothing away from a chart that is drawn closed**, by its own fold or the document's.
+- **Keys do nothing on the canvas behind a dialog.** Delete and N still acted behind Ask the AI, the shortcuts and a
+  box's list of links.
+- What is typed into a threat is taken back by one undo, not one for each letter.
+- Grouping one topic of a mind map, a fishbone or an organisation chart frames all of it, where it used to take the
+  topic out.
+- An event on a step's edge stays on it when a chart beside the step makes room for itself.
+- **A paste into a JSON box that has only just opened is kept.** The editor that takes the place of the plain box there took
+  the caret away, so the paste went nowhere. And **Insert diagram**, pressed the instant after a paste, takes that paste.
+- **SQL and DBML with a line break in a name.** In SQL the words after it ran on past the remark they were in.
+- **A Windows path keeps its backslashes in Mermaid and PlantUML**, where `C:\new` was drawn on two lines.
+- A file made to hold a reader up (an unclosed document type, thousands of empty lines) is read or refused at once.
+- An organisation chart of more than a thousand people is drawn, and one with dotted lines no longer takes seconds.
+
 ## 0.10.0 — 2026-12-29
 
 ### Added

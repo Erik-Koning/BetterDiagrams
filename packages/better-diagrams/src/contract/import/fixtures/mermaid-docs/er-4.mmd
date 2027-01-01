@@ -1,0 +1,37 @@
+---
+config:
+  layout: elk
+---
+erDiagram
+    direction TB
+    CAR:::someclass {
+        string registrationNumber
+        string make
+        string model
+    }
+    PERSON {
+        string firstName
+        int age
+    }
+    HOUSE
+    ORDER
+    id1
+    id2
+    id3
+    PERSON:::foo ||--|| CAR : owns
+    PERSON o{--|| HOUSE:::bar : has
+    id1||--||id2 : label
+    style id1 fill:#f9f,stroke:#333,stroke-width:4px
+    style id2 fill:#bbf,stroke:#f66,stroke-width:2px,color:#fff,stroke-dasharray: 5 5
+    style id1,id3 fill:#0f0
+    classDef someclass fill:#f96
+    classDef foo stroke:#f00
+    classDef bar stroke:#0f0
+    classDef foobar stroke:#00f
+    classDef firstClassName,secondClassName font-size:12pt
+    class ORDER className
+    class id1,id2 className1,className2
+    class id3 className
+    classDef className fill:#f9f,stroke:#333,stroke-width:4px
+    id2:::className1,className2
+    classDef default fill:#f9f,stroke-width:4px

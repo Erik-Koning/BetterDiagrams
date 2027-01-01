@@ -11,6 +11,7 @@
  */
 import { useInternalNode, ViewportPortal } from "@xyflow/react";
 import type { FieldRef } from "../contract/fields";
+import { lineageCurve } from "../contract/lineage-lines";
 import { fieldRowT, type NodeField } from "../contract/schema";
 import { documentNodeId } from "./path-view";
 
@@ -34,8 +35,8 @@ function useRowPoint(ref: FieldRef, canvasId: string | undefined) {
   const w = node.measured?.width ?? node.width ?? 0;
   const h = node.measured?.height ?? node.height ?? 0;
   const own = documentNodeId(canvasId) === ref.nodeId;
-  const data = node.data as { fields?: readonly NodeField[]; description?: string } | undefined;
-  const t = own ? (fieldRowT({ ...(data?.fields ? { fields: data.fields } : {}), ...(data?.description ? { description: data.description } : {}), h }, ref.fieldId) ?? 0.5) : 0.5;
+  const data = node.data as { kind?: string; fields?: readonly NodeField[]; description?: string } | undefined;
+  const t = own ? (fieldRowT({ ...(data?.kind ? { kind: data.kind } : {}), ...(data?.fields ? { fields: data.fields } : {}), ...(data?.description ? { description: data.description } : {}), h }, ref.fieldId) ?? 0.5) : 0.5;
   return { x, y: y + t * h, w };
 }
 
@@ -46,16 +47,11 @@ function LineageLine({ link, reps }: { link: OverlayLink; reps: ReadonlyMap<stri
   const b = useRowPoint(link.to, toCanvas);
   // Both ends folded into one chip: nothing to draw between them.
   if (!a || !b || (fromCanvas === toCanvas && documentNodeId(fromCanvas!) !== link.from.nodeId)) return null;
-  // Leave through the face looking at the other table.
-  const rightward = b.x + b.w / 2 >= a.x + a.w / 2;
-  const x1 = rightward ? a.x + a.w : a.x;
-  const x2 = rightward ? b.x : b.x + b.w;
-  const bend = Math.max(40, Math.abs(x2 - x1) / 2) * (rightward ? 1 : -1);
   return (
     <path
       className={`as-lineage__line${link.emphasis ? " as-lineage__line--on" : ""}`}
       data-lineage={link.id}
-      d={`M ${x1} ${a.y} C ${x1 + bend} ${a.y}, ${x2 - bend} ${b.y}, ${x2} ${b.y}`}
+      d={lineageCurve(a, b).d}
       markerEnd="url(#as-lineage-arrow)"
     />
   );
