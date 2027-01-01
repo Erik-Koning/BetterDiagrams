@@ -2897,7 +2897,7 @@ export function emitTemplate(
     // A process's kinds keep it too (`.as-node--flowtext`): their boxes are
     // sized to their words at that size, and a chart of them is one text.
     const fontSize =
-      authorSize ?? (skin.marketing && !node.wrap && !isProcessKind(node.kind as string) ? skin.titleSize : DEFAULT_FONT_SIZE);
+      authorSize ?? (skin.marketing && !textBelow && !isProcessKind(node.kind as string) ? skin.titleSize : DEFAULT_FONT_SIZE);
     // Marketing tucks the kind away — the icon has already said it — and keeps
     // the row only for a lifecycle status, which the icon has not, or a pill.
     // A live milestone keeps its row even before it is reached: the page can
@@ -2917,8 +2917,9 @@ export function emitTemplate(
     const aligned = anchor === "start" ? {} : ({ anchor } as const);
 
     // A wrapped title takes as many lines as it needs; validateTemplate has
-    // already grown the box to hold them, using this same measurement.
-    const titleLines = node.wrap
+    // already grown the box to hold them, using this same measurement. Over
+    // rows it is one line: they stand where the lines to them expect them.
+    const titleLines = textBelow
       ? wrapText(node.label, fontSize, "sans", textW, Number.MAX_SAFE_INTEGER, true)
       : [ellipsise(node.label, fontSize, "sans", textW)];
     const lineH = Math.round(fontSize * 1.35);
@@ -2949,7 +2950,7 @@ export function emitTemplate(
       ? []
       : textUnder !== undefined
         ? wrapText(node.description, DESC_FONT_SIZE, "sans", nodeTextWidth(box.width, !!icon), Math.max(1, Math.floor((box.y + box.height - textUnder) / DESC_LINE_H)), true)
-        : wrapText(node.description, descSize, "sans", descW, rows.length ? 1 : node.wrap ? descRoom : 2, textBelow);
+        : wrapText(node.description, descSize, "sans", descW, rows.length ? 1 : textBelow ? descRoom : 2, textBelow);
 
     // Vertical placement moves the whole text block inside the box.
     //

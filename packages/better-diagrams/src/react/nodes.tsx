@@ -659,7 +659,7 @@ export const ShapeNode = memo(function ShapeNode({
     // except the centring a diamond has by default.
     textAlign !== "left" ? `as-node--align-${textAlign}` : "",
     data.textVAlign ? `as-node--valign-${data.textVAlign}` : "",
-    data.wrap ? "as-node--wrap" : "",
+    textBelow ? "as-node--wrap" : "",
     room?.centred || stepCentred ? "as-node--wrap-centred" : "",
     // A process's kinds set their titles at one size in every presentation.
     isProcessKind(data.kind) && !glyph ? "as-node--flowtext" : "",
@@ -879,7 +879,7 @@ export const ShapeNode = memo(function ShapeNode({
               // A wrapped card fits its text, as the inspector's edits keep it
               // (`patchNodes`): a longer name needs a taller box, or a
               // bigger diamond.
-              if (data.wrap) {
+              if (textBelow) {
                 updateNode(id, (n) => {
                   const fit = fittedWrappedBox({ ...data, label }, shape, { ...n.position, w, h });
                   return {

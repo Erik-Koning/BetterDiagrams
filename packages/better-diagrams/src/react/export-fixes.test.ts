@@ -855,3 +855,17 @@ describe("Mermaid says what kind of diagram it is", () => {
     expect(lines).toEqual(["  a --- b", "  a -.- b", "  a <--> b", '  a <-.->|"sync"| b', '  a -->|"2: asks"| b']);
   });
 });
+
+describe("a name over rows", () => {
+  it("is one line, though the card is set to wrap: the rows stand where the lines to them expect them", () => {
+    const label = "Delivery range for the northern region warehouse and whoever it serves";
+    const requirement = doc({ nodes: [{ id: "r", label, kind: "sysml-requirement", description: "Reach any address and return.", wrap: true, fields: [{ id: "id", name: "id", type: "R1" }], x: 0, y: 0, w: 230, h: 96 }] });
+    for (const mode of ["marketing", "technical"] as const) {
+      const said = texts(emitTemplate(requirement, registry, undefined, { mode }).cmds);
+      const name = said.filter((c) => c.weight === 600 && c.text !== "id" && label.includes(c.text.replace(/…$/, "").trimEnd()));
+      expect(name).toHaveLength(1);
+      const row = said.find((c) => c.text === "id")!;
+      expect(row.y - row.size).toBeGreaterThan(name[0]!.y);
+    }
+  });
+});

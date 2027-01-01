@@ -32,7 +32,7 @@ import { zoneCornerRadius, zoneOutline } from "../contract/zones";
 import type { DrawCmd, Emitted } from "../react/draw";
 import { kindDef, type ResolvedRegistry } from "../react/registry-types";
 import { connectorFor } from "./connector";
-import { aboutCut, ASCENT, createKit, isCut, LINE, onOneLine, pieceOf, slideXml, titleEl, type CircleCmd, type El, type LevelTitle, type PathCmd, type SlideFit, type SlideLink, type TextCmd } from "./kit";
+import { aboutCut, ASCENT, createKit, isCut, LINE, linesIn, onLines, pieceOf, slideXml, titleEl, type CircleCmd, type El, type LevelTitle, type PathCmd, type SlideFit, type SlideLink, type TextCmd } from "./kit";
 import { mapSegs, parsePath, segsBounds, type Pt, type Seg } from "./path";
 import { nearestSite, nodePreset, presetSites, presetTextRect, prstGeomXml, roundRectAdj, type Preset } from "./presets";
 import { txBody, type Para } from "./text";
@@ -288,7 +288,7 @@ export function buildSlide(input: SlideInput): BuiltSlide {
       const label = labelAt >= 0 ? (take(labelAt) as TextCmd) : null;
       // One line, with a badge or a date after it: cut where the picture cut it.
       const whole = `▸ ${node.label}`;
-      const said = label && isCut(label.text, whole) ? onOneLine(label.text, textPx(label.size), boxPx.width - 18, label.font) : whole;
+      const said = label && isCut(label.text, whole) ? onLines(label.text, 1, textPx(label.size), boxPx.width - 18, label.font === "mono" ? "mono" : "sans-bold") : whole;
       const body = bodySp(
         paint,
         { paras: label ? [{ runs: [runOf(label, said)] }] : [], inset: { l: 10, t: 0, r: 8, b: 0 }, anchor: "ctr" },
@@ -343,15 +343,26 @@ export function buildSlide(input: SlideInput): BuiltSlide {
     // Centred words have their middle where the picture has it, the same room either side.
     const reach = firstText && align === "ctr" ? Math.min(firstText.x - textLeft, textRight - firstText.x) : 0;
     const [from, to] = reach > 0 ? [firstText!.x - reach, firstText!.x + reach] : [textLeft, textRight];
-    // A name on one line with a date, a row or a pill right under it stays on that line.
+    // A name with a date, a row or a pill under it takes the lines there are down to that, and no more.
     const beneath = title ? cmds.flatMap((c, i) => (c.op === "text" && !titleAt.includes(i) && !descAt.includes(i) && c.y > title.y ? [c.y - c.size * ASCENT] : [])) : [];
-    const oneLine = !!title && titleCmds.length === 1 && Math.min(...beneath) < title.y + textPx(title.size) * LINE;
+    const floor = Math.min(...beneath);
+    /** The lines of a text there is room for, its first at `y`: the last of them stands clear of what is beneath. */
+    const roomFor = (y: number, size: number, bottom = floor) => (Number.isFinite(bottom) ? 1 + Math.max(0, Math.floor((bottom - y) / (textPx(size) * LINE))) : Infinity);
+    // A line of the description is worth more than another of the name.
+    // With no other words in the box, its text keeps to its own middle: the
+    // slide's font may set it in fewer lines than the picture measured.
+    const alone = !cmds.some((c, i) => c.op === "text" && !titleAt.includes(i) && !descAt.includes(i));
+    const under = boxPx.y + boxPx.height - 4;
+    // A name the picture cut has the rest of its box, which is all of it where it stands in the middle.
+    const room = !title || !lastTitle!.text.endsWith("…") ? Infinity : alone ? Math.floor((boxPx.height - 8) / (textPx(title.size) * LINE)) : roomFor(title.y, title.size, under);
+    const nameLines = title ? Math.max(titleCmds.length, Math.min(room, roomFor(title.y, title.size)) - (desc ? 1 : 0)) : 1;
+    const oneLine = !!title && nameLines === 1;
     // A centred one, with no more text of its own, is told not to wrap, and says
     // what the picture says: PowerPoint's diamond has half its width for words, and the picture's more.
     const unwrapped = oneLine && align === "ctr" && !desc;
     const own = presetTextRect(preset, boxPx.width, boxPx.height);
     const column = Math.min(to, boxPx.x + boxPx.width - own.r) - Math.max(from, boxPx.x + own.l);
-    const said = unwrapped ? (isCut(title.text, node.label) ? title.text : node.label) : oneLine ? onOneLine(node.label, textPx(title.size), column) : node.label;
+    const said = unwrapped ? (isCut(title.text, node.label) ? title.text : node.label) : title && Number.isFinite(nameLines) ? onLines(node.label, nameLines, textPx(title.size), column) : node.label;
     const paras: Para[] = [];
     if (node.label.trim()) {
       paras.push({
@@ -365,14 +376,15 @@ export function buildSlide(input: SlideInput): BuiltSlide {
       const titlePx = lastTitle ? textPx(lastTitle.size) : 0;
       const want = lastTitle ? desc.y - lastTitle.y : 0;
       const natural = titlePx * (LINE - ASCENT) + textPx(desc.size) * ASCENT;
-      paras.push({ runs: [runOf(desc, node.description)], align, spaceBefore: lastTitle ? len(Math.max(0, want - natural)) / EMU_PER_PT : 0 });
+      // From where the slide's own lines of the name leave off. One the picture had no room for has none here: the notes have it whole.
+      const from = title && lastTitle ? title.y + (linesIn(said, titlePx, column, "sans-bold") - 1) * titlePx * LINE + Math.max(want, natural) : desc.y;
+      const drawn = descAt.map((i) => (cmds[i] as TextCmd).text);
+      const lines = Math.min(roomFor(from, desc.size), drawn.at(-1)!.endsWith("…") ? roomFor(from, desc.size, under) : Infinity);
+      paras.push({ runs: [runOf(desc, Number.isFinite(lines) ? onLines(node.description, lines, textPx(desc.size), column, desc.font === "mono" ? "mono" : "sans") : node.description)], align, spaceBefore: lastTitle ? len(Math.max(0, want - natural)) / EMU_PER_PT : 0 });
     }
     const lastText = desc ? (cmds[descAt[descAt.length - 1]!] as TextCmd) : lastTitle;
     const top = firstText ? firstText.y - textPx(firstText.size) * ASCENT - boxPx.y : 0;
     const upright = { t: Math.max(0, top), b: 2 };
-    // With no other words in the box, its text keeps to its own middle: the
-    // slide's font may set it in fewer lines than the picture measured.
-    const alone = !cmds.some((c, i) => c.op === "text" && !titleAt.includes(i) && !descAt.includes(i));
     if (alone && lastText) {
       const middle = (top + lastText.y + textPx(lastText.size) * (LINE - ASCENT) - boxPx.y) / 2;
       const half = Math.max(0, Math.min(middle, boxPx.height - middle));
@@ -403,13 +415,13 @@ export function buildSlide(input: SlideInput): BuiltSlide {
     if (LANE_KINDS.includes(node.kind as string)) {
       // A swimlane: the band, its name read along the band, and the outline.
       const [wash, bandCmd, outline] = [0, 1, 2].map((i) => (cmds[i]?.op === "path" ? (used.add(i), cmds[i] as PathCmd) : undefined));
-      out.push(sp({ id, name, link, box, geom: prstGeomXml(bodies.get(node.id)!.preset), fill: fillOf(wash, box), line: lineOf(outline) }));
       const band = laneBandRect({ x: boxPx.x, y: boxPx.y, w: boxPx.width, h: boxPx.height });
       const bandBox = rectOf({ x: band.x, y: band.y, width: band.w, height: band.h });
       const labelAt = cmds.findIndex((c, i) => !used.has(i) && c.op === "text" && pieceOf(c.text, node.label));
       const label = labelAt >= 0 ? (used.add(labelAt), cmds[labelAt] as TextCmd) : null;
       const across = laneRuns({ w: boxPx.width, h: boxPx.height }) === "across";
-      const said = label && isCut(label.text, node.label) ? onOneLine(label.text, textPx(label.size), (across ? band.h : band.w) - 8) : node.label;
+      const said = label && isCut(label.text, node.label) ? onLines(label.text, 1, textPx(label.size), (across ? band.h : band.w) - 8) : node.label;
+      out.push(sp({ id, name, descr: aboutCut(said, node.label, node.description?.trim() || undefined), link, box, geom: prstGeomXml(bodies.get(node.id)!.preset), fill: fillOf(wash, box), line: lineOf(outline) }));
       out.push(
         sp({
           name: `${name}: name band`,

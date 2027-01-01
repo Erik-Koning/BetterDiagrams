@@ -85,19 +85,50 @@ export function boxWidth(text: string, size: number, font: "mono" | "sans", bold
 /** Whether the picture cut a text short to draw this. */
 export const isCut = (drawn: string, whole: string) => drawn !== whole && drawn.endsWith("…");
 
+/** The words' own font, as its widths are judged: names are bold. */
+export type WordsFont = "mono" | "sans" | "sans-bold";
+/** How wide the deck's own font may set a text: `titleWidthBound` is of a wider one, which Arial stays inside of by 6% in bold and 12% in regular. */
+const widthOf = (text: string, size: number, font: WordsFont) => (font === "mono" ? approxTextWidth(text, size, "mono") : titleWidthBound(text, size) * (font === "sans" ? 0.9 : 0.95));
+
+/** How many lines PowerPoint sets a text in: by words, and one that is too long for a line by its characters. */
+export function linesIn(text: string, size: number, width: number, font: WordsFont): number {
+  let lines = 0;
+  for (const paragraph of text.split("\n")) {
+    let line = "";
+    lines += 1;
+    for (const word of paragraph.split(/\s+/).filter(Boolean)) {
+      const next = line ? `${line} ${word}` : word;
+      if (widthOf(next, size, font) <= width) {
+        line = next;
+        continue;
+      }
+      if (line) lines += 1;
+      const over = widthOf(word, size, font) / width;
+      if (over > 1) lines += Math.ceil(over) - 1;
+      line = over > 1 ? word.slice(-Math.max(1, Math.floor(word.length / Math.ceil(over)))) : word;
+    }
+  }
+  return lines;
+}
+
 /**
- * A name for a place that holds one line of it: whole if it fits, else cut
- * short, as the picture's is. PowerPoint wraps what doesn't fit, over whatever
- * stands beneath. Judged by `titleWidthBound`, which the deck's bold Arial
- * stays 6% inside of; the picture's own estimate is a mean, and runs under it.
+ * A text for a place that holds so many lines of it: whole if it fits, else
+ * cut short, as the picture's is. PowerPoint wraps what doesn't fit, over
+ * whatever stands beneath.
  */
-export function onOneLine(text: string, size: number, width: number, font: "mono" | "sans" = "sans"): string {
-  const fits = (t: string) => (font === "mono" ? approxTextWidth(t, size, "mono") : titleWidthBound(t, size) * 0.95) <= width;
+export function onLines(text: string, lines: number, size: number, width: number, font: WordsFont = "sans-bold"): string {
+  const fits = (t: string) => linesIn(t, size, width, font) <= lines;
   if (fits(text)) return text;
   // By characters, never through half of one.
-  const kept = [...text.replace(/…$/, "")];
-  while (kept.length > 1 && !fits(`${kept.join("").trimEnd()}…`)) kept.pop();
-  return `${kept.join("").trimEnd()}…`;
+  const all = [...text.replace(/…$/, "")];
+  const cut = (n: number) => `${all.slice(0, n).join("").trimEnd()}…`;
+  let [least, most] = [1, all.length];
+  while (least < most) {
+    const half = Math.ceil((least + most) / 2);
+    if (fits(cut(half))) least = half;
+    else most = half - 1;
+  }
+  return cut(least);
 }
 
 /** What a shape says of itself to whoever asks: its description, after its name where the slide has that cut short. */

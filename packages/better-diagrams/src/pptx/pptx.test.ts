@@ -31,6 +31,7 @@ import { buildDeck } from "./deck";
 import { buildHierarchyDeck } from "./hierarchy";
 import { renderSequenceToPptx, renderTemplateToPptx } from "./index";
 import { buildSequenceDeck } from "./sequence";
+import { linesIn, onLines } from "./kit";
 import { parsePath, primitiveOf, type Pt, type Seg } from "./path";
 import { presetSites, primitivePreset } from "./presets";
 
@@ -626,6 +627,49 @@ describe("a name longer than its box", () => {
     const text = slides[0]!.documentElement.textContent!;
     expect(text).not.toContain(long);
     expect(text.match(/Everything[^…]*…/g)!.length).toBe(2);
+    // Who asks either shape is told all of it.
+    expect([...slides[0]!.getElementsByTagNameNS(NS_P, "cNvPr")].filter((c) => c.getAttribute("descr") === long)).toHaveLength(2);
+  });
+
+  it("takes the lines there are over its rows, and its description what is left of them", () => {
+    const about = "A baked loaf. Composition: deleting a recipe deletes its breads, and every label printed for them.";
+    const card = (more: Record<string, unknown>) =>
+      validateTemplate({ version: 1, settings: { nodeLabels: "truncate" }, nodes: [{ id: "a", label: "Bread", kind: "service", icon: "none", description: about, x: 0, y: 0, w: 220, h: 120, ...more }], edges: [] } as unknown as DiagramTemplate);
+    const said = (doc: DiagramTemplate, mode: "marketing" | "technical") => {
+      const { deck, slides } = checkContent(doc, LIGHT_EXPORT_PALETTE, { mode });
+      const [shape] = shapeById(slides[0]!, deck.slides[0]!.nodeShapes.get("a")!);
+      expect(shape!.getElementsByTagNameNS(NS_P, "cNvPr")[0]!.getAttribute("descr")).toContain(about);
+      const inset = (side: string) => Number(shape!.getElementsByTagNameNS(NS_A, "bodyPr")[0]!.getAttribute(side));
+      const wide = (Number(shape!.getElementsByTagNameNS(NS_A, "ext")[0]!.getAttribute("cx")) - inset("lIns") - inset("rIns")) / 12700;
+      return [...shape!.getElementsByTagNameNS(NS_A, "p")].map((p, i) => {
+        const size = Number(p.getElementsByTagNameNS(NS_A, "rPr")[0]!.getAttribute("sz")) / 100;
+        return { text: p.textContent!, lines: linesIn(p.textContent!, size, wide, i ? "sans" : "sans-bold") };
+      });
+    };
+    for (const mode of ["marketing", "technical"] as const) {
+      const [name, text] = said(card({ kind: "table", fields: [{ id: "id", name: "id", type: "int", key: "pk" }] }), mode);
+      expect(name).toEqual({ text: "Bread", lines: 1 });
+      // With the kind tucked away there is room for two over the row, and under it for one.
+      expect(text!.lines).toBe(mode === "marketing" ? 2 : 1);
+      expect(text!.text).toMatch(/^A baked loaf.*…$/);
+      // With nothing under it, and the room, it is all there.
+      expect(said(card({ wrap: true }), mode)[1]!.text).toBe(about);
+    }
+  });
+
+  it("is counted in lines as PowerPoint breaks them, and cut to so many", () => {
+    expect(linesIn("one two three", 13, 1000, "sans-bold")).toBe(1);
+    expect(linesIn("one\ntwo", 13, 1000, "sans")).toBe(2);
+    expect(linesIn("abcdefghijklmnopqrstuvwxyz", 13, 60, "mono")).toBeGreaterThan(3);
+    const long = "Measure what every supplier sends to the northern region warehouse on a weekday 🚚🚚🚚";
+    expect(onLines(long, 9, 13, 200)).toBe(long);
+    for (const lines of [1, 2, 3]) {
+      const cut = onLines(long, lines, 13, 120);
+      expect(linesIn(cut, 13, 120, "sans-bold")).toBe(lines);
+      expect(cut).toMatch(/^Measure.*[^ ]…$/);
+    }
+    // Never through half of a character, whatever is left of the room.
+    expect(onLines("🚚🚚🚚🚚", 1, 13, 30)).toMatch(/^🚚+…$/u);
   });
 
   it("is cut in a participant's box", () => {

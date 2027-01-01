@@ -34,7 +34,7 @@ import { resolveStudioMode } from "../react/theme";
 import { deckSize, fitFor, levelNotes, metaDescription, packDeck, titleDeckSlide, type DeckSlide } from "./assemble";
 import { connectorFor, polylineVertices } from "./connector";
 import type { PptxOptions } from "./deck";
-import { aboutCut, ASCENT, createKit, LINE, onOneLine, pieceOf, slideXml, titleEl, type El, type PathCmd, type TextCmd } from "./kit";
+import { aboutCut, ASCENT, createKit, LINE, onLines, pieceOf, slideXml, titleEl, type El, type PathCmd, type TextCmd } from "./kit";
 import { mapSegs, parsePath, segsBounds, type Pt, type Seg } from "./path";
 import { prstGeomXml, roundRectAdj } from "./presets";
 import { txBody, type Para } from "./text";
@@ -128,7 +128,7 @@ export function buildSequenceDeck(template: SequenceTemplate, paletteOverride: P
     const nameCmd = nameAt >= 0 ? (take(nameAt) as TextCmd) : undefined;
     const shape = base ? boundsOf(base) : null;
     // A header has one line for the name.
-    const said = nameCmd && shape ? onOneLine(p.label, textPx(nameCmd.size), shape.px.x + shape.px.w - 10 - nameCmd.x) : p.label;
+    const said = nameCmd && shape ? onLines(p.label, 1, textPx(nameCmd.size), shape.px.x + shape.px.w - 10 - nameCmd.x) : p.label;
     const paras: Para[] = [];
     const brow = eyebrow.map((i) => header[i] as TextCmd);
     if (brow.length) paras.push({ runs: brow.map((t) => runOf(t)) });
