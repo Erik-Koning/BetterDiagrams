@@ -5,6 +5,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ArchitectureStudio, type ArchitectureStudioProps } from "./ArchitectureStudio";
 import { arrangeOffer, openedOver, wasAnswered } from "./arrange-offer";
+import { arrangeBest } from "../contract/arrange";
 import { lintLayout } from "../contract/layout-lint";
 import { validateTemplate, type DiagramTemplate } from "../contract/schema";
 
@@ -194,12 +195,19 @@ describe("the offer to fold", () => {
     fireEvent.click(within(gaps()!.parentElement!).getByRole("button", { name: "Arrange" }));
     await waitFor(() => expect(across(latest())).toBeLessThan(wide));
     expect(gaps()).toBeNull();
+    // Opened again, one would lie over what has moved up: the next test.
     const shut = folded(latest());
-    expect(shut.length).toBeGreaterThan(0);
+    expect(shut).toEqual(["g3", "g4", "g5"]);
+    expect(openedOver({ ...latest(), nodes: latest().nodes.map((n) => (n.id === shut[0] ? { ...n, collapsed: false } : n)) }, new Set(shut))).toMatchObject({ id: shut[0] });
+  });
 
-    // Opened again, one lies over what moved up while it was closed: room is offered, once, and the group closed again needs none.
+  it("offers room, once, for a group opened over what moved up while it was closed, and the group closed again needs none", async () => {
+    // As the test before leaves it: three groups folded, and the gaps closed.
+    const shut = ["g3", "g4", "g5"];
+    const closed = arrangeBest(validateTemplate({ ...CROWDED, nodes: CROWDED.nodes.map((n) => (shut.includes(n.id) ? { ...n, collapsed: true } : n)) })).template;
+    const { latest } = open(closed);
     const over = () => screen.queryByText(/opens over what is beside it/);
-    const name = latest().nodes.find((n) => n.id === shut[0])!.label;
+    const name = closed.nodes.find((n) => n.id === shut[0])!.label;
     const chevron = (to: string) => fireEvent.click(screen.getByRole("button", { name: `${to} ${name}` }));
     await settle();
     expect(over()).toBeNull();

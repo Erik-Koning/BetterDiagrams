@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearBaseline, criticalPath, dateSlip, isDatedPlan, moveLaterWork, planSchedule, planStatus, planStatusWords, setBaseline } from "./schedule";
 import { blockedTasks, dependencyText, lineWhen, normalizeLag, normalizeProgress, planProgress, readyTasks, rollupFraction, workDone, type TaskDocument } from "./tasks";
 
@@ -122,11 +122,18 @@ describe("the critical path", () => {
 });
 
 describe("the baseline", () => {
+  // A date says its year where that isn't this one, so the day these are read on is part of them.
+  beforeEach(() => void vi.useFakeTimers({ now: new Date(2026, 11, 31, 12), toFake: ["Date"] }));
+  afterEach(() => void vi.useRealTimers());
+
   it("keeps the dates as agreed, and says what is late and why", () => {
     const agreed = setBaseline(plan(), { today: "2027-01-02" });
     expect(agreed.settings!.baseline).toEqual({ set: "2027-01-02", finish: "2027-01-15" });
     expect(agreed.nodes[0]!.baseline).toEqual({ startDate: "2027-01-04", date: "2027-01-08" });
     expect(planStatusWords(planStatus(agreed, early)!, (id) => id)).toEqual({ short: "On time", line: "Ends Jan 15 ’27, as the baseline has it.", tone: "ok" });
+    vi.setSystemTime(new Date(2027, 0, 1, 12));
+    expect(planStatusWords(planStatus(agreed, early)!, (id) => id).line).toBe("Ends Jan 15, as the baseline has it.");
+    vi.setSystemTime(new Date(2026, 11, 31, 12));
 
     const slipped = { ...agreed, nodes: agreed.nodes.map((n) => (n.id === "a" ? { ...n, date: "2027-01-14" } : n)) };
     const status = planStatus(slipped, early)!;
